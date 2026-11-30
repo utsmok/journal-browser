@@ -6,6 +6,7 @@ recompute behavior."""
 from datetime import UTC, datetime
 from typing import Any
 
+from bibliofabric.sparql import SparqlBindingValue
 from sqlalchemy import select, text
 
 from conftest import journal_factory, requires_db
@@ -60,7 +61,12 @@ class _FakeSparql:
 
     async def query(self, query: str, **_kw):
         assert "VALUES ?issn" in query
-        return type("R", (), {"results": type("S", (), {"bindings": self._rows})()})()
+        # The live client answers with SparqlBindingValue models, not dicts;
+        # the harvest must turn them into JSON before storing them.
+        bindings = [
+            {name: SparqlBindingValue(**term) for name, term in row.items()} for row in self._rows
+        ]
+        return type("R", (), {"results": type("S", (), {"bindings": bindings})()})()
 
 
 class _FakeWikidataClient:

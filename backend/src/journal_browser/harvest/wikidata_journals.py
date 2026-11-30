@@ -15,6 +15,7 @@ construction.
 """
 
 import logging
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from sqlalchemy import select
@@ -54,6 +55,23 @@ SELECT ?issn ?website ?code WHERE {
 def issn_values_for(row: Any) -> list[str]:
     """Every ISSN that can match P236 for one journal row."""
     return [row.issn_l, *(i for i in (row.issns or []) if i and i != row.issn_l)]
+
+
+def plain_rows(bindings: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """SPARQL result rows as plain SPARQL 1.1 JSON dicts.
+
+    bibliofabric.wikidata returns each term as a SparqlBindingValue model,
+    which neither parse_bindings nor the source_records JSON encoder can
+    read. The dump keeps "type" and "value" as on the wire."""
+    return [
+        {
+            name: term.model_dump(mode="json", by_alias=True, exclude_none=True)
+            if hasattr(term, "model_dump")
+            else dict(term)
+            for name, term in row.items()
+        }
+        for row in bindings
+    ]
 
 
 def parse_bindings(rows: list[dict[str, Any]]) -> dict[str, tuple[str | None, str | None]]:
@@ -113,7 +131,7 @@ async def harvest_wikidata_journals(
                 quoted = " ".join(f'"{v}"' for v in batch)
                 result = await client.sparql.query(QUERY_TEMPLATE % quoted)
                 # An ASK or empty answer carries no results member.
-                rows = list(result.results.bindings) if result.results else []
+                rows = plain_rows(result.results.bindings) if result.results else []
                 sparql_rows += len(rows)
                 await ingest.ingest_record(
                     f"sparql:{index:04d}",
