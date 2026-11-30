@@ -308,12 +308,18 @@ async def sync_author(
     return stats
 
 
+#: An author whose last read failed (quota, outage) is retried after this,
+#: not after the full refresh window.
+ERROR_RETRY = timedelta(days=1)
+
+
 async def _stale_orcid_authors(
     session: AsyncSession, institution: Institution, *, ttl: timedelta, refresh: bool
 ) -> list[Author]:
-    """Authors with a stored ORCID whose record is absent or older than
-    the TTL, in stable uuid order."""
-    cutoff = datetime.now(UTC) - ttl
+    """Authors with a stored ORCID whose record is absent, older than the
+    TTL, or an error older than ERROR_RETRY: never-read authors first,
+    then the oldest reads, uuid order within each."""
+    now = datetime.now(UTC)
     stmt = (
         select(Author)
         .outerjoin(
@@ -328,9 +334,15 @@ async def _stale_orcid_authors(
     )
     if not refresh:
         stmt = stmt.where(
-            AuthorOrcidRecord.fetched_at.is_(None) | (AuthorOrcidRecord.fetched_at < cutoff)
+            AuthorOrcidRecord.fetched_at.is_(None)
+            | (AuthorOrcidRecord.fetched_at < now - ttl)
+            | (
+                (AuthorOrcidRecord.status == "error")
+                & (AuthorOrcidRecord.fetched_at < now - ERROR_RETRY)
+            )
         )
-    rows = (await session.execute(stmt.distinct().order_by(Author.pure_uuid))).scalars().all()
+    stmt = stmt.order_by(AuthorOrcidRecord.fetched_at.asc().nulls_first(), Author.pure_uuid)
+    rows = (await session.execute(stmt)).scalars().unique().all()
     return list(rows)
 
 
@@ -578,6 +590,10 @@ async def harvest_author_orcid(
     async def body(ingest: IngestSession, orc: OrcidClient) -> dict[str, Any]:
         stale = await _stale_orcid_authors(session, institution, ttl=ttl, refresh=refresh)
         stats["orcid_authors"] = len(stale)
+        # The first fill finds every author stale; the cap keeps one run
+        # inside the daily read quota and the next run continues.
+        stale = stale[: max(settings.orcid_max_authors_per_run, 0)]
+        stats["orcid_authors_this_run"] = len(stale)
         for start in range(0, len(stale), COMMIT_CHUNK):
             for author in stale[start : start + COMMIT_CHUNK]:
                 line = await sync_author(orc, session, ingest, institution, author)

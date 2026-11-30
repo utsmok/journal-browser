@@ -90,6 +90,7 @@ in citation links on journal pages. Set it in `.env` before the first
 | `JB_WORK_FUNDERS_TTL_DAYS` | Days before `harvest_work_funders` re-fetches a work's funder records | `30` |
 | `JB_ORCID_API_TOKEN` | Optional ORCID public API token for the author ORCID harvest. Without it the harvest shares the keyless public quota (25k requests a day); with it, requests go to the member pool. Get a public token at orcid.org (sign in, then developer tools) | empty |
 | `JB_ORCID_REFRESH_DAYS` | Days before the ORCID harvest re-reads an author's record | `30` |
+| `JB_ORCID_MAX_AUTHORS_PER_RUN` | Authors with an ORCID that one run of the ORCID harvest reads per institution (two reads each). The first fill reads every author, and the nightly job covers every hosted institution, so with two institutions the cap holds a night near 17,000 reads, inside the keyless 25,000 a day; an author whose read failed is retried after a day, not after the refresh window | `4000` |
 | `JB_ORCID_DISCOVERY_MAX_AUTHORS` | Authors without an ORCID that one nightly pass may run the name search for; `0` disables the search | `300` |
 | `JB_LOG_FORMAT` | `text` (human-readable with `[request-id]`) or `json` (one JSON object per line) | `text` |
 | `JB_SETTINGS_YAML` | Path to admin-editable runtime settings overlay (mounted at `./backend/state/settings.yaml` in compose) | `settings.yaml` |

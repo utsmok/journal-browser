@@ -205,6 +205,12 @@ class Settings(BaseSettings):
     # nightly harvest re-reads authors older than this, in rotating
     # slices that stay far below the daily quota.
     orcid_refresh_days: int = 30
+    # Authors with an ORCID that one run reads per institution (two reads
+    # each: works and employments). The nightly job covers every hosted
+    # institution, so with two institutions the first fill, when every
+    # author is stale, stays near 17,000 reads, inside the keyless 25,000
+    # reads/day quota; later runs re-read far fewer authors than this.
+    orcid_max_authors_per_run: int = 4000
     # Authors without an ORCID whose name-based ORCID discovery this run
     # may search (rotating slice, no-external-id authors first).
     # Discovery results are candidates only and never confirm an

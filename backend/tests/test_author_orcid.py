@@ -617,3 +617,54 @@ class TestSyncAuthorIdempotence:
         assert _valid_orcid("0000-0001-9218-617x")
         assert _valid_orcid("0000-0001-9218-617X")
         assert not _valid_orcid("0000-0001-9218-6170")
+
+
+@requires_db
+class TestStaleSelection:
+    async def test_error_rows_retry_after_a_day_and_runs_are_capped(
+        self, db, institution_factory, monkeypatch
+    ):
+        """A failed read (quota, outage) comes back the next day instead of
+        after the 30-day window, and one run reads at most
+        orcid_max_authors_per_run authors, never-read authors first."""
+        from datetime import UTC, datetime
+
+        from journal_browser.config import reset_settings_cache
+        from journal_browser.harvest.author_orcid import _stale_orcid_authors
+        from journal_browser.models import AuthorOrcidRecord
+
+        inst = await institution_factory(code="ut", ror=UT_ROR)
+        now = datetime.now(UTC)
+        for uuid in ("p-new", "p-err-old", "p-err-fresh", "p-ok"):
+            db.add(Author(institution_id=inst.id, pure_uuid=uuid, name=uuid, orcid=ORCID_P1))
+        await db.flush()
+        for uuid, status, age in (
+            ("p-err-old", "error", timedelta(days=2)),
+            ("p-err-fresh", "error", timedelta(hours=2)),
+            ("p-ok", "ok", timedelta(days=2)),
+        ):
+            db.add(
+                AuthorOrcidRecord(
+                    institution_id=inst.id,
+                    author_pure_uuid=uuid,
+                    orcid=ORCID_P1,
+                    status=status,
+                    fetched_at=now - age,
+                )
+            )
+        await db.commit()
+        stale = await _stale_orcid_authors(db, inst, ttl=timedelta(days=30), refresh=False)
+        assert [a.pure_uuid for a in stale] == ["p-new", "p-err-old"]
+
+        monkeypatch.setenv("JB_ORCID_MAX_AUTHORS_PER_RUN", "1")
+        reset_settings_cache()
+        try:
+            stats = await harvest_author_orcid(
+                db,
+                inst,
+                client=_FakeClient(_FakeActivities(exc=RuntimeError("quota"))),
+                discover=False,
+            )
+        finally:
+            reset_settings_cache()
+        assert stats["orcid_authors"] == 2 and stats["orcid_authors_this_run"] == 1
