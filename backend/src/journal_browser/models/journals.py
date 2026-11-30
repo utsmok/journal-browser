@@ -130,6 +130,12 @@ class Journal(Base):
     # overwrites an OpenAlex or DOAJ-derived value.
     homepage_url_source: Mapped[str | None] = mapped_column(Text, nullable=True)
     language_source: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # When the Wikidata gap fill last asked about this journal. The fill
+    # takes never-asked journals first, so each capped run moves on to new
+    # ones instead of asking again about titles Wikidata does not know.
+    wikidata_checked_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
+    )
     # Crossref journal record (harvest/crossref_journals.py): DOI counts
     # per issued year ({year: count}) and the metadata-coverage fractions
     # ({coverage key: fraction}). NULL = never fetched or Crossref does

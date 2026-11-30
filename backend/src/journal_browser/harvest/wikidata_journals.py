@@ -18,7 +18,7 @@ import logging
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
@@ -35,9 +35,11 @@ ENTITY_TYPE = "journal"
 #: bounds per-query cost.
 BATCH_ISSNS = 150
 
-#: Journals per run. Wikidata-unknown titles recycle weekly, so the cap,
-#: not the pool size, bounds the run.
-DEFAULT_LIMIT = 3000
+#: Journals per run. A WDQS query of BATCH_ISSNS values answers in about
+#: ten seconds, so 15,000 journals take roughly 25 minutes; the stamp in
+#: journals.wikidata_checked_at moves each run on to journals not yet
+#: asked, so the whole list cycles in about twelve weekly runs.
+DEFAULT_LIMIT = 15_000
 
 #: Wikidata P236 (ISSN), P856 (official website), P407 (language), and the
 #: language item's P424 (Wikimedia language code, the ISO-639-1-shaped
@@ -112,11 +114,18 @@ async def harvest_wikidata_journals(
     async def body(ingest) -> dict[str, Any]:  # type: ignore[no-untyped-def]
         from bibliofabric.wikidata import WikidataClient
 
+        # Never-asked journals first (busiest first among them), then the
+        # ones asked longest ago, so a capped run never repeats the last
+        # run's journals while others wait.
         pool = (
             await session.execute(
                 select(Journal.issn_l, Journal.issns)
                 .where(Journal.homepage_url.is_(None) | Journal.language.is_(None))
-                .order_by(Journal.issn_l)
+                .order_by(
+                    Journal.wikidata_checked_at.asc().nulls_first(),
+                    Journal.works_2020_plus.desc(),
+                    Journal.issn_l,
+                )
                 .limit(limit)
             )
         ).all()
@@ -161,6 +170,12 @@ async def harvest_wikidata_journals(
                             .values(language=code, language_source=SOURCE)
                         )
                         filled_language += res.rowcount or 0
+                asked = sorted({by_issn[value] for value in batch})
+                await session.execute(
+                    Journal.__table__.update()
+                    .where(Journal.__table__.c.issn_l.in_(asked))
+                    .values(wikidata_checked_at=func.now())
+                )
                 await ingest.commit()
         return {
             "journals_scanned": len(pool),

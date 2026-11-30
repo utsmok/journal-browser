@@ -124,6 +124,37 @@ async def test_wikidata_fills_only_nulls(db, monkeypatch):
     assert untouched.language_source is None
 
 
+@requires_db
+async def test_wikidata_capped_runs_move_on_to_unasked_journals(db, monkeypatch):
+    """Journals Wikidata does not know stay NULL, so a capped run must not
+    pick them again while other journals wait (the first live run would
+    have re-asked the same 3,000 ISSN-sorted journals every week)."""
+    db.add_all(
+        [
+            journal_factory("0003-0003", homepage_url=None, language=None),
+            journal_factory("0004-0004", homepage_url=None, language=None),
+        ]
+    )
+    await db.commit()
+    asked: list[str] = []
+
+    class _RecordingSparql(_FakeSparql):
+        async def query(self, query: str, **kw):
+            asked.extend(issn for issn in ("0003-0003", "0004-0004") if f'"{issn}"' in query)
+            return await super().query(query, **kw)
+
+    class _RecordingClient(_FakeWikidataClient):
+        def __init__(self, rows):
+            self.sparql = _RecordingSparql(rows)
+
+    monkeypatch.setattr(
+        "bibliofabric.wikidata.WikidataClient", lambda *a, **kw: _RecordingClient([])
+    )
+    await harvest_wikidata_journals(db, limit=1)
+    await harvest_wikidata_journals(db, limit=1)
+    assert sorted(asked) == ["0003-0003", "0004-0004"]
+
+
 # ── Crossref journal records ──────────────────────────────────────────────
 
 
