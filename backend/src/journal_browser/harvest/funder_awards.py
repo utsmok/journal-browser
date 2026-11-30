@@ -81,6 +81,18 @@ def _bare_id(value: Any) -> str | None:
     return str(value).rsplit("/", 1)[-1] or None
 
 
+def _period(start: Any, end: Any) -> tuple[str | None, str | None]:
+    """(start_date, end_date) as stored. Some upstream awards end before
+    they start (or carry an end coarser than the start, "2020" against
+    "2020-05-01"); ck_funder_awards_period compares the stored strings, so
+    an end that sorts before its start is dropped and the start kept."""
+    start_s = str(start) if start else None
+    end_s = str(end) if end else None
+    if start_s and end_s and end_s < start_s:
+        return start_s, None
+    return start_s, end_s
+
+
 def award_row(payload: Any) -> dict[str, Any]:
     """funder_awards columns carried by one award payload. The G-id and
     the (funder, award) key are row identity; this returns only the
@@ -98,6 +110,7 @@ def award_row(payload: Any) -> dict[str, Any]:
             lead_orcid = str(_field(author, "orcid")).rsplit("/", 1)[-1]
     amount = _field(payload, "amount")
     amount_usd = _field(payload, "amount_usd")
+    start_date, end_date = _period(_field(payload, "start_date"), _field(payload, "end_date"))
     return {
         "title": _field(payload, "display_name"),
         "funder_scheme": _field(payload, "funder_scheme"),
@@ -105,8 +118,8 @@ def award_row(payload: Any) -> dict[str, Any]:
         "amount": str(amount) if amount is not None else None,
         "amount_usd": str(amount_usd) if amount_usd is not None else None,
         "currency": _field(payload, "currency"),
-        "start_date": _field(payload, "start_date"),
-        "end_date": _field(payload, "end_date"),
+        "start_date": start_date,
+        "end_date": end_date,
         "lead_investigator_name": lead_name,
         "lead_investigator_orcid": lead_orcid,
         "funded_works_count": _field(payload, "funded_outputs_count"),

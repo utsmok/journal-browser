@@ -71,6 +71,17 @@ def test_award_row_reads_models_and_dicts():
     )
 
 
+def test_award_row_drops_an_end_date_before_the_start():
+    """ck_funder_awards_period compares the stored strings; one upstream
+    award ending before it starts failed the first live 19,047-row upsert."""
+    reversed_period = award_row({"start_date": "2022-10-01", "end_date": "2021-09-30"})
+    assert (reversed_period["start_date"], reversed_period["end_date"]) == ("2022-10-01", None)
+    coarse_end = award_row({"start_date": "2020-05-01", "end_date": "2020"})
+    assert coarse_end["end_date"] is None
+    normal = award_row({"start_date": "2022-10-01", "end_date": "2027-09-30"})
+    assert normal["end_date"] == "2027-09-30"
+
+
 def test_award_regex_gate():
     """Award strings worth matching carry no spaces; the rest is a label."""
     import re
