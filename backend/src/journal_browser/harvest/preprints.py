@@ -21,10 +21,11 @@ import logging
 from typing import Any
 
 from sqlalchemy import exists, func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..ingest import IngestSession
-from ..models import Work, WorkIdentity
+from ..models import WORK_IDENTITY_UQ, Work, WorkIdentity
 from .common import run_harvest
 
 logger = logging.getLogger(__name__)
@@ -101,7 +102,8 @@ async def _similarity(session: AsyncSession, a: str | None, b: str) -> float:
     return float(score or 0.0)
 
 
-def _candidate_row(
+async def _link_identity(
+    session: AsyncSession,
     *,
     institution_id: int,
     work: Work,
@@ -111,17 +113,27 @@ def _candidate_row(
     matched_by: str,
     confidence: float | None,
     note: str | None,
-) -> WorkIdentity:
-    return WorkIdentity(
-        institution_id=institution_id,
-        source=source,
-        source_pk=source_pk,
-        work_id=work.pure_uuid,
-        matched_by=matched_by,
-        confidence=confidence,
-        status=status,
-        note=note,
+) -> bool:
+    """Write one work_identity row. False when the external record is
+    already linked to another work of the institution: two Pure records
+    of one paper search to the same preprint, and the table keeps one
+    work per record. The link stays with the work that got there first;
+    the other work is searched again next run."""
+    result = await session.execute(
+        pg_insert(WorkIdentity)
+        .values(
+            institution_id=institution_id,
+            source=source,
+            source_pk=source_pk,
+            work_id=work.pure_uuid,
+            matched_by=matched_by,
+            confidence=confidence,
+            status=status,
+            note=note,
+        )
+        .on_conflict_do_nothing(constraint=WORK_IDENTITY_UQ)
     )
+    return result.rowcount == 1
 
 
 async def backfill_preprints(
@@ -152,6 +164,7 @@ async def _arxiv_pass(
             "no_match": 0,
             "with_published_doi": 0,
             "search_misses": 0,
+            "already_linked": 0,
         }
         mailto = _contact_email()
         async with ArxivClient(mailto=mailto) as client:
@@ -170,41 +183,42 @@ async def _arxiv_pass(
                         best, best_score = entry, score
                 if best is None or best_score < TITLE_GATE:
                     stats["no_match"] += 1
-                    s.add(
-                        _candidate_row(
-                            institution_id=institution_id,
-                            work=work,
-                            source=ARXIV,
-                            source_pk=f"none:{work.pure_uuid}",
-                            status="missing",
-                            matched_by=MATCHED_BY,
-                            confidence=None,
-                            note=(
-                                f"no arxiv title match >= {TITLE_GATE:.2f} (best {best_score:.2f})"
-                            ),
-                        )
+                    await _link_identity(
+                        s,
+                        institution_id=institution_id,
+                        work=work,
+                        source=ARXIV,
+                        source_pk=f"none:{work.pure_uuid}",
+                        status="missing",
+                        matched_by=MATCHED_BY,
+                        confidence=None,
+                        note=f"no arxiv title match >= {TITLE_GATE:.2f} (best {best_score:.2f})",
                     )
-                else:
+                    if n % 25 == 0:
+                        await ingest.commit()
+                    continue
+                note = None
+                if best.doi:
+                    stats["with_published_doi"] += 1
+                    note = f"published_doi={best.doi}"
+                linked = await _link_identity(
+                    s,
+                    institution_id=institution_id,
+                    work=work,
+                    source=ARXIV,
+                    source_pk=f"arxiv:{best.arxiv_id}",
+                    status="candidate",
+                    matched_by=MATCHED_BY,
+                    confidence=round(best_score, 3),
+                    note=note,
+                )
+                if linked:
                     stats["matched"] += 1
-                    note = None
-                    if best.doi:
-                        stats["with_published_doi"] += 1
-                        note = f"published_doi={best.doi}"
                     await ingest.ingest_record(
                         f"arxiv:{best.arxiv_id}", best.model_dump(mode="json")
                     )
-                    s.add(
-                        _candidate_row(
-                            institution_id=institution_id,
-                            work=work,
-                            source=ARXIV,
-                            source_pk=f"arxiv:{best.arxiv_id}",
-                            status="candidate",
-                            matched_by=MATCHED_BY,
-                            confidence=round(best_score, 3),
-                            note=note,
-                        )
-                    )
+                else:
+                    stats["already_linked"] += 1
                 if n % 25 == 0:
                     await ingest.commit()
         return stats
@@ -234,6 +248,7 @@ async def _rxiv_pass(
             "works": len(works),
             "confirmed": 0,
             "unpublished": 0,
+            "already_linked": 0,
         }
         async with RxivClient() as client:
             for n, work in enumerate(works, start=1):
@@ -248,42 +263,43 @@ async def _rxiv_pass(
                         links = []
                 if not links:
                     stats["unpublished"] += 1
-                    s.add(
-                        _candidate_row(
-                            institution_id=institution_id,
-                            work=work,
-                            source=RXIV,
-                            source_pk=f"doi:{doi}",
-                            status="missing",
-                            matched_by="doi",
-                            confidence=None,
-                            note="no published article yet",
-                        )
+                    await _link_identity(
+                        s,
+                        institution_id=institution_id,
+                        work=work,
+                        source=RXIV,
+                        source_pk=f"doi:{doi}",
+                        status="missing",
+                        matched_by="doi",
+                        confidence=None,
+                        note="no published article yet",
                     )
+                    if n % 25 == 0:
+                        await ingest.commit()
                     continue
                 link = links[0]
-                stats["confirmed"] += 1
-                await ingest.ingest_record(f"doi:{doi}", link.model_dump(mode="json"))
                 note = None
                 if getattr(link, "published_doi", None):
                     note = (
                         f"published_doi={link.published_doi} "
                         f"journal={getattr(link, 'published_journal', None)}"
                     )
-                s.add(
-                    _candidate_row(
-                        institution_id=institution_id,
-                        work=work,
-                        source=RXIV,
-                        source_pk=f"doi:{doi}",
-                        status="confirmed",
-                        matched_by="doi",
-                        confidence=1.0,
-                        note=note,
-                    )
+                linked = await _link_identity(
+                    s,
+                    institution_id=institution_id,
+                    work=work,
+                    source=RXIV,
+                    source_pk=f"doi:{doi}",
+                    status="confirmed",
+                    matched_by="doi",
+                    confidence=1.0,
+                    note=note,
                 )
-                if n % 25 == 0:
-                    await ingest.commit()
+                if linked:
+                    stats["confirmed"] += 1
+                    await ingest.ingest_record(f"doi:{doi}", link.model_dump(mode="json"))
+                else:
+                    stats["already_linked"] += 1
         return stats
 
     return await run_harvest(

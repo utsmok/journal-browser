@@ -265,18 +265,6 @@ async def test_preprints_arxiv_gate_accepts_true_match_rejects_near_miss(
     stats = await backfill_preprints(db, ut.id)
     await db.commit()
 
-    from sqlalchemy import select as _sel
-
-    from journal_browser.models import WorkIdentity as _WI
-
-    for r in (
-        await db.execute(_sel(_WI.note, _WI.confidence, _WI.status).where(_WI.source == "arxiv"))
-    ).all():
-        print("ROW", r)
-    from journal_browser.harvest.preprints import _similarity
-
-    print("DIRECT SIM", await _similarity(db, exact_title, works[0].title))
-    print("ARXIV STATS", stats["arxiv"])
     assert stats["arxiv"]["matched"] == 1
     assert stats["arxiv"]["no_match"] == 1
 
@@ -357,6 +345,58 @@ async def test_preprints_rxiv_confirms_preprint_and_notes_article(
     assert (hit.status, hit.matched_by, hit.confidence) == ("confirmed", "doi", 1.0)
     assert "published_doi=10.1111/journal.12345" in hit.note
     assert rows["w-non"].status == "missing"
+
+
+@requires_db
+async def test_preprints_two_records_of_one_paper_link_the_preprint_once(
+    db, institution_factory, monkeypatch
+):
+    """Two DOI-less Pure works can be one paper with the same title. The
+    preprint keeps one identity row (the unique key on institution, source
+    and source_pk), so the second work counts in already_linked instead
+    of failing the run."""
+    conn = await db.connection()
+    await conn.exec_driver_sql("CREATE EXTENSION IF NOT EXISTS pg_trgm")
+    ut = await institution_factory(code="ut")
+    run = HarvestRun(source="pure", entity_type="works", status="completed", config_fingerprint="t")
+    db.add(run)
+    await db.flush()
+    title = "Lite-Mono: A Lightweight Model for Monocular Depth Estimation"
+    db.add_all(
+        [
+            _work(ut, run, "w-copy-1", title=title, work_type="article"),
+            _work(ut, run, "w-copy-2", title=title, work_type="article"),
+        ]
+    )
+    await db.flush()
+
+    entry = SimpleNamespace(title=title, doi="10.48550/arxiv.2601.00001", arxiv_id="2601.00001")
+    entry.model_dump = lambda mode="json": {"arxiv_id": entry.arxiv_id}
+
+    class _FakeArxivClient:
+        def __init__(self):
+            class _Query:
+                async def search(self, query=None, page_size=None, **kw):
+                    return [entry]
+
+            self.query = _Query()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    import bibliofabric.arxiv as _arx
+
+    monkeypatch.setattr(_arx, "ArxivClient", lambda mailto=None: _FakeArxivClient())
+
+    stats = await backfill_preprints(db, ut.id)
+    await db.commit()
+
+    assert (stats["arxiv"]["matched"], stats["arxiv"]["already_linked"]) == (1, 1)
+    rows = (await db.execute(select(WorkIdentity.source_pk))).scalars().all()
+    assert rows == ["arxiv:2601.00001"]
 
 
 def _async_iter(items):
