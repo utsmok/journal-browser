@@ -95,7 +95,7 @@ async def test_harvest_ror_fills_stubs_marks_missing_and_resumes(db, monkeypatch
     }
     fetched: list[list[str]] = []
 
-    async def fake_paced_gets(get, ids, *, concurrency, min_interval_s):
+    async def fake_paced_gets(get, ids):
         fetched.append(list(ids))
         return {iid: records.get(iid) for iid in ids}, {}
 

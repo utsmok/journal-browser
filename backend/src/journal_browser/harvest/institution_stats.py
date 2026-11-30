@@ -258,20 +258,27 @@ async def write_pure_canon_stats(session: AsyncSession, institution: Institution
 async def _corresponding_counts(
     client: OpenAlexClient, inst_id: str, institution
 ) -> dict[int, int]:
-    """Native per-year corresponding-author counts (known approximation)."""
-    counts: dict[int, int] = {}
-    for year in institution.window_years:
+    """Native per-year corresponding-author counts (known approximation).
+
+    One group_by request replaces the per-year count loop; the buckets
+    only cover years the filter matches, so the window years it leaves out
+    are genuinely zero and get filled in."""
+    filters = {"institutions.id": inst_id, "authorships.is_corresponding": "true"}
+    try:
+        page = await client.works.group_by("publication_year", filters=filters)
+    except Exception as exc:
+        logger.warning("corresponding counts failed: %s", exc)
+        return {}
+    buckets: dict[int, int] = {}
+    for bucket in page.results:
+        if bucket.key is None:
+            continue
         try:
-            counts[year] = await client.works.count(
-                filters={
-                    "institutions.id": inst_id,
-                    "authorships.is_corresponding": "true",
-                    "publication_year": year,
-                }
-            )
-        except Exception as exc:
-            logger.warning("corresponding count %s failed: %s", year, exc)
-    return counts
+            year = int(bucket.key)
+        except (TypeError, ValueError):
+            continue
+        buckets[year] = bucket.count
+    return {year: buckets.get(year, 0) for year in institution.window_years}
 
 
 async def _write_trends(

@@ -44,7 +44,6 @@ from journal_browser.harvest.common import (
 )
 from journal_browser.harvest.enrich import (
     FETCH_CHUNK,
-    GET_MIN_INTERVAL_S,
     fetch_works_by_doi,
 )
 from journal_browser.identifiers import normalize_doi
@@ -238,7 +237,6 @@ async def backfill_parents(session: AsyncSession, institution_id: int | None) ->
         payloads, failed = await paced_single_gets(
             client.works.get,
             sorted(institutions_by_parent),
-            min_interval_s=GET_MIN_INTERVAL_S,
         )
     if failed:
         stats["parents_failed"] = len(failed)

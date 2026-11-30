@@ -2,15 +2,19 @@
 
 import asyncio
 import csv
+import hashlib
 import io
 import logging
-import os
 import re
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import httpx
+from bibliofabric import BaseApiClient, BaseApiSettings
 from bibliofabric.exceptions import NotFoundError, ValidationError
+from bibliofabric.ids import normalize_issn as _bf_normalize_issn
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -59,15 +63,16 @@ def retry_delay(attempt: int, retry_after: str) -> float:
 
 
 def normalize_issn(raw: str | None) -> str | None:
-    """Normalize to XXXX-XXXX form; None when not ISSN-shaped."""
+    """Normalize to XXXX-XXXX form; None when not ISSN-shaped.
+
+    The parsing delegates to ``bibliofabric.ids.normalize_issn`` (which also
+    accepts ISSN Portal URLs), but unlike the bibliofabric helper this keeps
+    OJB's contract of returning None for anything that is not an ISSN.
+    """
     if not raw:
         return None
-    issn = raw.strip().upper()
-    if not ISSN_RE.match(issn):
-        return None
-    if "-" not in issn:
-        issn = f"{issn[:4]}-{issn[4:]}"
-    return issn
+    issn = _bf_normalize_issn(raw)
+    return issn if ISSN_RE.fullmatch(issn) else None
 
 
 def issn_checksum_ok(issn: str | None) -> bool:
@@ -96,6 +101,34 @@ def canonical_oa_status(raw: str | None) -> str | None:
     return raw if raw in OA_STATUSES else "closed"
 
 
+def _polite_user_agent() -> str:
+    """The User-Agent one-shot file fetches send; the contact email puts
+    the requests in upstream polite pools."""
+    contact = get_settings().contact_email
+    return f"journal-browser ({contact})" if contact else "journal-browser"
+
+
+def _download_client(*, retries: int, timeout: float = 120.0) -> BaseApiClient:
+    """A generic bibliofabric client for one-shot file fetches.
+
+    Every URL fetch_bytes and download_to_landing see is absolute, so the
+    base URL is never used. Tests swap this factory to inject a client with
+    a mocked transport.
+    """
+    return BaseApiClient(
+        base_url="https://localhost.invalid",
+        settings=BaseApiSettings(
+            timeout=timeout,
+            # bibliofabric counts retries after the first attempt; OJB's
+            # `retries` was the total attempt count.
+            max_retries=max(retries - 1, 0),
+            max_retry_wait=30.0,
+            follow_redirects=True,
+            user_agent=_polite_user_agent(),
+        ),
+    )
+
+
 async def fetch_bytes(
     url: str,
     *,
@@ -105,36 +138,16 @@ async def fetch_bytes(
     retries: int = 3,
     timeout: float = 120.0,
 ) -> bytes:
-    """Fetch a URL with retry/backoff; raises on final failure."""
-    async with httpx.AsyncClient(timeout=timeout, follow_redirects=True, headers=headers) as client:
-        last_error: Exception | None = None
-        for attempt in range(retries):
-            try:
-                response = await client.request(method, url, content=data)
-                if response.status_code in RETRY_STATUS:
-                    raise httpx.HTTPStatusError(
-                        f"transient status {response.status_code}",
-                        request=response.request,
-                        response=response,
-                    )
-                response.raise_for_status()
-                return response.content
-            except (httpx.TransportError, httpx.HTTPStatusError) as exc:
-                last_error = exc
-                transient = isinstance(exc, httpx.TransportError) or (
-                    isinstance(exc, httpx.HTTPStatusError)
-                    and exc.response.status_code in RETRY_STATUS
-                )
-                if not transient or attempt == retries - 1:
-                    raise
-                delay = 2**attempt
-                if isinstance(exc, httpx.HTTPStatusError):
-                    retry_after = exc.response.headers.get("retry-after", "")
-                    if retry_after.isdigit():
-                        delay = max(delay, min(int(retry_after), 30))
-                await asyncio.sleep(delay)
-        assert last_error is not None  # loop always runs at least one attempt
-        raise last_error  # pragma: no cover
+    """Fetch a URL with retry/backoff; raises on final failure.
+
+    bibliofabric's request() owns the retry loop: transient statuses
+    (429, 500, 502, 503, 504), network errors and timeouts are retried,
+    with a Retry-After header (seconds or HTTP date) honored up to a 30 s
+    wait, and jittered exponential backoff otherwise. Any failure left
+    after `retries` attempts raises the mapped bibliofabric error."""
+    async with _download_client(retries=retries, timeout=timeout) as client:
+        response = await client.request(method, url, content=data, headers=headers, retry=True)
+        return response.content
 
 
 async def download_to_landing(
@@ -150,10 +163,19 @@ async def download_to_landing(
 ) -> tuple[bytes, bool]:
     """Fetch a URL, store the raw bytes in the landing dir, record the file.
 
-    Returns (data, is_new_version). Call BEFORE any normalization so a
-    crash never loses a fetched copy.
+    Returns (data, is_new_version). The download streams to a temporary
+    file and lands atomically: an interrupted fetch leaves no partial file.
+    Call BEFORE any normalization so a crash never loses a fetched copy.
     """
-    data = await fetch_bytes(url, headers=headers, retries=retries)
+    landing = Path(get_settings().landing_dir) / "downloads"
+    landing.mkdir(parents=True, exist_ok=True)
+    tmp = landing / f"download-{uuid4().hex}{suffix}"
+    try:
+        async with _download_client(retries=retries) as client:
+            await client.download(url, tmp, headers=headers)
+        data = tmp.read_bytes()
+    finally:
+        tmp.unlink(missing_ok=True)
     _, _, is_new = await store_raw_file(
         session,
         source,
@@ -165,6 +187,51 @@ async def download_to_landing(
         harvest_run_id=ingest.run_id,
     )
     return data, is_new
+
+
+async def store_landing_file(
+    session: AsyncSession,
+    *,
+    source: str,
+    entity_type: str,
+    source_pk: str,
+    url: str,
+    path: Path,
+    harvest_run_id: int | None = None,
+) -> tuple[Path, str]:
+    """Register an already-downloaded landing file in raw_files.
+
+    For artifacts too large to buffer (the ROR data dump): the sha256 is
+    streamed from disk and the file stays where the caller put it under the
+    landing dir. Returns (path, sha256). The row carries the caller's
+    source_pk, so a rerun can look the release up and skip re-fetching it.
+    """
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(chunk)
+    h = digest.hexdigest()
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+    from ..models import RawFile
+
+    await session.execute(
+        pg_insert(RawFile)
+        .values(
+            source=source,
+            entity_type=entity_type,
+            source_pk=source_pk,
+            url=url,
+            content_hash=h,
+            path=str(path),
+            size_bytes=path.stat().st_size,
+            harvest_run_id=harvest_run_id,
+        )
+        .on_conflict_do_nothing(
+            index_elements=["source", "entity_type", "source_pk", "content_hash"]
+        )
+    )
+    return path, h
 
 
 def parse_csv_rows(data: bytes, delimiter: str = ",") -> list[dict[str, str]]:
@@ -412,41 +479,32 @@ async def paced_single_gets(
     concurrency: int = 10,
     min_interval_s: float | None = None,
 ) -> tuple[dict[str, Any | None], dict[str, Exception]]:
-    """Free single-entity GETs paced to the OpenAlex tier cap.
+    """Free single-entity GETs with per-id failure isolation.
 
-    Singleton lookups bill $0 (measured 2026-11-20, x-ratelimit-cost-usd:
-    0), so they work even with the credit budget at zero and gap-filling
-    (journals, funders) never needs a listing sweep; list pages cost
-    $0.0001 and searches $0.001 against the $1/day key budget. Claims
-    each request's start slot synchronously before sleeping — assigning
-    after the sleep lets every coroutine read the same stale slot and
-    fire as an unspaced burst (see enrich.fetch_works_by_doi). 404s and
-    per-id failures isolate: misses map to None, other exceptions land
-    in the failed dict; only every id failing raises, so systemic
+    Singleton lookups bill $0 on OpenAlex (measured 2026-11-20,
+    x-ratelimit-cost-usd: 0), so they work even with the credit budget at
+    zero and gap-filling (journals, funders) never needs a listing sweep;
+    list pages cost $0.0001 and searches $0.001 against the $1/day key
+    budget. Request pacing lives in the bibliofabric client's Limiter
+    (OpenAlexSettings rate limits, mapped from JB_OPENALEX_MIN_INTERVAL_S in
+    config.get_settings), not here. The ``concurrency`` and
+    ``min_interval_s`` arguments predate that move; they are kept so
+    callers need no change, and no longer pace anything.
+
+    404s and per-id failures isolate: misses map to None, other exceptions
+    land in the failed dict; only every id failing raises, so systemic
     breakage never masquerades as an empty sweep.
     """
     if not ids:
         return {}, {}
-    if min_interval_s is None:
-        min_interval_s = float(os.environ.get("JB_OPENALEX_MIN_INTERVAL_S", "0.08"))
-    sem = asyncio.Semaphore(concurrency)
-    next_slot = 0.0
-    loop = asyncio.get_running_loop()
 
     async def one(iid: str) -> tuple[str, Any | None, Exception | None]:
-        nonlocal next_slot
-        async with sem:
-            now = loop.time()
-            start = max(now, next_slot)
-            next_slot = start + min_interval_s
-            if start > now:
-                await asyncio.sleep(start - now)
-            try:
-                return iid, await get(iid), None
-            except NotFoundError:
-                return iid, None, None
-            except Exception as exc:
-                return iid, None, exc
+        try:
+            return iid, await get(iid), None
+        except NotFoundError:
+            return iid, None, None
+        except Exception as exc:
+            return iid, None, exc
 
     out: dict[str, Any | None] = {}
     failed: dict[str, Exception] = {}

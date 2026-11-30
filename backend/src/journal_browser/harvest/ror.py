@@ -1,34 +1,36 @@
-"""ROR records for partner_institutions: gap-fill and monthly refresh.
+"""ROR records for partner_institutions: gap-fill, dump refresh, monthly release.
 
-Usage: uv run python jobs/harvest_ror.py [--refresh] [--ttl-days N] [--limit N]
+Usage: uv run python jobs/harvest_ror.py [--dump-latest] [--dump PATH] [--refresh]
+[--ttl-days N] [--limit N]
 
 Default: fetch a record for every partner the table only knows from a work
 payload (payload IS NULL), plus every record older than --ttl-days (30),
 in ROR id order. The refresh brings status changes, relocations and type
 edits in: ROR publishes a new data dump every month. --refresh re-fetches
 every row instead; --limit N stops after N rows, for a first run in
-several slices. ROR (https://ror.org, data CC0) serves each record at
+several slices. --dump-latest bulk-refreshes every partner from the newest
+Zenodo data dump first (skipped when that release is already stored), so
+the API pass only asks about partners the dump lacks. ROR (https://ror.org,
+data CC0) serves each record at
 https://api.ror.org/v2/organizations/{id}. The request names the
 configured contact (settings.contact_email) in its User-Agent, which puts
 it in ROR's polite pool. ROR allows 2000 requests per 5 minutes per
-address; the pace below stays well under it.
+address; the client paces at 5 requests per second, well under it.
 
 A 404 marks the row not_found and leaves the payload empty; the id is
 asked again once that mark is as old as the ttl (ROR registers new ids).
 Idempotent; commits per chunk, so an interrupted run resumes as a rerun.
 """
 
-import io
 import json
 import logging
-import zipfile
 from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
 from typing import Any, TextIO, cast
 
-import httpx
-from bibliofabric.exceptions import NotFoundError
+from bibliofabric.ror import RorClient, RorSettings
+from bibliofabric.ror.dump import iter_dump_records
 from sqlalchemy import and_, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,15 +38,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import get_settings
 from ..identifiers import normalize_ror
 from ..ingest import IngestSession
-from ..models import PartnerInstitution
-from .common import paced_single_gets
+from ..models import PartnerInstitution, RawFile
+from .common import HarvestDataError, paced_single_gets, store_landing_file
 from .partner_rollup import build_search_fields, refresh_partner_rollups
 
 logger = logging.getLogger(__name__)
 
 ROR_API = "https://api.ror.org/v2/organizations/"
-#: requests started per second (5 * 60 = 300 per 5 minutes)
-ROR_MIN_INTERVAL_S = 0.2
+#: the API client paces at 5 requests per second (300 per 5 minutes), with
+#: 5 requests in flight; bibliofabric's Limiter spaces the starts
+ROR_REQUESTS_PER_SECOND = 5.0
 ROR_CONCURRENCY = 5
 #: rows per fetch-and-commit chunk
 CHUNK = 500
@@ -136,15 +139,16 @@ def ror_row(record: dict[str, Any], ror: str) -> dict[str, Any]:
     }
 
 
-def _get(client: httpx.AsyncClient):
-    """Single-record GET for paced_single_gets; a 404 maps to None there."""
+def _get(client: RorClient):
+    """Single-record GET for paced_single_gets; a 404 maps to None there.
+
+    The client raises bibliofabric's NotFoundError on a 404 itself, and
+    returns the record validated into the typed Organization model; the
+    stored payload stays the full record dump."""
 
     async def fetch(ror: str) -> dict[str, Any]:
-        resp = await client.get(f"{ROR_API}{ror}")
-        if resp.status_code == 404:
-            raise NotFoundError(f"ROR has no record {ror}")
-        resp.raise_for_status()
-        return resp.json()
+        org = await client.organizations.get(f"https://ror.org/{ror}")
+        return org.model_dump(mode="json")
 
     return fetch
 
@@ -188,18 +192,18 @@ async def harvest_ror(
         await session.commit()
         return stats
     contact = get_settings().contact_email
-    # ROR reads the mailto out of the User-Agent for its polite pool.
-    user_agent = f"journal-browser ({contact})" if contact else "journal-browser"
     table = cast("Any", PartnerInstitution.__table__)
-    async with httpx.AsyncClient(timeout=30, headers={"User-Agent": user_agent}) as client:
+    # ROR reads the mailto out of the User-Agent for its polite pool; the
+    # client's Limiter spaces starts at ROR_REQUESTS_PER_SECOND.
+    async with RorClient(
+        settings=RorSettings(
+            max_requests_per_second=ROR_REQUESTS_PER_SECOND, max_concurrency=ROR_CONCURRENCY
+        ),
+        mailto=contact or None,
+    ) as client:
         for start in range(0, len(todo), CHUNK):
             chunk = todo[start : start + CHUNK]
-            payloads, failed = await paced_single_gets(
-                _get(client),
-                chunk,
-                concurrency=ROR_CONCURRENCY,
-                min_interval_s=ROR_MIN_INTERVAL_S,
-            )
+            payloads, failed = await paced_single_gets(_get(client), chunk)
             stats["failed"] += len(failed)
             if failed:
                 logger.warning(
@@ -289,16 +293,16 @@ def _decode_array(stream: TextIO) -> Iterator[dict[str, Any]]:
 
 def dump_records(path: Path) -> Iterator[dict[str, Any]]:
     """Every organization record of a ROR data dump: the zip from
-    https://zenodo.org/communities/ror-data, or the JSON file inside it. The
-    dump's JSON holds the same v2 records the API serves."""
+    https://zenodo.org/communities/ror-data, or the JSON file inside it. A
+    zip is parsed by bibliofabric's iter_dump_records, which streams the
+    records and picks the schema v2 member of v1 zips; a bare JSON file is
+    streamed here. Both hold the same v2 records the API serves."""
     if path.suffix != ".zip":
         with path.open(encoding="utf-8") as stream:
             yield from _decode_array(stream)
         return
-    with zipfile.ZipFile(path) as archive:
-        name = next(n for n in archive.namelist() if n.endswith(".json"))
-        with archive.open(name) as raw:
-            yield from _decode_array(io.TextIOWrapper(raw, encoding="utf-8"))
+    for org in iter_dump_records(path):
+        yield org.model_dump(mode="json")
 
 
 async def load_ror_dump(session: AsyncSession, path: Path) -> dict[str, int]:
@@ -329,3 +333,61 @@ async def load_ror_dump(session: AsyncSession, path: Path) -> dict[str, int]:
     stats["not_in_dump"] = stats["partners"] - stats["loaded"]
     logger.info("load_ror_dump: %s", stats)
     return stats
+
+
+async def refresh_ror_dump(session: AsyncSession) -> dict[str, Any] | None:
+    """Bulk refresh every partner from the newest Zenodo dump release.
+
+    Idempotent per release: the release version is looked up in raw_files
+    first, so a rerun (or the nightly stage running while ROR still
+    publishes monthly) skips the 100 MB+ download and the re-read and
+    returns None, leaving the work to the API gap fill. On a new release
+    the zip lands in landing/ror/dump/<version>.zip through the client's
+    atomic download, every partner the dump holds gets its record
+    (load_ror_dump), and the file is recorded in raw_files so a crash
+    between download and record replays the cheap upsert path.
+    """
+    contact = get_settings().contact_email
+    async with RorClient(
+        settings=RorSettings(
+            max_requests_per_second=ROR_REQUESTS_PER_SECOND, max_concurrency=ROR_CONCURRENCY
+        ),
+        mailto=contact or None,
+    ) as client:
+        dump = await client.dumps.latest()
+        version = dump.version or (str(dump.record_id) if dump.record_id is not None else None)
+        zip_url = dump.zip_url
+        if not version or not zip_url:
+            raise HarvestDataError(
+                f"ROR dump release carries no version or zip file (title: {dump.title!r})"
+            )
+        existing = await session.scalar(
+            select(RawFile).where(
+                RawFile.source == "ror",
+                RawFile.entity_type == "dump",
+                RawFile.source_pk == version,
+            )
+        )
+        if existing is not None and Path(existing.path).exists():
+            logger.info(
+                "refresh_ror_dump: release %s already stored at %s; nothing to do",
+                version,
+                existing.path,
+            )
+            return None
+        landing = Path(get_settings().landing_dir) / "ror" / "dump"
+        landing.mkdir(parents=True, exist_ok=True)
+        dest = landing / f"{version}.zip"
+        await client.dumps.download(dump, dest)
+        stats = await load_ror_dump(session, dest)
+        await store_landing_file(
+            session,
+            source="ror",
+            entity_type="dump",
+            source_pk=version,
+            url=zip_url,
+            path=dest,
+        )
+        await session.commit()
+        logger.info("refresh_ror_dump: release %s loaded: %s", version, stats)
+        return stats

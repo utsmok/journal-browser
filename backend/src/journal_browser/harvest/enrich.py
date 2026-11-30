@@ -17,7 +17,6 @@ ISSN-L) and then journals.issn_l.
 
 import asyncio
 import logging
-import os
 from collections.abc import Sequence
 from typing import Any
 from urllib.parse import quote
@@ -47,21 +46,13 @@ from ..models import WORK_IDENTITY_UQ, Journal, Work, WorkIdentity
 
 logger = logging.getLogger(__name__)
 
-# Singleton GETs bill $0 on OpenAlex (measured 2026-11-20); keep starts
-# spaced so a job's
-# steady-state rate stays bounded (concurrency alone is latency-bound and
-# bursts past the tier caps: 10 in-flight at ~150 ms round-trip is
-# ~60 req/s). 0.08 s spacing ≈ 12 req/s per job, under the keyed free
-# tier's 30 req/s; without a key the anonymous cap is 10 req/s, so
-# keyless multi-job bursts can draw per-second 429s.
-GET_CONCURRENCY = 10
-#: Seconds between singleton GET starts. Rate-limit tiers differ (keyed
-#: free 30 rps, anonymous 10 rps, premium higher); with a key the 0.08 s
-#: default stays well under the cap. JB_OPENALEX_MIN_INTERVAL_S=0.13
-#: keeps a solo keyless consumer under 10 rps, avoiding the 429 retry
-#: freeze (bibliofabric sleeps its max retry wait per 429 while holding
-#: its semaphore slot).
-GET_MIN_INTERVAL_S = float(os.environ.get("JB_OPENALEX_MIN_INTERVAL_S", "0.08"))
+# Singleton GETs bill $0 on OpenAlex (measured 2026-11-20); request
+# pacing lives in the bibliofabric client's Limiter (rate limits mapped
+# from JB_OPENALEX_MIN_INTERVAL_S, see config.get_settings), so the tier
+# caps hold no matter which job builds the client: 0.08 s spacing ≈
+# 12 req/s per job, under the keyed free tier's 30 req/s; JB_OPENALEX_MIN_
+# INTERVAL_S=0.13 keeps a solo keyless consumer under the anonymous
+# 10 req/s cap.
 FETCH_CHUNK = 500
 CHUNK_PAUSE_S = 0.3
 # DOIs per pipe-separated filter on the Crossref ladder (free API, no
@@ -113,7 +104,7 @@ async def fetch_works_by_doi(
     client: Any, dois: Sequence[str], stats: dict[str, int] | None = None
 ) -> tuple[dict[str, Any | None], set[str], Exception | None]:
     """One single-entity ``works/doi%3A...`` GET per DOI ($0 on OpenAlex,
-    live-verified 2026-11-26), bounded by a semaphore.
+    live-verified 2026-11-26), paced by the client's Limiter.
 
     Returns ({doi: Work-or-None}, errored_dois, first_error). None marks a
     404 miss; any other failure is counted under stats["fetch_errors"],
@@ -122,28 +113,14 @@ async def fetch_works_by_doi(
     ``stats["unexpected_singleton_cost"]``. A chunk where every
     lookup failed raises loudly: systemic breakage must not masquerade as
     a clean, empty sweep (and work_funders must not prune on it)."""
-    sem = asyncio.Semaphore(GET_CONCURRENCY)
-    next_slot = 0.0
 
     async def one(doi: str) -> tuple[str, Any | None, bool, Exception | None]:
-        nonlocal next_slot
-        async with sem:
-            # Claim the next start slot synchronously (read+assign with no
-            # await in between), then sleep up to it — assigning after the
-            # sleep lets every coroutine read the same stale slot and fire
-            # as an unspaced burst.
-            loop = asyncio.get_running_loop()
-            now = loop.time()
-            start = max(now, next_slot)
-            next_slot = start + GET_MIN_INTERVAL_S
-            if start > now:
-                await asyncio.sleep(start - now)
-            try:
-                return doi, await _get_work_by_doi(client, doi, stats), False, None
-            except NotFoundError:
-                return doi, None, False, None
-            except Exception as exc:
-                return doi, None, True, exc
+        try:
+            return doi, await _get_work_by_doi(client, doi, stats), False, None
+        except NotFoundError:
+            return doi, None, False, None
+        except Exception as exc:
+            return doi, None, True, exc
 
     out: dict[str, Any | None] = {}
     errored: set[str] = set()

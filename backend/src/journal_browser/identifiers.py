@@ -9,6 +9,7 @@ cycle.
 import re
 from typing import Any
 
+from bibliofabric.ids import normalize_doi as _bf_normalize_doi
 from sqlalchemy import func, literal_column
 
 _ROR_RE = re.compile(r"ror\.org/(0[0-9a-z]{8})", re.IGNORECASE)
@@ -18,10 +19,9 @@ def normalize_doi(doi: str | None) -> str | None:
     """Lower-cased bare DOI form for cross-source dedupe ('', None -> None)."""
     if not doi:
         return None
-    value = doi.strip().lower()
-    for prefix in ("https://doi.org/", "http://doi.org/", "doi.org/", "doi:"):
-        if value.startswith(prefix):
-            value = value[len(prefix) :]
+    # bibliofabric strips its resolver URL prefixes but not a bare
+    # "doi.org/" host, which OJB payloads do carry; strip that remnant.
+    value = _bf_normalize_doi(doi).removeprefix("doi.org/")
     return value or None
 
 
