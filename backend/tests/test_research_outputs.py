@@ -9,9 +9,11 @@
   records, the Scholix link sweep, and the author profile section.
 """
 
+import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
+from jobs import harvest_scholix as scholix_job
 from sqlalchemy import select
 
 from conftest import requires_db
@@ -701,6 +703,30 @@ async def test_scholix_target_joins_its_confirmed_creator_to_the_author_section(
         ("10.1234/ds-1", ["w-1"])
     ]
     assert await author_research_outputs(db, ut, "p-inferred") == []
+
+
+@requires_db
+async def test_scholix_job_without_institution_sweeps_every_hosted_institution(
+    db, institution_factory, capsys, monkeypatch
+):
+    """The nightly wave runs jobs/harvest_scholix.py without --institution.
+    That default once fell back to the env home institution, so the second
+    hosted institution was never asked."""
+    await institution_factory(code="ut")
+    await institution_factory(code="rug")
+    await db.commit()
+
+    asked: list[int] = []
+
+    async def _record(session, institution_id, limit=None):
+        asked.append(institution_id)
+        return {"works": 0}
+
+    monkeypatch.setattr(scholix_job, "harvest_scholix_links", _record)
+    await scholix_job.main()
+
+    assert len(set(asked)) == 2
+    assert set(json.loads(capsys.readouterr().out)) == {"ut", "rug"}
 
 
 @requires_db
