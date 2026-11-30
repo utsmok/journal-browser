@@ -133,7 +133,8 @@
     "alternativesIntro": "Each entry lists a paywalled journal this author published in, with the most similar open access journals below it.",
     "notInPure": "Found in OpenAlex but not linked in Pure",
     "publicationsIntro": "OpenAlex found {count, plural, one {# more work} other {# more works}} that Pure does not link to this author. They are listed under “{section}” below.",
-    "publicationsCapped": "Showing the {count} most recent publications."
+    "publicationsCapped": "Showing the {count} most recent publications.",
+    "researchOutputs": "Datasets and software"
   },
   "similar": {
     "mostSimilar": "Most similar",

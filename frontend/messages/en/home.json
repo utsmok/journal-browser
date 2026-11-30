@@ -85,6 +85,7 @@
     "pubTypeTooltip": "This is an OpenAlex {type}, not a conventional journal",
     "doajTooltip": "Listed in DOAJ, the authoritative registry of gold and diamond open access journals",
     "licenseTooltip": "License declared in the journal's DOAJ record",
+    "listPriceTitle": "Publisher list price for the article processing charge, from OpenAlex or else DOAJ, converted to euros. It is what the publisher asks, not what an institution reported paying.",
     "citednessTooltip": "2-year mean citedness from OpenAlex. This is the average number of citations that the journal's works from the last two years have received.",
     "citednessCellTitle": "2-year mean citedness (OpenAlex)",
     "quartileTooltip": "SCImago quartile.",
