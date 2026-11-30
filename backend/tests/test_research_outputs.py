@@ -9,6 +9,7 @@
   records, the Scholix link sweep, and the author profile section.
 """
 
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 from sqlalchemy import select
@@ -603,7 +604,68 @@ async def test_scholix_links_store_datasets_and_stamp_works(db, institution_fact
     # Idempotent: the stamp keeps the DOI out of the next run.
     stats2 = await harvest_scholix_links(db, ut.id)
     assert stats2["works"] == 0
-    assert asked_types == ["dataset", "software"]
+
+
+@requires_db
+async def test_scholix_rechecks_works_whose_check_is_older_than_the_ttl(
+    db, institution_factory, monkeypatch
+):
+    ut = await institution_factory(code="ut")
+    run = _run(ut)
+    db.add(run)
+    await db.flush()
+    never = _work(ut, run, "w-never", title="Never asked")
+    never.doi_normalized = "10.1000/never"
+    older = _work(ut, run, "w-older", title="Asked three years ago")
+    older.doi_normalized = "10.1000/older"
+    older.scholix_checked_at = datetime.now(UTC) - timedelta(days=3 * 365)
+    old = _work(ut, run, "w-old", title="Asked two years ago")
+    old.doi_normalized = "10.1000/old"
+    old.scholix_checked_at = datetime.now(UTC) - timedelta(days=2 * 365)
+    recent = _work(ut, run, "w-recent", title="Asked last week")
+    recent.doi_normalized = "10.1000/recent"
+    recent.scholix_checked_at = datetime.now(UTC) - timedelta(days=7)
+    no_doi = _work(ut, run, "w-no-doi", title="No DOI, asked two years ago")
+    no_doi.scholix_checked_at = datetime.now(UTC) - timedelta(days=2 * 365)
+    db.add_all([never, older, old, recent, no_doi])
+    await db.flush()
+    recent_stamp = recent.scholix_checked_at
+
+    asked: list[str] = []
+
+    class _FakeScholix:
+        def iterate(self, filters=None, limit=None, **kw):
+            assert filters is not None
+            # One request per target type; count each work once.
+            if not asked or asked[-1] != filters.source_pid:
+                asked.append(filters.source_pid)
+            return _async_iter([])
+
+    class _FakeOpenAireClient:
+        def __init__(self, *a, **kw):
+            self.scholix = _FakeScholix()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    monkeypatch.setattr("bibliofabric.openaire.OpenAireClient", _FakeOpenAireClient)
+
+    # A capped run spends its budget on never-checked works first, then on
+    # the oldest check.
+    stats = await harvest_scholix_links(db, ut.id, limit=2)
+    await db.commit()
+    assert (stats["works"], asked) == (2, ["10.1000/never", "10.1000/older"])
+
+    # The two stamped works are out; the two-year-old check is still due.
+    # A week-old stamp and a work without a DOI stay out.
+    stats = await harvest_scholix_links(db, ut.id)
+    await db.commit()
+    assert (stats["works"], asked) == (1, ["10.1000/never", "10.1000/older", "10.1000/old"])
+    await db.refresh(recent)
+    assert recent.scholix_checked_at == recent_stamp
 
 
 @requires_db

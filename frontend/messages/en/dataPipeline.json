@@ -100,8 +100,8 @@
     "rxivTransport": "REST API, one DOI lookup per 10.1101 work; the API covers bioRxiv first and medRxiv second.",
     "rxivUsedBy": "Bootstrap step preprints. A hit confirms the work's identity row and records the journal article DOI and journal name.",
     "scholexplorerProvides": "Links between stored publications and the datasets or software they relate to.",
-    "scholexplorerTransport": "REST API, one query per work DOI in bare form; resolver URLs and doi: prefixes return 0 links. The host serves about one request per second.",
-    "scholexplorerUsedBy": "Nightly wave step harvest_scholix as a resumable backlog: each checked work is stamped, so a full pass takes as many nights as the corpus needs."
+    "scholexplorerTransport": "REST API, two queries per work DOI in bare form, one for datasets and one for software; resolver URLs and doi: prefixes return 0 links. The host serves about one request per second.",
+    "scholexplorerUsedBy": "Nightly wave step harvest_scholix. Each run asks at most 1500 works per institution, never-checked works first and then the oldest check, so the first pass takes as many nights as the corpus needs. A work is asked again when its last check is a year old, because datasets are often deposited long after the paper."
   },
   "calls": {
     "headStep": "Step",

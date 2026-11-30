@@ -219,6 +219,14 @@ class Settings(BaseSettings):
     # Expanded-search hits stored per searched author (the review queue
     # shows them as candidates).
     orcid_max_candidates_per_author: int = 5
+    # Works with a DOI that one Scholexplorer run asks per institution, two
+    # requests each at about one request per second. 1500 works take about
+    # 50 minutes. Never-checked works come first, then the oldest check.
+    scholix_limit: int = 1500
+    # Days a work's Scholexplorer dataset and software links stay fresh.
+    # Datasets are often deposited long after the paper, so the nightly
+    # run asks again for works checked longer ago than this.
+    scholix_ttl_days: int = 365
 
     # Admin-curated ISSN ignore-list: treated as nonexistent on every
     # journal surface (search, facets, similar, author venues; detail 404s).

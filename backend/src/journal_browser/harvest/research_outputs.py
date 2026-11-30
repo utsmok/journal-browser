@@ -12,21 +12,24 @@ canonical rows in research_outputs, and every matched author becomes a
 research_output_authors row.
 
 `harvest_scholix_links` (nightly, self-gating) asks Scholexplorer for
-dataset/software links of institution work DOIs that were never asked
-before (works.scholix_checked_at). It creates the linked output rows it
-needs (source "scholix") and the work_research_links edges. Bare DOIs only:
-a resolver URL or doi: prefix answers zero links.
+dataset/software links of institution work DOIs: never-checked works first,
+then works whose last check is older than settings.scholix_ttl_days, because
+datasets are often deposited long after the paper. It creates the linked
+output rows it needs (source "scholix") and the work_research_links edges,
+and stamps works.scholix_checked_at. A re-check adds new links and never
+removes one. Bare DOIs only: a resolver URL or doi: prefix answers zero
+links.
 """
 
 import logging
-import os
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..config import get_settings
 from ..ingest import IngestSession
 from ..models import Author, ResearchOutput, ResearchOutputAuthor, Work, WorkResearchLink
 from .common import run_harvest
@@ -39,9 +42,6 @@ LINK_ENTITY_TYPE = "link"
 #: single run and keeps idempotent reruns short.
 DATACITE_LIMIT = 5000
 ZENODO_LIMIT = 5000
-#: DOIs asked per run (one request each; the Scholexplorer host allows
-#: about one request per second). Override with JB_SCHOLIX_LIMIT.
-SCHOLIX_LIMIT = int(os.environ.get("JB_SCHOLIX_LIMIT", "500"))
 #: Links kept per DOI and target type; a paper citing twenty datasets is
 #: already a lot.
 SCHOLIX_LINK_CAP = 20
@@ -52,6 +52,7 @@ COMMIT_EVERY = 25
 #: links to publications, which an unfiltered, capped read would return
 #: first. The API answers the type in lower case ("dataset").
 LINK_TYPES = ("Dataset", "Software")
+LINK_TYPE_NAMES = frozenset(name.lower() for name in LINK_TYPES)
 
 
 def _contact_email() -> str | None:
@@ -404,11 +405,16 @@ async def _zenodo_pass(
 async def harvest_scholix_links(
     session: AsyncSession, institution_id: int, limit: int | None = None
 ) -> dict[str, Any]:
-    """Scholix links for institution work DOIs never asked before."""
+    """Scholix links for the institution's works that are due for a check:
+    never checked, or last checked longer ago than settings.scholix_ttl_days
+    (at most `limit` works, never-checked first, then the oldest check)."""
+    settings = get_settings()
+    limit = limit or settings.scholix_limit
 
     async def body(ingest: IngestSession) -> dict[str, Any]:
         s = ingest.session
         now = datetime.now(UTC)
+        stale_before = now - timedelta(days=settings.scholix_ttl_days)
         works = list(
             (
                 await s.execute(
@@ -416,9 +422,15 @@ async def harvest_scholix_links(
                     .where(
                         Work.institution_id == institution_id,
                         Work.doi_normalized.is_not(None),
-                        Work.scholix_checked_at.is_(None),
+                        or_(
+                            Work.scholix_checked_at.is_(None),
+                            Work.scholix_checked_at < stale_before,
+                        ),
                     )
-                    .limit(limit or SCHOLIX_LIMIT)
+                    # Never-checked works first, then the oldest check, so a
+                    # capped run always spends its budget on the most stale.
+                    .order_by(Work.scholix_checked_at.asc().nulls_first(), Work.pure_uuid)
+                    .limit(limit)
                 )
             )
             .scalars()
@@ -455,9 +467,12 @@ async def harvest_scholix_links(
                     continue
                 for link in links:
                     target = link.target
-                    if target is None or (target.type or "").lower() not in {
-                        t.lower() for t in LINK_TYPES
-                    }:
+                    if target is None:
+                        continue
+                    # The filter asks for these two types; Scholexplorer
+                    # answers in mixed case and sometimes adds others.
+                    item_type = (target.type or "").lower()
+                    if item_type not in LINK_TYPE_NAMES:
                         continue
                     target_doi = _entity_doi(target)
                     if not target_doi:
@@ -468,9 +483,9 @@ async def harvest_scholix_links(
                         relation = str(link.relationship_type.name)
                     await _upsert_output(
                         s,
-                        doi=target_doi,
                         source="scholix",
-                        item_type=target.type.lower(),
+                        doi=target_doi,
+                        item_type=item_type,
                         title=target.title or target_doi,
                         publisher=_publisher_name(
                             target.publisher[0].name if target.publisher else None
@@ -505,7 +520,7 @@ async def harvest_scholix_links(
         "scholix",
         LINK_ENTITY_TYPE,
         "institution",
-        {"limit": limit or SCHOLIX_LIMIT},
+        {"limit": limit, "ttl_days": settings.scholix_ttl_days},
         body,
         session,
         institution_id=institution_id,

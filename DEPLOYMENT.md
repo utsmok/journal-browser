@@ -212,7 +212,7 @@ wave (see "Daily refresh wave" below) repeats a subset of these stages.
 | `harvest_enrich_datacite` | doi.org registration-agency route (free, `mailto` contact pool) and the DataCite API for DataCite-registered DOIs | The DataCite rung of the work-enrichment ladder: every DOI the OpenAlex and Crossref rungs missed gets one batched agency lookup; DataCite DOIs store their record in `source_records`, confirm a `work_identity` row (source `datacite`, matched_by `doi`), and fill `works.work_type` / `works.publisher` only where Pure left them NULL. DOIs other agencies register get a `missing` identity stamp, so re-runs never ask doi.org about them again |
 | `harvest_preprints` | arXiv Atom API (title search) and the bioRxiv/medRxiv published-article API | arXiv pass: DOI-less article and preprint works are title-searched, newest first, and a DOI is accepted only as a `candidate` identity row when pg_trgm title similarity reaches 0.80 (score and `published_doi` recorded in the row). rxiv pass: `10.1101/` DOIs get the published-article link; a hit confirms the identity row and records the journal article DOI. Near misses and unpublished preprints get `missing` rows, so re-runs skip them. arXiv answers about one search every three seconds, so the weekly wave passes `--limit 1000` (about 50 minutes per institution); the University of Twente backlog of about 14,000 DOI-less works clears in roughly 14 weeks |
 | `harvest_research_outputs` | DataCite and Zenodo search APIs, queried per institution name | `research_outputs` + `research_output_authors`: records whose creators carry an author's exact ORCID (normalized, dashed form) become the datasets-and-software canon; the first source to create a row keeps it and `item_type` only moves away from `other`. Upserts by DOI, so re-runs refresh display fields without duplicating |
-| `harvest_scholix` | Scholexplorer link API (`source_pid` = bare work DOI; resolver URLs or `doi:` prefixes return 0 links) | `research_outputs` rows with source `scholix` plus `work_research_links`: dataset and software targets of institutional work DOIs, relation name included. Each checked work gets a `works.scholix_checked_at` stamp, so the nightly run works through the corpus as a resumable backlog (the host paces itself to about one request per second) |
+| `harvest_scholix` | Scholexplorer link API (`source_pid` = bare work DOI; resolver URLs or `doi:` prefixes return 0 links) | `research_outputs` rows with source `scholix` plus `work_research_links`: dataset and software targets of institutional work DOIs, relation name included. Each checked work gets a `works.scholix_checked_at` stamp. A run asks at most `JB_SCHOLIX_LIMIT` works per institution (default 1500), never-checked works first and then the oldest check, so the nightly run works through the corpus as a resumable backlog (the host paces itself to about one request per second) |
 | `harvest_people_utwente` | people.utwente.nl directory (its own JSON-RPC search endpoint) | Per-author people profile: portrait, canonical name, email, org list, org edges resolved onto `pure_orgs` (`people_utwente_person_orgs`, gap-fill evidence like `pure_person_orgs`), and the profile's research.utwente.nl portal link as the match oracle. Runs 20 author pipelines in flight (`--concurrency`), so the confirmed roster takes roughly 30-45 minutes; external — keep it out of the daily wave. Outcomes are stamped in batches of 50, so re-runs only see new authors (`--retry-missed` / `--refresh` re-open old ones) |
 | `embed_journals` | stats-built text | Journal embeddings for similar-journals |
 
@@ -587,9 +587,14 @@ The stages, in order:
    each institutional work DOI (bare DOIs only; resolver URLs and `doi:`
    prefixes return 0 links), writes `research_outputs` rows with source
    `scholix` and the `work_research_links` edges, and stamps
-   `works.scholix_checked_at` in batches of 25. The host allows about one
-   request per second, so a full pass over a large corpus takes many
-   nights; the stamp keeps finished works out of every later run.
+   `works.scholix_checked_at` in batches of 25. Each run asks at most
+   `JB_SCHOLIX_LIMIT` works per institution (default 1500, two requests each),
+   never-checked works first and then the oldest check. The host allows about
+   one request per second, so a run takes up to about 50 minutes per
+   institution and the first pass over a large corpus takes many nights. A
+   work is asked again once its check is older than `JB_SCHOLIX_TTL_DAYS`
+   (default 365), because datasets are often deposited long after the paper.
+   A new check adds links and never removes one.
    Two per-DOI signal sweeps ride after the partner stage: `harvest_work_citations`
    fills the citation counts OpenAlex misses (OpenCitations, 3 requests per second,
    an unknown DOI stores a zero and rests for 30 days), and `harvest_work_retractions`

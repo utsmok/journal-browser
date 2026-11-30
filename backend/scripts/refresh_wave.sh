@@ -79,8 +79,9 @@ STAGES=(
   "harvest_ror||harvest_ror.py --dump-latest||derive_work_partners"
   # Scholexplorer dataset/software links for institutional work DOIs.
   # Nightly backlog: the host paces itself to about one request per
-  # second and the job stamps each checked work, so the run is resumable
-  # and a full pass takes as many nights as the corpus needs.
+  # second and the job stamps each checked work, so the run is resumable.
+  # Never-checked works come first, then checks older than a year; the
+  # first pass over a large corpus takes many nights.
   "harvest_scholix||harvest_scholix.py"
   # Per-DOI work signals (free routes, paced by their bibliofabric
   # clients): OpenCitations citation counts for the works OpenAlex

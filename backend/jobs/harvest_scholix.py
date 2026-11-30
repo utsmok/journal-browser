@@ -1,12 +1,14 @@
 """Scholix links: institutional work DOIs -> datasets and software.
 
-Usage: uv run python jobs/harvest_scholix.py [--institution ut] [--limit 500]
+Usage: uv run python jobs/harvest_scholix.py [--institution ut] [--limit 1500]
 
-Asks Scholexplorer for dataset/software links of works whose DOI was never
-asked before (works.scholix_checked_at), filling research_outputs and
-work_research_links. One request per DOI; the host allows about one
-request per second, so a run covers JB_SCHOLIX_LIMIT (default 500) DOIs
-and the nightly wave eats the backlog over time. Idempotent.
+Asks Scholexplorer for dataset/software links of the institution's works
+that are due for a check: works never asked before, then works whose last
+check is older than JB_SCHOLIX_TTL_DAYS (default 365). The run takes at most
+--limit works, else JB_SCHOLIX_LIMIT (default 1500), two requests each at
+about one request per second, and stamps works.scholix_checked_at. The
+nightly wave works through the corpus over as many nights as it needs.
+Idempotent.
 """
 
 import argparse
