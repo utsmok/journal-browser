@@ -36,7 +36,7 @@ class Publisher(Base):
     ror_matched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ror_country_code: Mapped[str | None] = mapped_column(Text, nullable=True)
     ror_country_name: Mapped[str | None] = mapped_column(Text, nullable=True)
-    ror_types: Mapped[list[Any] | None] = mapped_column(JSONB, nullable=True)
+    ror_types: Mapped[list[Any] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
 
     __table_args__ = (
         CheckConstraint(

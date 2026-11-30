@@ -6,7 +6,7 @@ recompute behavior."""
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from conftest import journal_factory, requires_db
 from journal_browser.harvest.crossref_journals import (
@@ -246,3 +246,40 @@ async def test_ltwa_recompute_writes_and_clears(db, monkeypatch):
     assert rows["8888-8888"].short_title == "J. Phys. Rev. Lett."
     assert rows["7777-7777"].short_title is None
     assert rows["9999-9998"].short_title == "Nature"
+
+
+@requires_db
+async def test_doaj_row_without_lists_stores_sql_null(db):
+    """A DOAJ row with no licenses or preservation services stores SQL NULL.
+    A JSON null scalar made jsonb_array_length fail in the journal search,
+    which answered every request with HTTP 500 on live (2026-11-30)."""
+    from journal_browser.harvest.doaj import _apply_rows
+
+    db.add(journal_factory("5555-5555", title="Bare DOAJ Journal"))
+    await db.commit()
+    fields = {
+        "issns": ["5555-5555"],
+        "has_apc": False,
+        "apc_max": None,
+        "apc_currency": None,
+        "homepage_url": None,
+        "licenses": None,
+        "persistence": [],
+        "languages": None,
+        "subjects": [],
+        "oa_start": None,
+        "boai": None,
+        "review_process": None,
+    }
+    assert await _apply_rows(db, [fields]) == 1
+    await db.commit()
+    types = (
+        await db.execute(
+            text(
+                "SELECT jsonb_typeof(doaj_licenses), jsonb_typeof(doaj_persistence),"
+                " jsonb_typeof(doaj_languages), jsonb_typeof(doaj_subjects)"
+                " FROM journals WHERE issn_l = '5555-5555'"
+            )
+        )
+    ).one()
+    assert tuple(types) == (None, None, None, None)

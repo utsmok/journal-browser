@@ -106,10 +106,16 @@ class Journal(Base):
     # the year full-OA publishing started, the BOAI compliance flag, and
     # the review process. NULL = never swept; the sweep overwrites on
     # every run, so the columns always mirror the newest CSV.
-    doaj_licenses: Mapped[list[Any] | None] = mapped_column(JSONB, nullable=True)
-    doaj_persistence: Mapped[list[Any] | None] = mapped_column(JSONB, nullable=True)
-    doaj_languages: Mapped[list[Any] | None] = mapped_column(JSONB, nullable=True)
-    doaj_subjects: Mapped[list[Any] | None] = mapped_column(JSONB, nullable=True)
+    # none_as_null: a Python None is stored as SQL NULL, not as a JSON null
+    # scalar, which jsonb_array_length and the facet queries reject.
+    doaj_licenses: Mapped[list[Any] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    doaj_persistence: Mapped[list[Any] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
+    doaj_languages: Mapped[list[Any] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
+    doaj_subjects: Mapped[list[Any] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     doaj_oa_start: Mapped[int | None] = mapped_column(Integer, nullable=True)
     doaj_boai: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     doaj_review_process: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -128,8 +134,12 @@ class Journal(Base):
     # per issued year ({year: count}) and the metadata-coverage fractions
     # ({coverage key: fraction}). NULL = never fetched or Crossref does
     # not know the journal (it 404s on DOAJ-only titles).
-    crossref_dois_by_year: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
-    crossref_coverage: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    crossref_dois_by_year: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
+    crossref_coverage: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
     crossref_harvested_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP(timezone=True), nullable=True
     )
