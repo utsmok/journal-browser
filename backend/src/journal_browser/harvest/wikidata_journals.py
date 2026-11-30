@@ -41,6 +41,11 @@ BATCH_ISSNS = 150
 #: asked, so the whole list cycles in about twelve weekly runs.
 DEFAULT_LIMIT = 15_000
 
+#: Seconds one SPARQL query may take. WDQS answers most VALUES batches in
+#: about ten seconds but sometimes takes much longer, and the client's
+#: default of 30 seconds failed a live run on 2026-11-30.
+SPARQL_TIMEOUT_S = 60.0
+
 #: Wikidata P236 (ISSN), P856 (official website), P407 (language), and the
 #: language item's P424 (Wikimedia language code, the ISO-639-1-shaped
 #: value journals.language stores).
@@ -112,7 +117,9 @@ async def harvest_wikidata_journals(
     """Run one bounded Wikidata gap-fill sweep over journals."""
 
     async def body(ingest) -> dict[str, Any]:  # type: ignore[no-untyped-def]
-        from bibliofabric.wikidata import WikidataClient
+        from bibliofabric.exceptions import APIError, NetworkError
+        from bibliofabric.exceptions import TimeoutError as BibliofabricTimeout
+        from bibliofabric.wikidata import WikidataClient, WikidataSettings
 
         # Never-asked journals first (busiest first among them), then the
         # ones asked longest ago, so a capped run never repeats the last
@@ -134,11 +141,21 @@ async def harvest_wikidata_journals(
         by_issn = {value: row.issn_l for row in pool for value in issn_values_for(row)}
         values = sorted(by_issn)
         batches = [values[at : at + BATCH_ISSNS] for at in range(0, len(values), BATCH_ISSNS)]
-        filled_homepage = filled_language = sparql_rows = 0
-        async with WikidataClient(mailto=get_settings().contact_email) as client:
+        filled_homepage = filled_language = sparql_rows = failed_batches = 0
+        last_error: Exception | None = None
+        settings = WikidataSettings(timeout=SPARQL_TIMEOUT_S)
+        async with WikidataClient(settings, mailto=get_settings().contact_email) as client:
             for index, batch in enumerate(batches):
                 quoted = " ".join(f'"{v}"' for v in batch)
-                result = await client.sparql.query(QUERY_TEMPLATE % quoted)
+                try:
+                    result = await client.sparql.query(QUERY_TEMPLATE % quoted)
+                except (BibliofabricTimeout, NetworkError, APIError) as exc:
+                    # WDQS cancels or drops slow queries now and then. The
+                    # batch keeps no stamp, so the next run asks again.
+                    failed_batches += 1
+                    last_error = exc
+                    logger.warning("wikidata_journals: batch %d failed: %s", index, exc)
+                    continue
                 # An ASK or empty answer carries no results member.
                 rows = plain_rows(result.results.bindings) if result.results else []
                 sparql_rows += len(rows)
@@ -177,9 +194,15 @@ async def harvest_wikidata_journals(
                     .values(wikidata_checked_at=func.now())
                 )
                 await ingest.commit()
+        if failed_batches == len(batches):
+            raise RuntimeError(
+                f"wikidata_journals: all {failed_batches} SPARQL batches failed "
+                f"(last error: {last_error!r})"
+            )
         return {
             "journals_scanned": len(pool),
             "batches": len(batches),
+            "failed_batches": failed_batches,
             "sparql_rows": sparql_rows,
             "filled_homepage": filled_homepage,
             "filled_language": filled_language,

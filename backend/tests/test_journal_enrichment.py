@@ -155,6 +155,45 @@ async def test_wikidata_capped_runs_move_on_to_unasked_journals(db, monkeypatch)
     assert sorted(asked) == ["0003-0003", "0004-0004"]
 
 
+@requires_db
+async def test_wikidata_timed_out_batch_is_skipped_and_retried_later(db, monkeypatch):
+    """One slow WDQS query must not fail the run: the batch is skipped
+    without a stamp (so the next run asks again) and later batches land."""
+    from bibliofabric.exceptions import TimeoutError as BibliofabricTimeout
+
+    from journal_browser.harvest import wikidata_journals
+
+    db.add_all(
+        [
+            journal_factory("0005-0005", homepage_url=None, language=None),
+            journal_factory("0006-0006", homepage_url=None, language=None),
+        ]
+    )
+    await db.commit()
+
+    class _FlakySparql(_FakeSparql):
+        async def query(self, query: str, **kw):
+            if '"0005-0005"' in query:
+                raise BibliofabricTimeout("Request timed out")
+            return await super().query(query, **kw)
+
+    class _FlakyClient(_FakeWikidataClient):
+        def __init__(self, rows):
+            self.sparql = _FlakySparql(rows)
+
+    monkeypatch.setattr(wikidata_journals, "BATCH_ISSNS", 1)
+    monkeypatch.setattr(
+        "bibliofabric.wikidata.WikidataClient",
+        lambda *a, **kw: _FlakyClient([_binding("0006-0006", code="nl")]),
+    )
+    stats = await harvest_wikidata_journals(db, limit=10)
+    assert stats["failed_batches"] == 1 and stats["filled_language"] == 1
+    rows = {j.issn_l: j for j in (await db.execute(select(Journal))).scalars()}
+    assert rows["0005-0005"].wikidata_checked_at is None
+    assert rows["0006-0006"].wikidata_checked_at is not None
+    assert rows["0006-0006"].language == "nl"
+
+
 # ── Crossref journal records ──────────────────────────────────────────────
 
 
