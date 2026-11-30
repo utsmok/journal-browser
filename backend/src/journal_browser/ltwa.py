@@ -14,8 +14,9 @@ abbreviates every word that starts with the prefix, so the ``interna-``
 entry covers "international" and "internationale"; the longest matching
 prefix wins. Plurals are matched through their singular, because the
 table lists most words in the singular. The table stores most
-abbreviations in lower case, so an abbreviation takes its first letter's
-case from the title word ("American" gives "Am."). A title of one word is
+abbreviations in lower case; ISO 4 lists capitalize every abbreviated
+word, so the output does too, also for sentence-case series titles
+("Palgrave studies in marketing" gives "Palgrave Stud. Mark."). A title of one word is
 returned unchanged, and words the table does not know are kept, so an
 unknown title degrades to the title itself rather than to a wrong
 abbreviation.
@@ -136,15 +137,13 @@ def _format(abbreviation: str) -> str:
 def _render(token: str, abbreviation: str | None) -> str:
     """The output for one title word (or the first word of a phrase) and
     its table abbreviation: the word itself when the table has no real
-    abbreviation, else the abbreviation in the word's first-letter case."""
+    abbreviation, else the abbreviation with a capital first letter."""
     if not abbreviation:
         return token
     abbr = _format(abbreviation)
     if abbr.rstrip(".").lower() == token.lower().strip("-"):
         return token
-    if token[:1].isupper():
-        return abbr[:1].upper() + abbr[1:]
-    return abbr
+    return abbr[:1].upper() + abbr[1:]
 
 
 def abbreviate(title: str, entries: "LtwaTable | Iterable[tuple[str, str | None]]") -> str | None:

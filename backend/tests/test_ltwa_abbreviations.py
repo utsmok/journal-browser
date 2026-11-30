@@ -95,10 +95,13 @@ LIVE_SHAPE = [
 ]
 
 
-def test_live_table_casing_follows_the_title_word() -> None:
+def test_live_table_abbreviations_are_capitalized() -> None:
     assert abbreviate("Journal of the American Chemical Society", LIVE_SHAPE) == (
         "J. Am. Chem. Soc."
     )
+    # Sentence-case series titles get capitalized abbreviations as well;
+    # the unabbreviated word keeps its spelling.
+    assert abbreviate("better chemical society", LIVE_SHAPE) == "better Chem. Soc."
 
 
 def test_word_without_abbreviation_is_kept_not_dropped() -> None:
