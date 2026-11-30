@@ -186,10 +186,12 @@ export function PublicationsCard({
                     {t("publications.openaireCopy")}
                   </External>
                 )}
+                {/* The citations column above already shows the OpenCitations
+                    count, so the links leave it out. */}
                 <WorkSignalLinks
                   doi={w.doi}
-                  citationCountOpencitations={w.citation_count_opencitations}
-                  citationCountSource={w.citation_count_source}
+                  citationCountOpencitations={null}
+                  citationCountSource={null}
                   pmcid={w.pmcid}
                   retractionNoticeDoi={w.retraction_notice_doi}
                 />
