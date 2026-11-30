@@ -96,24 +96,6 @@ class JournalBatchItem(JournalListItem):
     green_oa: GreenOa | None = None
 
 
-class JournalDetailItem(JournalListItem):
-    """List row plus the venue facts only the detail page shows: the full
-    DOAJ profile and the Crossref deposit volume and metadata coverage.
-    Search and batch rows leave them out so that every result row stays
-    small."""
-
-    doaj_licenses: list[str] = []
-    doaj_persistence: list[str] = []
-    doaj_languages: list[str] = []
-    doaj_subjects: list[str] = []
-    doaj_oa_start: int | None = None
-    doaj_boai: bool | None = None
-    doaj_review_process: str | None = None
-    crossref_dois_by_year: dict[str, int] = {}
-    crossref_coverage: dict[str, float] = {}
-    crossref_harvested_at: datetime | None = None
-
-
 class JournalBatchResponse(BaseModel):
     items: list[JournalBatchItem]
     #: Requested ISSN-Ls with no row in this institution's browsable corpus.
@@ -479,7 +461,7 @@ class GreenOaPolicy(BaseModel):
 
 
 class JournalDetailResponse(BaseModel):
-    journal: JournalDetailItem
+    journal: JournalListItem
     issns: list[str] = []
     alternate_titles: list[str] = []
     topics: list[Any] = []

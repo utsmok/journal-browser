@@ -40,7 +40,6 @@ from ..schemas import (
     InstitutionMetrics,
     JournalBatchItem,
     JournalBatchResponse,
-    JournalDetailItem,
     JournalDetailResponse,
     JournalListItem,
     JournalSearchResponse,
@@ -967,7 +966,7 @@ async def _build_journal_detail(
     )
     apc.update(search_service.paid_block(paid_aggregates))
     return await cache_epoch(session), JournalDetailResponse(
-        journal=JournalDetailItem(
+        journal=JournalListItem(
             issn_l=journal.issn_l,
             title=journal.title,
             publisher_name=journal.publisher_name,

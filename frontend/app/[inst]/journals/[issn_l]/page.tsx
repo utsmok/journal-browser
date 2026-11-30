@@ -348,9 +348,9 @@ function JournalPageInner() {
                   (journal.title ?? journal.issn_l)
                 )}
               </h1>
-              {journal.short_title && (
+              {data.short_title && (
                 <p className="w-full text-sm text-[var(--muted-foreground)]">
-                  {journal.short_title}
+                  {data.short_title}
                   <SourceNote
                     {...(attribution.ltwa ?? {})}
                     codes={attribution.ltwa?.caveat_codes}
