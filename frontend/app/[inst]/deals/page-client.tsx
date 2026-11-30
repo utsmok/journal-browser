@@ -126,7 +126,7 @@ function DealCard({ deal, archived }: { deal: DealOut; archived?: boolean }) {
           )}
           {(deal.portal_journal_count ?? 0) > 0 && (
             <SourceNote
-              source="ISSN Portal"
+              source={t("card.portalLabel", { count: deal.portal_journal_count ?? 0 })}
               url="https://portal.issn.org"
               codes={["issn-portal"]}
               howBuilt={t("card.portalSource")}

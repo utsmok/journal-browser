@@ -286,7 +286,7 @@
   "crossref": {
     "title": "Crossref deposits",
     "description": "DOIs registered with Crossref by publication year, for deal-covered and recommended journals.",
-    "total": "{count} DOIs registered in total.",
+    "total": "{count, number} DOIs registered in total.",
     "recentWindow": "Most recent years shown ({from} to {to}).",
     "yearColumn": "Year",
     "doisColumn": "DOIs",
