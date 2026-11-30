@@ -355,7 +355,7 @@ def _rotating_slice(rows: list[Any], budget: int, *, day_ordinal: int | None = N
         return list(rows)
     ordinal = day_ordinal if day_ordinal is not None else datetime.now(UTC).date().toordinal()
     offset = (ordinal * budget) % len(rows)
-    return rows[offset:] + rows[:offset]
+    return (rows[offset:] + rows[:offset])[:budget]
 
 
 async def _discovery_pool(session: AsyncSession, institution: Institution) -> list[Author]:

@@ -178,6 +178,21 @@ class TestDiscoveryFreshness:
         assert fresh == {"p-0"}
 
 
+class TestRotatingSlice:
+    def test_slice_is_budget_sized_and_moves_by_day(self):
+        """The first live discovery run searched every ORCID-less author
+        (about 58,000) because the slice rotated the pool but never cut it
+        to the 300-author budget."""
+        from journal_browser.harvest.author_orcid import _rotating_slice
+
+        rows = list(range(10))
+        day1 = _rotating_slice(rows, 3, day_ordinal=1)
+        day2 = _rotating_slice(rows, 3, day_ordinal=2)
+        assert day1 == [3, 4, 5] and day2 == [6, 7, 8]
+        assert _rotating_slice(rows, 3, day_ordinal=3) == [9, 0, 1]
+        assert _rotating_slice(rows, 20, day_ordinal=1) == rows
+
+
 class TestWorksDois:
     def test_extracts_put_code_doi_and_title(self):
         section = _works_section(_summary(101, "https://doi.org/10.1000/W1", "A paper"))
