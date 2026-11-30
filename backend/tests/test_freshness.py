@@ -316,13 +316,16 @@ async def test_freshness_endpoint_lists_own_sources_then_the_shared_ones(
     schedule) and fine for any other (weekly)."""
     ut = await institution_factory(code="ut", ror=get_settings().institution_ror)
     rug = await institution_factory(code="rug", ror="https://ror.org/02rrdwm37")
-    three_days_ago = NOW - 3 * DAY
+    # The endpoint judges age against the wall clock, so the runs are placed
+    # relative to it rather than to the fixed NOW the pure-function tests use.
+    now = datetime.now(UTC).replace(microsecond=0)
+    three_days_ago = now - 3 * DAY
     db.add_all(
         [
-            _harvest_run("pure", "work", "completed", ut.id, at=NOW - 2 * DAY),
+            _harvest_run("pure", "work", "completed", ut.id, at=now - 2 * DAY),
             _harvest_run("openalex", "works_stats", "completed", ut.id, at=three_days_ago),
             _harvest_run("openalex", "works_stats", "completed", rug.id, at=three_days_ago),
-            _harvest_run("doaj", "journal", "failed", at=NOW - DAY),
+            _harvest_run("doaj", "journal", "failed", at=now - DAY),
         ]
     )
     await db.commit()
