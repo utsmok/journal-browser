@@ -17,8 +17,10 @@ then works whose last check is older than settings.scholix_ttl_days, because
 datasets are often deposited long after the paper. It creates the linked
 output rows it needs (source "scholix") and the work_research_links edges,
 and stamps works.scholix_checked_at. A re-check adds new links and never
-removes one. Bare DOIs only: a resolver URL or doi: prefix answers zero
-links.
+removes one. A linked record joins an author's section when one of its
+creators carries a confirmed ORCID of an institution author; OpenAIRE's
+inferred identifiers (orcid_pending) do not count. Bare DOIs only: a
+resolver URL or doi: prefix answers zero links.
 """
 
 import logging
@@ -195,6 +197,50 @@ def _zenodo_creators(record: Any) -> list[dict[str, Any]]:
     ]
 
 
+async def _write_author_edges(
+    session: AsyncSession,
+    *,
+    institution_id: int,
+    doi: str,
+    creators: list[dict[str, Any]],
+    orcids: dict[str, str],
+) -> int:
+    """research_output_authors rows for the institution authors among a
+    record's creators, matched on an exact ORCID. Returns the number of
+    authors matched."""
+    edges = {(orcid, orcids[orcid]) for orcid in _record_orcids(creators) if orcid in orcids}
+    for orcid, pure_uuid in sorted(edges):
+        await session.execute(
+            pg_insert(ResearchOutputAuthor)
+            .values(
+                institution_id=institution_id,
+                output_doi=doi,
+                author_pure_uuid=pure_uuid,
+                orcid=orcid,
+            )
+            .on_conflict_do_nothing()
+        )
+    return len(edges)
+
+
+def _scholix_creators(target: Any) -> list[dict[str, Any]]:
+    """[{name, orcid}] from a Scholexplorer target's creators.
+
+    Only a confirmed orcid identifier counts. OpenAIRE also emits
+    orcid_pending, an identifier it inferred from co-authorship, which
+    author_ids.openaire_author_orcid keeps out of exact matches too.
+    """
+    creators = []
+    for creator in target.creator or []:
+        orcid = None
+        for identifier in creator.identifier or []:
+            if (identifier.id_scheme or "").lower() == "orcid" and identifier.id_val:
+                orcid = identifier.id_val
+                break
+        creators.append({"name": creator.name, "orcid": orcid})
+    return creators
+
+
 def _publication_year(date_text: str | None) -> int | None:
     if not date_text:
         return None
@@ -245,17 +291,13 @@ async def _matched_rows(
         landing_url=landing_url,
         creators=creators,
     )
-    for pure_uuid in matched_uuids:
-        await session.execute(
-            pg_insert(ResearchOutputAuthor)
-            .values(
-                institution_id=stats["institution_id"],
-                output_doi=doi,
-                author_pure_uuid=pure_uuid,
-                orcid=next(o for o in orcids if orcids[o] == pure_uuid),
-            )
-            .on_conflict_do_nothing()
-        )
+    await _write_author_edges(
+        session,
+        institution_id=stats["institution_id"],
+        doi=doi,
+        creators=creators,
+        orcids=orcids,
+    )
     stats["kept"] += 1
 
 
@@ -442,12 +484,14 @@ async def harvest_scholix_links(
             "links": 0,
             "targets": 0,
             "without_doi_target": 0,
+            "author_edges": 0,
         }
         if not works:
             return stats
 
         from bibliofabric.openaire import OpenAireClient, ScholixFilters
 
+        orcids = await _author_orcids(s, institution_id)
         async with OpenAireClient() as client:
             for n, work in enumerate(works, start=1):
                 doi = work.doi_normalized or ""
@@ -481,6 +525,7 @@ async def harvest_scholix_links(
                     relation = "related"
                     if link.relationship_type is not None and link.relationship_type.name:
                         relation = str(link.relationship_type.name)
+                    creators = _scholix_creators(target)
                     await _upsert_output(
                         s,
                         source="scholix",
@@ -492,9 +537,14 @@ async def harvest_scholix_links(
                         ),
                         publication_year=_publication_year(target.publication_date),
                         landing_url=None,
-                        creators=[
-                            {"name": creator.name, "orcid": None} for creator in target.creator
-                        ],
+                        creators=creators,
+                    )
+                    stats["author_edges"] += await _write_author_edges(
+                        s,
+                        institution_id=institution_id,
+                        doi=target_doi,
+                        creators=creators,
+                        orcids=orcids,
                     )
                     await s.execute(
                         pg_insert(WorkResearchLink)

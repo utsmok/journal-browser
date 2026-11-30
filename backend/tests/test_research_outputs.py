@@ -34,6 +34,7 @@ from journal_browser.models import (
     WorkIdentity,
     WorkResearchLink,
 )
+from journal_browser.services.research_outputs import author_research_outputs
 
 
 def _run(ut) -> HarvestRun:
@@ -604,6 +605,102 @@ async def test_scholix_links_store_datasets_and_stamp_works(db, institution_fact
     # Idempotent: the stamp keeps the DOI out of the next run.
     stats2 = await harvest_scholix_links(db, ut.id)
     assert stats2["works"] == 0
+
+
+@requires_db
+async def test_scholix_target_joins_its_confirmed_creator_to_the_author_section(
+    db, institution_factory, monkeypatch
+):
+    ut = await institution_factory(code="ut")
+    run = _run(ut)
+    db.add(run)
+    await db.flush()
+    confirmed = Author(
+        institution_id=ut.id,
+        pure_uuid="p-confirmed",
+        name="Confirmed Creator",
+        orcid="https://orcid.org/0000-0002-1825-0097",
+    )
+    inferred_only = Author(
+        institution_id=ut.id,
+        pure_uuid="p-inferred",
+        name="Inferred Creator",
+        orcid="0000-0002-1825-0098",
+    )
+    work = _work(ut, run, "w-1", title="A paper with data")
+    work.doi_normalized = "10.1000/w-1"
+    db.add_all([confirmed, inferred_only, work])
+    await db.flush()
+
+    from bibliofabric.openaire.models import ScholixEntity
+
+    target = ScholixEntity.model_validate(
+        {
+            "Identifier": [{"ID": "10.1234/ds-1", "IDScheme": "doi"}],
+            "Type": "dataset",
+            "Title": "Linked dataset",
+            "PublicationDate": "2022-01-01",
+            "Publisher": [],
+            # OpenAIRE marks an ORCID it inferred from co-authorship as
+            # orcid_pending; only a confirmed one may match an author.
+            "Creator": [
+                {
+                    "Name": "Confirmed Creator",
+                    "Identifier": [
+                        {"ID": "https://orcid.org/0000-0002-1825-0097", "IDScheme": "orcid"}
+                    ],
+                },
+                {
+                    "Name": "Inferred Creator",
+                    "Identifier": [{"ID": "0000-0002-1825-0098", "IDScheme": "orcid_pending"}],
+                },
+            ],
+        }
+    )
+    link = SimpleNamespace(target=target, relationship_type=SimpleNamespace(name="IsSupplementTo"))
+    link.model_dump = lambda mode="json": {"target": "dataset"}
+
+    class _FakeScholix:
+        def iterate(self, filters=None, limit=None, **kw):
+            assert filters is not None
+            wanted = (filters.target_type or "").lower()
+            return _async_iter([link] if wanted == "dataset" else [])
+
+    class _FakeOpenAireClient:
+        def __init__(self, *a, **kw):
+            self.scholix = _FakeScholix()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    monkeypatch.setattr("bibliofabric.openaire.OpenAireClient", _FakeOpenAireClient)
+
+    stats = await harvest_scholix_links(db, ut.id)
+    await db.commit()
+
+    assert stats["author_edges"] == 1
+    output = (
+        await db.execute(select(ResearchOutput).where(ResearchOutput.doi == "10.1234/ds-1"))
+    ).scalar_one()
+    assert [creator["orcid"] for creator in output.creators] == [
+        "https://orcid.org/0000-0002-1825-0097",
+        None,
+    ]
+    edges = (await db.execute(select(ResearchOutputAuthor))).scalars().all()
+    assert [(edge.author_pure_uuid, edge.orcid) for edge in edges] == [
+        ("p-confirmed", "0000-0002-1825-0097")
+    ]
+
+    # The author's section lists the record with the work it belongs to;
+    # the author whose ORCID OpenAIRE only inferred gets nothing.
+    section = await author_research_outputs(db, ut, "p-confirmed")
+    assert [(row["doi"], [w["pure_uuid"] for w in row["works"]]) for row in section] == [
+        ("10.1234/ds-1", ["w-1"])
+    ]
+    assert await author_research_outputs(db, ut, "p-inferred") == []
 
 
 @requires_db
