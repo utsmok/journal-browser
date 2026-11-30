@@ -42,11 +42,15 @@ ZENODO_LIMIT = 5000
 #: DOIs asked per run (one request each; the Scholexplorer host allows
 #: about one request per second). Override with JB_SCHOLIX_LIMIT.
 SCHOLIX_LIMIT = int(os.environ.get("JB_SCHOLIX_LIMIT", "500"))
-#: Links kept per DOI; a paper citing twenty datasets is already a lot.
+#: Links kept per DOI and target type; a paper citing twenty datasets is
+#: already a lot.
 SCHOLIX_LINK_CAP = 20
 #: Works between per-chunk commits.
 COMMIT_EVERY = 25
-#: Scholexplorer target types the browser shows.
+#: Scholexplorer target types the browser shows. The run asks for each
+#: type separately: most work DOIs carry dozens or hundreds of citation
+#: links to publications, which an unfiltered, capped read would return
+#: first. The API answers the type in lower case ("dataset").
 LINK_TYPES = ("Dataset", "Software")
 
 
@@ -437,10 +441,12 @@ async def harvest_scholix_links(
                 doi = work.doi_normalized or ""
                 links = []
                 try:
-                    async for link in client.scholix.iterate(
-                        ScholixFilters(source_pid=doi), limit=SCHOLIX_LINK_CAP
-                    ):
-                        links.append(link)
+                    for link_type in LINK_TYPES:
+                        async for link in client.scholix.iterate(
+                            ScholixFilters(source_pid=doi, target_type=link_type),
+                            limit=SCHOLIX_LINK_CAP,
+                        ):
+                            links.append(link)
                 except Exception as exc:
                     # One DOI's answer must not stop the sweep; the work
                     # stays unstamped and is retried next run.
@@ -449,7 +455,9 @@ async def harvest_scholix_links(
                     continue
                 for link in links:
                     target = link.target
-                    if target is None or target.type not in LINK_TYPES:
+                    if target is None or (target.type or "").lower() not in {
+                        t.lower() for t in LINK_TYPES
+                    }:
                         continue
                     target_doi = _entity_doi(target)
                     if not target_doi:

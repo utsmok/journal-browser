@@ -556,16 +556,21 @@ async def test_scholix_links_store_datasets_and_stamp_works(db, institution_fact
         link.model_dump = lambda mode="json": {"target": target.type}
         return link
 
+    # The live API answers lower-case types and filters by targetType; the
+    # first live run matched nothing because the code compared "Dataset".
     links = [
-        _link(_entity("Dataset", "https://doi.org/10.1234/DS-1"), "IsSupplementTo"),
-        _link(_entity("Publication", "10.1234/pub-1"), "References"),
-        _link(_entity("Software", None), "IsSupplementTo"),
+        _link(_entity("dataset", "https://doi.org/10.1234/DS-1"), "IsSupplementTo"),
+        _link(_entity("publication", "10.1234/pub-1"), "References"),
+        _link(_entity("software", None), "IsSupplementTo"),
     ]
+    asked_types: list[str] = []
 
     class _FakeScholix:
         def iterate(self, filters=None, limit=None, **kw):
             assert filters is not None and filters.source_pid == "10.1000/w-1"  # bare DOI only
-            return _async_iter(links)
+            wanted = (filters.target_type or "").lower()
+            asked_types.append(wanted)
+            return _async_iter([link for link in links if link.target.type == wanted])
 
     class _FakeOpenAireClient:
         def __init__(self, *a, **kw):
@@ -598,6 +603,7 @@ async def test_scholix_links_store_datasets_and_stamp_works(db, institution_fact
     # Idempotent: the stamp keeps the DOI out of the next run.
     stats2 = await harvest_scholix_links(db, ut.id)
     assert stats2["works"] == 0
+    assert asked_types == ["dataset", "software"]
 
 
 @requires_db
