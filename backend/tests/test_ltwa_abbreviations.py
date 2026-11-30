@@ -5,7 +5,7 @@ it live); the abbreviation rules are what these tests pin down."""
 
 from journal_browser.ltwa import abbreviate, tokenize
 
-# (word, abbreviation); None = drop the word.
+# (word, abbreviation); None = no abbreviation, the word stays as written.
 ENTRIES = [
     ("journal", "J."),
     ("of", None),
@@ -76,7 +76,37 @@ def test_numbers_kept() -> None:
 
 
 def test_missing_abbreviation_gets_period() -> None:
-    assert abbreviate("Quarterly Review", ENTRIES) == "q. Rev."  # table casing kept
+    # "q" lacks its period in the table; the title word's capital carries over.
+    assert abbreviate("Quarterly Review", ENTRIES) == "Q. Rev."
+
+
+# Rows in the shape the live LTWA table serves (checked 2026-11-30): lower
+# case abbreviations, None for "n.a.", and rows that abbreviate a word to
+# itself.
+LIVE_SHAPE = [
+    ("journal", "j."),
+    ("america-", "am."),
+    ("chemical", "chem."),
+    ("society", "soc."),
+    ("better", None),
+    ("remote-", "remote."),
+    ("sensing", "sens."),
+    ("environment-", "environ."),
+]
+
+
+def test_live_table_casing_follows_the_title_word() -> None:
+    assert abbreviate("Journal of the American Chemical Society", LIVE_SHAPE) == (
+        "J. Am. Chem. Soc."
+    )
+
+
+def test_word_without_abbreviation_is_kept_not_dropped() -> None:
+    assert abbreviate("Better Society", LIVE_SHAPE) == "Better Soc."
+
+
+def test_abbreviation_equal_to_the_word_keeps_the_word() -> None:
+    assert abbreviate("Remote Sensing of Environment", LIVE_SHAPE) == "Remote Sens. Environ."
 
 
 def test_tokenize_strips_edge_punctuation() -> None:

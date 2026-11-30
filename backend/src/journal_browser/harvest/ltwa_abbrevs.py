@@ -16,7 +16,7 @@ from sqlalchemy import bindparam, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
-from ..ltwa import abbreviate
+from ..ltwa import LtwaTable, abbreviate
 from ..models import Journal
 from .common import run_harvest
 
@@ -55,10 +55,10 @@ async def harvest_ltwa_abbrevs(session: AsyncSession) -> dict[str, Any]:
                 select(Journal.issn_l, Journal.title).where(Journal.title.is_not(None))
             )
         ).all()
-        computed = {
-            row.issn_l: abbreviate(row.title, entries)  # type: ignore[arg-type]
-            for row in titles
-        }
+        # One index over the word table for the whole run: rebuilding it per
+        # title made a full recompute take hours.
+        table = LtwaTable(entries)
+        computed = {row.issn_l: abbreviate(row.title, table) for row in titles}
         # Only write rows that change, so the rerun stays cheap for Postgres.
         changed = [
             {"b_issn_l": issn_l, "b_title": short}
