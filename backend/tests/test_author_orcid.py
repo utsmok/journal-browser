@@ -164,6 +164,19 @@ class TestDiscoveryFreshness:
         fresh = await _discovery_fresh_uuids(db, inst, [], timedelta(days=30))
         assert fresh == set()
 
+    @requires_db
+    async def test_pool_beyond_the_bind_limit(self, db, institution_factory):
+        """The live UT pool of about 58,000 ORCID-less authors passed as an
+        IN list exceeded asyncpg's 32,767 bind parameters and failed the run."""
+        inst = await institution_factory(code="ut", ror=UT_ROR)
+        db.add(Author(institution_id=inst.id, pure_uuid="p-0", name="Author 0"))
+        await db.flush()
+        db.add(AuthorOrcidCandidate(institution_id=inst.id, author_pure_uuid="p-0", orcid=ORCID_P1))
+        await db.commit()
+        pool = [SimpleNamespace(pure_uuid=f"p-{n}") for n in range(40_000)]
+        fresh = await _discovery_fresh_uuids(db, inst, pool, timedelta(days=30))  # type: ignore[arg-type]
+        assert fresh == {"p-0"}
+
 
 class TestWorksDois:
     def test_extracts_put_code_doi_and_title(self):

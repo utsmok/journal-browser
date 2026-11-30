@@ -386,26 +386,23 @@ async def _discovery_fresh_uuids(
 ) -> set[str]:
     """Pure uuids whose discovery candidates are younger than the TTL.
 
-    One grouped query for the whole pool: a per-author freshness read
-    would issue one SELECT per ORCID-less author (tens of thousands per
-    night on the live roster) before the rotating slice caps the actual
-    searches. A search that found nothing updates no candidate row, so a
-    no-hit author stays due and is re-searched (one cheap request)."""
+    One grouped query for the whole institution, filtered by freshness in
+    SQL and by the pool in Python: a per-author read would issue one
+    SELECT per ORCID-less author, and an IN list of the pool (58,000 uuids
+    on the live roster) exceeds asyncpg's 32,767 bind parameters. A search
+    that found nothing updates no candidate row, so a no-hit author stays
+    due and is re-searched (one cheap request)."""
     if not pool:
         return set()
     cutoff = datetime.now(UTC) - ttl
     rows = await session.execute(
-        select(
-            AuthorOrcidCandidate.author_pure_uuid,
-            func.max(AuthorOrcidCandidate.updated_at),
-        )
-        .where(
-            AuthorOrcidCandidate.institution_id == institution.id,
-            AuthorOrcidCandidate.author_pure_uuid.in_([a.pure_uuid for a in pool]),
-        )
+        select(AuthorOrcidCandidate.author_pure_uuid)
+        .where(AuthorOrcidCandidate.institution_id == institution.id)
         .group_by(AuthorOrcidCandidate.author_pure_uuid)
+        .having(func.max(AuthorOrcidCandidate.updated_at) >= cutoff)
     )
-    return {uuid for uuid, latest in rows.all() if latest is not None and latest >= cutoff}
+    pool_uuids = {author.pure_uuid for author in pool}
+    return {uuid for (uuid,) in rows.all() if uuid in pool_uuids}
 
 
 async def discover_author_orcid(
