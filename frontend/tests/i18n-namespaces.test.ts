@@ -158,6 +158,19 @@ describe("client message namespaces", () => {
     const missing = files.filter((name) => !request.includes(`../messages/en/${name}`));
     expect(missing).toEqual([]);
   });
+
+  it("declares and reads only namespaces that have a message file", () => {
+    // A namespace that is only a key inside another file (common.json had
+    // a "workSignals" block) ships as undefined and renders raw keys.
+    const files = new Set(
+      fs
+        .readdirSync(path.join(ROOT, "messages", "en"))
+        .filter((name) => name.endsWith(".json"))
+        .map((name) => name.replace(/\.json$/, "")),
+    );
+    const named = new Set(reports.flatMap((report) => [...report.declared, ...report.used]));
+    expect([...named].filter((ns) => !files.has(ns))).toEqual([]);
+  });
 });
 
 function walkLayouts(dir: string, out: string[] = []): string[] {

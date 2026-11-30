@@ -1,0 +1,13 @@
+{
+  "citations": "{count, plural, one {# citation} other {# citations}}",
+  "citationsHowBuilt": "The citation count comes from OpenCitations, harvested one DOI at a time and refreshed at most every 30 days.",
+  "retractionNotice": "Retracted; notice",
+  "retractionHowBuilt": "OpenAlex flags this work as retracted, and a Crossref record check confirmed it. The notice link points to the retraction notice Crossref reports.",
+  "freeFullText": "Free full text",
+  "freeFullTextHowBuilt": "Europe PMC holds a free copy of this work; the link opens it by PMCID.",
+  "copy": "Copy citation",
+  "copied": "Copied",
+  "copyFailed": "Copy failed",
+  "copyHowBuilt": "The citation line is rendered from doi.org's bibliographic metadata and kept for 90 days.",
+  "citationSourceOpencitations": "count from OpenCitations"
+}

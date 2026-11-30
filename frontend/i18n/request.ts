@@ -17,6 +17,7 @@ import publishers from "../messages/en/publishers.json";
 import researchSearch from "../messages/en/researchSearch.json";
 import search from "../messages/en/search.json";
 import shortlist from "../messages/en/shortlist.json";
+import workSignals from "../messages/en/workSignals.json";
 
 // Single locale for now; translations plug in by adding messages/<locale>/
 // files and reading the locale from the route here.
@@ -44,5 +45,6 @@ export default getRequestConfig(async () => ({
     search,
     shortlist,
     researchSearch,
+    workSignals,
   },
 }));
