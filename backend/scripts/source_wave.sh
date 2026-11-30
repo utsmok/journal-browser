@@ -118,7 +118,7 @@ for code in $codes; do
     "pure-entities:$code||harvest_pure_entities.py --institution $code||pure:$code"
     "enrich:$code||enrich_works.py --institution $code||pure:$code"
     "enrich-datacite:$code||harvest_enrich_datacite.py --institution $code||enrich:$code"
-    "preprints:$code||harvest_preprints.py --institution $code||pure:$code"
+    "preprints:$code||harvest_preprints.py --institution $code --limit 1000||pure:$code"
     "research-outputs:$code||harvest_research_outputs.py --institution $code||pure:$code"
     "openaire:$code||harvest_openaire.py --institution $code||pure:$code,deals-issn-l"
     "openaire-facts:$code||derive_openaire_facts.py --institution $code||openaire:$code"

@@ -47,7 +47,9 @@ RXIV_DOI_PREFIX = "10.1101/"
 
 
 def _works_for_arxiv(session: AsyncSession, institution_id: int, limit: int | None):
-    """DOI-less article and preprint works with no arxiv row yet."""
+    """DOI-less article and preprint works with no arxiv row yet, newest
+    first, so a capped run (the weekly wave passes --limit) resolves
+    recent output before the older backlog."""
     return (
         select(Work)
         .where(
@@ -62,6 +64,7 @@ def _works_for_arxiv(session: AsyncSession, institution_id: int, limit: int | No
                 )
             ),
         )
+        .order_by(Work.year.desc().nulls_last(), Work.pure_uuid)
         .limit(limit)
     )
 
