@@ -91,7 +91,7 @@ STAGES=(
   "jisc||harvest_jisc.py"
   # Per-DOI Europe PMC free-full-text sweep (free route, client-paced;
   # the empty answers store a miss so the queue stays PubMed-sized).
-  "work-fulltext||harvest_work_fulltext.py"
+  "work-fulltext||harvest_work_fulltext.py --limit 10000"
 )
 
 wave_begin source_wave "${from:+resume}"
