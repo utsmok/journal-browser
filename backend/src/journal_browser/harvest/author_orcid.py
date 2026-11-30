@@ -62,15 +62,17 @@ from .common import run_harvest
 logger = logging.getLogger(__name__)
 
 SOURCE = "orcid"
-_ORCID_RE = re.compile(r"^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$")
+_ORCID_RE = re.compile(r"^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$", re.IGNORECASE)
 
 
 def _valid_orcid(orcid: str) -> bool:
     """Shape + ISO 7064 MOD 11-2 checksum of a hyphenated ORCID iD, so a
-    typo in a stored orcid never reaches the API as a real lookup."""
+    typo in a stored orcid never reaches the API as a real lookup. The
+    check character X is case-insensitive: bare_orcid() lower-cases every
+    stored iD, so about one in eleven arrives ending in "x"."""
     if not _ORCID_RE.match(orcid):
         return False
-    digits = orcid.replace("-", "")
+    digits = orcid.replace("-", "").upper()
     total = 0
     for ch in digits[:-1]:
         total = (total + int(ch)) * 2

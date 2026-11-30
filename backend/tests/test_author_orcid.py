@@ -608,3 +608,12 @@ class TestSyncAuthorIdempotence:
         await ingest.start_run("orcid", "person", "resync", {})
         stats = await sync_author(_FakeClient(None), db, ingest, inst, author)
         assert stats["fetch_error"] == "invalid stored orcid"
+
+    def test_lowercase_check_character_is_valid(self):
+        """bare_orcid() lower-cases stored iDs; the first live run skipped
+        all 896 University of Twente ORCIDs that end in a check X."""
+        from journal_browser.harvest.author_orcid import _valid_orcid
+
+        assert _valid_orcid("0000-0001-9218-617x")
+        assert _valid_orcid("0000-0001-9218-617X")
+        assert not _valid_orcid("0000-0001-9218-6170")
