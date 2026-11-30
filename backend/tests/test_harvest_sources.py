@@ -172,16 +172,23 @@ async def test_doaj_harvest(db, monkeypatch):
         assert row.doaj_harvested_at is not None
         assert row.doaj_licenses == ["CC BY", "CC BY-NC"]
         assert row.doaj_languages == ["English", "German"]
-        assert row.doaj_persistence == ["CLOCKSS", "Portico", "national library Sweden"]
+        # The live CSV format: commas inside the license, language,
+        # preservation and keyword cells, " | " between subjects, and one
+        # unsplit national-library name that contains a comma.
+        assert row.doaj_persistence == [
+            "CLOCKSS",
+            "Portico",
+            "National Digital Preservation Program, China",
+        ]
         assert row.doaj_subjects == [
-            "Earth sciences",
-            "Environmental science",
+            "Science: Earth sciences",
+            "Geography. Anthropology. Recreation: Environmental sciences",
             "remote sensing",
             "land cover",
         ]
         assert row.doaj_oa_start == 2005
         assert row.doaj_boai is True
-        assert row.doaj_review_process == "Double blind peer review"
+        assert row.doaj_review_process == "Editorial review, Double anonymous peer review"
     assert rows["9999-9991"].doaj_in_doaj is False  # OA candidate, not listed
     assert rows["3333-3339"].doaj_in_doaj is None  # no OA evidence, untouched
 

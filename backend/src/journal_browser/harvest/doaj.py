@@ -57,15 +57,25 @@ _C = {
     "review": "Review process",
 }
 
-#: Multi-value cells join their values with a pipe or a semicolon, per
-#: column inconsistently; the license types, service names and subjects
-#: themselves contain neither character.
-_CELL_SPLIT = re.compile(r"[;|]")
+#: The DOAJ CSV joins the values of a multi-value cell with ", " (licenses,
+#: languages, preservation services, keywords) or with " | " (subjects,
+#: whose labels contain commas, e.g. "Geography. Anthropology. Recreation:
+#: Environmental sciences"). Checked against the live CSV on 2026-11-30.
+_COMMA_LIST = re.compile(r",")
+_PIPE_LIST = re.compile(r"\|")
 
 
-def _split_cell(raw: str | None) -> list[str]:
+def _split_cell(raw: str | None, separator: re.Pattern[str] = _COMMA_LIST) -> list[str]:
     """Non-empty parts of one multi-value CSV cell, order kept."""
-    return [part.strip() for part in _CELL_SPLIT.split(raw or "") if part.strip()]
+    return [part.strip() for part in separator.split(raw or "") if part.strip()]
+
+
+def _single_cell(raw: str | None) -> list[str]:
+    """One free-text value as a list. The national-library preservation
+    cell names one service, and that name can contain a comma ("National
+    Digital Preservation Program, China"), so it is never split."""
+    value = (raw or "").strip()
+    return [value] if value else []
 
 
 def journal_fields(row: dict[str, str]) -> dict[str, Any] | None:
@@ -92,7 +102,7 @@ def journal_fields(row: dict[str, str]) -> dict[str, Any] | None:
     oa_start = int(oa_start_raw[:4]) if oa_start_raw[:4].isdigit() else None
     boai_raw = (row.get(_C["boai"]) or "").strip().lower()
     boai = True if boai_raw == "yes" else False if boai_raw == "no" else None
-    review = "; ".join(_split_cell(row.get(_C["review"]))) or None
+    review = "; ".join(_split_cell(row.get(_C["review"]), _PIPE_LIST)) or None
     return {
         "homepage_url": (row.get(_C["homepage_url"]) or "").strip() or None,
         "has_apc": has_apc,
@@ -101,9 +111,10 @@ def journal_fields(row: dict[str, str]) -> dict[str, Any] | None:
         "issns": issns,
         "licenses": _split_cell(row.get(_C["licenses"])) or None,
         "persistence": _split_cell(row.get(_C["persistence"]))
-        + _split_cell(row.get(_C["persistence_natlib"])),
+        + _single_cell(row.get(_C["persistence_natlib"])),
         "languages": _split_cell(row.get(_C["languages"])) or None,
-        "subjects": _split_cell(row.get(_C["subjects"])) + _split_cell(row.get(_C["keywords"])),
+        "subjects": _split_cell(row.get(_C["subjects"]), _PIPE_LIST)
+        + _split_cell(row.get(_C["keywords"])),
         "oa_start": oa_start,
         "boai": boai,
         "review_process": review,
