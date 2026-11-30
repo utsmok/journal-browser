@@ -14,6 +14,7 @@ import home from "../messages/en/home.json";
 import journals from "../messages/en/journals.json";
 import orgunits from "../messages/en/orgunits.json";
 import publishers from "../messages/en/publishers.json";
+import researchSearch from "../messages/en/researchSearch.json";
 import search from "../messages/en/search.json";
 import shortlist from "../messages/en/shortlist.json";
 
@@ -42,5 +43,6 @@ export default getRequestConfig(async () => ({
     admin,
     search,
     shortlist,
+    researchSearch,
   },
 }));

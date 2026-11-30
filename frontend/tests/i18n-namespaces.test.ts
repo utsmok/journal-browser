@@ -147,6 +147,17 @@ describe("client message namespaces", () => {
     }
     expect(stale).toEqual([]);
   });
+
+  it("registers every message file in i18n/request.ts", () => {
+    // SectionMessages reads namespaces from the request config, so a file
+    // under messages/en that request.ts does not import renders raw keys.
+    const request = fs.readFileSync(path.join(ROOT, "i18n", "request.ts"), "utf8");
+    const files = fs
+      .readdirSync(path.join(ROOT, "messages", "en"))
+      .filter((name) => name.endsWith(".json"));
+    const missing = files.filter((name) => !request.includes(`../messages/en/${name}`));
+    expect(missing).toEqual([]);
+  });
 });
 
 function walkLayouts(dir: string, out: string[] = []): string[] {
