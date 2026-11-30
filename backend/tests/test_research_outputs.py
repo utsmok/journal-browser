@@ -13,6 +13,8 @@ import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
+import pytest
+from bibliofabric.exceptions import APIError
 from jobs import harvest_scholix as scholix_job
 from sqlalchemy import select
 
@@ -345,6 +347,75 @@ async def test_preprints_rxiv_confirms_preprint_and_notes_article(
     assert (hit.status, hit.matched_by, hit.confidence) == ("confirmed", "doi", 1.0)
     assert "published_doi=10.1111/journal.12345" in hit.note
     assert rows["w-non"].status == "missing"
+
+
+async def _rxiv_with_rejections(db, institution_factory, monkeypatch, errors: dict[str, str]):
+    """Works with the DOIs in ``errors`` and a bioRxiv client whose API
+    rejects each of them with the given message."""
+    ut = await institution_factory(code="ut")
+    run = HarvestRun(source="pure", entity_type="works", status="completed", config_fingerprint="t")
+    db.add(run)
+    await db.flush()
+    db.add_all(
+        [
+            _work(ut, run, f"w-{n}", title=f"Preprint {n}", doi_normalized=doi)
+            for n, doi in enumerate(errors, start=1)
+        ]
+    )
+    await db.flush()
+
+    class _FakePublished:
+        async def by_doi(self, doi, server=None):
+            raise APIError(f"The bioRxiv API rejected the request: '{errors[doi]}'.")
+
+    class _FakeRxivClient:
+        def __init__(self):
+            self.published = _FakePublished()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    monkeypatch.setattr("bibliofabric.rxiv.RxivClient", _FakeRxivClient)
+    return ut
+
+
+@requires_db
+async def test_preprints_rxiv_stamps_a_doi_the_api_cannot_read(
+    db, institution_factory, monkeypatch
+):
+    """The API answers 200 with "DOI ... not recognizable" for a DOI its
+    database does not know. That is a miss to stamp, so the work is never
+    asked again."""
+    legacy = "10.1101/lm.054101.125"
+    ut = await _rxiv_with_rejections(
+        db, institution_factory, monkeypatch, {legacy: f"DOI {legacy} not recognizable"}
+    )
+
+    stats = await backfill_preprints(db, ut.id)
+    await db.commit()
+
+    assert stats["rxiv"]["unpublished"] == 1
+    row = (await db.execute(select(WorkIdentity).where(WorkIdentity.source == "rxiv"))).scalar_one()
+    assert (row.status, row.source_pk, row.note) == (
+        "missing",
+        f"doi:{legacy}",
+        "bioRxiv API: DOI not recognizable",
+    )
+
+
+@requires_db
+async def test_preprints_rxiv_fails_on_any_other_rejected_request(
+    db, institution_factory, monkeypatch
+):
+    ut = await _rxiv_with_rejections(
+        db, institution_factory, monkeypatch, {"10.1101/2024.01.01.000001": "server busy"}
+    )
+
+    with pytest.raises(APIError, match="server busy"):
+        await backfill_preprints(db, ut.id)
 
 
 @requires_db

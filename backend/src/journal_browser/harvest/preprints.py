@@ -238,7 +238,7 @@ async def _rxiv_pass(
     session: AsyncSession, institution_id: int, limit: int | None
 ) -> dict[str, int]:
     """bioRxiv/medRxiv works: confirm the preprint, note the article DOI."""
-    from bibliofabric.exceptions import NotFoundError
+    from bibliofabric.exceptions import APIError, NotFoundError
     from bibliofabric.rxiv import RxivClient
 
     async def body(ingest: IngestSession) -> dict[str, Any]:
@@ -254,6 +254,7 @@ async def _rxiv_pass(
             for n, work in enumerate(works, start=1):
                 doi = work.doi_normalized or ""
                 links: list[Any] = []
+                miss = "no published article yet"
                 try:
                     links = await client.published.by_doi(doi)
                 except NotFoundError:
@@ -261,6 +262,15 @@ async def _rxiv_pass(
                         links = await client.published.by_doi(doi, server="medrxiv")
                     except NotFoundError:
                         links = []
+                except APIError as exc:
+                    # The API answers 200 with "DOI ... not recognizable" for
+                    # a DOI its database does not know: a miss, not an outage,
+                    # so the work is stamped and never asked again. Any other
+                    # rejected request still fails the run.
+                    if "not recognizable" not in str(exc):
+                        raise
+                    links = []
+                    miss = "bioRxiv API: DOI not recognizable"
                 if not links:
                     stats["unpublished"] += 1
                     await _link_identity(
@@ -272,7 +282,7 @@ async def _rxiv_pass(
                         status="missing",
                         matched_by="doi",
                         confidence=None,
-                        note="no published article yet",
+                        note=miss,
                     )
                     if n % 25 == 0:
                         await ingest.commit()
