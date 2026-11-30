@@ -72,6 +72,7 @@
     "archiveBadgeTitle": "Archived deal: no longer in effect.",
     "curationPending": "Curation pending",
     "descriptionFallback": "{duration} · {count, plural, one {# journal} other {# journals}}",
+    "portalSource": "For journal-list ISSNs that OpenAlex cannot resolve, the ISSN Portal resolves the list ISSN to its ISSN-L, and the journal link is built from that. Cancelled ISSNs, the old identifiers of renamed journals, resolve the same way. ISSNs the Portal also does not know stay flagged for curation.",
     "descriptionFallbackNoCount": "{duration}",
     "journals": "{count, plural, one {# journal} other {# journals}}",
     "oaInYear": "{count, number} OA articles in {year}",

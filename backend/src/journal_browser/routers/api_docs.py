@@ -32,10 +32,11 @@ available codes with `GET /api/v1/institutions`; the University of Twente is
 `ut`. No API key is needed.
 
 Each client IP address may make {default} requests per minute. CSV exports and
-the semantic search, recommendation and similar-journal routes have a separate
-limit of {heavy} requests per minute. Every response carries `RateLimit-Limit`
-and `RateLimit-Remaining` headers. Over the limit, the API answers
-`429 Too Many Requests` with a `Retry-After` header in seconds.
+the works search, semantic journal search, recommendation and similar-journal
+routes have a separate limit of {heavy} requests per minute. Every response
+carries `RateLimit-Limit` and `RateLimit-Remaining` headers. Over the limit,
+the API answers `429 Too Many Requests` with a `Retry-After` header in
+seconds.
 
 The API serves the Open Journal Browser website first, so response shapes can
 change when the site changes. Questions and bulk data requests go to {contact}.

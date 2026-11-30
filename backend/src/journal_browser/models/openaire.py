@@ -1,8 +1,10 @@
 """OpenAIRE graph v3 canon entities."""
 
 from datetime import datetime
+from typing import Any
 
-from sqlalchemy import ForeignKey, Integer, Text
+from sqlalchemy import ForeignKey, ForeignKeyConstraint, Integer, Text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base, _tstamp
@@ -44,3 +46,33 @@ class OpenaireFunderStream(Base):
     name: Mapped[str | None] = mapped_column(Text, nullable=True)
     n_projects: Mapped[int] = mapped_column(Integer, nullable=False)
     updated_at: Mapped[datetime] = _tstamp()
+
+
+class OpenairePerson(Base):
+    """One OpenAIRE person record fetched by a stored author ORCID
+    (jobs/harvest_openaire_persons.py, persons.batch_get_by_orcid).
+
+    Evidence only: the payload backs the author page's OpenAIRE
+    affiliation note and never overwrites a canonical author name. One
+    row per (institution, ORCID); an ORCID without a graph person record
+    stays absent, and the next refresh retries it."""
+
+    __tablename__ = "openaire_persons"
+
+    institution_id: Mapped[int] = mapped_column(
+        ForeignKey("institutions.id", ondelete="CASCADE"), primary_key=True
+    )
+    orcid: Mapped[str] = mapped_column(Text, primary_key=True)
+    author_pure_uuid: Mapped[str] = mapped_column(Text, nullable=False)
+    openaire_person_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    display_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    fetched_at: Mapped[datetime] = _tstamp()
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["institution_id", "author_pure_uuid"],
+            ["authors.institution_id", "authors.pure_uuid"],
+            ondelete="CASCADE",
+        ),
+    )

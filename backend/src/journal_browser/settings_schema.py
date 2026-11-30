@@ -82,6 +82,15 @@ SETTINGS_REGISTRY: list[FieldDef] = [
         "Credentials for the Jisc Open Policy Finder sweeps.",
     ),
     _f(
+        "orcid_api_token",
+        "global",
+        "secret",
+        "ORCID public API token",
+        "Token of a registered ORCID public API client. Lifts the daily "
+        "read quota from 25,000 (per IP, keyless) to 100,000 per client "
+        "id. Optional; the ORCID harvest runs without one.",
+    ),
+    _f(
         "contact_email",
         "global",
         "string",

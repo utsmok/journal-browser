@@ -46,10 +46,30 @@ const OPENALEX_CALLS: [string, string, string][] = [
   ["stats", "calls.openalexStatsRequest", "calls.openalexStatsWrites"],
   ["enrich", "calls.openalexEnrichRequest", "calls.openalexEnrichWrites"],
   ["author-ids", "calls.openalexAuthorIdsRequest", "calls.openalexAuthorIdsWrites"],
+  ["funder-awards", "calls.openalexAwardsRequest", "calls.openalexAwardsWrites"],
 ];
 
 const CROSSREF_CALLS: [string, string, string][] = [
   ["enrich", "calls.crossrefEnrichRequest", "calls.crossrefEnrichWrites"],
+];
+
+// The DataCite enrichment rung, the arXiv/rxiv DOI backfill, and the
+// DataCite/Zenodo creator-ORCID sweep.
+const RESEARCH_OUTPUT_CALLS: [string, string, string][] = [
+  ["enrich-datacite", "calls.dataciteAgenciesRequest", "calls.dataciteAgenciesWrites"],
+  ["enrich-datacite", "calls.dataciteRecordsRequest", "calls.dataciteRecordsWrites"],
+  ["preprints", "calls.arxivRequest", "calls.arxivWrites"],
+  ["preprints", "calls.rxivRequest", "calls.rxivWrites"],
+  ["research-outputs", "calls.dataciteOutputsRequest", "calls.dataciteOutputsWrites"],
+  ["research-outputs", "calls.zenodoRequest", "calls.zenodoWrites"],
+];
+
+// Weekly journal-record sweeps: Wikidata SPARQL, the Crossref journals
+// pool, and the ISSN LTWA table.
+const JOURNAL_SOURCE_CALLS: [string, string, string][] = [
+  ["wikidata-journals", "calls.wikidataRequest", "calls.wikidataWrites"],
+  ["crossref-journals", "calls.crossrefJournalsRequest", "calls.crossrefJournalsWrites"],
+  ["ltwa-abbrevs", "calls.ltwaRequest", "calls.ltwaWrites"],
 ];
 
 const PURE_CALLS: [string, string, string][] = [
@@ -60,6 +80,8 @@ const PURE_CALLS: [string, string, string][] = [
 
 const OPENAIRE_CALLS: [string, string, string][] = [
   ["openaire", "calls.openaireRequest", "calls.openaireWrites"],
+  ["openaire-persons", "calls.openairePersonsRequest", "calls.openairePersonsWrites"],
+  ["author-orcid", "calls.orcidRequest", "calls.orcidWrites"],
 ];
 
 const DEAL_CALLS: [string, string, string][] = [
@@ -70,10 +92,23 @@ const DEAL_CALLS: [string, string, string][] = [
   ["deals-issn-l", "calls.dealsIssnLRequest", "calls.dealsIssnLWrites"],
 ];
 
+const REGISTRY_CALLS: [string, string, string][] = [
+  ["deals-issn-portal", "calls.issnPortalRequest", "calls.issnPortalWrites"],
+  ["publisher-ror", "calls.publisherRorRequest", "calls.publisherRorWrites"],
+];
+
 const CSV_CALLS: [string, string, string][] = [
   ["openapc", "calls.openapcRequest", "calls.openapcWrites"],
   ["doaj", "calls.doajRequest", "calls.doajWrites"],
   ["scimagojr", "calls.scimagoRequest", "calls.scimagoWrites"],
+];
+
+// Per-DOI work signals: OpenCitations counts and Crossref retraction
+// checks on the nightly wave, Europe PMC on the weekly source wave.
+const WORK_SIGNAL_CALLS: [string, string, string][] = [
+  ["work-citations", "calls.opencitationsCountsRequest", "calls.opencitationsCountsWrites"],
+  ["work-retractions", "calls.crossrefRetractionsRequest", "calls.crossrefRetractionsWrites"],
+  ["work-fulltext", "calls.europepmcFulltextRequest", "calls.europepmcFulltextWrites"],
 ];
 
 // [job, message key for what it does, message key for the writes]
@@ -277,6 +312,15 @@ export default async function DataPipelinePage() {
         </div>
 
         <div className="space-y-3">
+          <h3 className="text-lg font-semibold">{t("jobs.researchOutputsHeading")}</h3>
+          <p className="max-w-4xl">{t.rich("jobs.researchOutputsIntro", { code })}</p>
+          <CallsTable
+            head={[t("calls.headStep"), t("calls.headRequest"), t("calls.headWrites")]}
+            rows={RESEARCH_OUTPUT_CALLS}
+          />
+        </div>
+
+        <div className="space-y-3">
           <h3 className="text-lg font-semibold">Pure OAI-PMH</h3>
           <p className="max-w-4xl">{t.rich("jobs.pureProtocol", { code })}</p>
           <p className="max-w-4xl">{t.rich("jobs.purePasses", { code })}</p>
@@ -306,11 +350,38 @@ export default async function DataPipelinePage() {
         </div>
 
         <div className="space-y-3">
+          <h3 className="text-lg font-semibold">{t("jobs.registryHeading")}</h3>
+          <p className="max-w-4xl">{t.rich("jobs.registryIntro", { code })}</p>
+          <CallsTable
+            head={[t("calls.headStep"), t("calls.headRequest"), t("calls.headWrites")]}
+            rows={REGISTRY_CALLS}
+          />
+        </div>
+
+        <div className="space-y-3">
           <h3 className="text-lg font-semibold">OpenAPC, DOAJ, Scimago</h3>
           <p className="max-w-4xl">{t.rich("jobs.openapcDoajScimagoIntro", { code })}</p>
           <CallsTable
             head={[t("calls.headStep"), t("calls.headRequest"), t("calls.headWrites")]}
             rows={CSV_CALLS}
+          />
+        </div>
+
+        <div className="space-y-3">
+          <h3 className="text-lg font-semibold">{t("jobs.journalSourcesHeading")}</h3>
+          <p className="max-w-4xl">{t.rich("jobs.journalSourcesIntro", { code })}</p>
+          <CallsTable
+            head={[t("calls.headStep"), t("calls.headRequest"), t("calls.headWrites")]}
+            rows={JOURNAL_SOURCE_CALLS}
+          />
+        </div>
+
+        <div className="space-y-3">
+          <h3 className="text-lg font-semibold">{t("jobs.workSignalsHeading")}</h3>
+          <p className="max-w-4xl">{t.rich("jobs.workSignalsIntro", { code })}</p>
+          <CallsTable
+            head={[t("calls.headStep"), t("calls.headRequest"), t("calls.headWrites")]}
+            rows={WORK_SIGNAL_CALLS}
           />
         </div>
 
@@ -362,6 +433,7 @@ export default async function DataPipelinePage() {
             ["JB_OPENALEX_API_KEY or OPENALEX_API_KEY", t("config.purposeOpenAlexApiKey")],
             ["JB_CONTACT_EMAIL", t("config.purposeContactEmail")],
             ["JB_JISC_API_KEY", t("config.purposeJiscApiKey")],
+            ["JB_ORCID_API_TOKEN", t("config.purposeOrcidToken")],
             ["JB_DATA_WINDOW_START / _END", t("config.purposeDataWindow")],
             ["JB_INSTITUTION_CODE / _NAME / _SHORT / _ROR", t("config.purposeInstitutionIdentity")],
             ["JB_OPENAIRE_ORG_ID", t("config.purposeOpenaireOrgId")],

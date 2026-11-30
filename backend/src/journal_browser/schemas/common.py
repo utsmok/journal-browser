@@ -93,6 +93,10 @@ class DealOut(BaseModel):
     # Covered journals for the institution. Only the deals list computes it;
     # deal cards embedded in a journal's detail carry None, never a false 0.
     journal_count: int | None = None
+    # Covered journals whose deal-sheet ISSN resolves through an issn_map
+    # row the ISSN Portal pass wrote (source issn_portal). None on deal
+    # cards embedded elsewhere, same convention as journal_count.
+    portal_journal_count: int | None = None
     # Observed APC spend for the institution's works in the deal's
     # effective journal list (latest-period evidence per DOI, mirror of
     # orgunit APC aggregation).

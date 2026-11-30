@@ -3,6 +3,8 @@ from typing import Any
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
+    DateTime,
     Integer,
     String,
     Text,
@@ -21,6 +23,27 @@ class Publisher(Base):
     name: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     openaccess_nl_slug: Mapped[str | None] = mapped_column(Text, nullable=True, unique=True)
     aliases: Mapped[list[Any] | None] = mapped_column(JSONB, nullable=True)
+    # ROR registry link, resolved by harvest/publisher_ror.py from the
+    # registry ids the OpenAlex publisher payload carries. Stored as the
+    # full record URL ("https://ror.org/<id>"); NULL when no unambiguous
+    # match exists. ror_country_*/ror_types copy the matched record's
+    # facts so the page needs no live ROR call.
+    ror_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # How the link was made: "external_id" (registry id from the OpenAlex
+    # payload, written by the harvest) or "reviewed_name" (a person
+    # confirmed a name match; no flow writes it yet).
+    ror_match_method: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ror_matched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ror_country_code: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ror_country_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ror_types: Mapped[list[Any] | None] = mapped_column(JSONB, nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(
+            "ror_match_method IN ('external_id', 'reviewed_name')",
+            name="ck_publishers_ror_match_method",
+        ),
+    )
 
 
 class OpenalexPublisher(Base):

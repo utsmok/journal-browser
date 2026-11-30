@@ -16,15 +16,22 @@ from ..identifiers import normalize_doi
 from ..models import (
     Author,
     AuthorIdentity,
+    AuthorOrcidEmployment,
+    AuthorOrcidRecord,
+    AuthorOrcidWork,
     AuthorWork,
     Institution,
     Journal,
     JournalFlags,
+    OpenairePerson,
     OpenalexWork,
     PeopleUtwentePerson,
     PurePersonOrg,
     Work,
+    WorkCitationCount,
+    WorkFullText,
     WorkPureAuthor,
+    WorkRetraction,
 )
 from ..queries import cache_epoch, work_type_normalized
 from ..topics import topic_mass
@@ -848,6 +855,80 @@ def _author_profile_factory(iid: int, pure_uuid: str, year_range: tuple[int, int
     return _factory
 
 
+async def _orcid_evidence(session: AsyncSession, iid: int, pure_uuid: str) -> dict[str, Any] | None:
+    """ORCID-derived facts for the author page: the stored sync record,
+    the DOI-matched works count, employments, and the OpenAIRE person
+    fetched by the same ORCID. None when no ORCID read is stored, so the
+    frontend hides the block instead of rendering empty sections."""
+    record = await session.scalar(
+        select(AuthorOrcidRecord).where(
+            AuthorOrcidRecord.institution_id == iid,
+            AuthorOrcidRecord.author_pure_uuid == pure_uuid,
+        )
+    )
+    if record is None:
+        return None
+    works_matched = (
+        await session.scalar(
+            select(func.count())
+            .select_from(AuthorOrcidWork)
+            .where(
+                AuthorOrcidWork.institution_id == iid,
+                AuthorOrcidWork.author_pure_uuid == pure_uuid,
+            )
+        )
+        or 0
+    )
+    employments = (
+        await session.scalars(
+            select(AuthorOrcidEmployment)
+            .where(
+                AuthorOrcidEmployment.institution_id == iid,
+                AuthorOrcidEmployment.author_pure_uuid == pure_uuid,
+            )
+            .order_by(
+                AuthorOrcidEmployment.end_date.is_not(None),
+                AuthorOrcidEmployment.end_date.desc(),
+                AuthorOrcidEmployment.start_date.desc(),
+                AuthorOrcidEmployment.entry_index,
+            )
+        )
+    ).all()
+    openaire = await session.scalar(
+        select(OpenairePerson).where(
+            OpenairePerson.institution_id == iid,
+            OpenairePerson.orcid == record.orcid,
+        )
+    )
+    return {
+        "orcid": record.orcid,
+        "status": record.status,
+        "works_total": record.works_total,
+        "works_matched": works_matched,
+        "harvested_at": record.fetched_at.isoformat() if record.fetched_at else None,
+        "employments": [
+            {
+                "org_name": e.org_name,
+                "org_ror": e.org_ror,
+                "department_name": e.department_name,
+                "role_title": e.role_title,
+                "start_date": e.start_date,
+                "end_date": e.end_date,
+            }
+            for e in employments
+        ],
+        "openaire_person": (
+            {
+                "openaire_person_id": openaire.openaire_person_id,
+                "display_name": openaire.display_name,
+                "fetched_at": openaire.fetched_at.isoformat() if openaire.fetched_at else None,
+            }
+            if openaire
+            else None
+        ),
+    }
+
+
 async def _build_author_profile(
     session: AsyncSession,
     institution: Institution,
@@ -994,6 +1075,44 @@ async def _build_author_profile(
         ).all()
         oa_ids_by_doi = {row.doi_normalized: row.w_id for row in oa_rows}
 
+    # Per-DOI work-signal rows for the works table (Crossref retraction
+    # notice, Europe PMC free copy, OpenCitations count on rows the
+    # store misses): the same lookups the journal works tab serves.
+    notices: dict[str, str | None] = {}
+    pmcids: dict[str, str | None] = {}
+    opencitations: dict[str, int] = {}
+    if works_dois:
+        notices = {
+            row.doi: row.notice_doi
+            for row in (
+                await session.execute(
+                    select(WorkRetraction.doi, WorkRetraction.notice_doi).where(
+                        WorkRetraction.doi.in_(works_dois)
+                    )
+                )
+            ).all()
+        }
+        pmcids = {
+            row.doi: row.pmcid
+            for row in (
+                await session.execute(
+                    select(WorkFullText.doi, WorkFullText.pmcid).where(
+                        WorkFullText.doi.in_(works_dois), WorkFullText.in_epmc.is_(True)
+                    )
+                )
+            ).all()
+        }
+        opencitations = {
+            row.doi: row.citation_count
+            for row in (
+                await session.execute(
+                    select(WorkCitationCount.doi, WorkCitationCount.citation_count).where(
+                        WorkCitationCount.doi.in_(works_dois)
+                    )
+                )
+            ).all()
+        }
+
     year_rows = (
         await session.execute(
             select(Work.year, Work.oa_status, func.count().label("n"))
@@ -1050,6 +1169,9 @@ async def _build_author_profile(
     from .collaborations import top_partners_for_author
 
     top_partners = await top_partners_for_author(session, institution, author.pure_uuid, year_range)
+    from .research_outputs import author_research_outputs
+
+    research_outputs = await author_research_outputs(session, institution, author.pure_uuid)
 
     return await cache_epoch(session), {
         "author": {
@@ -1066,6 +1188,7 @@ async def _build_author_profile(
             "n_works": author.n_works,
             "people": people_section,
             "research_portal_url": research_portal_url,
+            "orcid_evidence": await _orcid_evidence(session, iid, author.pure_uuid),
         },
         "oa_by_year": oa_by_year,
         "journals": [
@@ -1105,10 +1228,19 @@ async def _build_author_profile(
                 # rows; a green status on a DOI-less record is Pure's own
                 # access flag — the venue's OA model is unverified.
                 "oa_status_source": "pure" if row.doi_normalized is None else "openalex",
+                # Per-DOI signals (work_citation_counts, work_retractions,
+                # work_fulltext_links), joined by DOI like the journal
+                # works tab serves them.
+                "citation_count_opencitations": opencitations.get(row.doi_normalized),
+                "retraction_notice_doi": (
+                    notices.get(row.doi_normalized) if row.doi_normalized else None
+                ),
+                "pmcid": pmcids.get(row.doi_normalized) if row.doi_normalized else None,
             }
             for row in all_work_rows
         ],
         "top_partners": top_partners,
         "openalex_only": openalex_section,
         "openalex_only_count": openalex_only_count,
+        "research_outputs": research_outputs,
     }

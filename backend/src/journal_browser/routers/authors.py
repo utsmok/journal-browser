@@ -12,6 +12,7 @@ from ..schemas import (
     AuthorAlternative,
     AuthorOpenalexOnly,
     AuthorProfileResponse,
+    AuthorResearchOutput,
     AuthorSearchResponse,
     AuthorSimilarBundle,
     AuthorSimilarJournal,
@@ -143,6 +144,7 @@ async def author_profile(
         works=profile["works"],
         openalex_only=AuthorOpenalexOnly(**profile["openalex_only"]),
         openalex_only_count=profile["openalex_only_count"],
+        research_outputs=[AuthorResearchOutput(**row) for row in profile["research_outputs"]],
     )
 
 

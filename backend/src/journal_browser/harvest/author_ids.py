@@ -43,9 +43,12 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
+from ..identifiers import normalize_ror
 from ..ingest import IngestSession
 from ..models import (
     AuthorIdentity,
+    AuthorOrcidEmployment,
+    AuthorOrcidWork,
     HarvestRun,
     OpenalexWork,
     PurePerson,
@@ -58,6 +61,7 @@ from .author_cascade import (
     METHOD_INITIALS,
     METHOD_NAME,
     METHOD_ORCID,
+    METHOD_ORCID_WORKS,
     ExtEntry,
     PureAuthor,
     aggregate,
@@ -127,6 +131,7 @@ UPSERT_CHUNK = 2000
 #: evidence quality per rung (review-list sort + display)
 CONFIDENCE = {
     METHOD_ORCID: 1.0,
+    METHOD_ORCID_WORKS: 0.95,
     "name-exact": 0.9,
     "name-initials": 0.8,
     "family-unique": 0.7,
@@ -743,6 +748,39 @@ async def _corroboration_index(
     return aid_orcids, aid_names
 
 
+async def _load_orcid_claims(session: AsyncSession, institution_id: int) -> dict[str, set[str]]:
+    """ORCID works evidence per person: the local work uuids whose DOI
+    the person's own ORCID record claims (harvest/author_orcid.py).
+    The orcid-works rung reads the claim sets after the cascade walk."""
+    claims: dict[str, set[str]] = defaultdict(set)
+    for uuid, work_uuid in (
+        await session.execute(
+            select(AuthorOrcidWork.author_pure_uuid, AuthorOrcidWork.work_pure_uuid).where(
+                AuthorOrcidWork.institution_id == institution_id
+            )
+        )
+    ).all():
+        claims[uuid].add(work_uuid)
+    return claims
+
+
+async def _load_orcid_employment_uuids(
+    session: AsyncSession, institution_id: int, inst_ror: str | None
+) -> set[str]:
+    """Persons whose ORCID employments name the institution's own ROR:
+    the strongest self-declared affiliation evidence there is, and the
+    profile-affiliation arm reads it like a CERIF profile org."""
+    if not inst_ror:
+        return set()
+    rows = await session.execute(
+        select(AuthorOrcidEmployment.author_pure_uuid).where(
+            AuthorOrcidEmployment.institution_id == institution_id,
+            AuthorOrcidEmployment.org_ror == inst_ror,
+        )
+    )
+    return {uuid for (uuid,) in rows.all()}
+
+
 async def _upsert_identities(session: AsyncSession, chunk: list[dict[str, Any]]) -> None:
     stmt = pg_insert(AuthorIdentity).values(chunk)
     await session.execute(
@@ -816,11 +854,20 @@ async def _cascade_identities(
     person_orcid: dict[str, str],
     person_name: dict[str, str],
     sink: _IdentitySink,
+    orcid_claims: dict[str, set[str]] | None = None,
 ) -> tuple[dict[str, dict[str, Any]], int]:
     """aggregation + corroboration + identity rows of the work-anchored
-    cascade. Returns the per-arm stats and the corroborated alternates."""
+    cascade. Returns the per-arm stats and the corroborated alternates.
+
+    The orcid-works rung (orcid_claims, the openalex arm only) upgrades
+    a candidate primary row to confirmed when the person's own ORCID
+    record claims exactly the works that one deterministic-rung candidate
+    matched and none that a rival matched. It never touches fuzzy rows,
+    and a name-only ORCID suggestion (discovery) never reaches this
+    code: discovery writes candidates only."""
     corroborated_alts = 0
     per_arm: dict[str, dict[str, Any]] = {}
+    orcid_works_rows = 0
     for src, (arm_orcids, arm_names) in arm_evidence.items():
         matched = 0
         methods: Counter = Counter()
@@ -841,21 +888,52 @@ async def _cascade_identities(
 
             if primary.id:
                 primary_corroborated = bool(porcid) and porcid in arm_orcids.get(primary.id, set())
+                status = _derived_status(method, conflicts)
+                row_method = method
+                orcid_works_evidence: dict[str, Any] = {}
+                # orcid-works rung (openalex arm): the person's own ORCID
+                # record claims every work the candidate matched, and no
+                # work that a rival matched alone. Deterministic name
+                # rungs only, candidates only; claiming a contested work
+                # too counts for the upgrade (one human, two ids).
+                if src == SOURCE and orcid_claims and porcid:
+                    claims = orcid_claims.get(uuid, set())
+                    if (
+                        claims
+                        and method in (METHOD_NAME, METHOD_INITIALS)
+                        and status == "candidate"
+                    ):
+                        primary_works = {w for w, eid, _m, _i in outs if eid == primary.id}
+                        # Works only a rival matched. A contested work is
+                        # matched by both; the person's own record claiming
+                        # it means both ids are one human, which supports
+                        # the upgrade instead of blocking it.
+                        rival_only = {
+                            w for w, eid, _m, _i in outs if eid not in (primary.id, None)
+                        } - primary_works
+                        if primary_works <= claims and not rival_only & claims:
+                            status = "confirmed"
+                            row_method = METHOD_ORCID_WORKS
+                            orcid_works_evidence = {
+                                "orcid_works_claimed": len(primary_works & claims)
+                            }
+                            orcid_works_rows += 1
                 rows.append(
                     {
                         "institution_id": institution.id,
                         "author_pure_uuid": uuid,
                         "source": src,
                         "external_id": primary.id,
-                        "status": _derived_status(method, conflicts),
-                        "method": method,
-                        "confidence": CONFIDENCE.get(method),
+                        "status": status,
+                        "method": row_method,
+                        "confidence": CONFIDENCE.get(row_method),
                         "n_works": sum(1 for o in outs if o[1] == primary.id),
-                        "orcid_corroborated": primary_corroborated,
+                        "orcid_corroborated": primary_corroborated or bool(orcid_works_evidence),
                         "evidence": {
                             "conflicts": conflicts,
                             "author_name": person_name.get(uuid),
                             "names": arm_names.get(primary.id, Counter()).most_common(3),
+                            **orcid_works_evidence,
                         },
                     }
                 )
@@ -907,6 +985,7 @@ async def _cascade_identities(
             "methods": dict(methods),
             "conflicted_authors": conflicted_authors,
         }
+    per_arm["orcid-works"] = {"confirmed": orcid_works_rows}
     return per_arm, corroborated_alts
 
 
@@ -931,6 +1010,19 @@ async def resolve_author_ids(
     tree = await load_org_tree(session, institution)
     stats["root_resolved"] = tree.root is not None
     person_orcid, person_name, profile_orgs = await _load_persons(session, institution)
+
+    # ORCID affiliation evidence: an employment in the person's own ORCID
+    # record naming the institution's ROR carries the same weight as a
+    # CERIF profile org in the profile-affiliation arm.
+    employment_uuids = await _load_orcid_employment_uuids(
+        session, iid, normalize_ror(institution.ror)
+    )
+    stats["orcid_employment_evidence"] = len(employment_uuids)
+    if employment_uuids and tree.root:
+        for uuid in employment_uuids:
+            orgs = profile_orgs.setdefault(uuid, [])
+            if tree.root not in orgs:
+                orgs.append(tree.root)
 
     # Local work DOIs (matches the cascade's work-keyed design: no DOI, no
     # OpenAlex counterpart — authorship candidates ride the works that
@@ -1095,6 +1187,8 @@ async def resolve_author_ids(
         if aid in wanted:
             aid_orcids[aid].add(orcid)
 
+    orcid_claims = await _load_orcid_claims(session, iid)
+    stats["orcid_claimed_persons"] = len(orcid_claims)
     # ── aggregation + corroboration + identity rows ─────────────────────
     sink = _IdentitySink(session)
     per_arm, corroborated_alts = await _cascade_identities(
@@ -1104,6 +1198,7 @@ async def resolve_author_ids(
         person_orcid,
         person_name,
         sink,
+        orcid_claims=orcid_claims,
     )
 
     # ── profile-orcid ↔ author-listing join ──────────────────────────────
@@ -1219,6 +1314,7 @@ async def resolve_author_ids(
             "confirmed_rows": sink.rows - sink.candidate_rows,
             "candidate_rows": sink.candidate_rows,
             "corroborated_alts": corroborated_alts,
+            "orcid_works": per_arm["orcid-works"]["confirmed"],
             "openaire": per_arm[SOURCE_OPENAIRE],
             "orcid_listing": per_arm["orcid-listing"]["rows"],
             "weak_affiliation": per_arm["weak-affiliation"],

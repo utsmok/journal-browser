@@ -44,6 +44,8 @@ export type CrisGapsResponse = Schemas["CrisGapsResponse"];
 export type FunderListItem = Schemas["FunderListItem"];
 export type FunderSearchResponse = Schemas["FunderSearchResponse"];
 export type FunderDetailResponse = Schemas["FunderDetailResponse"];
+export type FunderAwardItem = Schemas["FunderAwardItem"];
+export type FunderAwardsResponse = Schemas["FunderAwardsResponse"];
 export type FunderFitOut = Schemas["FunderFitOut"];
 export type Attribution = Schemas["Attribution"];
 
@@ -377,6 +379,10 @@ export type JournalSearchParams = {
   pub_type?: string;
   /** Modal journal language, comma-separated ISO 639-1 codes ("en"). */
   language?: string;
+  /** Pipe-separated DOAJ license names ("CC BY"), OR-combined server-side. */
+  license?: string;
+  /** Only journals whose DOAJ record names a digital-preservation service. */
+  preserved?: boolean;
   /** Self-archiving route per Jisc: "submitted" | "accepted" | "published" | "none". */
   green_oa?: string;
   /** Jisc OPF funder id; annotates rows with funder_fit. */
@@ -552,6 +558,13 @@ export function journalWorksRequest(
 
 export function similarRequest(inst: string, issnL: string): ApiRequest {
   return { path: `/${inst}/journals/${encodeURIComponent(issnL)}/similar` };
+}
+
+/** Topic search over the institution's works (OpenAlex scoped search). */
+export type SemanticSearchResponse = Schemas["SemanticSearchResponse"];
+
+export function worksSearchRequest(inst: string, q: string): ApiRequest {
+  return { path: `/${inst}/search/works`, query: { q } };
 }
 
 export function dealsRequest(inst: string, status: "current" | "archive" | "all"): ApiRequest {

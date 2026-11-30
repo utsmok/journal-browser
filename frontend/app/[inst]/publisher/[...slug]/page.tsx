@@ -18,6 +18,7 @@ import { MoreToggle } from "@/components/journal/shared";
 import { LoadingBar } from "@/components/loading-bar";
 import { OaCompositionBar, OaCompositionLegend } from "@/components/oa-composition";
 import { DetailSkeleton, ErrorPanel } from "@/components/states";
+import { SourceNote } from "@/components/source-note";
 import { InsetPanel } from "@/components/sub-panel";
 import {
   Table,
@@ -413,6 +414,28 @@ export default function PublisherPage() {
                 >
                   {t("detail.ror")} <ExternalLink aria-hidden className="size-3.5 shrink-0" />
                 </a>
+              )}
+              {publisher.external_ids?.ror_country_name && (
+                <span>
+                  {t("detail.rorCountry", { country: publisher.external_ids.ror_country_name })}
+                </span>
+              )}
+              {(publisher.external_ids?.ror_types?.length ?? 0) > 0 && (
+                <span>
+                  {publisher.external_ids.ror_types
+                    .map((kind) =>
+                      t.has(`detail.rorType.${kind}`) ? t(`detail.rorType.${kind}`) : kind,
+                    )
+                    .join(", ")}
+                </span>
+              )}
+              {publisher.external_ids?.ror_id && (
+                <SourceNote
+                  source="ROR"
+                  url="https://ror.org"
+                  codes={["ror-match"]}
+                  howBuilt={t("detail.rorHowBuilt")}
+                />
               )}
             </div>
           )}

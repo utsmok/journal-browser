@@ -729,6 +729,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/{institution_code}/funders/{funder_id}/awards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Funder Awards
+         * @description Grants behind this funder's works, with per-institution works
+         *     counts. The funder pages show the list with a SourceNote that names
+         *     the coverage limits; amounts stay per row and per currency.
+         */
+        get: operations["funder_awards_api_v1__institution_code__funders__funder_id__awards_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/{institution_code}/authors": {
         parameters: {
             query?: never;
@@ -797,6 +819,28 @@ export interface paths {
          *     the openalex-only list, scope=canon the Pure works; 400 otherwise.
          */
         get: operations["author_works_csv_api_v1__institution_code__authors__pure_uuid__works_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{institution_code}/works/citation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Work Citation
+         * @description A copyable citation for one DOI of this institution's works,
+         *     rendered from doi.org's CSL metadata. Styles: `apa` (an APA-like
+         *     reference line) and `bibtex`.
+         */
+        get: operations["work_citation_api_v1__institution_code__works_citation_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1153,6 +1197,32 @@ export interface paths {
         };
         /** Deal Detail */
         get: operations["deal_detail_api_v1__institution_code__deals__deal_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{institution_code}/search/works": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search Institution Works
+         * @description Search the institution's research for one topic.
+         *
+         *     OpenAlex ranks the results (embedding-based semantic scope) restricted
+         *     to the institution's works; each result maps onto the stored works by
+         *     OpenAlex id or DOI, and the venues of the matches aggregate into the
+         *     journals list. Results cache for a day per query; a spent daily budget
+         *     answers with an explanation instead of a search.
+         */
+        get: operations["search_institution_works_api_v1__institution_code__search_works_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1624,6 +1694,18 @@ export interface components {
             oa_type: string;
         };
         /**
+         * AuthorOpenairePersonOut
+         * @description The OpenAIRE person record fetched by the author's ORCID.
+         */
+        AuthorOpenairePersonOut: {
+            /** Openaire Person Id */
+            openaire_person_id: string | null;
+            /** Display Name */
+            display_name: string | null;
+            /** Fetched At */
+            fetched_at: string | null;
+        };
+        /**
          * AuthorOpenalexOnly
          * @description The author's OpenAlex-only works as their own section: total is
          *     exact, items hold the grouped entries (missing parts under their main
@@ -1792,6 +1874,47 @@ export interface components {
             /** Pure Match Url */
             pure_match_url?: string | null;
         };
+        /**
+         * AuthorOrcidEmploymentOut
+         * @description One employment affiliation from the author's ORCID record.
+         */
+        AuthorOrcidEmploymentOut: {
+            /** Org Name */
+            org_name: string;
+            /** Org Ror */
+            org_ror: string | null;
+            /** Department Name */
+            department_name: string | null;
+            /** Role Title */
+            role_title: string | null;
+            /** Start Date */
+            start_date: string | null;
+            /** End Date */
+            end_date: string | null;
+        };
+        /**
+         * AuthorOrcidEvidence
+         * @description ORCID-derived facts shown in the author page's ORCID block.
+         *
+         *     Works counts come from DOI matches against the institution's works;
+         *     employments are self-declared. harvested_at gates the displayed
+         *     freshness.
+         */
+        AuthorOrcidEvidence: {
+            /** Orcid */
+            orcid: string;
+            /** Status */
+            status: string;
+            /** Works Total */
+            works_total: number;
+            /** Works Matched */
+            works_matched: number;
+            /** Harvested At */
+            harvested_at: string | null;
+            /** Employments */
+            employments: components["schemas"]["AuthorOrcidEmploymentOut"][];
+            openaire_person?: components["schemas"]["AuthorOpenairePersonOut"] | null;
+        };
         /** AuthorOut */
         AuthorOut: {
             /** Pure Uuid */
@@ -1819,6 +1942,7 @@ export interface components {
             people?: components["schemas"]["AuthorPeopleProfile"] | null;
             /** Research Portal Url */
             research_portal_url?: string | null;
+            orcid_evidence?: components["schemas"]["AuthorOrcidEvidence"] | null;
         };
         /**
          * AuthorPeopleProfile
@@ -1873,6 +1997,59 @@ export interface components {
             openalex_only: components["schemas"]["AuthorOpenalexOnly"];
             /** Openalex Only Count */
             openalex_only_count?: number | null;
+            /**
+             * Research Outputs
+             * @default []
+             */
+            research_outputs: components["schemas"]["AuthorResearchOutput"][];
+        };
+        /**
+         * AuthorResearchOutput
+         * @description One dataset or software record of the author's "Datasets and
+         *     software" section. `source` names where the record came from (datacite,
+         *     zenodo, or scholix), so the frontend can attach the right SourceNote.
+         */
+        AuthorResearchOutput: {
+            /** Doi */
+            doi: string;
+            /** Title */
+            title: string;
+            /**
+             * Item Type
+             * @enum {string}
+             */
+            item_type: "dataset" | "software" | "other";
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "datacite" | "zenodo" | "scholix";
+            /** Publisher */
+            publisher?: string | null;
+            /** Publication Year */
+            publication_year?: number | null;
+            /** Landing Url */
+            landing_url?: string | null;
+            /**
+             * Works
+             * @default []
+             */
+            works: components["schemas"]["AuthorResearchOutputWork"][];
+        };
+        /**
+         * AuthorResearchOutputWork
+         * @description One institutional work Scholexplorer links to a dataset or
+         *     software record.
+         */
+        AuthorResearchOutputWork: {
+            /** Pure Uuid */
+            pure_uuid: string;
+            /** Title */
+            title: string;
+            /** Year */
+            year?: number | null;
+            /** Doi */
+            doi?: string | null;
         };
         /** AuthorSearchResponse */
         AuthorSearchResponse: {
@@ -1968,6 +2145,12 @@ export interface components {
              * @enum {string}
              */
             oa_status_source: "openalex" | "pure";
+            /** Citation Count Opencitations */
+            citation_count_opencitations?: number | null;
+            /** Retraction Notice Doi */
+            retraction_notice_doi?: string | null;
+            /** Pmcid */
+            pmcid?: string | null;
         };
         /** AuthorYearRow */
         AuthorYearRow: {
@@ -2814,6 +2997,8 @@ export interface components {
             links?: components["schemas"]["DealLinkOut"][] | null;
             /** Journal Count */
             journal_count?: number | null;
+            /** Portal Journal Count */
+            portal_journal_count?: number | null;
             /**
              * Apc Euro Total
              * @default 0
@@ -3167,6 +3352,75 @@ export interface components {
          * @enum {string}
          */
         FreshnessStatus: "ok" | "overdue" | "failed";
+        /**
+         * FunderAwardItem
+         * @description One grant behind the funder's works, matched from OpenAlex awards.
+         *
+         *     award is the number as the works carry it; amount fields stay None
+         *     when OpenAlex has none, which is common across funders.
+         */
+        FunderAwardItem: {
+            /** Award */
+            award: string;
+            /** Openalex Award Id */
+            openalex_award_id?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Amount */
+            amount?: number | null;
+            /** Amount Usd */
+            amount_usd?: number | null;
+            /** Currency */
+            currency?: string | null;
+            /** Start Date */
+            start_date?: string | null;
+            /** End Date */
+            end_date?: string | null;
+            /** Lead Investigator Name */
+            lead_investigator_name?: string | null;
+            /** Lead Investigator Orcid */
+            lead_investigator_orcid?: string | null;
+            /** Funded Works Count */
+            funded_works_count?: number | null;
+            /**
+             * N Ut Works
+             * @default 0
+             */
+            n_ut_works: number;
+            /**
+             * Harvested At
+             * Format: date-time
+             */
+            harvested_at: string;
+        };
+        /**
+         * FunderAwardsResponse
+         * @description Grants for one funder across its OpenAlex twin ids, with per-
+         *     institution works counts. Amounts are never summed across currencies;
+         *     currencies lists the distinct currencies the amounts carry.
+         */
+        FunderAwardsResponse: {
+            /**
+             * Items
+             * @default []
+             */
+            items: components["schemas"]["FunderAwardItem"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Matched
+             * @default 0
+             */
+            matched: number;
+            /**
+             * Currencies
+             * @default []
+             */
+            currencies: string[];
+        };
         /** FunderDetailResponse */
         FunderDetailResponse: {
             /** Id */
@@ -3507,6 +3761,11 @@ export interface components {
              * @default 0
              */
             retracted: number;
+            /**
+             * Retracted Crossref
+             * @default 0
+             */
+            retracted_crossref: number;
             /** Canonical Total */
             canonical_total?: number | null;
             /** Canonical Retracted */
@@ -3635,6 +3894,14 @@ export interface components {
             pub_type?: string | null;
             /** Language */
             language?: string | null;
+            /** License */
+            license?: string | null;
+            /** Short Title */
+            short_title?: string | null;
+            /** Homepage Url Source */
+            homepage_url_source?: string | null;
+            /** Language Source */
+            language_source?: string | null;
             /** Primary Topic */
             primary_topic?: string | null;
             apc_source?: components["schemas"]["ApcSource"] | null;
@@ -3672,9 +3939,135 @@ export interface components {
             /** Missing */
             missing: string[];
         };
+        /**
+         * JournalDetailItem
+         * @description List row plus the venue facts only the detail page shows: the full
+         *     DOAJ profile and the Crossref deposit volume and metadata coverage.
+         *     Search and batch rows leave them out so that every result row stays
+         *     small.
+         */
+        JournalDetailItem: {
+            /** Issn L */
+            issn_l: string;
+            /** Title */
+            title: string | null;
+            /** Publisher Name */
+            publisher_name: string | null;
+            /** Publisher Canonical */
+            publisher_canonical?: string | null;
+            /** Is Oa */
+            is_oa: boolean | null;
+            /** Is In Doaj */
+            is_in_doaj: boolean | null;
+            /**
+             * In Scimago
+             * @default false
+             */
+            in_scimago: boolean;
+            /** Last Active Year */
+            last_active_year?: number | null;
+            /**
+             * Deal Covered
+             * @default false
+             */
+            deal_covered: boolean;
+            /**
+             * Deal Cap Reached
+             * @default false
+             */
+            deal_cap_reached: boolean;
+            /**
+             * Works
+             * @default 0
+             */
+            works: number;
+            /** Quartile */
+            quartile?: string | null;
+            /** Twoyr Mean Citedness */
+            twoyr_mean_citedness?: number | null;
+            /** @default subscription */
+            oa_type: components["schemas"]["OaType"];
+            /** Pub Type */
+            pub_type?: string | null;
+            /** Language */
+            language?: string | null;
+            /** License */
+            license?: string | null;
+            /** Short Title */
+            short_title?: string | null;
+            /** Homepage Url Source */
+            homepage_url_source?: string | null;
+            /** Language Source */
+            language_source?: string | null;
+            /** Primary Topic */
+            primary_topic?: string | null;
+            apc_source?: components["schemas"]["ApcSource"] | null;
+            /** Apc Currency */
+            apc_currency?: string | null;
+            /** Apc Price */
+            apc_price?: number | null;
+            /** Apc Year */
+            apc_year?: number | null;
+            /** Apc Original Currency */
+            apc_original_currency?: string | null;
+            /** Apc Original Price */
+            apc_original_price?: number | null;
+            /** Apc Low */
+            apc_low?: number | null;
+            /** Apc High */
+            apc_high?: number | null;
+            /**
+             * Apc Stats
+             * @default []
+             */
+            apc_stats: components["schemas"]["ApcAggregateOut"][];
+            funder_fit?: components["schemas"]["FunderFitOut"] | null;
+            /**
+             * Doaj Licenses
+             * @default []
+             */
+            doaj_licenses: string[];
+            /**
+             * Doaj Persistence
+             * @default []
+             */
+            doaj_persistence: string[];
+            /**
+             * Doaj Languages
+             * @default []
+             */
+            doaj_languages: string[];
+            /**
+             * Doaj Subjects
+             * @default []
+             */
+            doaj_subjects: string[];
+            /** Doaj Oa Start */
+            doaj_oa_start?: number | null;
+            /** Doaj Boai */
+            doaj_boai?: boolean | null;
+            /** Doaj Review Process */
+            doaj_review_process?: string | null;
+            /**
+             * Crossref Dois By Year
+             * @default {}
+             */
+            crossref_dois_by_year: {
+                [key: string]: number;
+            };
+            /**
+             * Crossref Coverage
+             * @default {}
+             */
+            crossref_coverage: {
+                [key: string]: number;
+            };
+            /** Crossref Harvested At */
+            crossref_harvested_at?: string | null;
+        };
         /** JournalDetailResponse */
         JournalDetailResponse: {
-            journal: components["schemas"]["JournalListItem"];
+            journal: components["schemas"]["JournalDetailItem"];
             /**
              * Issns
              * @default []
@@ -3708,6 +4101,54 @@ export interface components {
             homepage_url?: string | null;
             /** Doaj Homepage Url */
             doaj_homepage_url?: string | null;
+            /** Homepage Url Source */
+            homepage_url_source?: string | null;
+            /** Language Source */
+            language_source?: string | null;
+            /**
+             * Doaj Licenses
+             * @default []
+             */
+            doaj_licenses: string[];
+            /**
+             * Doaj Persistence
+             * @default []
+             */
+            doaj_persistence: string[];
+            /**
+             * Doaj Languages
+             * @default []
+             */
+            doaj_languages: string[];
+            /**
+             * Doaj Subjects
+             * @default []
+             */
+            doaj_subjects: string[];
+            /** Doaj Oa Start */
+            doaj_oa_start?: number | null;
+            /** Doaj Boai */
+            doaj_boai?: boolean | null;
+            /** Doaj Review Process */
+            doaj_review_process?: string | null;
+            /** Short Title */
+            short_title?: string | null;
+            /**
+             * Crossref Dois By Year
+             * @default {}
+             */
+            crossref_dois_by_year: {
+                [key: string]: number;
+            };
+            /**
+             * Crossref Coverage
+             * @default {}
+             */
+            crossref_coverage: {
+                [key: string]: number;
+            };
+            /** Crossref Harvested At */
+            crossref_harvested_at?: string | null;
             /** Openaccess Nl Slug */
             openaccess_nl_slug?: string | null;
             /** Type */
@@ -3819,6 +4260,14 @@ export interface components {
             pub_type?: string | null;
             /** Language */
             language?: string | null;
+            /** License */
+            license?: string | null;
+            /** Short Title */
+            short_title?: string | null;
+            /** Homepage Url Source */
+            homepage_url_source?: string | null;
+            /** Language Source */
+            language_source?: string | null;
             /** Primary Topic */
             primary_topic?: string | null;
             apc_source?: components["schemas"]["ApcSource"] | null;
@@ -4526,6 +4975,21 @@ export interface components {
             openaccess_nl_slug?: string | null;
             /** Ror */
             ror?: string | null;
+            /** Ror Id */
+            ror_id?: string | null;
+            /** Ror Match Method */
+            ror_match_method?: string | null;
+            /** Ror Matched At */
+            ror_matched_at?: string | null;
+            /** Ror Country Code */
+            ror_country_code?: string | null;
+            /** Ror Country Name */
+            ror_country_name?: string | null;
+            /**
+             * Ror Types
+             * @default []
+             */
+            ror_types: string[];
         };
         /** PublisherListItem */
         PublisherListItem: {
@@ -4551,7 +5015,11 @@ export interface components {
              * @default []
              */
             topics: components["schemas"]["TopicMassRow"][];
-            /** @default {} */
+            /**
+             * @default {
+             *       "ror_types": []
+             *     }
+             */
             external_ids: components["schemas"]["PublisherExternalIds"];
         };
         /** PublisherSearchResponse */
@@ -4806,6 +5274,118 @@ export interface components {
             filters?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /**
+         * SemanticDealRef
+         * @description One deal covering an aggregated journal; minimal card fields.
+         */
+        SemanticDealRef: {
+            /** Publisher */
+            publisher?: string | null;
+            /** Consortium */
+            consortium?: string | null;
+            /** Status */
+            status?: string | null;
+        };
+        /**
+         * SemanticJournalItem
+         * @description One venue aggregated over the matched works.
+         *
+         *     in_directory marks journals the /{code}/journals detail route can
+         *     serve (an issn_l in the journals table); unlisted venues show a title
+         *     only. work_count counts the matched works in this topic.
+         */
+        SemanticJournalItem: {
+            /** Issn L */
+            issn_l: string;
+            /** Title */
+            title?: string | null;
+            /** Work Count */
+            work_count: number;
+            /**
+             * In Directory
+             * @default false
+             */
+            in_directory: boolean;
+            /**
+             * Deals
+             * @default []
+             */
+            deals: components["schemas"]["SemanticDealRef"][];
+        };
+        /** SemanticSearchResponse */
+        SemanticSearchResponse: {
+            /** Query */
+            query: string;
+            /** Scope */
+            scope: string;
+            /**
+             * Fallback Used
+             * @default false
+             */
+            fallback_used: boolean;
+            /**
+             * Available
+             * @default true
+             */
+            available: boolean;
+            /**
+             * Budget Exhausted
+             * @default false
+             */
+            budget_exhausted: boolean;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Cached
+             * @default false
+             */
+            cached: boolean;
+            /** Total */
+            total?: number | null;
+            /**
+             * Unmapped
+             * @default 0
+             */
+            unmapped: number;
+            /** Items */
+            items?: components["schemas"]["SemanticWorkItem"][];
+            /** Journals */
+            journals?: components["schemas"]["SemanticJournalItem"][];
+            attribution: components["schemas"]["Attribution"];
+        };
+        /**
+         * SemanticWorkItem
+         * @description One matched work of the institution.
+         *
+         *     title/year/cited_by_count come from the stored openalex_works row when
+         *     the result mapped onto one (mapped_via set); for an unmapped result
+         *     they come from the live OpenAlex payload, and venue fields are null.
+         */
+        SemanticWorkItem: {
+            /** W Id */
+            w_id?: string | null;
+            /** Doi */
+            doi?: string | null;
+            /** Title */
+            title: string;
+            /** Year */
+            year?: number | null;
+            /** Cited By Count */
+            cited_by_count?: number | null;
+            /** Oa Status */
+            oa_status?: string | null;
+            /** Venue Issn L */
+            venue_issn_l?: string | null;
+            /** Venue Name */
+            venue_name?: string | null;
+            /** Mapped Via */
+            mapped_via?: ("openalex_id" | "doi") | null;
+            /**
+             * In Pure
+             * @default false
+             */
+            in_pure: boolean;
         };
         /** SettingsUpdate */
         SettingsUpdate: {
@@ -5337,8 +5917,18 @@ export interface components {
              * @default 0
              */
             cited_by_count: number;
+            /** Citation Count Source */
+            citation_count_source?: string | null;
+            /** Citation Count Opencitations */
+            citation_count_opencitations?: number | null;
             /** Is Retracted */
             is_retracted?: boolean | null;
+            /** Retraction Crossref */
+            retraction_crossref?: boolean | null;
+            /** Retraction Notice Doi */
+            retraction_notice_doi?: string | null;
+            /** Pmcid */
+            pmcid?: string | null;
             /** Type */
             type?: string | null;
             /** Work Type */
@@ -6477,6 +7067,10 @@ export interface operations {
                 pub_type?: string | null;
                 /** @description Comma-separated ISO 639-1 codes; unknown values match nothing */
                 language?: string | null;
+                /** @description Pipe-separated DOAJ license names (e.g. CC BY|CC BY-NC); OR-combined, unknown values match nothing */
+                license?: string | null;
+                /** @description Only journals whose DOAJ record names a digital-preservation service */
+                preserved?: boolean | null;
                 /** @description Result sort key */
                 sort?: "relevance" | "title" | "publisher" | "institution_works" | "quartile" | "topic" | "apc" | "2yr_mean_citedness";
                 dir?: string | null;
@@ -6905,6 +7499,38 @@ export interface operations {
             };
         };
     };
+    funder_awards_api_v1__institution_code__funders__funder_id__awards_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                funder_id: number;
+                institution_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FunderAwardsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     search_authors_api_v1__institution_code__authors_get: {
         parameters: {
             query?: {
@@ -7045,6 +7671,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    work_citation_api_v1__institution_code__works_citation_get: {
+        parameters: {
+            query: {
+                /** @description Bare or doi.org-prefixed DOI */
+                doi: string;
+                style?: "apa" | "bibtex";
+            };
+            header?: never;
+            path: {
+                institution_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -8017,6 +8680,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DealOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_institution_works_api_v1__institution_code__search_works_get: {
+        parameters: {
+            query: {
+                q: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                institution_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SemanticSearchResponse"];
                 };
             };
             /** @description Validation Error */

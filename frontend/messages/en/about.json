@@ -53,6 +53,8 @@
       "oaforward": "The institution's own publishing agreements, outside the national deals: publisher, period, and reported terms. The registry has no journal lists.",
       "openapc": "APC price aggregates and per-article cost evidence.",
       "doaj": "The authoritative registry for gold and diamond open access. Whether a journal charges an APC decides gold versus diamond, and the journal URL from DOAJ is the canon homepage. The harvest reads DOAJ's full journal CSV.",
+      "issn-portal": "ISSN Portal lookups for deal journal-list ISSNs that OpenAlex cannot resolve. The Portal resolves the list ISSN to its ISSN-L, including cancelled ISSNs, so the deal page can link the journal.",
+      "publisher-ror": "ROR registry links for publishers, resolved from the registry ids on the publisher's OpenAlex record and confirmed against the ROR API.",
       "jisc-policies": "Policies for green open access, also called self-archiving. They say which article version a publisher allows to be archived where, and under which licence and embargo.",
       "scimago": "SJR indicator, best quartile, and SJR h-index.",
       "ror": "Research Organization Registry (CC0): canonical names, aliases, organisation types, hierarchies, and map coordinates for collaboration partners."

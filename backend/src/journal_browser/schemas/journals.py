@@ -39,6 +39,12 @@ class JournalListItem(BaseModel):
     pub_type: str | None = None
     # Modal work language (ISO 639-1, e.g. "en"); NULL = never observed.
     language: str | None = None
+    # First DOAJ license entry (row badge); the detail payload carries the
+    # whole list. None = never swept or no license declared.
+    license: str | None = None
+    short_title: str | None = None
+    homepage_url_source: str | None = None
+    language_source: str | None = None
     # OpenAlex primary topic (first entry of the topics list); None when the
     # journal has no topics.
     primary_topic: str | None = None
@@ -88,6 +94,24 @@ class JournalBatchItem(JournalListItem):
 
     deals: list[JournalBatchDeal] = []
     green_oa: GreenOa | None = None
+
+
+class JournalDetailItem(JournalListItem):
+    """List row plus the venue facts only the detail page shows: the full
+    DOAJ profile and the Crossref deposit volume and metadata coverage.
+    Search and batch rows leave them out so that every result row stays
+    small."""
+
+    doaj_licenses: list[str] = []
+    doaj_persistence: list[str] = []
+    doaj_languages: list[str] = []
+    doaj_subjects: list[str] = []
+    doaj_oa_start: int | None = None
+    doaj_boai: bool | None = None
+    doaj_review_process: str | None = None
+    crossref_dois_by_year: dict[str, int] = {}
+    crossref_coverage: dict[str, float] = {}
+    crossref_harvested_at: datetime | None = None
 
 
 class JournalBatchResponse(BaseModel):
@@ -342,6 +366,9 @@ class InstitutionMetrics(BaseModel):
     fwci_avg: float | None = None
     fwci_n: int = 0
     retracted: int = 0
+    # Subset of `retracted` whose Crossref check agrees
+    # (work_retractions.agreement = confirmed).
+    retracted_crossref: int = 0
     canonical_total: int | None = None
     canonical_retracted: int | None = None
     canonical_oa: CanonicalOa | None = None
@@ -388,7 +415,21 @@ class WorkItem(BaseModel):
     oa_status: str | None = None
     fwci: float | None = None
     cited_by_count: int = 0
+    # Which source the count came from: "openalex" on store rows,
+    # "opencitations" on rows the store misses, None when neither has a
+    # number. The two counts never blend.
+    citation_count_source: str | None = None
+    # The raw OpenCitations count whenever a work_citation_counts row
+    # exists, independent of which count the row displays.
+    citation_count_opencitations: int | None = None
     is_retracted: bool | None = None
+    # Crossref's retraction verdict (None = no check row) and the DOI of
+    # the retraction notice (work_retractions).
+    retraction_crossref: bool | None = None
+    retraction_notice_doi: str | None = None
+    # PMCID of the Europe PMC free copy (work_fulltext_links); present
+    # only when the source holds the full text (in_epmc).
+    pmcid: str | None = None
     type: str | None = None
     # work_type is the canonical (Pure) type; in_openalex marks whether the
     # DOI matched a store row (OpenAlex metrics available).
@@ -438,7 +479,7 @@ class GreenOaPolicy(BaseModel):
 
 
 class JournalDetailResponse(BaseModel):
-    journal: JournalListItem
+    journal: JournalDetailItem
     issns: list[str] = []
     alternate_titles: list[str] = []
     topics: list[Any] = []
@@ -447,6 +488,29 @@ class JournalDetailResponse(BaseModel):
     counts_by_year: list[Any] = []
     homepage_url: str | None = None
     doaj_homepage_url: str | None = None
+    # Which source filled the served homepage: "doaj" when the DOAJ URL
+    # wins, else journals.homepage_url_source ("wikidata" gap fill, NULL
+    # = the OpenAlex sweep).
+    homepage_url_source: str | None = None
+    # journals.language_source: "wikidata" for the SPARQL gap fill, NULL
+    # for the OpenAlex modal work language.
+    language_source: str | None = None
+    # DOAJ journal-record details (harvest/doaj.py); None = never swept.
+    doaj_licenses: list[str] = []
+    doaj_persistence: list[str] = []
+    doaj_languages: list[str] = []
+    doaj_subjects: list[str] = []
+    doaj_oa_start: int | None = None
+    doaj_boai: bool | None = None
+    doaj_review_process: str | None = None
+    # ISO 4 abbreviation from the ISSN LTWA table (approximate; shown as
+    # secondary text only).
+    short_title: str | None = None
+    # Crossref journal record (deal-covered + recommended journals only;
+    # NULL = not fetched or Crossref does not know the journal).
+    crossref_dois_by_year: dict[str, int] = {}
+    crossref_coverage: dict[str, float] = {}
+    crossref_harvested_at: datetime | None = None
     # Open Access NL deals-profile slug of the journal's (canonical)
     # publisher; None when the publisher is not in their registry.
     openaccess_nl_slug: str | None = None

@@ -46,6 +46,12 @@ x-backend-env: &backend-env
   JB_CACHE_MAX_MB: ${JB_CACHE_MAX_MB:-}
   JB_OPENALEX_RESERVE_USD: ${JB_OPENALEX_RESERVE_USD:-}
   JB_WORK_FUNDERS_TTL_DAYS: ${JB_WORK_FUNDERS_TTL_DAYS:-}
+  # ORCID author harvest (DEPLOYMENT.md, What the harvests build). Empty
+  # token means the keyless public pool.
+  JB_ORCID_API_TOKEN: ${JB_ORCID_API_TOKEN:-}
+  JB_ORCID_REFRESH_DAYS: ${JB_ORCID_REFRESH_DAYS:-}
+  JB_ORCID_DISCOVERY_MAX_AUTHORS: ${JB_ORCID_DISCOVERY_MAX_AUTHORS:-}
+  JB_ORCID_MAX_CANDIDATES_PER_AUTHOR: ${JB_ORCID_MAX_CANDIDATES_PER_AUTHOR:-}
   # "json" for one JSON object per log line; any other value is text.
   JB_LOG_FORMAT: ${JB_LOG_FORMAT:-}
   # Admin-editable settings overlay, seeded by the entrypoint on first
@@ -235,6 +241,10 @@ services:
       JB_BOOTSTRAP: ${JB_BOOTSTRAP:-auto}
       JB_JISC_API_KEY: ${JB_JISC_API_KEY:-}
       JB_WORK_FUNDERS_TTL_DAYS: ${JB_WORK_FUNDERS_TTL_DAYS:-}
+      JB_ORCID_API_TOKEN: ${JB_ORCID_API_TOKEN:-}
+      JB_ORCID_REFRESH_DAYS: ${JB_ORCID_REFRESH_DAYS:-}
+      JB_ORCID_DISCOVERY_MAX_AUTHORS: ${JB_ORCID_DISCOVERY_MAX_AUTHORS:-}
+      JB_ORCID_MAX_CANDIDATES_PER_AUTHOR: ${JB_ORCID_MAX_CANDIDATES_PER_AUTHOR:-}
       JB_LOG_FORMAT: ${JB_LOG_FORMAT:-}
       JB_SETTINGS_YAML: /app/state/settings.yaml
       OPENALEX_API_KEY: ${OPENALEX_API_KEY:-}

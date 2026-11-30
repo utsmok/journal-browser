@@ -37,6 +37,11 @@ METHOD_NAME = "name-exact"
 METHOD_INITIALS = "name-initials"
 METHOD_FAMILY = "family-unique"
 METHOD_FUZZY = "name-fuzzy-strict"
+#: ORCID works corroboration (harvest/author_ids.py orcid-works rung):
+#: the researcher's own ORCID record claims exactly the works one
+#: deterministic-rung candidate matched, and none a rival matched. Set
+#: after aggregate(), so it takes no rank here.
+METHOD_ORCID_WORKS = "orcid-works"
 #: higher rank wins when one person's works hit different methods
 _RANK = {
     METHOD_FUZZY: 1,

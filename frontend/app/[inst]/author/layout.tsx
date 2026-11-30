@@ -18,7 +18,9 @@ export async function generateMetadata({ params }: InstRoute): Promise<Metadata>
 
 export default function AuthorsLayout({ children }: { children: React.ReactNode }) {
   return (
-    <SectionMessages namespaces={["authors", "journals", "search", "collaborations"]}>
+    <SectionMessages
+      namespaces={["authors", "journals", "search", "collaborations", "workSignals"]}
+    >
       {children}
     </SectionMessages>
   );

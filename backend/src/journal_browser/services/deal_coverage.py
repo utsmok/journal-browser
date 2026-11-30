@@ -8,7 +8,7 @@ from typing import Any
 
 from sqlalchemy import and_, func, or_, select
 
-from ..models import ApcEvidence, Deal, DealInstitution, DealJournal, Work
+from ..models import ApcEvidence, Deal, DealInstitution, DealJournal, IssnMap, Work
 from ..queries import work_type_not_excluded
 from ..schemas import DealOut
 from .works_query import work_window
@@ -16,7 +16,14 @@ from .works_query import work_window
 #: DealOut fields that map 1:1 onto Deal columns (the detail path getattrs
 #: them); excludes the computed register extras. Set-equal to the column
 #: list, verified against Deal.__table__.columns 2026-10-30.
-_DEAL_OUT_EXTRAS = {"publisher_name", "covers_in_group", "journal_count", "apc_euro_total", "apc_n"}
+_DEAL_OUT_EXTRAS = {
+    "publisher_name",
+    "covers_in_group",
+    "journal_count",
+    "portal_journal_count",
+    "apc_euro_total",
+    "apc_n",
+}
 DEAL_FIELDS = [k for k in DealOut.model_fields if k not in _DEAL_OUT_EXTRAS]
 
 
@@ -32,6 +39,33 @@ def dj_scope(institution_id: int) -> Any:
     return or_(
         and_(override, DealJournal.institution_id == institution_id),
         and_(override.isnot(True), DealJournal.institution_id.is_(None)),
+    )
+
+
+def portal_agg(institution_id: int):
+    """Per-deal count of covered journals whose deal-sheet ISSN resolves
+    through an issn_map row the ISSN Portal pass wrote. Same effective
+    coverage scope as apc_agg: participation row in scope, override-aware
+    rows, admin-excluded journals dropped."""
+    # djs needs this institution's participation row in scope: dj_scope
+    # reads its journal_override to pick shared vs scoped rows.
+    djs = (
+        select(DealJournal.deal_id, DealJournal.issn, DealJournal.issn_l)
+        .select_from(DealJournal)
+        .join(
+            DealInstitution,
+            (DealInstitution.deal_id == DealJournal.deal_id)
+            & (DealInstitution.institution_id == institution_id),
+        )
+        .where(dj_scope(institution_id), DealJournal.excluded.is_not(True))
+        .subquery()
+    )
+    return (
+        select(djs.c.deal_id, func.count(func.distinct(djs.c.issn_l)).label("portal_n"))
+        .select_from(djs)
+        .join(IssnMap, (IssnMap.issn == djs.c.issn) & (IssnMap.source == "issn_portal"))
+        .group_by(djs.c.deal_id)
+        .subquery()
     )
 
 

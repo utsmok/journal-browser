@@ -21,6 +21,7 @@ from .routers import (
     admin,
     api_docs,
     authors,
+    citations,
     collaborations,
     deals,
     docs,
@@ -31,6 +32,7 @@ from .routers import (
     meta,
     orgunits,
     publishers,
+    semantic_search,
     usage,
 )
 
@@ -55,10 +57,12 @@ scoped_router = APIRouter(prefix="/{institution_code}")
 scoped_router.include_router(journals.router)
 scoped_router.include_router(funders.router)
 scoped_router.include_router(authors.router)
+scoped_router.include_router(citations.router)
 scoped_router.include_router(publishers.router)
 scoped_router.include_router(orgunits.router)
 scoped_router.include_router(collaborations.router)
 scoped_router.include_router(deals.router)
+scoped_router.include_router(semantic_search.router)
 scoped_router.include_router(meta.router)
 api_router.include_router(scoped_router)
 

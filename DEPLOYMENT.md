@@ -88,6 +88,9 @@ in citation links on journal pages. Set it in `.env` before the first
 | `JB_STATEMENT_TIMEOUT_MS` | Longest API statement, in ms, before it fails instead of holding a pool connection | `60000` |
 | `JB_CACHE_MAX_MB` | RAM the three in-process caches (search facets, list snapshots, stale detail bundles) may hold together, estimated from the cached objects. Above it the least recently used entry goes first, whichever cache holds it. One orgunit snapshot holds about 100 MB, so leave room for it inside the backend's 2 GB container limit | `256` |
 | `JB_WORK_FUNDERS_TTL_DAYS` | Days before `harvest_work_funders` re-fetches a work's funder records | `30` |
+| `JB_ORCID_API_TOKEN` | Optional ORCID public API token for the author ORCID harvest. Without it the harvest shares the keyless public quota (25k requests a day); with it, requests go to the member pool. Get a public token at orcid.org (sign in, then developer tools) | empty |
+| `JB_ORCID_REFRESH_DAYS` | Days before the ORCID harvest re-reads an author's record | `30` |
+| `JB_ORCID_DISCOVERY_MAX_AUTHORS` | Authors without an ORCID that one nightly pass may run the name search for; `0` disables the search | `300` |
 | `JB_LOG_FORMAT` | `text` (human-readable with `[request-id]`) or `json` (one JSON object per line) | `text` |
 | `JB_SETTINGS_YAML` | Path to admin-editable runtime settings overlay (mounted at `./backend/state/settings.yaml` in compose) | `settings.yaml` |
 | `TZ` | Container timezone for scheduler cron logs | `UTC` |
@@ -171,29 +174,44 @@ wave (see "Daily refresh wave" below) repeats a subset of these stages.
 | `ingest_oaforward` | OA Forward registry of open publishing agreements | Agreements a hosted institution signed itself (no journal lists) |
 | `reconcile` | the two above | The deal register; participation per hosted institution (non-participation = no `deal_institutions` row; shared deals are never deleted) |
 | `backfill_issn_l` | issn_map | Links deal journal ISSNs to the canonical ISSN-L |
+| `harvest_issn_portal` | ISSN Portal (free, no key) | Resolves the deal journal ISSNs `backfill_issn_l` still flags, one JSON-LD request per ISSN at one request per second, and writes `issn_map` rows with source `issn_portal`. Cancelled ISSNs (the old identifiers of renamed journals) resolve through their successor. Rows whose ISSN-L now matches a journal lose the `needs_curation` flag; the rest stay flagged. Only flagged ISSNs are asked about, so a finished database makes no calls |
+| `harvest_publisher_ror` | OpenAlex publishers (cached responses, free route) and ROR API (free, no key) | For publishers without a ROR link: confirms the match from the registry ids on the OpenAlex record (ROR, Wikidata, GRID) and stores `ror_id`, `ror_match_method`, `ror_matched_at`, country, and types. A single exact name match is only logged as a review candidate; ambiguous names are never written. Only unmatched publishers are asked about, so a finished database makes no calls |
 | `ingest_openapc` | OpenAPC dataset | APC evidence and per-journal aggregates |
 | `ingest_scimagojr` | tracked seed CSVs, materialized into landing on first use | Quartiles (scimagojr.com is Cloudflare-hard; to update, drop `export_<year>.csv` into `backend/landing/scimagojr/` and rerun the job — `backend/data/` holds the tracked first-boot seeds only) |
 | `backfill_flags` | register + stats | Curation flags, browse visibility |
 | `harvest_oa_colors` | locally stored OpenAlex works | Observed OA status on journals. Fills NULLs only — it never refreshes a color already set, so rerunning is safe but never corrects old values |
-| `harvest_doaj` | DOAJ bulk CSV | DOAJ canon: `doaj_in_doaj`, APC flags per journal |
+| `harvest_doaj` | DOAJ bulk CSV | DOAJ canon: `doaj_in_doaj`, APC flags per journal, plus the record's license list, preservation services, languages, subjects, OA start year, BOAI flag, and review process (`doaj_*` columns) |
+| `harvest_wikidata_journals` | Wikidata SPARQL (free) | Gap fill for `journals.homepage_url` and `journals.language`: batched SPARQL by ISSN (P236) over journals where both are NULL, with `homepage_url_source` / `language_source` set to `wikidata`. Never overwrites OpenAlex, DOAJ, or manually set values |
+| `harvest_crossref_journals` | Crossref journals API (free, polite pool) | `journals.crossref_dois_by_year`, `crossref_coverage`, and `crossref_harvested_at` for the bounded deal-covered plus recommended pool. Crossref 404s for DOAJ-only journals; those keep their previous values or stay NULL, and the detail card hides when no record exists |
+| `harvest_ltwa_abbrevs` | ISSN LTWA table (free) | `journals.short_title`: ISO 4 abbreviations built from the LTWA word list, recomputed over all journals each run; only changed rows are written |
 | `harvest_jisc` + `normalize_jisc` | Jisc Open Policy Finder | Green-OA policies per journal (`jisc_*` columns). Skips cleanly when `JB_JISC_API_KEY` is unset; run `normalize_jisc` after the sweep to stamp the journal columns |
 | `harvest_pure` | your repository OAI-PMH | The works corpus |
 | `harvest_pure_entities` | your repository OAI-PMH (CERIF sets) | Orgunits, persons, publication author lists (`pure_orgs`, `pure_persons`, `work_pure_authors` inputs) |
 | `enrich_works` | OpenAlex + Crossref | DOIs, types, citation counts per work (OpenAlex rung: $0 singleton GETs, runs ungated); the Crossref rung lands the payloads the author ORCID corroboration reads |
 | `harvest_openaire` | OpenAIRE Graph | Institution works matched by DOI |
+| `harvest_openaire_persons` | OpenAIRE Graph (`persons.batch_get_by_orcid`) | `openaire_persons`: one person record per stored author ORCID, stored verbatim in `source_records` and derived into the author page's ORCID block. Evidence only; rows older than 30 days are re-read. Weekly via `source_wave.sh` after the institution's OpenAIRE works stage |
 | `derive_openaire_facts` | stored OpenAIRE products | Per-work facts row: diamond flag, usage, FOS, projects |
 | `harvest_stats` | all of the above | Per-journal, per-year statistics. Credit-priced works filter ($0.0001 per page); stops cleanly below the budget reserve |
 | `build_openalex_works` | stored works-stats payloads | The normalized OpenAlex works store behind the works tab and the standalone author path |
 | `backfill_parts` | OpenAlex ($0 single-entity GETs) | Part-of chips for Graph v12 payloads; resumable and idempotent |
 | `backfill_pure_authors` | stored CERIF publication records | The `pure-authors` step: full-replaces each work's pure authorship edges (`work_pure_authors`) from the latest stored record; runs after `openalex-works`, before author-id resolution, so it also covers works whose CERIF record predated author extraction |
-| `resolve_author_ids` | OpenAlex works listings + $0 singleton GETs | Author identity resolution (the cascade); budget-capped: stops below the reserve, needs an API key for the works listings |
+| `harvest_author_orcid` | ORCID public API (optional `JB_ORCID_API_TOKEN` for the member pool; keyless requests share the 25k/day public quota, and the client paces itself either way) | Per-author ORCID evidence (`author_orcid_records`, `author_orcid_works`, `author_orcid_employments`): works the researcher's own ORCID record claims, matched to institution works by DOI, and employment affiliations with ROR ids. Runs TTL-incrementally (`JB_ORCID_REFRESH_DAYS`) in rotating slices so a nightly pass never exceeds the keyless quota. For authors without an ORCID, a bounded `expanded_search` by name lands candidates only (`author_orcid_candidates` and `author_identities` rows with source `orcid`); a name match never confirms an identity, the admin review decides. Nightly via `refresh_wave.sh`, before `resolve_author_ids` so the orcid-works rung reads fresh evidence |
+| `resolve_author_ids` | OpenAlex works listings + $0 singleton GETs | Author identity resolution (the cascade); the ORCID evidence above feeds two rungs: `orcid-works` confirms a name candidate whose own ORCID record claims exactly its matched works, and an ORCID employment naming the institution's ROR feeds the affiliation arm; budget-capped: stops below the reserve, needs an API key for the works listings |
 | `ingest_authors` | local stores by default (`author_source=local`; the `JB_UT_METADATA_DSN` canonical-works DB is an opt-in accelerator) | Per-institution author roster: identity, faculty/research group/org derivation, work edges; also fills `crossref_orcid` from the stored Crossref payloads — run `enrich_works` first for maximum coverage |
 | `harvest_work_funders` | OpenAlex ($0 single-entity GETs per DOI, staleness-gated: only works whose last fetch is older than 30 days) | `work_funders`: grant lines per work |
+| `harvest_funder_awards` | OpenAlex awards. Matching pairs unknown to the table costs one list request per 100 award numbers ($0.0001 each) and gates on `openalex_budget_ok()`; known award ids refresh through $0 singleton GETs. Pairs OpenAlex does not answer keep a row with a NULL award id and leave the sweep for 90 days (`--ttl-days`) | `funder_awards`: one grant row per distinct `work_funders` award line, keyed on the same (funder id, award string); titles, amounts, currencies, dates, and lead investigators behind the funder pages' grants section. Raw payloads land in `source_records` |
 | `harvest_openalex_funders` | OpenAlex ($0 singleton GETs) | `openalex_funders` gap-filled from works-linked funder ids |
 | `harvest_openaire_funders` | OpenAIRE Graph | Curated funder canon pull |
 | `derive_work_partners` | stored OpenAlex and OpenAIRE work payloads | `work_partners` (one row per work and partner ROR id) and stub `partner_institutions` rows for the Partners page |
 | `derive_funder_aliases` | stored `work_funders` and OpenAIRE projects | `funder_aliases`: OpenAIRE funder names resolved to OpenAlex funders, by display name or by shared grant numbers |
-| `harvest_ror` | ROR API (free, no key) | `partner_institutions`: name, type, place and coordinates per partner; refreshes records older than 30 days |
+| `harvest_ror` | ROR API (free, no key) and the monthly Zenodo data dump | `partner_institutions`: name, type, place and coordinates per partner; refreshes records older than 30 days, and bulk-refreshes every partner from the newest dump release (`--dump-latest`, skipped when that release is already stored) |
+| `harvest_work_citations` | OpenCitations REST API v2 (free, no key; one count request per DOI at 3 requests per second) | `work_citation_counts`: a citation count for every DOI of a hosted work, including DOIs OpenAlex has no record for. An unknown DOI stores a zero and leaves the sweep until the 30-day window (`--ttl-days`) closes |
+| `harvest_work_retractions` | Crossref `/works` (polite pool, one request per flagged DOI) | `work_retractions`: a Crossref-confirmed retraction flag, the retraction notice DOI, and an agreement stamp (`confirmed`, `openalex_only`, `crossref_missing`) for each DOI OpenAlex flags as retracted. Reruns only re-ask DOIs older than 30 days |
+| `harvest_work_fulltext` | Europe PMC search API (free, no key; one core search per DOI) | `work_fulltext_links`: the PMCID and free full-text availability of PubMed-indexed works; an empty search stores a miss so non-PubMed works leave the sweep until the 90-day window closes. Weekly via `source_wave.sh` |
+| `harvest_enrich_datacite` | doi.org registration-agency route (free, `mailto` contact pool) and the DataCite API for DataCite-registered DOIs | The DataCite rung of the work-enrichment ladder: every DOI the OpenAlex and Crossref rungs missed gets one batched agency lookup; DataCite DOIs store their record in `source_records`, confirm a `work_identity` row (source `datacite`, matched_by `doi`), and fill `works.work_type` / `works.publisher` only where Pure left them NULL. DOIs other agencies register get a `missing` identity stamp, so re-runs never ask doi.org about them again |
+| `harvest_preprints` | arXiv Atom API (title search) and the bioRxiv/medRxiv published-article API | arXiv pass: DOI-less article and preprint works are title-searched, and a DOI is accepted only as a `candidate` identity row when pg_trgm title similarity reaches 0.80 (score and `published_doi` recorded in the row). rxiv pass: `10.1101/` DOIs get the published-article link; a hit confirms the identity row and records the journal article DOI. Near misses and unpublished preprints get `missing` rows, so re-runs skip them |
+| `harvest_research_outputs` | DataCite and Zenodo search APIs, queried per institution name | `research_outputs` + `research_output_authors`: records whose creators carry an author's exact ORCID (normalized, dashed form) become the datasets-and-software canon; the first source to create a row keeps it and `item_type` only moves away from `other`. Upserts by DOI, so re-runs refresh display fields without duplicating |
+| `harvest_scholix` | Scholexplorer link API (`source_pid` = bare work DOI; resolver URLs or `doi:` prefixes return 0 links) | `research_outputs` rows with source `scholix` plus `work_research_links`: dataset and software targets of institutional work DOIs, relation name included. Each checked work gets a `works.scholix_checked_at` stamp, so the nightly run works through the corpus as a resumable backlog (the host paces itself to about one request per second) |
 | `harvest_people_utwente` | people.utwente.nl directory (its own JSON-RPC search endpoint) | Per-author people profile: portrait, canonical name, email, org list, org edges resolved onto `pure_orgs` (`people_utwente_person_orgs`, gap-fill evidence like `pure_person_orgs`), and the profile's research.utwente.nl portal link as the match oracle. Runs 20 author pipelines in flight (`--concurrency`), so the confirmed roster takes roughly 30-45 minutes; external — keep it out of the daily wave. Outcomes are stamped in batches of 50, so re-runs only see new authors (`--retry-missed` / `--refresh` re-open old ones) |
 | `embed_journals` | stats-built text | Journal embeddings for similar-journals |
 
@@ -368,6 +386,30 @@ new admin endpoint is protected even without its own `AdminDep`. Failed
 logins lock out a client IP after 5 attempts in 15 minutes, and all clients
 after 50.
 
+### The works search endpoint
+
+`GET /api/v1/{code}/search/works?q=...` runs a topic search over the
+institution's research. The query goes to OpenAlex's server-side scoped
+search, restricted to the institution's OpenAlex id, so nothing needs to be
+indexed locally. A fresh query costs 10 OpenAlex credits, and OpenAlex caps
+the semantic ranking at 1 request per second; the bibliofabric client
+paces the whole process at that cap. The endpoint therefore:
+
+- gates on the daily budget reserve (`openalex_budget_ok` in
+  `harvest/common.py`) and answers with an explanation instead of a search
+  when the reserve is spent,
+- caches each result page for a day per query in the
+  `semantic_search_cache` table, so repeat visits cost nothing,
+- falls back to OpenAlex's keyword scope when the semantic ranking is
+  unavailable, and reports the fallback in the response,
+- sits in the heavy per-client rate-limit group in `ratelimit.py`.
+
+Each result is mapped onto the stored `openalex_works` row by OpenAlex id
+or DOI; the response flags results the store has not ingested yet and
+aggregates the journals of the matches, with their deal coverage. The
+search page under `/{code}/search` shows the OpenAlex SourceNote backed by
+the `openalex-semantic-search` limitation row.
+
 ## Adding a second institution
 
 One deployment serves any number of universities at `/{code}/...` paths
@@ -452,7 +494,11 @@ search stages draw the budget. Each credit-priced OpenAlex stage checks
 `openalex_budget_ok()` before each chunk and stops cleanly, with a stats note,
 once the remaining budget falls below `JB_OPENALEX_RESERVE_USD` (default
 0.25). Singleton-only stages such as `enrich_works` run ungated: every
-request there bills $0. On
+request there bills $0. Request pacing for every OpenAlex client is the
+bibliofabric client's own limiter: 10 requests per second by default.
+`JB_OPENALEX_MIN_INTERVAL_S` maps onto it as `1 / interval` requests per
+second (for example 0.08 means 12.5 requests per second), and an explicit
+`OPENALEX_MAX_REQUESTS_PER_SECOND` wins over the mapping. On
 2026-11-07 a manually ordered wave spent about seven hours of the fresh
 budget on the then credit-priced oa colors step. The funder harvest after it
 crashed five seconds in, and the wave's exit gate stopped the remaining
@@ -493,7 +539,15 @@ The stages, in order:
    is older than 30 days (`--ttl-days` / `JB_WORK_FUNDERS_TTL_DAYS`):
    `work_funders.harvested_at` re-stamps on every fetch, so fresh works
    skip the nightly sweep. Works OpenAlex reports without awards carry no
-   rows and stay in the sweep. `harvest_openalex_funders` fetches full
+   rows and stay in the sweep. `harvest_funder_awards` then matches the
+   distinct award numbers in `work_funders` against the OpenAlex awards
+   endpoint: pairs the table has never checked go out as one list request
+   per 100 award numbers of a funder (budget-gated), pairs with a stored
+   OpenAlex award id refresh through $0 singleton GETs, and pairs OpenAlex
+   does not answer stay checked off for 90 days. The rows behind
+   `funder_awards` carry each grant's title, amount, currency, period, and
+   lead investigator for the funder pages. `harvest_openalex_funders`
+   fetches full
    funder payloads only for ids the table lacks. `harvest_openaire_funders`
    pulls the curated funder canon from the OpenAIRE graph.
    OpenAlex funder ids are stored bare (`F4320321800`, never with the
@@ -514,21 +568,40 @@ The stages, in order:
    `derive_funder_aliases` resolves OpenAIRE funder names to OpenAlex
    funders, so the Partners page shows each funder once. Both make no API
    calls. `harvest_ror` then fetches the ROR records of new partners and
-   refreshes records older than 30 days (`--ttl-days`), paced under ROR's
-   limit of 2000 requests per 5 minutes. For a first fill, load the
-   monthly ROR data dump instead of asking the API for every partner:
-   download the zip from https://zenodo.org/communities/ror-data into
-   `backend/state/ror/` and run `jobs/harvest_ror.py --dump
-   /app/state/ror/<file>.zip`. The API pass then asks only about the
-   partners the dump lacks; later nightly runs fetch the new and stale ones.
+   refreshes records older than 30 days (`--ttl-days`), paced at 5
+   requests per second, under ROR's limit of 2000 requests per 5 minutes.
+   The same stage bulk-refreshes every partner from ROR's monthly data
+   dump first (`--dump-latest`): it reads the newest release from Zenodo,
+   skips the 100 MB+ download when that release is already stored under
+   `landing/ror/dump/`, and otherwise loads every partner the dump holds
+   before the API pass asks only about the partners the dump lacks. A
+   local dump file works the same way for a first fill:
+   `jobs/harvest_ror.py --dump /app/state/ror/<file>.zip`. Later nightly
+   runs fetch the new and stale ones.
    `derive_work_partners` advances a partner's `updated_at` only when the
    stub gives the row a value it lacked, so the 30-day clock counts from
    the last real change and not from last night's derive.
+   `harvest_scholix` follows in the same nightly wave as a resumable
+   backlog: it asks Scholexplorer for the datasets and software linked to
+   each institutional work DOI (bare DOIs only; resolver URLs and `doi:`
+   prefixes return 0 links), writes `research_outputs` rows with source
+   `scholix` and the `work_research_links` edges, and stamps
+   `works.scholix_checked_at` in batches of 25. The host allows about one
+   request per second, so a full pass over a large corpus takes many
+   nights; the stamp keeps finished works out of every later run.
+   Two per-DOI signal sweeps ride after the partner stage: `harvest_work_citations`
+   fills the citation counts OpenAlex misses (OpenCitations, 3 requests per second,
+   an unknown DOI stores a zero and rests for 30 days), and `harvest_work_retractions`
+   confirms OpenAlex's retracted flags against Crossref, one polite-pool request per
+   flagged DOI, and records the retraction notice DOI.
 6. `harvest_publishers`. It resolves journal host organizations in
    credit-priced 50-id pipe-filter batches ($0.0001 per page), gated by
    the budget reserve. Results cache in
    `openalex_publishers`, so only a fresh install pays for the full
-   ~16k-host sweep once.
+   ~16k-host sweep once. Right after it, `harvest_publisher_ror` links the
+   publishers that still lack a ROR id: it confirms matches from the
+   registry ids on the cached OpenAlex records (free) and asks the ROR API
+   (free, no key) only about those, so a finished database makes no calls.
 7. `embed_journals` last. It re-embeds journals from the stats-built text,
    and on CPU it is the slow step of the wave, at about 45 minutes for a
    full run. It streams the journal rows through a server-side cursor and
@@ -593,11 +666,22 @@ the full list when the name is unknown. The stages, in order:
    `scrape_openaccess_nl`, `ingest_jct`, `ingest_oaforward`, `reconcile` (publisher-pattern
    coverage re-derives here, so new journals join their deal; needs the two
    deal sources), `backfill_issn_l` (needs `reconcile`; the OpenAIRE match
-   needs it), `ingest_openapc`, `harvest_doaj`, `harvest_jisc`.
+   needs it), `deals-issn-portal` (needs `backfill_issn_l`; asks the ISSN
+   Portal about the ISSNs `backfill_issn_l` still flags), `ingest_openapc`,
+   `harvest_doaj`, `wikidata-journals` (fills only NULL homepages and
+   languages), `crossref-journals` (needs the rebuilt deal ISSN pool),
+   `ltwa-abbrevs`, `harvest_jisc`.
 2. Per institution, in bootstrap INST_STEPS order: `harvest_pure`
    (incremental current-year sweep), `harvest_pure --cerif`,
    `harvest_pure_entities`, `enrich_works` (all need `harvest_pure`),
-   `harvest_openaire`, `derive_openaire_facts` (needs the OpenAIRE match).
+   `harvest_enrich_datacite` (needs `enrich_works`: the DataCite rung of
+   the enrichment ladder), `harvest_preprints` (needs `harvest_pure`:
+   arXiv title gate plus the bioRxiv/medRxiv published-article pass),
+   `harvest_research_outputs` (needs the author roster: the DataCite and
+   Zenodo creator-ORCID sweep for datasets and software),
+   `harvest_openaire`, `derive_openaire_facts` (needs the OpenAIRE match),
+   `work-fulltext` (the Europe PMC free-copy sweep; stores a miss per
+   non-PubMed DOI, so finished works leave the 90-day window).
 3. `backfill_flags` once (works_2020_plus / last_active_year recompute over
    the fresh corpus), then `harvest_stats --institution` per institution
    (needs that institution's enrichment, OpenAIRE and facts stages, and

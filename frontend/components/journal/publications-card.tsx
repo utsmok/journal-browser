@@ -17,6 +17,7 @@ import { useYearRange } from "@/hooks/use-year-filter";
 import { encodeNamePath } from "@/lib/api";
 import { patchSearchParams } from "@/lib/url-params";
 import { SourceNote } from "@/components/source-note";
+import { OpenCitationsCitation, WorkSignalLinks } from "@/components/work-signals";
 import type { Attribution, OpenalexSource, WorksPage } from "@/lib/api";
 
 /** Twente works in this journal, paginated from the /works endpoint. The
@@ -159,12 +160,17 @@ export function PublicationsCard({
                   <span className="tabular-nums text-[var(--muted-foreground)]">{w.year}</span>
                 )}
                 <OaStatusChip status={w.oa_status} />
-                <span
-                  className="text-xs tabular-nums text-[var(--muted-foreground)]"
-                  title={t("publications.citationsTitle")}
-                >
-                  {t("publications.citations", { count: w.cited_by_count })}
-                </span>
+                {w.citation_count_source === "opencitations" &&
+                w.citation_count_opencitations != null ? (
+                  <OpenCitationsCitation count={w.citation_count_opencitations} />
+                ) : (
+                  <span
+                    className="text-xs tabular-nums text-[var(--muted-foreground)]"
+                    title={t("publications.citationsTitle")}
+                  >
+                    {t("publications.citations", { count: w.cited_by_count })}
+                  </span>
+                )}
                 <span
                   className="text-xs tabular-nums text-[var(--muted-foreground)]"
                   title={t("publications.fwciTitle")}
@@ -180,6 +186,13 @@ export function PublicationsCard({
                     {t("publications.openaireCopy")}
                   </External>
                 )}
+                <WorkSignalLinks
+                  doi={w.doi}
+                  citationCountOpencitations={w.citation_count_opencitations}
+                  citationCountSource={w.citation_count_source}
+                  pmcid={w.pmcid}
+                  retractionNoticeDoi={w.retraction_notice_doi}
+                />
                 {usage.length > 0 && (
                   <span
                     className="text-xs tabular-nums text-[var(--muted-foreground)]"

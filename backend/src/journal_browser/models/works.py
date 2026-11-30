@@ -51,6 +51,13 @@ class Work(Base):
     funders_checked_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # Per-work Scholexplorer-link state (harvest.research_outputs): when
+    # this work's DOI was last asked for dataset/software links. Works with
+    # no links carry no link row, so without this stamp they would be
+    # re-queried every nightly sweep.
+    scholix_checked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     updated_at: Mapped[datetime] = _tstamp()
 
     __table_args__ = (

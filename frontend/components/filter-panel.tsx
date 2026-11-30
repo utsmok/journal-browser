@@ -57,6 +57,10 @@ type FilterSelection = {
   pubTypes: string[];
   /** Modal journal languages (ISO 639-1 codes). */
   languages: string[];
+  /** DOAJ license names ("CC BY"); multi-select, values OR together. */
+  licenses: string[];
+  /** "true" | "false" | null: only journals with a preservation service. */
+  preserved: string | null;
 };
 
 export type FacetGroupDef = {
@@ -171,6 +175,8 @@ const GROUP_HINT_KEYS: Record<string, string> = {
   oa: "facets.hintOpenAccess",
   oa_type: "facets.hintOaType",
   doaj: "facets.hintDoaj",
+  license: "facets.hintLicense",
+  preserved: "facets.hintPreserved",
   quartile: "facets.hintQuartile",
   has_apc: "facets.hintApc",
   green_oa: "facets.hintGreenOa",
@@ -650,6 +656,30 @@ export function FilterPanel({
         label: ts.has(`languages.${v.value}`) ? ts(`languages.${v.value}`) : v.value,
       })),
       activeValues: selection.languages,
+    },
+    {
+      key: "license",
+      label: t("facets.groupLicense"),
+      defaultOpen: false,
+      searchable: true,
+      values: topValues(facets?.license, selection.licenses, 30),
+      activeValues: selection.licenses,
+    },
+    {
+      key: "preserved",
+      label: t("facets.groupPreserved"),
+      defaultOpen: true,
+      values: loading
+        ? boolSeed().map((v) => ({
+            ...v,
+            label: v.value === "true" ? t("facets.preservedYes") : t("facets.preservedNo"),
+          }))
+        : ["true", "false"].map((v) => ({
+            value: v,
+            count: facets?.preserved?.[v],
+            label: v === "true" ? t("facets.preservedYes") : t("facets.preservedNo"),
+          })),
+      activeValues: selection.preserved !== null ? [selection.preserved] : [],
     },
     {
       key: "doaj",

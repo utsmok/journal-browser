@@ -18,6 +18,7 @@ from .query import (
     shown_price,
     sort_order,
 )
+from .semantic import normalize_query, query_hash, scoped_work_search
 from .similar import semantic_search, similar_journals
 
 __all__ = [
@@ -32,10 +33,13 @@ __all__ = [
     "facet_counts",
     "journals_by_issn",
     "normalize_issn",
+    "normalize_query",
     "oa_type_case",
     "oa_type_value",
     "paid_block",
     "parse_cursor",
+    "query_hash",
+    "scoped_work_search",
     "search_journals",
     "semantic_search",
     "shown_price",

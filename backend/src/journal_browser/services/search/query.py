@@ -56,6 +56,13 @@ FUZZY_THRESHOLD = 0.3
 #: split keeps its own evidence rule in classify.py (owner decision
 #: 2026-10-28).
 APC_SHOWN = or_(Journal.list_price_source.is_not(None), Journal.latest_apc_euro.is_not(None))
+
+#: The journal's DOAJ record names at least one digital-preservation
+#: service (Preservation Services or a national library). NULL array =
+#: never swept, so absence is not evidence of absence.
+PRESERVED = (
+    func.jsonb_array_length(func.coalesce(Journal.doaj_persistence, text("'[]'::jsonb"))) > 0
+)
 #: Sort and filter price in EUR, the same choice shown_price labels: the
 #: list price, else the mean amount actually paid. NULL when the list
 #: price is in a currency without an exchange rate; such journals sort
@@ -158,6 +165,8 @@ def base_query(
     funder_fit_value: str | Sequence[str] | None = None,
     pub_type: str | Sequence[str] | None = None,
     languages: list[str] | None = None,
+    license: str | Sequence[str] | None = None,
+    preserved: bool | None = None,
     year_from: int | None = None,
     year_to: int | None = None,
     active: bool = False,
@@ -279,6 +288,13 @@ def base_query(
             J.type.label("pub_type"),
             # Modal work language (ISO 639-1); NULL = never observed.
             J.language.label("language"),
+            # DOAJ license list: first entry for the row badge; the detail
+            # payload carries the whole list.
+            func.coalesce(J.doaj_licenses.op("->>")(0), J.doaj_licenses.op("->>")(1)).label(
+                "license"
+            ),
+            # Digital-preservation presence (facet pass; NULL = never swept).
+            PRESERVED.label("preserved"),
             # Denormalized price columns for the shown price and the sort
             # key: the list price in EUR, else the mean amount paid.
             J.list_price_source,
@@ -424,6 +440,13 @@ def base_query(
         query = query.where(J.type.in_(pub_types))
     if languages:
         query = query.where(J.language.in_(languages))
+    licenses = as_filter_list(license)
+    if licenses:
+        # OR over the license list: a journal publishing under several
+        # Creative Commons variants matches any selected chip.
+        query = query.where(or_(*[J.doaj_licenses.contains([lic]) for lic in licenses]))
+    if preserved is not None:
+        query = query.where(PRESERVED if preserved else ~PRESERVED)
     if has_apc is not None:
         query = query.where(APC_SHOWN if has_apc else ~APC_SHOWN)
     if has_works is not None:

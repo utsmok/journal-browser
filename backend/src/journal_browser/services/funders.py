@@ -11,18 +11,20 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import EXCLUDED_WORK_TYPES, get_settings
 from ..identifiers import bare_openalex_id
 from ..models import (
+    FunderAward,
     FunderLink,
     Institution,
     JiscFunder,
     OpenaireFunder,
     OpenaireFunderStream,
     OpenalexFunder,
+    WorkFunder,
 )
 from ..queries import cache_epoch
 from .cache import SNAPSHOT_CACHE, SNAPSHOT_TTL, cache_get, cache_put
@@ -467,3 +469,70 @@ async def works_by_year(
         }
         for yr in sorted(by_year, reverse=True)
     ]
+
+
+async def funder_awards(
+    session: AsyncSession, institution: Institution, bare_ids: set[str]
+) -> dict[str, Any]:
+    """Grant rows for this funder across its OpenAlex twin ids, each with
+    the institution's works carrying that award line. The works count is
+    a plain row count over work_funders (one row per work and funder),
+    not the gated population the sibling counts share: an award line
+    answers "which works ran on this grant", not "how much journal
+    output did the funder buy". Rows are independent of the works gates,
+    so the list reads the funder_awards table directly and degrades to an
+    empty response before migration 0010 or the first harvest."""
+    empty: dict[str, Any] = {"items": [], "total": 0, "matched": 0, "currencies": []}
+    if not bare_ids or not await session.scalar(
+        text("select to_regclass('public.funder_awards') is not null")
+    ):
+        return empty
+    rows = (
+        (
+            await session.execute(
+                select(FunderAward).where(FunderAward.funder_openalex_id.in_(sorted(bare_ids)))
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not rows:
+        return empty
+    keys = [(r.funder_openalex_id, r.award) for r in rows]
+    counts = await session.execute(
+        select(WorkFunder.funder_openalex_id, WorkFunder.award, func.count())
+        .where(
+            WorkFunder.institution_id == institution.id,
+            tuple_(WorkFunder.funder_openalex_id, WorkFunder.award).in_(keys),
+        )
+        .group_by(WorkFunder.funder_openalex_id, WorkFunder.award)
+    )
+    count_map = {(r[0], r[1]): int(r[2]) for r in counts}
+    items: list[dict[str, Any]] = []
+    for r in rows:
+        n_works = count_map.get((r.funder_openalex_id, r.award), 0)
+        items.append(
+            {
+                "award": r.award,
+                "openalex_award_id": r.openalex_award_id,
+                "title": r.title,
+                "amount": float(r.amount) if r.amount is not None else None,
+                "amount_usd": float(r.amount_usd) if r.amount_usd is not None else None,
+                "currency": r.currency,
+                "start_date": r.start_date,
+                "end_date": r.end_date,
+                "lead_investigator_name": r.lead_investigator_name,
+                "lead_investigator_orcid": r.lead_investigator_orcid,
+                "funded_works_count": r.funded_works_count,
+                "n_ut_works": n_works,
+                "harvested_at": r.harvested_at,
+            }
+        )
+    items.sort(key=lambda r: (-int(r["n_ut_works"]), str(r["award"])))
+    currencies = sorted({r["currency"] for r in items if r["currency"]})
+    return {
+        "items": items,
+        "total": len(items),
+        "matched": sum(1 for r in items if r["openalex_award_id"]),
+        "currencies": currencies,
+    }

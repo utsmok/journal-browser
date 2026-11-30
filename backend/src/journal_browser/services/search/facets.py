@@ -48,6 +48,8 @@ async def facet_counts(
     green_oa: GreenOa | str | Sequence[GreenOa | str] | None = None,
     pub_type: str | Sequence[str] | None = None,
     languages: list[str] | None = None,
+    license: str | Sequence[str] | None = None,
+    preserved: bool | None = None,
     funder_struct: dict[str, Any] | None = None,
     funder_fit_value: str | Sequence[str] | None = None,
     year_from: int | None = None,
@@ -93,6 +95,8 @@ async def facet_counts(
                 ("green_oa", _norm_seq(green_oa)),
                 ("pub_type", _norm_seq(pub_type)),
                 ("languages", tuple(sorted(languages)) if languages else None),
+                ("license", _norm_seq(license)),
+                ("preserved", preserved),
                 (
                     "funder_struct",
                     json.dumps(funder_struct, sort_keys=True) if funder_struct else None,
@@ -138,6 +142,8 @@ async def facet_counts(
         "green_oa": green_oa,
         "pub_type": pub_type,
         "languages": languages,
+        "license": license,
+        "preserved": preserved,
         # Funder-fit tier column only for a structured funder (text-only
         # funders get no facet: every journal is untiered).
         "funder_fit": funder_fit_mod.policy_structured(funder_struct),
@@ -191,6 +197,29 @@ async def facet_counts(
             func.jsonb_agg(func.jsonb_build_array(inner.c.k, inner.c.n))
         ).scalar_subquery()
 
+    async def _license_facet(own: AsyncSession, sub: Any) -> dict[str, int]:
+        """DOAJ license histogram (top 10) as its own statement: exploding
+        the license arrays keeps the shared aggregate lean, same split as
+        the topic facet."""
+        with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore", message=".*cartesian product.*", category=sa_exc.SAWarning
+            )
+            elems = func.jsonb_array_elements_text(
+                func.coalesce(Journal.doaj_licenses, text("'[]'::jsonb"))
+            ).table_valued("value", name="lic")
+            counts = (
+                await own.execute(
+                    select(elems.c.value.label("k"), func.count().label("n"))
+                    .select_from(sub, Journal, elems)
+                    .where(Journal.issn_l == sub.c.issn_l)
+                    .group_by(text("1"))
+                    .order_by(text("2 DESC"))
+                    .limit(10)
+                )
+            ).all()
+        return {row.k: int(row.n) for row in counts}
+
     async def _topic_facet(own: AsyncSession, sub: Any) -> dict[str, int]:
         with warnings.catch_warnings():
             warnings.filterwarnings(
@@ -242,6 +271,7 @@ async def facet_counts(
         func.count().filter(counted.c.green_oa == GreenOa.ACCEPTED).label("green_accepted"),
         func.count().filter(counted.c.green_oa == GreenOa.PUBLISHED).label("green_published"),
         func.count().filter(counted.c.green_oa == GreenOa.NONE).label("green_none"),
+        func.count().filter(counted.c.preserved).label("preserved_true"),
     ).select_from(counted)
 
     async def _run_main(own: AsyncSession) -> Any:
@@ -252,6 +282,12 @@ async def facet_counts(
         (
             "topic",
             lambda own: _topic_facet(own, variant_sub("topic") if as_filter_list(topic) else base),
+        ),
+        (
+            "license",
+            lambda own: _license_facet(
+                own, variant_sub("license") if as_filter_list(license) else base
+            ),
         ),
     ]
 
@@ -397,6 +433,14 @@ async def facet_counts(
             return {"true": wk_true, "false": wk_total - wk_true}
 
         tasks.append(("works", _run_works))
+    if preserved is not None:
+
+        async def _run_preserved(own: AsyncSession) -> dict[str, int]:
+            pr = variant_sub("preserved")
+            pr_total, (pr_true,) = await _flag_counts(own, pr, pr.c.preserved)
+            return {"true": pr_true, "false": pr_total - pr_true}
+
+        tasks.append(("preserved", _run_preserved))
     if as_filter_list(green_oa):
 
         async def _run_green_oa(own: AsyncSession) -> dict[str, int]:
@@ -450,6 +494,7 @@ async def facet_counts(
     doaj_true, doaj_false = split(row.doaj_true)
     apc_true, apc_false = split(row.apc_true)
     works_true, works_false = split(row.works_true)
+    preserved_true = int(row.preserved_true or 0)
     facets: dict[str, dict[str, int]] = {
         "deal_coverage": results.get(
             "deal_coverage", {"covered": covered, "not_covered": not_covered}
@@ -467,6 +512,10 @@ async def facet_counts(
         ),
         "apc": results.get("apc", {"true": apc_true, "false": apc_false}),
         "works": results.get("works", {"true": works_true, "false": works_false}),
+        "license": results.get("license", {}),
+        "preserved": results.get(
+            "preserved", {"true": preserved_true, "false": total - preserved_true}
+        ),
         "oa_type": results.get("oa_type", oa_facet(row.oa_type_counts)),
         # Venue type distribution, sorted by count then name like publisher.
         "pub_type": results.get(

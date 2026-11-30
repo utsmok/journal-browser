@@ -1,0 +1,300 @@
+"""Preprint and published-DOI backfill for DOI-less works.
+
+Two passes, both landing work_identity rows only:
+
+1. arXiv: every article or preprint work without a DOI gets one title
+   search (`ti:"..."`). An entry counts as the same work only when pg_trgm
+   `similarity()` between the two titles reaches TITLE_GATE; below it the
+   run records a "missing" row, so a near-miss title never becomes a DOI.
+   When arXiv knows the published article's DOI, the note carries it for
+   the identity review pages.
+2. bioRxiv/medRxiv: works whose DOI sits in the 10.1101 prefix get the
+   rxiv `published` route. The preprint DOI itself matches the stored row
+   exactly, so the identity confirms; the note carries the published
+   article DOI and journal when the preprint has one.
+
+Nothing here edits works.doi_normalized: a title-based match stays a
+candidate for human review, per the work_identity conventions.
+"""
+
+import logging
+from typing import Any
+
+from sqlalchemy import exists, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..ingest import IngestSession
+from ..models import Work, WorkIdentity
+from .common import run_harvest
+
+logger = logging.getLogger(__name__)
+
+ARXIV = "arxiv"
+RXIV = "rxiv"
+ENTITY_TYPE = "work"
+#: arXiv answers at most a handful of titles per search; five is plenty to
+#: find an exact match and keep near-misses out of the scoring.
+ARXIV_PAGE_SIZE = 5
+#: pg_trgm full-string similarity a candidate title must reach. arXiv
+#: titles re-typeset the work's title, so true matches land near 1.0 while
+#: unrelated papers sharing a first phrase stay well below.
+TITLE_GATE = 0.8
+MATCHED_BY = f"trgm:{TITLE_GATE:.2f}"
+#: Pure work types whose arXiv counterpart can exist.
+ARXIV_WORK_TYPES = ("article", "preprint")
+#: The DOI prefix both bioRxiv and medRxiv register with DataCite.
+RXIV_DOI_PREFIX = "10.1101/"
+
+
+def _works_for_arxiv(session: AsyncSession, institution_id: int, limit: int | None):
+    """DOI-less article and preprint works with no arxiv row yet."""
+    return (
+        select(Work)
+        .where(
+            Work.institution_id == institution_id,
+            Work.doi_normalized.is_(None),
+            Work.work_type.in_(ARXIV_WORK_TYPES),
+            ~exists(
+                select(WorkIdentity.id).where(
+                    WorkIdentity.institution_id == institution_id,
+                    WorkIdentity.work_id == Work.pure_uuid,
+                    WorkIdentity.source == ARXIV,
+                )
+            ),
+        )
+        .limit(limit)
+    )
+
+
+def _works_for_rxiv(session: AsyncSession, institution_id: int, limit: int | None):
+    """Works with a bioRxiv/medRxiv DOI and no rxiv row yet."""
+    return (
+        select(Work)
+        .where(
+            Work.institution_id == institution_id,
+            Work.doi_normalized.like(f"{RXIV_DOI_PREFIX}%"),
+            ~exists(
+                select(WorkIdentity.id).where(
+                    WorkIdentity.institution_id == institution_id,
+                    WorkIdentity.work_id == Work.pure_uuid,
+                    WorkIdentity.source == RXIV,
+                )
+            ),
+        )
+        .limit(limit)
+    )
+
+
+def _ti_query(title: str) -> str:
+    """arXiv field query for one title; embedded quotes break the phrase."""
+    return f'ti:"{title.strip().replace(chr(34), "")}"'
+
+
+async def _similarity(session: AsyncSession, a: str | None, b: str) -> float:
+    """pg_trgm full-string similarity between two titles."""
+    if not a:
+        return 0.0
+    score = await session.scalar(select(func.similarity(a.strip(), b.strip())))
+    return float(score or 0.0)
+
+
+def _candidate_row(
+    *,
+    institution_id: int,
+    work: Work,
+    source: str,
+    source_pk: str,
+    status: str,
+    matched_by: str,
+    confidence: float | None,
+    note: str | None,
+) -> WorkIdentity:
+    return WorkIdentity(
+        institution_id=institution_id,
+        source=source,
+        source_pk=source_pk,
+        work_id=work.pure_uuid,
+        matched_by=matched_by,
+        confidence=confidence,
+        status=status,
+        note=note,
+    )
+
+
+async def backfill_preprints(
+    session: AsyncSession, institution_id: int, limit: int | None = None
+) -> dict[str, Any]:
+    """Both passes; stats keys carry the pass that produced them."""
+    stats = {
+        "arxiv": await _arxiv_pass(session, institution_id, limit),
+        "rxiv": await _rxiv_pass(session, institution_id, limit),
+    }
+    await session.commit()
+    return stats
+
+
+async def _arxiv_pass(
+    session: AsyncSession, institution_id: int, limit: int | None
+) -> dict[str, int]:
+    """Title-search arXiv for DOI-less works; strict gate, candidates only."""
+    from bibliofabric.arxiv import ArxivClient
+    from bibliofabric.exceptions import NotFoundError
+
+    async def body(ingest: IngestSession) -> dict[str, Any]:
+        s = ingest.session
+        works = list((await s.execute(_works_for_arxiv(s, institution_id, limit))).scalars().all())
+        stats: dict[str, Any] = {
+            "works": len(works),
+            "matched": 0,
+            "no_match": 0,
+            "with_published_doi": 0,
+            "search_misses": 0,
+        }
+        mailto = _contact_email()
+        async with ArxivClient(mailto=mailto) as client:
+            for n, work in enumerate(works, start=1):
+                try:
+                    entries = await client.query.search(
+                        query=_ti_query(work.title), page_size=ARXIV_PAGE_SIZE
+                    )
+                except NotFoundError:
+                    stats["search_misses"] += 1
+                    continue
+                best, best_score = None, 0.0
+                for entry in entries:
+                    score = await _similarity(s, entry.title, work.title)
+                    if score > best_score:
+                        best, best_score = entry, score
+                if best is None or best_score < TITLE_GATE:
+                    stats["no_match"] += 1
+                    s.add(
+                        _candidate_row(
+                            institution_id=institution_id,
+                            work=work,
+                            source=ARXIV,
+                            source_pk=f"none:{work.pure_uuid}",
+                            status="missing",
+                            matched_by=MATCHED_BY,
+                            confidence=None,
+                            note=(
+                                f"no arxiv title match >= {TITLE_GATE:.2f} (best {best_score:.2f})"
+                            ),
+                        )
+                    )
+                else:
+                    stats["matched"] += 1
+                    note = None
+                    if best.doi:
+                        stats["with_published_doi"] += 1
+                        note = f"published_doi={best.doi}"
+                    await ingest.ingest_record(
+                        f"arxiv:{best.arxiv_id}", best.model_dump(mode="json")
+                    )
+                    s.add(
+                        _candidate_row(
+                            institution_id=institution_id,
+                            work=work,
+                            source=ARXIV,
+                            source_pk=f"arxiv:{best.arxiv_id}",
+                            status="candidate",
+                            matched_by=MATCHED_BY,
+                            confidence=round(best_score, 3),
+                            note=note,
+                        )
+                    )
+                if n % 25 == 0:
+                    await ingest.commit()
+        return stats
+
+    return await run_harvest(
+        ARXIV,
+        ENTITY_TYPE,
+        "preprints",
+        {"gate": TITLE_GATE, "page_size": ARXIV_PAGE_SIZE},
+        body,
+        session,
+        institution_id=institution_id,
+    )
+
+
+async def _rxiv_pass(
+    session: AsyncSession, institution_id: int, limit: int | None
+) -> dict[str, int]:
+    """bioRxiv/medRxiv works: confirm the preprint, note the article DOI."""
+    from bibliofabric.exceptions import NotFoundError
+    from bibliofabric.rxiv import RxivClient
+
+    async def body(ingest: IngestSession) -> dict[str, Any]:
+        s = ingest.session
+        works = list((await s.execute(_works_for_rxiv(s, institution_id, limit))).scalars().all())
+        stats: dict[str, Any] = {
+            "works": len(works),
+            "confirmed": 0,
+            "unpublished": 0,
+        }
+        async with RxivClient() as client:
+            for n, work in enumerate(works, start=1):
+                doi = work.doi_normalized or ""
+                links: list[Any] = []
+                try:
+                    links = await client.published.by_doi(doi)
+                except NotFoundError:
+                    try:
+                        links = await client.published.by_doi(doi, server="medrxiv")
+                    except NotFoundError:
+                        links = []
+                if not links:
+                    stats["unpublished"] += 1
+                    s.add(
+                        _candidate_row(
+                            institution_id=institution_id,
+                            work=work,
+                            source=RXIV,
+                            source_pk=f"doi:{doi}",
+                            status="missing",
+                            matched_by="doi",
+                            confidence=None,
+                            note="no published article yet",
+                        )
+                    )
+                    continue
+                link = links[0]
+                stats["confirmed"] += 1
+                await ingest.ingest_record(f"doi:{doi}", link.model_dump(mode="json"))
+                note = None
+                if getattr(link, "published_doi", None):
+                    note = (
+                        f"published_doi={link.published_doi} "
+                        f"journal={getattr(link, 'published_journal', None)}"
+                    )
+                s.add(
+                    _candidate_row(
+                        institution_id=institution_id,
+                        work=work,
+                        source=RXIV,
+                        source_pk=f"doi:{doi}",
+                        status="confirmed",
+                        matched_by="doi",
+                        confidence=1.0,
+                        note=note,
+                    )
+                )
+                if n % 25 == 0:
+                    await ingest.commit()
+        return stats
+
+    return await run_harvest(
+        RXIV,
+        ENTITY_TYPE,
+        "preprints",
+        {"prefix": RXIV_DOI_PREFIX},
+        body,
+        session,
+        institution_id=institution_id,
+    )
+
+
+def _contact_email() -> str | None:
+    from ..config import get_settings
+
+    return get_settings().contact_email or None

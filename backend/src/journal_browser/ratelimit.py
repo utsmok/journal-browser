@@ -33,7 +33,8 @@ MAX_TRACKED_KEYS = 50_000
 # posts more than a few kilobytes.
 MAX_BODY_BYTES = 2_000_000
 
-# Endpoints that run the embedding model, large batches/maps, or stream a full CSV export.
+# Endpoints that run the embedding model, large batches/maps, call a priced
+# upstream search, or stream a full CSV export.
 _HEAVY_SUFFIXES = (
     ".csv",
     "/similar",
@@ -41,6 +42,7 @@ _HEAVY_SUFFIXES = (
     "/journals/recommend",
     "/journals/batch",
     "/collaborations/map",
+    "/search/works",
 )
 
 

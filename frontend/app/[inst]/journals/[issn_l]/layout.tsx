@@ -63,7 +63,9 @@ export default async function JournalLayout({
     loadJournal(inst, issnL),
   ]);
   return (
-    <SectionMessages namespaces={["journals", "authors", "orgunits", "publishers", "shortlist"]}>
+    <SectionMessages
+      namespaces={["journals", "authors", "orgunits", "publishers", "shortlist", "workSignals"]}
+    >
       <Seeds
         entries={[
           { queryKey: qk.journal(inst, issnL), data: journal },

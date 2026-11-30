@@ -97,7 +97,7 @@ async def exports_api(client, db, institution_factory):
     ut = await institution_factory(code="ut", data_window_start=2020)
     db.add_all(
         [
-            journal_factory("1234-5678", publisher_name=PUB),
+            journal_factory("1234-5678", publisher_name=PUB, short_title="J. One"),
             journal_factory("9999-9999", publisher_name=PUB),
         ]
     )
@@ -216,8 +216,14 @@ async def test_publisher_and_author_works_csv(exports_api):
     # Both group journals contribute; the gated rows stay out.
     assert set(rows) == {'Gap, "One"', "Gap Two Untyped", *FORMULA_TITLES}
     gap2 = rows["Gap Two Untyped"]
-    assert gap2["issn_l"] == "9999-9999"
-    # No raw payload stored for W-GAP2: raw-derived cells stay empty.
+    assert (
+        gap2["issn_l"] == "9999-9999"
+    )  # No raw payload stored for W-GAP2: raw-derived cells stay empty.
+    # Store rows join journals on the venue ISSN: the ISO 4 short title
+    # lands on the 1234-5678 rows, the journal-less 9999-9999 row stays
+    # empty.
+    assert rows['Gap, "One"']["journal_short_title"] == "J. One"
+    assert gap2["journal_short_title"] == ""
     assert gap2["publication_date"] == ""
     assert gap2["pdf_url"] == ""
     assert gap2["institution_rors"] == ""
@@ -269,6 +275,36 @@ async def test_publisher_and_author_works_csv(exports_api):
     assert work["ut_authors"] == "Alice Author"
     assert work["ut_affiliations"] == f"{FACULTY} / Group X / DSI"
     assert work["in_pure"] == "true"
+
+
+@requires_db
+async def test_canon_csv_carries_opencitations_signal(exports_api, db):
+    """A canon row whose DOI only OpenCitations answers gets the count in
+    its own column, labeled opencitations; the store columns stay empty."""
+    from journal_browser.models import WorkCitationCount, WorkRetraction
+
+    db.add_all(
+        [
+            WorkCitationCount(doi="10.0.0/w1", citation_count=4),
+            WorkRetraction(
+                doi="10.0.0/w1",
+                openalex_is_retracted=True,
+                crossref_is_retracted=True,
+                notice_doi="10.0.0/notice",
+                agreement="confirmed",
+            ),
+        ]
+    )
+    await db.commit()
+    canon = await exports_api.get(
+        "/api/v1/ut/authors/alice-uuid/works.csv", params={"scope": "canon"}
+    )
+    assert canon.status_code == 200
+    work = _rows(canon.text)[0]
+    assert work["citation_count_source"] == "opencitations"
+    assert work["citation_count_opencitations"] == "4"
+    assert work["retraction_notice_doi"] == "10.0.0/notice"
+    assert work["cited_by_count"] == ""
 
 
 @requires_db

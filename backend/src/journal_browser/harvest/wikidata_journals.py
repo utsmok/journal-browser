@@ -1,0 +1,157 @@
+"""Fill NULL homepage and language from Wikidata journal items.
+
+Wikidata knows many journals by ISSN (P236) that OpenAlex leaves without a
+homepage or a language: 78,290 journals (44 percent) had no homepage and
+149,989 (84 percent) no language at the 2026-11-30 analysis. This pass
+queries the Wikidata SPARQL service in ISSN batches and writes only into
+empty columns: the UPDATE guards on homepage_url IS NULL and language IS
+NULL, so an OpenAlex or DOAJ value always wins. Each filled value stamps
+homepage_url_source / language_source with "wikidata", which the UI uses
+to label the value.
+
+Journals Wikidata does not know stay in the pool and come back in a later
+run; the per-run cap keeps every run bounded. Rerun freely: idempotent by
+construction.
+"""
+
+import logging
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..config import get_settings
+from ..models import Journal
+from .common import run_harvest
+
+logger = logging.getLogger(__name__)
+
+SOURCE = "wikidata"
+ENTITY_TYPE = "journal"
+
+#: ISSN values (ISSN-L plus variants) one SPARQL query carries in its
+#: VALUES clause. WDQS takes a few hundred comfortably; the batch also
+#: bounds per-query cost.
+BATCH_ISSNS = 150
+
+#: Journals per run. Wikidata-unknown titles recycle weekly, so the cap,
+#: not the pool size, bounds the run.
+DEFAULT_LIMIT = 3000
+
+#: Wikidata P236 (ISSN), P856 (official website), P407 (language), and the
+#: language item's P424 (Wikimedia language code, the ISO-639-1-shaped
+#: value journals.language stores).
+QUERY_TEMPLATE = """
+SELECT ?issn ?website ?code WHERE {
+  VALUES ?issn { %s }
+  ?item wdt:P236 ?issn .
+  OPTIONAL { ?item wdt:P856 ?website . }
+  OPTIONAL { ?item wdt:P407 ?lang . ?lang wdt:P424 ?code . }
+}
+"""
+
+
+def issn_values_for(row: Any) -> list[str]:
+    """Every ISSN that can match P236 for one journal row."""
+    return [row.issn_l, *(i for i in (row.issns or []) if i and i != row.issn_l)]
+
+
+def parse_bindings(rows: list[dict[str, Any]]) -> dict[str, tuple[str | None, str | None]]:
+    """Best (website, iso_language) per ISSN string from one batch's rows.
+
+    Multiple Wikidata items can share an ISSN and language nodes can carry
+    several codes, so each column takes its alphabetically first candidate
+    for a stable result. Values that do not look like an ISO 639 code
+    (P424 also holds 639-3 and irregular codes longer than
+    journals.language can store) are dropped.
+    """
+    websites: dict[str, set[str]] = {}
+    codes: dict[str, set[str]] = {}
+    for row in rows:
+        issn = row.get("issn", {}).get("value")
+        if not issn:
+            continue
+        website = row.get("website", {}).get("value")
+        if website:
+            websites.setdefault(issn, set()).add(website)
+        code = row.get("code", {}).get("value")
+        if code and 2 <= len(code) <= 8 and code.replace("-", "").isalpha():
+            codes.setdefault(issn, set()).add(code)
+    return {
+        issn: (
+            sorted(websites.get(issn, ()))[0] if issn in websites else None,
+            sorted(codes.get(issn, ()))[0] if issn in codes else None,
+        )
+        for issn in set(websites) | set(codes)
+    }
+
+
+async def harvest_wikidata_journals(
+    session: AsyncSession, limit: int = DEFAULT_LIMIT
+) -> dict[str, Any]:
+    """Run one bounded Wikidata gap-fill sweep over journals."""
+
+    async def body(ingest) -> dict[str, Any]:  # type: ignore[no-untyped-def]
+        from bibliofabric.wikidata import WikidataClient
+
+        pool = (
+            await session.execute(
+                select(Journal.issn_l, Journal.issns)
+                .where(Journal.homepage_url.is_(None) | Journal.language.is_(None))
+                .order_by(Journal.issn_l)
+                .limit(limit)
+            )
+        ).all()
+        if not pool:
+            return {"journals_scanned": 0, "filled_homepage": 0, "filled_language": 0}
+        by_issn = {value: row.issn_l for row in pool for value in issn_values_for(row)}
+        values = sorted(by_issn)
+        batches = [values[at : at + BATCH_ISSNS] for at in range(0, len(values), BATCH_ISSNS)]
+        filled_homepage = filled_language = sparql_rows = 0
+        async with WikidataClient(mailto=get_settings().contact_email) as client:
+            for index, batch in enumerate(batches):
+                quoted = " ".join(f'"{v}"' for v in batch)
+                result = await client.sparql.query(QUERY_TEMPLATE % quoted)
+                # An ASK or empty answer carries no results member.
+                rows = list(result.results.bindings) if result.results else []
+                sparql_rows += len(rows)
+                await ingest.ingest_record(
+                    f"sparql:{index:04d}",
+                    {"issns": batch, "rows": rows},
+                )
+                for issn, (website, code) in parse_bindings(rows).items():
+                    issn_l = by_issn.get(issn)
+                    if issn_l is None:
+                        continue
+                    if website:
+                        res = await session.execute(
+                            Journal.__table__.update()
+                            .where(
+                                Journal.__table__.c.issn_l == issn_l,
+                                Journal.__table__.c.homepage_url.is_(None),
+                            )
+                            .values(homepage_url=website, homepage_url_source=SOURCE)
+                        )
+                        filled_homepage += res.rowcount or 0
+                    if code:
+                        res = await session.execute(
+                            Journal.__table__.update()
+                            .where(
+                                Journal.__table__.c.issn_l == issn_l,
+                                Journal.__table__.c.language.is_(None),
+                            )
+                            .values(language=code, language_source=SOURCE)
+                        )
+                        filled_language += res.rowcount or 0
+                await ingest.commit()
+        return {
+            "journals_scanned": len(pool),
+            "batches": len(batches),
+            "sparql_rows": sparql_rows,
+            "filled_homepage": filled_homepage,
+            "filled_language": filled_language,
+        }
+
+    return await run_harvest(
+        SOURCE, ENTITY_TYPE, "null_fill", {"limit": limit, "query": "P236+P856+P407"}, body, session
+    )

@@ -100,6 +100,39 @@ class Journal(Base):
     doaj_harvested_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP(timezone=True), nullable=True
     )
+    # DOAJ journal-record details kept from the same CSV sweep (harvest/
+    # doaj.py): the license list (delayed variants included), the digital-
+    # preservation services, manuscript languages, subjects and keywords,
+    # the year full-OA publishing started, the BOAI compliance flag, and
+    # the review process. NULL = never swept; the sweep overwrites on
+    # every run, so the columns always mirror the newest CSV.
+    doaj_licenses: Mapped[list[Any] | None] = mapped_column(JSONB, nullable=True)
+    doaj_persistence: Mapped[list[Any] | None] = mapped_column(JSONB, nullable=True)
+    doaj_languages: Mapped[list[Any] | None] = mapped_column(JSONB, nullable=True)
+    doaj_subjects: Mapped[list[Any] | None] = mapped_column(JSONB, nullable=True)
+    doaj_oa_start: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    doaj_boai: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    doaj_review_process: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # ISO 4 title abbreviation computed from the ISSN LTWA word table
+    # (harvest/ltwa_abbrevs.py + journal_browser.ltwa). Approximate by
+    # design; the UI shows it as secondary text only.
+    short_title: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Per-column provenance for the two columns several sources fill:
+    # "wikidata" when the SPARQL gap fill (harvest/wikidata_journals.py)
+    # wrote the value, NULL for the original OpenAlex sweep value. The
+    # gap fill writes only WHERE the column is NULL, so it never
+    # overwrites an OpenAlex or DOAJ-derived value.
+    homepage_url_source: Mapped[str | None] = mapped_column(Text, nullable=True)
+    language_source: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Crossref journal record (harvest/crossref_journals.py): DOI counts
+    # per issued year ({year: count}) and the metadata-coverage fractions
+    # ({coverage key: fraction}). NULL = never fetched or Crossref does
+    # not know the journal (it 404s on DOAJ-only titles).
+    crossref_dois_by_year: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    crossref_coverage: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    crossref_harvested_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
+    )
     # Jisc Open Policy Finder journal canon (harvest/jisc_opf.py + normalizer):
     # same tri-state convention as DOAJ — NULL = never swept, never read as
     # "no policy". jisc_policy is the normalizer-built display object

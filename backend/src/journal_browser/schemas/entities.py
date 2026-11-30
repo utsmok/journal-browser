@@ -1,5 +1,6 @@
 """Funder, author, publisher, and org-unit Pydantic schemas."""
 
+from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field
@@ -51,6 +52,38 @@ class FunderTopJournal(BaseModel):
     title: str | None
     issn_l: str | None
     n_works: int
+
+
+class FunderAwardItem(BaseModel):
+    """One grant behind the funder's works, matched from OpenAlex awards.
+
+    award is the number as the works carry it; amount fields stay None
+    when OpenAlex has none, which is common across funders."""
+
+    award: str
+    openalex_award_id: str | None = None
+    title: str | None = None
+    amount: float | None = None
+    amount_usd: float | None = None
+    currency: str | None = None
+    start_date: str | None = None
+    end_date: str | None = None
+    lead_investigator_name: str | None = None
+    lead_investigator_orcid: str | None = None
+    funded_works_count: int | None = None
+    n_ut_works: int = 0
+    harvested_at: datetime
+
+
+class FunderAwardsResponse(BaseModel):
+    """Grants for one funder across its OpenAlex twin ids, with per-
+    institution works counts. Amounts are never summed across currencies;
+    currencies lists the distinct currencies the amounts carry."""
+
+    items: list[FunderAwardItem] = []
+    total: int = 0
+    matched: int = 0
+    currencies: list[str] = []
 
 
 class FunderOpenaireStream(BaseModel):
@@ -129,6 +162,41 @@ class AuthorPeopleProfile(BaseModel):
     has_photo: bool
 
 
+class AuthorOrcidEmploymentOut(BaseModel):
+    """One employment affiliation from the author's ORCID record."""
+
+    org_name: str
+    org_ror: str | None
+    department_name: str | None
+    role_title: str | None
+    start_date: str | None
+    end_date: str | None
+
+
+class AuthorOpenairePersonOut(BaseModel):
+    """The OpenAIRE person record fetched by the author's ORCID."""
+
+    openaire_person_id: str | None
+    display_name: str | None
+    fetched_at: str | None
+
+
+class AuthorOrcidEvidence(BaseModel):
+    """ORCID-derived facts shown in the author page's ORCID block.
+
+    Works counts come from DOI matches against the institution's works;
+    employments are self-declared. harvested_at gates the displayed
+    freshness."""
+
+    orcid: str
+    status: str
+    works_total: int
+    works_matched: int
+    harvested_at: str | None
+    employments: list[AuthorOrcidEmploymentOut]
+    openaire_person: AuthorOpenairePersonOut | None = None
+
+
 class AuthorOut(BaseModel):
     pure_uuid: str
     name: str
@@ -146,6 +214,7 @@ class AuthorOut(BaseModel):
     # link, else constructed when portal persons listings carry the
     # author (portal visibility), else None.
     research_portal_url: str | None = None
+    orcid_evidence: AuthorOrcidEvidence | None = None
 
 
 class AuthorYearRow(BaseModel):
@@ -214,6 +283,38 @@ class AuthorWorkItem(BaseModel):
     # Where oa_status came from: OpenAlex sync (DOI-matched) or Pure's own
     # access flag (DOI-less rows, where the venue's OA model is unknown).
     oa_status_source: Literal["openalex", "pure"] = "openalex"
+    # Per-DOI signals joined by normalized DOI (work_citation_counts,
+    # work_retractions, work_fulltext_links): the OpenCitations count,
+    # the retraction notice DOI, and the PMCID of the Europe PMC free
+    # copy (present only when Europe PMC holds the full text).
+    citation_count_opencitations: int | None = None
+    retraction_notice_doi: str | None = None
+    pmcid: str | None = None
+
+
+class AuthorResearchOutputWork(BaseModel):
+    """One institutional work Scholexplorer links to a dataset or
+    software record."""
+
+    pure_uuid: str
+    title: str
+    year: int | None = None
+    doi: str | None = None
+
+
+class AuthorResearchOutput(BaseModel):
+    """One dataset or software record of the author's "Datasets and
+    software" section. `source` names where the record came from (datacite,
+    zenodo, or scholix), so the frontend can attach the right SourceNote."""
+
+    doi: str
+    title: str
+    item_type: Literal["dataset", "software", "other"]
+    source: Literal["datacite", "zenodo", "scholix"]
+    publisher: str | None = None
+    publication_year: int | None = None
+    landing_url: str | None = None
+    works: list[AuthorResearchOutputWork] = []
 
 
 class AuthorOpenalexOnlyWork(BaseModel):
@@ -295,6 +396,9 @@ class AuthorProfileResponse(BaseModel):
     # source could not answer (DSN path). The openalex_only section
     # carries the works themselves.
     openalex_only_count: int | None = None
+    # Datasets and software whose creators carry the author's ORCID, plus
+    # the works Scholexplorer links to each. Empty for most authors.
+    research_outputs: list[AuthorResearchOutput] = []
 
 
 class PublisherApcSummary(BaseModel):
@@ -315,6 +419,18 @@ class PublisherExternalIds(BaseModel):
     # ("https://ror.org/<id>"); None when no OPF row with a ROR id
     # matches the publisher by name.
     ror: str | None = None
+    # ROR record link resolved from the registry ids the OpenAlex
+    # publisher payload carries (harvest/publisher_ror.py). None when no
+    # unambiguous match exists; ror_match_method says how the link was
+    # made ("external_id", or "reviewed_name" once a person confirms one).
+    ror_id: str | None = None
+    ror_match_method: str | None = None
+    ror_matched_at: datetime | None = None
+    # Country and organization types copied from the matched ROR record
+    # at match time, so the page needs no live ROR call.
+    ror_country_code: str | None = None
+    ror_country_name: str | None = None
+    ror_types: list[str] = []
 
 
 class PublisherListItem(BaseModel):

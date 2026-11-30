@@ -12,6 +12,7 @@ trusts swept rows.
 """
 
 import logging
+import re
 from datetime import UTC, datetime
 from typing import Any
 
@@ -45,7 +46,26 @@ _C = {
     "publisher": "Publisher",
     "apc": "APC",
     "apc_amount": "APC amount",
+    "licenses": "Journal license",
+    "languages": "Languages in which the journal accepts manuscripts",
+    "persistence": "Preservation Services",
+    "persistence_natlib": "Preservation Service: national library",
+    "subjects": "Subjects",
+    "keywords": "Keywords",
+    "oa_start": "When did the journal start to publish all content using an open license?",
+    "boai": "Does the journal comply to DOAJ's definition of open access?",
+    "review": "Review process",
 }
+
+#: Multi-value cells join their values with a pipe or a semicolon, per
+#: column inconsistently; the license types, service names and subjects
+#: themselves contain neither character.
+_CELL_SPLIT = re.compile(r"[;|]")
+
+
+def _split_cell(raw: str | None) -> list[str]:
+    """Non-empty parts of one multi-value CSV cell, order kept."""
+    return [part.strip() for part in _CELL_SPLIT.split(raw or "") if part.strip()]
 
 
 def journal_fields(row: dict[str, str]) -> dict[str, Any] | None:
@@ -66,12 +86,27 @@ def journal_fields(row: dict[str, str]) -> dict[str, Any] | None:
         parts = (row.get(_C["apc_amount"]) or "").split(";")[0].split()
         if len(parts) == 2 and parts[0].replace(".", "", 1).isdigit():
             apc_max, apc_currency = float(parts[0]), parts[1][:3].upper()
+    # "2019" for most rows; a stray "2019-01-01" or "" parses to the year
+    # or stays None.
+    oa_start_raw = (row.get(_C["oa_start"]) or "").strip()
+    oa_start = int(oa_start_raw[:4]) if oa_start_raw[:4].isdigit() else None
+    boai_raw = (row.get(_C["boai"]) or "").strip().lower()
+    boai = True if boai_raw == "yes" else False if boai_raw == "no" else None
+    review = "; ".join(_split_cell(row.get(_C["review"]))) or None
     return {
         "homepage_url": (row.get(_C["homepage_url"]) or "").strip() or None,
         "has_apc": has_apc,
         "apc_max": apc_max,
         "apc_currency": apc_currency,
         "issns": issns,
+        "licenses": _split_cell(row.get(_C["licenses"])) or None,
+        "persistence": _split_cell(row.get(_C["persistence"]))
+        + _split_cell(row.get(_C["persistence_natlib"])),
+        "languages": _split_cell(row.get(_C["languages"])) or None,
+        "subjects": _split_cell(row.get(_C["subjects"])) + _split_cell(row.get(_C["keywords"])),
+        "oa_start": oa_start,
+        "boai": boai,
+        "review_process": review,
     }
 
 
@@ -127,6 +162,13 @@ async def _apply_rows(session: AsyncSession, fields_list: list[dict[str, Any]]) 
             "b_apc_max": f["apc_max"],
             "b_apc_currency": f["apc_currency"],
             "b_homepage": f["homepage_url"],
+            "b_licenses": f["licenses"],
+            "b_persistence": f["persistence"] or None,
+            "b_languages": f["languages"],
+            "b_subjects": f["subjects"] or None,
+            "b_oa_start": f["oa_start"],
+            "b_boai": f["boai"],
+            "b_review": f["review_process"],
             "b_now": now,
         }
         for issn_l, f in matched.items()
@@ -141,6 +183,13 @@ async def _apply_rows(session: AsyncSession, fields_list: list[dict[str, Any]]) 
                 doaj_apc_max=bindparam("b_apc_max"),
                 doaj_apc_currency=bindparam("b_apc_currency"),
                 doaj_homepage_url=bindparam("b_homepage"),
+                doaj_licenses=bindparam("b_licenses"),
+                doaj_persistence=bindparam("b_persistence"),
+                doaj_languages=bindparam("b_languages"),
+                doaj_subjects=bindparam("b_subjects"),
+                doaj_oa_start=bindparam("b_oa_start"),
+                doaj_boai=bindparam("b_boai"),
+                doaj_review_process=bindparam("b_review"),
                 doaj_harvested_at=bindparam("b_now"),
             ),
             params,

@@ -1,0 +1,611 @@
+"""Outcome tests for the research-outputs slice:
+
+- enrich_datacite: the agency split (DataCite fetch vs missing stamp),
+  the type/publisher gap fill, and rerun idempotency.
+- preprints: the arXiv title gate (real pg_trgm similarity) accepting a
+  true match as a candidate and rejecting a near miss, plus the rxiv
+  published-article pass.
+- research_outputs: the exact creator-ORCID join for DataCite and Zenodo
+  records, the Scholix link sweep, and the author profile section.
+"""
+
+from types import SimpleNamespace
+
+from sqlalchemy import select
+
+from conftest import requires_db
+from journal_browser.harvest.enrich_datacite import enrich_datacite
+from journal_browser.harvest.preprints import backfill_preprints
+from journal_browser.harvest.research_outputs import (
+    _entity_doi,
+    harvest_research_outputs,
+    harvest_scholix_links,
+)
+from journal_browser.models import (
+    Author,
+    HarvestRun,
+    ResearchOutput,
+    ResearchOutputAuthor,
+    Work,
+    WorkIdentity,
+    WorkResearchLink,
+)
+
+
+def _run(ut) -> HarvestRun:
+    return HarvestRun(
+        source="pure", entity_type="works", status="completed", config_fingerprint="t"
+    )
+
+
+def _work(ut, run, pure_uuid: str, **kw) -> Work:
+    title = kw.pop("title", f"Work {pure_uuid}")
+    return Work(
+        institution_id=ut.id,
+        pure_uuid=pure_uuid,
+        title=title,
+        norm_title=title.lower(),
+        year=2021,
+        work_type=kw.pop("work_type", "info:eu-repo/semantics/article"),
+        first_seen_run=run.id,
+        last_seen_run=run.id,
+        **kw,
+    )
+
+
+async def _identity_rows(db, ut) -> dict[str, WorkIdentity]:
+    return {
+        row.source_pk: row
+        for row in (await db.execute(select(WorkIdentity).where(WorkIdentity.source != "openalex")))
+        .scalars()
+        .all()
+    }
+
+
+def _fake_datacite_record(doi: str, title: str, type_general: str, publisher):
+    record = SimpleNamespace(
+        doi=doi,
+        title=title,
+        resource_type=type_general,
+        publisher=publisher,
+        publicationYear=2022,
+        url=f"https://example.org/{doi}",
+        creators=[],
+    )
+    record.model_dump = lambda mode="json": {"doi": doi, "title": title}
+    return record
+
+
+class _FakeDois:
+    def __init__(self, records: dict[str, object]):
+        self._records = records
+        self.fetched: list[str] = []
+
+    async def get(self, doi: str):
+        self.fetched.append(doi)
+        return self._records[doi]
+
+
+class _FakeDataCiteClient:
+    def __init__(self, records, mailto=None):
+        self.dois = _FakeDois(records)
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+class _FakeDoiClient:
+    def __init__(self, agencies: dict[str, str | None], statuses=None, mailto=None):
+        self._agencies = agencies
+        self._statuses = statuses or {}
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def agencies(self, dois):
+        return [
+            SimpleNamespace(
+                doi=doi,
+                agency=self._agencies.get(doi),
+                status=self._statuses.get(doi),
+            )
+            for doi in dois
+        ]
+
+
+@requires_db
+async def test_enrich_datacite_splits_agencies_and_is_idempotent(
+    db, institution_factory, monkeypatch
+):
+    ut = await institution_factory(code="ut")
+    run = HarvestRun(source="pure", entity_type="works", status="completed", config_fingerprint="t")
+    db.add(run)
+    await db.flush()
+    works = [
+        _work(ut, run, "w-ds", title="A repository dataset", work_type=None),
+        _work(ut, run, "w-cr", title="A crossref paper"),
+        _work(ut, run, "w-none", title="A deregistered doi"),
+        _work(ut, run, "w-bad", title="A malformed doi"),
+    ]
+    works[0].doi_normalized = "10.1234/ds-1"
+    works[1].doi_normalized = "10.1234/cr-1"
+    works[2].doi_normalized = "10.1234/gone-1"
+    works[3].doi_normalized = "not-a-doi"
+    db.add_all(works)
+    await db.flush()
+
+    datacite_record = _fake_datacite_record(
+        "10.1234/ds-1", "A repository dataset", "Dataset", SimpleNamespace(name="4TU")
+    )
+    monkeypatch.setattr(
+        "bibliofabric.doi.DoiClient",
+        lambda mailto=None: _FakeDoiClient(
+            agencies={
+                "10.1234/ds-1": "DataCite",
+                "10.1234/cr-1": "Crossref",
+                "10.1234/gone-1": None,
+            },
+            statuses={"10.1234/gone-1": "DOI does not exist"},
+        ),
+    )
+    monkeypatch.setattr(
+        "bibliofabric.datacite.DataCiteClient",
+        lambda mailto=None: _FakeDataCiteClient({"10.1234/ds-1": datacite_record}),
+    )
+
+    stats = await enrich_datacite(db, ut.id)
+    await db.commit()
+
+    assert stats["datacite_hits"] == 1
+    assert stats["other_agency"] == 1
+    assert stats["unknown_doi"] == 1
+    assert stats["dois_rejected"] == 1
+
+    rows = await _identity_rows(db, ut)
+    hit = rows["doi:10.1234/ds-1"]
+    assert (hit.status, hit.matched_by, hit.confidence) == ("confirmed", "doi", 1.0)
+    crossref = rows["doi:10.1234/cr-1"]
+    assert (crossref.status, crossref.note) == ("missing", "agency=Crossref")
+    gone = rows["doi:10.1234/gone-1"]
+    assert gone.status == "missing" and "DOI does not exist" in gone.note
+    bad = rows["doi:not-a-doi"]
+    assert bad.status == "missing" and bad.note == "malformed DOI"
+
+    # Gap fill: Pure left type and publisher NULL, so DataCite fills both.
+    await db.refresh(works[0])
+    assert works[0].work_type == "dataset"
+    assert works[0].publisher == "4TU"
+
+    # A second run selects nothing: every DOI is stamped now.
+    stats2 = await enrich_datacite(db, ut.id)
+    assert stats2["works"] == 0
+
+
+def _near_titles():
+    return (
+        # A true match: arXiv re-typesets the stored title.
+        (
+            "Lite-Mono: A Lightweight Model for Monocular Depth Estimation",
+            "Lite-Mono: A Lightweight Model for Monocular Depth Estimation",
+        ),
+        # A near miss: same first words, different paper.
+        (
+            "Lite-Mono: A Lightweight Backbone for Monocular Depth Completion",
+            "Lite-Mono: A Lightweight Model for Monocular Depth Estimation",
+        ),
+    )
+
+
+@requires_db
+async def test_preprints_arxiv_gate_accepts_true_match_rejects_near_miss(
+    db, institution_factory, monkeypatch
+):
+    conn = await db.connection()
+    await conn.exec_driver_sql("CREATE EXTENSION IF NOT EXISTS pg_trgm")
+    ut = await institution_factory(code="ut")
+    run = HarvestRun(source="pure", entity_type="works", status="completed", config_fingerprint="t")
+    db.add(run)
+    await db.flush()
+    exact_title = _near_titles()[0][0]
+    works = [
+        _work(ut, run, "w-exact", title=exact_title),
+        _work(
+            ut, run, "w-near", title=exact_title.replace("A Lightweight", "A Very")
+        ),  # near miss target
+    ]
+    for work in works:
+        work.work_type = "article"
+    db.add_all(works)
+    await db.flush()
+
+    class _FakeArxivClient:
+        def __init__(self, entry):
+            self.query = _FakeQuery(entry)
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    class _FakeQuery:
+        def __init__(self, entry):
+            self._entry = entry
+
+        async def search(self, query=None, page_size=None, **kw):
+            # Both searches return the same arXiv entry; only the
+            # exact-title work may pass the gate.
+            return [self._entry]
+
+    entry = SimpleNamespace(
+        title=exact_title,
+        doi="10.48550/arxiv.2601.00001",
+        arxiv_id="2601.00001",
+        journal_ref=None,
+    )
+    entry.model_dump = lambda mode="json": {"title": exact_title}
+
+    import bibliofabric.arxiv as _arx
+
+    monkeypatch.setattr(_arx, "ArxivClient", lambda mailto=None: _FakeArxivClient(entry))
+
+    stats = await backfill_preprints(db, ut.id)
+    await db.commit()
+
+    from sqlalchemy import select as _sel
+
+    from journal_browser.models import WorkIdentity as _WI
+
+    for r in (
+        await db.execute(_sel(_WI.note, _WI.confidence, _WI.status).where(_WI.source == "arxiv"))
+    ).all():
+        print("ROW", r)
+    from journal_browser.harvest.preprints import _similarity
+
+    print("DIRECT SIM", await _similarity(db, exact_title, works[0].title))
+    print("ARXIV STATS", stats["arxiv"])
+    assert stats["arxiv"]["matched"] == 1
+    assert stats["arxiv"]["no_match"] == 1
+
+    rows = {
+        row.work_id: row
+        for row in (await db.execute(select(WorkIdentity).where(WorkIdentity.source == "arxiv")))
+        .scalars()
+        .all()
+    }
+    hit = rows["w-exact"]
+    assert (hit.status, hit.matched_by) == ("candidate", "trgm:0.80")
+    assert hit.confidence is not None and hit.confidence >= 0.8
+    assert hit.note == "published_doi=10.48550/arxiv.2601.00001"
+    miss = rows["w-near"]
+    assert (miss.status, miss.source_pk) == ("missing", "none:w-near")
+    assert "best" in miss.note and miss.confidence is None
+
+
+@requires_db
+async def test_preprints_rxiv_confirms_preprint_and_notes_article(
+    db, institution_factory, monkeypatch
+):
+    ut = await institution_factory(code="ut")
+    run = HarvestRun(source="pure", entity_type="works", status="completed", config_fingerprint="t")
+    db.add(run)
+    await db.flush()
+    works = [
+        _work(ut, run, "w-pre", title="A biorxiv preprint"),
+        _work(ut, run, "w-non", title="An unpublished preprint"),
+    ]
+    works[0].doi_normalized = "10.1101/2024.01.01.000001"
+    works[1].doi_normalized = "10.1101/2024.01.01.000002"
+    db.add_all(works)
+    await db.flush()
+
+    link = SimpleNamespace(
+        preprint="10.1101/2024.01.01.000001",
+        published_doi="10.1111/journal.12345",
+        published_journal="Journal of Tests",
+        published_date="2024-06-01",
+    )
+    link.model_dump = lambda mode="json": {"preprint": link.preprint}
+
+    class _FakePublished:
+        async def by_doi(self, doi, server=None):
+            if doi.endswith("000001"):
+                if server == "medrxiv":
+                    raise RuntimeError("should stay on biorxiv")
+                return [link]
+            from bibliofabric.exceptions import NotFoundError
+
+            raise NotFoundError(f"no link for {doi}")
+
+    class _FakeRxivClient:
+        def __init__(self, *a, **kw):
+            self.published = _FakePublished()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    monkeypatch.setattr("bibliofabric.rxiv.RxivClient", _FakeRxivClient)
+
+    stats = await backfill_preprints(db, ut.id)
+    await db.commit()
+
+    assert stats["rxiv"]["confirmed"] == 1
+    assert stats["rxiv"]["unpublished"] == 1
+    rows = {
+        row.work_id: row
+        for row in (await db.execute(select(WorkIdentity).where(WorkIdentity.source == "rxiv")))
+        .scalars()
+        .all()
+    }
+    hit = rows["w-pre"]
+    assert (hit.status, hit.matched_by, hit.confidence) == ("confirmed", "doi", 1.0)
+    assert "published_doi=10.1111/journal.12345" in hit.note
+    assert rows["w-non"].status == "missing"
+
+
+def _async_iter(items):
+    async def _gen():
+        for item in items:
+            yield item
+
+    return _gen()
+
+
+@requires_db
+async def test_research_outputs_orcid_join_keeps_only_matching_creators(
+    db, institution_factory, monkeypatch
+):
+    ut = await institution_factory(code="ut", name="Test University of ORCID")
+    db.add(
+        Author(
+            institution_id=ut.id,
+            pure_uuid="p-1",
+            name="Test Author",
+            orcid="0000-0002-1825-0097",
+        )
+    )
+    await db.flush()
+
+    def _creator(orcid_url):
+        return SimpleNamespace(
+            name="Test Author",
+            nameIdentifiers=[
+                SimpleNamespace(
+                    nameIdentifier=orcid_url, nameIdentifierScheme="ORCID", schemeUri=None
+                )
+            ],
+        )
+
+    datacite_records = [
+        _fake_datacite_record(
+            "10.5438/match-1", "Matched dataset", "Dataset", SimpleNamespace(name="Zenodo")
+        ),
+        _fake_datacite_record(
+            "10.5438/other-1", "Someone else's dataset", "Dataset", SimpleNamespace(name="Zenodo")
+        ),
+    ]
+    datacite_records[0].creators = [_creator("https://orcid.org/0000-0002-1825-0097")]
+    datacite_records[1].creators = [_creator("https://orcid.org/0000-0001-9999-9999")]
+
+    class _FakeDataCiteClient:
+        def __init__(self, mailto=None):
+            self.dois = SimpleNamespace(iterate=lambda *a, **kw: _async_iter(datacite_records))
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    zenodo_record = SimpleNamespace(
+        doi="10.5281/zenodo.100",
+        title="Matched zenodo dataset",
+        metadata=SimpleNamespace(
+            doi=None,
+            title="Matched zenodo dataset",
+            publication_date="2023-05-01",
+            resource_type=SimpleNamespace(id="dataset", title="Dataset", type=None),
+            creators=[
+                SimpleNamespace(name="Test Author", affiliation=None, orcid="0000-0002-1825-0097")
+            ],
+        ),
+        links={"self_html": "https://zenodo.org/records/100"},
+    )
+    zenodo_record.model_dump = lambda mode="json": {"id": 100}
+
+    class _FakeZenodoClient:
+        def __init__(self, *a, **kw):
+            self.records = SimpleNamespace(iterate=lambda *a, **kw: _async_iter([zenodo_record]))
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    monkeypatch.setattr("bibliofabric.datacite.DataCiteClient", _FakeDataCiteClient)
+    monkeypatch.setattr("bibliofabric.zenodo.ZenodoClient", _FakeZenodoClient)
+
+    stats = await harvest_research_outputs(db, ut.id, ut.name)
+    await db.commit()
+
+    print("RO STATS", stats)
+    from journal_browser.models import HarvestRun as _HR
+
+    runs = (await db.execute(select(_HR))).scalars().all()
+    print("RUNS", [(r.source, r.entity_type, r.status, r.stats) for r in runs])
+    assert stats["datacite"]["kept"] == 1
+    assert stats["zenodo"]["kept"] == 1
+    outputs = {row.doi: row for row in (await db.execute(select(ResearchOutput))).scalars().all()}
+    assert set(outputs) == {"10.5438/match-1", "10.5281/zenodo.100"}
+    assert outputs["10.5438/match-1"].source == "datacite"
+    assert outputs["10.5438/match-1"].item_type == "dataset"
+    assert outputs["10.5281/zenodo.100"].source == "zenodo"
+    assert outputs["10.5281/zenodo.100"].publication_year == 2023
+    edges = (await db.execute(select(ResearchOutputAuthor))).scalars().all()
+    assert len(edges) == 2
+    assert all(edge.author_pure_uuid == "p-1" for edge in edges)
+
+
+def test_entity_doi_normalizes_resolver_urls_and_prefixes():
+    from bibliofabric.openaire.models import ScholixEntity
+
+    entity = ScholixEntity.model_validate(
+        {
+            "Identifier": [
+                {"ID": "https://doi.org/10.1234/DSX.9", "IDScheme": "doi"},
+            ],
+            "Title": "T",
+        }
+    )
+    assert _entity_doi(entity) == "10.1234/dsx.9"
+    entity2 = ScholixEntity.model_validate(
+        {"Identifier": [{"ID": "doi:10.1234/Y.2", "IDScheme": "doi"}], "Title": "T"}
+    )
+    assert _entity_doi(entity2) == "10.1234/y.2"
+    entity3 = ScholixEntity.model_validate(
+        {"Identifier": [{"ID": "https://zenodo.org/record/1", "IDScheme": "url"}], "Title": "T"}
+    )
+    assert _entity_doi(entity3) is None
+
+
+@requires_db
+async def test_scholix_links_store_datasets_and_stamp_works(db, institution_factory, monkeypatch):
+    ut = await institution_factory(code="ut")
+    run = HarvestRun(source="pure", entity_type="works", status="completed", config_fingerprint="t")
+    db.add(run)
+    await db.flush()
+    work = _work(ut, run, "w-1", title="A paper with data")
+    work.doi_normalized = "10.1000/w-1"
+    db.add(work)
+    await db.flush()
+
+    # Build real ScholixEntity objects so _entity_doi reads
+    # ScholixIdentifier fields, and a resolver-URL ID on the dataset to
+    # prove the normalizer runs.
+    from bibliofabric.openaire.models import ScholixEntity
+
+    def _entity(type_: str, doi: str | None):
+        identifiers = [{"ID": doi, "IDScheme": "doi"}] if doi else []
+        return ScholixEntity.model_validate(
+            {
+                "Identifier": identifiers,
+                "Type": type_,
+                "Title": "Linked dataset",
+                "PublicationDate": "2022-01-01",
+                "Publisher": [{"Name": "Dataverse"}],
+                "Creator": [],
+            }
+        )
+
+    def _link(target: ScholixEntity, relation: str):
+        link = SimpleNamespace(target=target, relationship_type=SimpleNamespace(name=relation))
+        link.model_dump = lambda mode="json": {"target": target.type}
+        return link
+
+    links = [
+        _link(_entity("Dataset", "https://doi.org/10.1234/DS-1"), "IsSupplementTo"),
+        _link(_entity("Publication", "10.1234/pub-1"), "References"),
+        _link(_entity("Software", None), "IsSupplementTo"),
+    ]
+
+    class _FakeScholix:
+        def iterate(self, filters=None, limit=None, **kw):
+            assert filters is not None and filters.source_pid == "10.1000/w-1"  # bare DOI only
+            return _async_iter(links)
+
+    class _FakeOpenAireClient:
+        def __init__(self, *a, **kw):
+            self.scholix = _FakeScholix()
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    monkeypatch.setattr("bibliofabric.openaire.OpenAireClient", _FakeOpenAireClient)
+
+    stats = await harvest_scholix_links(db, ut.id)
+    await db.commit()
+
+    assert stats["links"] == 1
+    assert stats["targets"] == 0
+    assert stats["without_doi_target"] == 1
+    output = (
+        await db.execute(select(ResearchOutput).where(ResearchOutput.doi == "10.1234/ds-1"))
+    ).scalar_one()
+    assert (output.source, output.item_type) == ("scholix", "dataset")
+    assert output.publisher == "Dataverse"
+    edge = (await db.execute(select(WorkResearchLink))).scalar_one()
+    assert (edge.work_pure_uuid, edge.relation) == ("w-1", "IsSupplementTo")
+    await db.refresh(work)
+    assert work.scholix_checked_at is not None
+
+    # Idempotent: the stamp keeps the DOI out of the next run.
+    stats2 = await harvest_scholix_links(db, ut.id)
+    assert stats2["works"] == 0
+
+
+@requires_db
+async def test_author_profile_carries_research_outputs_section(db, client, institution_factory):
+    ut = await institution_factory(code="ut")
+    run = HarvestRun(source="pure", entity_type="works", status="completed", config_fingerprint="t")
+    db.add(run)
+    await db.flush()
+    db.add(
+        Author(
+            institution_id=ut.id,
+            pure_uuid="p-1",
+            name="Test Author",
+            orcid="0000-0002-1825-0097",
+        )
+    )
+    db.add(
+        ResearchOutput(
+            doi="10.1234/ds-9",
+            source="datacite",
+            item_type="dataset",
+            title="Profile dataset",
+            publisher="4TU",
+            publication_year=2022,
+        )
+    )
+    db.add(
+        ResearchOutputAuthor(
+            institution_id=ut.id,
+            output_doi="10.1234/ds-9",
+            author_pure_uuid="p-1",
+            orcid="0000-0002-1825-0097",
+        )
+    )
+    work = _work(ut, run, "w-9", title="The paper using it")
+    work.doi_normalized = "10.1000/w-9"
+    db.add(work)
+    await db.flush()
+    db.add(
+        WorkResearchLink(
+            institution_id=ut.id,
+            work_pure_uuid="w-9",
+            output_doi="10.1234/ds-9",
+            relation="IsSupplementTo",
+        )
+    )
+    await db.commit()
+
+    r = await client.get("/api/v1/ut/authors/p-1")
+    assert r.status_code == 200, r.text
+    section = r.json()["research_outputs"]
+    assert len(section) == 1
+    row = section[0]
+    assert (row["doi"], row["source"], row["item_type"]) == ("10.1234/ds-9", "datacite", "dataset")
+    assert [w["pure_uuid"] for w in row["works"]] == ["w-9"]

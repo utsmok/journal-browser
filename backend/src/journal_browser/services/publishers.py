@@ -584,13 +584,29 @@ async def _build_publisher_bundle(
         if pub is None:
             return await cache_epoch(session), None
 
-    # External registry refs for the detail header (Open Access NL profile
-    # link); a missing Publishers row just leaves the slug None.
-    slug = await session.scalar(select(Publisher.openaccess_nl_slug).where(Publisher.name == name))
+    # External registry refs for the detail header. One Publishers-row
+    # lookup serves the Open Access NL slug and the ROR link the
+    # publisher_ror harvest wrote; a missing row leaves them None.
+    registry = (
+        await session.execute(
+            select(
+                Publisher.openaccess_nl_slug,
+                Publisher.ror_id,
+                Publisher.ror_match_method,
+                Publisher.ror_matched_at,
+                Publisher.ror_country_code,
+                Publisher.ror_country_name,
+                Publisher.ror_types,
+            ).where(Publisher.name == name)
+        )
+    ).first()
+    slug = registry.openaccess_nl_slug if registry else None
     # ROR registration url for the detail header. jisc_publishers has no
     # fk to publishers: match by name, exact case first (Postgres sorts
     # false before true), then case-insensitive; lowest id breaks ties.
-    ror = await session.scalar(
+    # The stored publishers.ror_id (registry-id match) wins over this
+    # name-matched link when both exist.
+    jisc_ror = await session.scalar(
         select(JiscPublisher.ror)
         .where(
             JiscPublisher.ror.is_not(None),
@@ -599,6 +615,7 @@ async def _build_publisher_bundle(
         .order_by(JiscPublisher.name != name, JiscPublisher.id)
         .limit(1)
     )
+    ror = registry.ror_id if registry and registry.ror_id else jisc_ror
 
     # Same page assembly as search_journals (no facets, no cursor), scoped
     # to the canonical key so sub-brand publisher_names join the group.
@@ -817,7 +834,16 @@ async def _build_publisher_bundle(
         "publisher": _item(
             pub,
             pub.topics[:TOPICS_PER_DETAIL],
-            external_ids={"openaccess_nl_slug": slug, "ror": ror},
+            external_ids={
+                "openaccess_nl_slug": slug,
+                "ror": ror,
+                "ror_id": registry.ror_id if registry else None,
+                "ror_match_method": registry.ror_match_method if registry else None,
+                "ror_matched_at": registry.ror_matched_at if registry else None,
+                "ror_country_code": registry.ror_country_code if registry else None,
+                "ror_country_name": registry.ror_country_name if registry else None,
+                "ror_types": registry.ror_types or [] if registry else [],
+            },
         ),
         "journals": journals,
         "deals": [(row["deal"], row["publisher_name"], row["n_covered"]) for row in deals],

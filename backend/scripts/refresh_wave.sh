@@ -28,10 +28,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/lib.sh
 
-# "stage[||requires]". Stage names match the backend/jobs/ scripts so --from
-# takes a job name. requires lists the stages whose output this one reads:
-# a failed stage skips its dependents and nothing else. Every stage comes
-# after the stages it reads.
+# "stage[||requires]" or "stage||script args||requires". Stage names match
+# the backend/jobs/ scripts so --from takes a job name; the optional second
+# form names the command line when the script needs arguments (its first
+# word is a file in backend/jobs/, so the segment is told apart from a
+# requires list by its .py suffix). requires lists the stages whose output
+# this one reads: a failed stage skips its dependents and nothing else.
+# Every stage comes after the stages it reads.
 # backend/src/journal_browser/services/freshness.py names these stages as
 # nightly sources for the data-freshness table; move a stage's entry there
 # when the stage moves to or from this wave.
@@ -45,7 +48,11 @@ STAGES=(
   build_openalex_works
   "backfill_parts||build_openalex_works"
   backfill_pure_authors
-  "resolve_author_ids||build_openalex_works,backfill_pure_authors"
+  # ORCID evidence before identity resolution: the orcid-works rung and
+  # the profile-affiliation arm read author_orcid_works and
+  # author_orcid_employments written here.
+  "harvest_author_orcid||backfill_pure_authors"
+  "resolve_author_ids||build_openalex_works,backfill_pure_authors,harvest_author_orcid"
   # Local projection right after identity resolution: publishes confirmed
   # author identities to the served roster; no API calls.
   "ingest_authors||resolve_author_ids"
@@ -54,7 +61,11 @@ STAGES=(
   "harvest_oa_colors||build_openalex_works"
   # Funder backfills: $0 single-entity GETs, then OpenAIRE. The OpenAlex
   # gap-fill reads work_funders; the alias derive reads both funders.
+  # The award match reads work_funders too and gates itself on the daily
+  # budget (one list request per 100 award numbers); singleton refreshes
+  # are $0.
   harvest_work_funders
+  "harvest_funder_awards||harvest_work_funders"
   "harvest_openalex_funders||harvest_work_funders"
   harvest_openaire_funders
   # Partner links from the stored OpenAlex and OpenAIRE work payloads, the
@@ -62,9 +73,25 @@ STAGES=(
   # of new and stale partners (free, no key).
   derive_work_partners
   "derive_funder_aliases||harvest_work_funders,harvest_openaire_funders"
-  "harvest_ror||derive_work_partners"
+  # New and stale partner records come from the ROR API; --dump-latest
+  # refreshes every partner from the monthly Zenodo dump first, skipping
+  # releases it already stored (free, no key).
+  "harvest_ror||harvest_ror.py --dump-latest||derive_work_partners"
+  # Scholexplorer dataset/software links for institutional work DOIs.
+  # Nightly backlog: the host paces itself to about one request per
+  # second and the job stamps each checked work, so the run is resumable
+  # and a full pass takes as many nights as the corpus needs.
+  "harvest_scholix||harvest_scholix.py"
+  # Per-DOI work signals (free routes, paced by their bibliofabric
+  # clients): OpenCitations citation counts for the works OpenAlex
+  # misses, then Crossref retraction checks for the flagged works.
+  harvest_work_citations
+  harvest_work_retractions
   # Credit-priced only on a fresh install (empty publisher cache).
   harvest_publishers
+  # ROR registry links for publishers without one; makes no calls at all
+  # once every publisher is matched (free, self-gating).
+  "harvest_publisher_ror||harvest_publishers"
   # Slow CPU step last, so it never delays the priced stages.
   embed_journals
 )
@@ -85,10 +112,25 @@ while [[ $# -gt 0 ]]; do
 done
 
 names=()
+scripts=()
+args=()
 requires=()
 for entry in "${STAGES[@]}"; do
   names+=("${entry%%||*}")
-  if [[ "$entry" == *"||"* ]]; then requires+=("${entry#*||}"); else requires+=(""); fi
+  rest=""
+  if [[ "$entry" == *"||"* ]]; then rest="${entry#*||}"; fi
+  if [[ "$rest" == *".py"* ]]; then
+    # "stage||script args[||requires]": the command line is explicit.
+    cmd="${rest%%||*}"
+    scripts+=("${cmd%% *}")
+    if [[ "$cmd" == *" "* ]]; then args+=("${cmd#* }"); else args+=(""); fi
+    if [[ "$rest" == *"||"* ]]; then requires+=("${rest#*||}"); else requires+=(""); fi
+  else
+    # "stage[||requires]": the job script is the stage name.
+    scripts+=("${names[-1]}.py")
+    args+=("")
+    requires+=("$rest")
+  fi
 done
 
 start=0
@@ -129,8 +171,15 @@ for i in "${!names[@]}"; do
   fi
   wave_stage "$stage"
   echo "== $(( i + 1 )). $stage"
-  if uv run --no-dev python "jobs/$stage.py"; then
-    continue
+  if [[ -n "${args[i]}" ]]; then
+    # shellcheck disable=SC2086  # the stage args are deliberately word-split
+    if uv run --no-dev python "jobs/${scripts[i]}" ${args[i]}; then
+      continue
+    fi
+  else
+    if uv run --no-dev python "jobs/${scripts[i]}"; then
+      continue
+    fi
   fi
   wave_fail "$stage"
 done

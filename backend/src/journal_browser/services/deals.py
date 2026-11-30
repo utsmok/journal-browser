@@ -19,16 +19,22 @@ from ..models import Deal, DealJournal, Institution, Publisher
 from ..queries import cache_epoch
 from ..schemas import DealOut
 from .cache import SWR_CACHE, swr_get, swr_put, swr_schedule
-from .deal_coverage import DEAL_FIELDS, apc_agg, covered_join
+from .deal_coverage import DEAL_FIELDS, apc_agg, covered_join, portal_agg
 
 
 def deal_out(
-    deal: Deal, publisher_name: str | None, journal_count: int, apc_euro_total: float, apc_n: int
+    deal: Deal,
+    publisher_name: str | None,
+    journal_count: int,
+    apc_euro_total: float,
+    apc_n: int,
+    portal_journal_count: int = 0,
 ) -> DealOut:
     return DealOut(
         **{c: getattr(deal, c) for c in DEAL_FIELDS},
         publisher_name=publisher_name,
         journal_count=journal_count,
+        portal_journal_count=portal_journal_count,
         apc_euro_total=float(apc_euro_total),
         apc_n=int(apc_n),
     )
@@ -69,6 +75,7 @@ async def _build_deals_list(
 ) -> tuple[Any, list[DealOut]]:
     covered = covered_join(institution.id)
     apc = apc_agg(institution)
+    portal = portal_agg(institution.id)
     query = covered(
         select(
             Deal,
@@ -76,14 +83,23 @@ async def _build_deals_list(
             func.count(DealJournal.issn_l.distinct()),
             func.coalesce(apc.c.apc_euro_total, 0),
             func.coalesce(apc.c.apc_n, 0),
+            func.coalesce(portal.c.portal_n, 0),
         )
         .outerjoin(Publisher, Publisher.id == Deal.publisher_id)
         .outerjoin(apc, apc.c.deal_id == Deal.id)
-        .group_by(Deal.id, Publisher.name, apc.c.apc_euro_total, apc.c.apc_n)
+        .outerjoin(portal, portal.c.deal_id == Deal.id)
+        .group_by(
+            Deal.id,
+            Publisher.name,
+            apc.c.apc_euro_total,
+            apc.c.apc_n,
+            portal.c.portal_n,
+        )
     )
     if status != "all":
         query = query.where(Deal.status == status)
     rows = (await session.execute(query)).all()
     return await cache_epoch(session), [
-        deal_out(deal, name, int(count or 0), euro, n) for deal, name, count, euro, n in rows
+        deal_out(deal, name, int(count or 0), euro, n, int(portal_n or 0))
+        for deal, name, count, euro, n, portal_n in rows
     ]

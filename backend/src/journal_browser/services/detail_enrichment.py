@@ -22,7 +22,10 @@ from ..models import (
     OpenalexWork,
     SourceRecord,
     Work,
+    WorkCitationCount,
+    WorkFullText,
     WorkPureAuthor,
+    WorkRetraction,
 )
 from ..queries import oa_openness_desc, work_type_not_excluded
 from . import ut_metadata
@@ -94,11 +97,29 @@ async def _store_by_doi(
     return out
 
 
-def _work_item(row: Any, store: OpenalexWork | None) -> dict[str, Any]:
+def _work_item(
+    row: Any,
+    store: OpenalexWork | None,
+    citations: WorkCitationCount | None = None,
+    retraction: WorkRetraction | None = None,
+    fulltext: WorkFullText | None = None,
+) -> dict[str, Any]:
     """Tab item from a works-table row; store columns enrich when the DOI
     matched (id/url/type/oa_status stay OpenAlex's, as before). doi keeps
-    the payload path's URL form."""
+    the payload path's URL form. On rows with no store row the citation
+    count falls back to the OpenCitations count, labeled by
+    citation_count_source — the two counts never blend. The retraction
+    notice and Europe PMC ids ride their per-DOI signal rows."""
     doi = row.doi_normalized
+    if store is not None:
+        cited_by = store.cited_by_count or 0
+        citation_source = "openalex"
+    elif citations is not None:
+        cited_by = citations.citation_count
+        citation_source = "opencitations"
+    else:
+        cited_by = 0
+        citation_source = None
     return {
         "id": store.w_id if store else None,
         "url": f"{OPENALEX_URL}/{store.w_id}" if store and store.w_id else None,
@@ -107,12 +128,45 @@ def _work_item(row: Any, store: OpenalexWork | None) -> dict[str, Any]:
         "year": row.year,
         "oa_status": (store.oa_status if store and store.oa_status else None) or row.oa_status,
         "fwci": store.fwci if store else None,
-        "cited_by_count": (store.cited_by_count if store else 0) or 0,
+        "cited_by_count": cited_by,
+        "citation_count_source": citation_source,
+        "citation_count_opencitations": citations.citation_count if citations else None,
         "is_retracted": store.is_retracted if store else None,
+        "retraction_crossref": retraction.crossref_is_retracted if retraction else None,
+        "retraction_notice_doi": retraction.notice_doi if retraction else None,
+        "pmcid": fulltext.pmcid if fulltext and fulltext.in_epmc else None,
         "type": store.work_type if store else None,
         "work_type": normalize_work_type(row.work_type) or None,
         "in_openalex": store is not None,
     }
+
+
+async def _signals_by_doi(
+    session: AsyncSession, dois: list[str]
+) -> tuple[dict[str, WorkCitationCount], dict[str, WorkRetraction], dict[str, WorkFullText]]:
+    """The per-DOI signal rows (citation counts, retraction checks,
+    Europe PMC answers) for one page of works."""
+    if not dois:
+        return {}, {}, {}
+    citations = {
+        r.doi: r
+        for r in (
+            await session.execute(select(WorkCitationCount).where(WorkCitationCount.doi.in_(dois)))
+        ).scalars()
+    }
+    retractions = {
+        r.doi: r
+        for r in (
+            await session.execute(select(WorkRetraction).where(WorkRetraction.doi.in_(dois)))
+        ).scalars()
+    }
+    fulltext = {
+        r.doi: r
+        for r in (
+            await session.execute(select(WorkFullText).where(WorkFullText.doi.in_(dois)))
+        ).scalars()
+    }
+    return citations, retractions, fulltext
 
 
 async def _facts_by_uuid(
@@ -205,9 +259,18 @@ async def list_works(
     store_by_doi = await _store_by_doi(
         session, institution.id, sorted({r.doi_normalized for r in rows if r.doi_normalized})
     )
+    doi_set = sorted({r.doi_normalized for r in rows if r.doi_normalized})
+    citations, retractions, fulltext = await _signals_by_doi(session, doi_set)
     items = []
     for row in rows:
-        item = _work_item(row, store_by_doi.get(row.doi_normalized))
+        doi = row.doi_normalized
+        item = _work_item(
+            row,
+            store_by_doi.get(doi),
+            citations.get(doi),
+            retractions.get(doi),
+            fulltext.get(doi),
+        )
         item["pure_uuid"] = row.pure_uuid
         items.append(item)
     items = ut_metadata.sort_work_items(items)
@@ -279,6 +342,7 @@ async def institution_metrics(
         "fwci_avg": None,
         "fwci_n": 0,
         "retracted": 0,
+        "retracted_crossref": 0,
         "canonical_total": None,
         "canonical_retracted": None,
         "canonical_oa": None,
@@ -293,6 +357,19 @@ async def institution_metrics(
     )
     metrics["canonical_retracted"] = canonical_retracted
     metrics["retracted"] = canonical_retracted
+    # Crossref-confirmed subset of the retracted tiles ("N retracted
+    # works (Crossref-confirmed M)"): works whose store row is retracted
+    # and whose work_retractions row agrees (agreement = confirmed).
+    metric_dois = sorted({r.doi_normalized for r in base if r.doi_normalized})
+    _, retractions, _ = await _signals_by_doi(session, metric_dois)
+    metrics["retracted_crossref"] = sum(
+        1
+        for r in base
+        if (s := store_by_doi.get(r.doi_normalized)) is not None
+        and s.is_retracted
+        and (sig := retractions.get(r.doi_normalized)) is not None
+        and sig.agreement == "confirmed"
+    )
     fwci_vals = [
         s.fwci
         for r in base

@@ -124,6 +124,14 @@ function DealCard({ deal, archived }: { deal: DealOut; archived?: boolean }) {
               {t("card.curationPending")}
             </Badge>
           )}
+          {(deal.portal_journal_count ?? 0) > 0 && (
+            <SourceNote
+              source="ISSN Portal"
+              url="https://portal.issn.org"
+              codes={["issn-portal"]}
+              howBuilt={t("card.portalSource")}
+            />
+          )}
         </>
       }
       description={

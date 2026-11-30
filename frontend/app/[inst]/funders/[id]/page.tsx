@@ -25,16 +25,17 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useFunder } from "@/hooks/use-api";
+import { useFunder, useFunderAwards } from "@/hooks/use-api";
 import { useInstitution } from "@/hooks/use-institution";
 import { useSiteMeta } from "@/hooks/use-site-meta";
 import { useYearRange } from "@/hooks/use-year-filter";
-import { errorMessage, type FunderDetailResponse } from "@/lib/api";
-import { countryName } from "@/lib/format";
+import { errorMessage, type FunderAwardItem, type FunderDetailResponse } from "@/lib/api";
+import { apcAmount, countryName } from "@/lib/format";
 import { useFunderPrefs } from "@/lib/funder-prefs";
 
 const ROR_URL = "https://ror.org/";
 const OPENALEX_URL = "https://openalex.org/";
+const OPENALEX_DOCS_URL = "https://docs.openalex.org/";
 const FUNDREF_URL = "https://doi.org/10.13039/";
 const OPF_URL = "https://openpolicyfinder.jisc.ac.uk/";
 const OPENAIRE_URL = "https://openaire.eu";
@@ -288,6 +289,96 @@ function OpenaireCard({ oa }: { oa: NonNullable<FunderDetailResponse["openaire"]
   );
 }
 
+/** One grants row's display period: the ISO dates OpenAlex carries, start
+ * "to" end; an open end reads as the start date and "onwards". */
+function awardPeriod(a: FunderAwardItem): string {
+  if (!a.start_date) return "";
+  return a.end_date ? `${a.start_date} to ${a.end_date}` : `${a.start_date} onwards`;
+}
+
+function GrantsCard({
+  items,
+  currencies,
+  inst,
+}: {
+  items: FunderAwardItem[];
+  currencies: string[];
+  inst: string;
+}) {
+  const t = useTranslations("funders");
+  const pages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
+  const [page, setPage] = React.useState(1);
+  const rows = items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  // A total only exists when every amount speaks one currency; anything
+  // wider stays unsummed.
+  const singleCurrencyTotal =
+    currencies.length === 1 ? items.reduce((sum, a) => sum + (a.amount ?? 0), 0) : null;
+  return (
+    <CollapsibleCard
+      id="funder-awards"
+      title={t("detail.grantsTitle")}
+      count={items.length}
+      compact
+      contentClassName="space-y-3 text-sm [&_td]:py-1.5 [&_th]:h-8"
+    >
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{t("detail.grantsAward")}</TableHead>
+            <TableHead>{t("detail.grantsGrant")}</TableHead>
+            <TableHead>{t("detail.grantsAmount")}</TableHead>
+            <TableHead>{t("detail.grantsPeriod")}</TableHead>
+            <TableHead>{t("detail.grantsLead")}</TableHead>
+            <TableHead className="text-right">{t("detail.kpiWorks", { inst })}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((a) => (
+            <TableRow key={`${a.award}`}>
+              <TableCell className="font-mono text-xs">{a.award}</TableCell>
+              <TableCell className="max-w-[28rem] truncate" title={a.title ?? undefined}>
+                {a.title ?? ""}
+              </TableCell>
+              <TableCell className="tabular-nums whitespace-nowrap">
+                {a.amount != null ? apcAmount(a.currency, a.amount) : ""}
+              </TableCell>
+              <TableCell className="tabular-nums text-[var(--muted-foreground)] whitespace-nowrap">
+                {awardPeriod(a)}
+              </TableCell>
+              <TableCell>{a.lead_investigator_name ?? ""}</TableCell>
+              <TableCell className="text-right tabular-nums">
+                {a.n_ut_works.toLocaleString("en")}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      {pages > 1 && (
+        <CardPager
+          page={page}
+          pages={pages}
+          total={items.length}
+          onPage={setPage}
+          label={t("detail.pagerGrants")}
+        />
+      )}
+      {singleCurrencyTotal != null && (
+        <p className="text-xs text-[var(--muted-foreground)]">
+          {t("detail.grantsTotal", { total: apcAmount(currencies[0], singleCurrencyTotal) })}
+        </p>
+      )}
+      <div className="border-t border-[var(--border)] pt-2">
+        <SourceNote
+          source={t("detail.grantsSource")}
+          url={OPENALEX_DOCS_URL}
+          howBuilt={t("detail.grantsHowBuilt", { inst })}
+          codes={["openalex-award-amounts"]}
+        />
+      </div>
+    </CollapsibleCard>
+  );
+}
+
 export default function FunderPage() {
   const t = useTranslations("funders");
   const tc = useTranslations("common");
@@ -302,6 +393,9 @@ export default function FunderPage() {
     year_from,
     year_to,
   });
+  const awards = useFunderAwards(data?.id);
+  const awardItems = awards.data?.items ?? [];
+  const awardCurrencies = awards.data?.currencies ?? [];
   const [journalPage, setJournalPage] = React.useState(1);
 
   React.useEffect(() => {
@@ -344,6 +438,7 @@ export default function FunderPage() {
     ...(data.top_journals.length > 0
       ? [{ id: "funder-top-journals", label: t("detail.navJournals") }]
       : []),
+    ...(awardItems.length > 0 ? [{ id: "funder-awards", label: t("detail.navGrants") }] : []),
     ...(data.openaire ? [{ id: "funder-openaire", label: t("detail.navOpenaire") }] : []),
   ];
 
@@ -545,7 +640,12 @@ export default function FunderPage() {
             </CollapsibleCard>
           )}
 
-          {/* Block 5: OpenAIRE Reference */}
+          {/* Block 5: Grants from OpenAlex awards */}
+          {awardItems.length > 0 && (
+            <GrantsCard items={awardItems} currencies={awardCurrencies} inst={site.short} />
+          )}
+
+          {/* Block 6: OpenAIRE Reference */}
           {data.openaire && <OpenaireCard oa={data.openaire} />}
         </div>
       </div>

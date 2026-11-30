@@ -21,6 +21,8 @@ from ..identifiers import (
 from ..models import Institution, JiscFunder
 from ..queries import cache_epoch
 from ..schemas import (
+    FunderAwardItem,
+    FunderAwardsResponse,
     FunderDetailResponse,
     FunderListItem,
     FunderSearchResponse,
@@ -324,4 +326,26 @@ async def _build_funder_detail(
         openaire=canon.openaire.get(funder_id),
         top_journals=[FunderTopJournal(**j) for j in top],
         works_by_year=yearly,
+    )
+
+
+@router.get("/{funder_id}/awards", response_model=FunderAwardsResponse)
+async def funder_awards(
+    funder_id: int, session: SessionDep, institution: InstitutionDep
+) -> FunderAwardsResponse:
+    """Grants behind this funder's works, with per-institution works
+    counts. The funder pages show the list with a SourceNote that names
+    the coverage limits; amounts stay per row and per currency."""
+    funder = await session.get(JiscFunder, funder_id)
+    if funder is None:
+        raise HTTPException(status_code=404, detail=f"funder {funder_id} not found")
+    canon = await funders_service.canon_links(session)
+    built = await funders_service.funder_awards(
+        session, institution, canon.bare_ids.get(funder_id, set())
+    )
+    return FunderAwardsResponse(
+        items=[FunderAwardItem(**i) for i in built["items"]],
+        total=built["total"],
+        matched=built["matched"],
+        currencies=built["currencies"],
     )

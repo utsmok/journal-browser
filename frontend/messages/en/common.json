@@ -3,7 +3,6 @@
   "appTitleTemplate": "%s — OJB",
   "appDescription": "Find the best home for your next article: open access deals, publication statistics, and journal information.",
   "skipToContent": "Skip to content",
-
   "notFound": {
     "title": "Page not found",
     "intro": "This address does not exist.",
@@ -15,7 +14,6 @@
     "retry": "Try again",
     "home": "Back to the start"
   },
-
   "nav": {
     "mainLabel": "Main",
     "search": "Journals",
@@ -31,6 +29,8 @@
     "dataExplorer": "Data explorer",
     "dataExplorerPartners": "Collaboration partners",
     "dataExplorerPartnersDesc": "Organisations we co-publish with",
+    "dataExplorerResearch": "Research search",
+    "dataExplorerResearchDesc": "Find our publications by topic",
     "faculties": "Faculties",
     "about": "About",
     "allUniversities": "All universities",
@@ -39,7 +39,6 @@
     "closeMenu": "Close menu",
     "menuLabel": "Menu"
   },
-
   "footer": {
     "libraryLink": "{name} Library",
     "oaGuideLink": "Open access publishing guide",
@@ -52,14 +51,12 @@
     "dataFreshnessLink": "Data freshness per source",
     "dataStale": "Some sources are not up to date."
   },
-
   "theme": {
     "switchToLight": "Switch to light mode",
     "switchToDark": "Switch to dark mode",
     "switchToSystem": "Switch to system theme",
     "label": "Theme: {mode}"
   },
-
   "yearFilter": {
     "shortLabel": "Years",
     "groupLabel": "Publication year range",
@@ -72,13 +69,11 @@
     "toYear": "To year",
     "inactivePageHint": "The publication-year filter applies to publication counts across directories and detail views (not on this page)."
   },
-
   "states": {
     "loadingDetails": "Loading details…",
     "loadingJournal": "Loading journal details…",
     "backToSearch": "Back to search"
   },
-
   "badges": {
     "oaTypeGoldTitle": "Gold open access. Every article is published open access on the journal's own site.",
     "oaTypeDiamondTitle": "Diamond open access. The journal is fully open access and charges no fees for readers or authors.",
@@ -113,7 +108,6 @@
     "paidDetail": "Reported to OpenAPC per year:\n{detail}",
     "paidAria": "OpenAPC APC detail"
   },
-
   "facets": {
     "sidebarHeading": "Filters",
     "sidebarReset": "Reset",
@@ -121,7 +115,6 @@
     "showResults": "Show results",
     "groupYourFunder": "Your funder",
     "filterBy": "Filter by {label}",
-
     "groupVenueType": "Venue type",
     "qualityGroup": "Journal scope",
     "qualityActive": "Only active journals (works in {year} or later)",
@@ -130,6 +123,8 @@
     "groupOpenAccess": "Open access",
     "groupOaType": "OA type",
     "groupLanguage": "Language",
+    "groupLicense": "License",
+    "groupPreserved": "Preservation",
     "groupDoaj": "DOAJ",
     "groupApc": "APC",
     "groupGreenOa": "Green OA",
@@ -145,7 +140,6 @@
     "filterPlaceholder": "Filter {label}…",
     "showMore": "Show {count} more",
     "showLess": "Show less",
-
     "oaTypeGold": "Gold OA",
     "oaTypeDiamond": "Diamond OA",
     "oaTypeGeneric": "OA status unknown",
@@ -161,6 +155,8 @@
     "oaNo": "Not OA",
     "doajYes": "In DOAJ",
     "doajNo": "Not in DOAJ",
+    "preservedYes": "Preserved",
+    "preservedNo": "No preservation service",
     "apcKnown": "APC data known",
     "apcUnknown": "No APC data",
     "instWorksYes": "Has {short} works",
@@ -168,11 +164,12 @@
     "funderFitCompliant": "Compliant",
     "funderFitCheck": "Check manually",
     "funderFitNo": "Not compliant",
-
     "hintVenueType": "What kind of venue this is: a journal, a book series, conference proceedings, and so on. You can combine several; click a selected option to remove it.",
     "hintOpenAccess": "Is the journal open access as a whole, for any OA type? One choice; click it again to clear.",
     "hintOaType": "How the journal makes content open access. You can combine several types; click a selected type to remove it.",
     "hintDoaj": "Is the journal listed in DOAJ, the quality-controlled open access directory? One choice; click it again to clear.",
+    "hintLicense": "License the journal declares in its DOAJ record, for example CC BY. You can combine several; click a selected one to remove it.",
+    "hintPreserved": "Does the DOAJ record name a digital preservation service that keeps copies of the journal's content? One choice; click it again to clear.",
     "hintQuartile": "SCImago impact quartile of the journal in its subject category. You can combine several quartiles; click a selected one to remove it.",
     "hintApc": "Is any APC known for this journal: a list price from OpenAlex or DOAJ, or amounts reported paid to OpenAPC? One choice; click it again to clear.",
     "hintGreenOa": "Which versions of an article the publisher lets authors self-archive, according to the Jisc Open Policy Finder. You can combine several; click a selected option to remove it.",
@@ -181,7 +178,6 @@
     "hintDeal": "Does an open access deal with {name} cover APCs in this journal? One choice; click it again to clear.",
     "hintInstWorks": "Has {name} published in this journal? One choice; click it again to clear.",
     "hintInstWorksSince": "Has {name} published in this journal since {windowStart}? One choice; click it again to clear.",
-
     "titleVenueTypeJournal": "A conventional scholarly journal.",
     "titleVenueTypeBookSeries": "A book series, for example Springer's Lecture Notes. Articles appear as book chapters, not journal issues.",
     "titleVenueTypeConference": "Conference proceedings published as their own venue.",
@@ -212,7 +208,6 @@
     "titleInstWorksNo": "{name} has no known publications in this journal.",
     "titleInstWorksNoSince": "{name} has no known publications in this journal since {windowStart}."
   },
-
   "trend": {
     "heading": "Open access over time",
     "expand": "Expand chart",
@@ -233,12 +228,10 @@
     "yearInProgressLegend": "* Year in progress",
     "bronzeNote": "Bronze means that the article is free to read on the publisher's site without an explicit open license. It is open access, but free sharing is not guaranteed."
   },
-
   "composition": {
     "barLabel": "Journal access mix: {mix}",
     "segmentTitle": "{label}: {count}"
   },
-
   "sourceNote": {
     "fallbackLabel": "Source",
     "moreInfo": "More info",
@@ -253,10 +246,16 @@
       "similar": "Similar journals are ranked locally with the bge-small-en-v1.5 embedding model. Each journal vector is built from its cleaned title, its top five OpenAlex topics, and the titles of its three most cited works.",
       "authorWorks": "Lists active publications registered for this author in your university's Pure repository. Preprints, books, datasets, software, errata, and peer reviews are excluded, while book chapters stay in. Each work is enriched by DOI with OpenAlex and OpenAIRE data, and OpenAlex takes precedence when the two disagree on open access status.",
       "crisGaps": "Shows works that OpenAlex links to this author, journal, or unit whose DOI is missing from Pure. Authors are matched per shared publication using ORCID first and then exact name or initials, with guards against namesakes. Repository copies such as Pure itself and Zenodo are excluded, non-journal work types are filtered out, and book chapters are grouped under their parent book.",
-      "collaborations": "A partner is another organisation that your institution published with in the selected years. Partners are matched on identifiers only: OpenAlex lists the institutions on each work by ROR id, and a work with no OpenAlex institution takes its partners from OpenAIRE. Names, countries and map positions come from the Research Organization Registry (ROR)."
+      "collaborations": "A partner is another organisation that your institution published with in the selected years. Partners are matched on identifiers only: OpenAlex lists the institutions on each work by ROR id, and a work with no OpenAlex institution takes its partners from OpenAIRE. Names, countries and map positions come from the Research Organization Registry (ROR).",
+      "doajJournalFields": "License, preservation, languages, subjects, and review process come from the journal's record in DOAJ, refreshed weekly from the DOAJ journal CSV.",
+      "wikidataHomepage": "When neither OpenAlex nor DOAJ provides a homepage or language, a Wikidata SPARQL query by ISSN fills the gap. Existing values are never overwritten.",
+      "ltwa": "The short title is an ISO 4 abbreviation built from the ISSN LTWA word list. Abbreviations of titles the list does not cover can be wrong, so treat it as a hint.",
+      "crossrefJournals": "Deposit volumes and coverage percentages come from the Crossref journals API, fetched weekly for deal-covered and recommended journals. Crossref has no record for many DOAJ-only journals, so the card is absent for them.",
+      "dataciteOutputs": "Datasets and software come from the DataCite metadata search, matched by exact ORCID in the creator list. DataCite does not check that a creator ORCID belongs to the named person, so a wrong match can slip through.",
+      "zenodoOutputs": "Datasets and software come from the Zenodo record search, matched by exact ORCID in the creator list. Zenodo owners sometimes enter another person's ORCID, so a wrong match can slip through.",
+      "scholixOutputs": "The linked dataset or software comes from Scholexplorer, which indexes the relationships between publications and research data across data repositories. Scholexplorer reports the link as the data source states it, and cannot verify it."
     }
   },
-
   "cardPager": {
     "prev": "‹ Prev",
     "next": "Next ›",
@@ -264,19 +263,28 @@
     "total": "{total} {label}",
     "navAriaLabel": "Browse {label} by page"
   },
-
+  "workSignals": {
+    "citations": "{count, plural, one {# citation} other {# citations}}",
+    "citationsHowBuilt": "The citation count comes from OpenCitations, harvested one DOI at a time and refreshed at most every 30 days.",
+    "retractionNotice": "Retracted; notice",
+    "retractionHowBuilt": "OpenAlex flags this work as retracted, and a Crossref record check confirmed it. The notice link points to the retraction notice Crossref reports.",
+    "freeFullText": "Free full text",
+    "freeFullTextHowBuilt": "Europe PMC holds a free copy of this work; the link opens it by PMCID.",
+    "copy": "Copy citation",
+    "copied": "Copied",
+    "copyFailed": "Copy failed",
+    "copyHowBuilt": "The citation line is rendered from doi.org's bibliographic metadata and kept for 90 days.",
+    "citationSourceOpencitations": "count from OpenCitations"
+  },
   "orcid": {
     "profileLabel": "ORCID profile {orcid}"
   },
-
   "utAuthors": {
     "label": "Twente authors:"
   },
-
   "gapCsv": {
     "download": "Download list (CSV)"
   },
-
   "funder": {
     "selectedTitle": "Funder fit shown for {name}",
     "selectedLabel": "Funder: {name}",
@@ -292,7 +300,6 @@
     "openPageTitle": "Open funder page for {name}",
     "view": "View"
   },
-
   "pagination": {
     "count": "{count, plural, one {# journal} other {# journals}}",
     "updating": " · updating…",
@@ -300,13 +307,11 @@
     "next": "Next",
     "perPage": "Per page"
   },
-
   "activeFilters": {
     "label": "Active filters",
     "clearAll": "Clear all",
     "remove": "Remove filter"
   },
-
   "sortHead": {
     "sortBy": "Sort by {label}",
     "sortedAscReverse": "Sorted A to Z, low to high. Click to reverse.",
@@ -314,7 +319,6 @@
     "sortedDescReverse": "Sorted Z to A, high to low. Click to reverse.",
     "sortedDescReset": "Sorted Z to A, high to low. Click to reset."
   },
-
   "list": {
     "showLess": "Show less",
     "showMore": "+{count} more",
@@ -354,7 +358,6 @@
     "sending": "Sending…",
     "send": "Send report"
   },
-
   "workTypes": {
     "article": "Article",
     "book": "Book",
@@ -368,7 +371,6 @@
     "review": "Review",
     "thesis": "Thesis"
   },
-
   "workParts": {
     "chapterOf": "Chapter of {name}",
     "partOf": "Part of {name}",
@@ -380,7 +382,6 @@
       "notChecked": "Not checked yet"
     }
   },
-
   "dealLinks": {
     "contact": "Contact",
     "contract": "Contract",
@@ -393,7 +394,6 @@
     "agreementSlides": "Agreement slides (PPTX)",
     "workflow": "Workflow"
   },
-
   "errors": {
     "badRequest": "The request was not valid. Adjust the filters and try again.",
     "notFound": "We could not find that information. Check the address, or go back and adjust your search.",

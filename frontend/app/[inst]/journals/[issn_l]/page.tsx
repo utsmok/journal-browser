@@ -21,6 +21,8 @@ import {
 import { DetailSummaryPanel, type DetailStatItem } from "@/components/detail-summary";
 import { DealPanel } from "@/components/journal/deal-panel";
 import { FunderFitCard } from "@/components/journal/funder-fit-card";
+import { CrossrefCard } from "@/components/journal/crossref-card";
+import { DoajProfileCard } from "@/components/journal/doaj-profile-card";
 import { GreenOaPanel } from "@/components/journal/green-oa-panel";
 import {
   CopyButton,
@@ -346,6 +348,16 @@ function JournalPageInner() {
                   (journal.title ?? journal.issn_l)
                 )}
               </h1>
+              {journal.short_title && (
+                <p className="w-full text-sm text-[var(--muted-foreground)]">
+                  {journal.short_title}
+                  <SourceNote
+                    {...(attribution.ltwa ?? {})}
+                    codes={attribution.ltwa?.caveat_codes}
+                    howBuilt={tc("sourceNote.explain.ltwa")}
+                  />
+                </p>
+              )}
               <OaTypeBadge oaType={journal.oa_type} isOa={journal.is_oa} />
               <QuartileBadge quartile={journal.quartile ?? null} />
               <DealBadge covered={journal.deal_covered} capped={journal.deal_cap_reached} />
@@ -417,6 +429,14 @@ function JournalPageInner() {
             </span>
             {data.homepage_url && (
               <External href={data.homepage_url}>{t("header.homepage")}</External>
+            )}
+            {data.homepage_url && data.homepage_url_source === "wikidata" && (
+              <SourceNote
+                source={t("header.viaWikidata")}
+                url="https://www.wikidata.org"
+                codes={["wikidata-null-fill"]}
+                howBuilt={tc("sourceNote.explain.wikidataHomepage")}
+              />
             )}
             <SourceNote
               source={t("header.metadataSource")}
@@ -628,6 +648,12 @@ function JournalPageInner() {
 
             {greenOa && <GreenOaPanel greenOa={greenOa} attribution={attribution.green_oa ?? {}} />}
           </div>
+
+          <DoajProfileCard profile={data} attribution={attribution.license ?? {}} />
+
+          {data.crossref_harvested_at && (
+            <CrossrefCard record={data} attribution={attribution.crossref ?? {}} />
+          )}
 
           {funder && !isPlaceholderData && (
             <FunderFitCard fit={data.funder_fit ?? null} funder={funder} inst={inst} />
@@ -982,6 +1008,12 @@ function JournalPageInner() {
                       </dt>
                       <dd className="mt-0.5 text-lg font-bold leading-tight tabular-nums text-[var(--foreground)]">
                         {metrics.retracted.toLocaleString("en")}
+                        {metrics.retracted_crossref != null && metrics.retracted_crossref > 0 && (
+                          <span className="ml-1 text-xs font-normal text-[var(--muted-foreground)]">
+                            ({t("metrics.retractedCrossref", { count: metrics.retracted_crossref })}
+                            )
+                          </span>
+                        )}
                       </dd>
                     </div>
                   )}

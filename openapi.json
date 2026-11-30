@@ -1900,6 +1900,43 @@
             "description": "Comma-separated ISO 639-1 codes; unknown values match nothing"
           },
           {
+            "name": "license",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Pipe-separated DOAJ license names (e.g. CC BY|CC BY-NC); OR-combined, unknown values match nothing",
+              "title": "License"
+            },
+            "description": "Pipe-separated DOAJ license names (e.g. CC BY|CC BY-NC); OR-combined, unknown values match nothing"
+          },
+          {
+            "name": "preserved",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only journals whose DOAJ record names a digital-preservation service",
+              "title": "Preserved"
+            },
+            "description": "Only journals whose DOAJ record names a digital-preservation service"
+          },
+          {
             "name": "sort",
             "in": "query",
             "required": false,
@@ -3204,6 +3241,58 @@
         }
       }
     },
+    "/api/v1/{institution_code}/funders/{funder_id}/awards": {
+      "get": {
+        "tags": [
+          "funders"
+        ],
+        "summary": "Funder Awards",
+        "description": "Grants behind this funder's works, with per-institution works\ncounts. The funder pages show the list with a SourceNote that names\nthe coverage limits; amounts stay per row and per currency.",
+        "operationId": "funder_awards_api_v1__institution_code__funders__funder_id__awards_get",
+        "parameters": [
+          {
+            "name": "funder_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Funder Id"
+            }
+          },
+          {
+            "name": "institution_code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Institution Code"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FunderAwardsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/{institution_code}/authors": {
       "get": {
         "tags": [
@@ -3672,6 +3761,78 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{institution_code}/works/citation": {
+      "get": {
+        "tags": [
+          "works"
+        ],
+        "summary": "Work Citation",
+        "description": "A copyable citation for one DOI of this institution's works,\nrendered from doi.org's CSL metadata. Styles: `apa` (an APA-like\nreference line) and `bibtex`.",
+        "operationId": "work_citation_api_v1__institution_code__works_citation_get",
+        "parameters": [
+          {
+            "name": "institution_code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Institution Code"
+            }
+          },
+          {
+            "name": "doi",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 6,
+              "maxLength": 200,
+              "description": "Bare or doi.org-prefixed DOI",
+              "title": "Doi"
+            },
+            "description": "Bare or doi.org-prefixed DOI"
+          },
+          {
+            "name": "style",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "apa",
+                "bibtex"
+              ],
+              "type": "string",
+              "default": "apa",
+              "title": "Style"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Work Citation Api V1  Institution Code  Works Citation Get"
+                }
               }
             }
           },
@@ -8172,6 +8333,72 @@
         }
       }
     },
+    "/api/v1/{institution_code}/search/works": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Search Institution Works",
+        "description": "Search the institution's research for one topic.\n\nOpenAlex ranks the results (embedding-based semantic scope) restricted\nto the institution's works; each result maps onto the stored works by\nOpenAlex id or DOI, and the venues of the matches aggregate into the\njournals list. Results cache for a day per query; a spent daily budget\nanswers with an explanation instead of a search.",
+        "operationId": "search_institution_works_api_v1__institution_code__search_works_get",
+        "parameters": [
+          {
+            "name": "institution_code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Institution Code"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 512,
+              "title": "Q"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SemanticSearchResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/{institution_code}/meta/limitations": {
       "get": {
         "tags": [
@@ -9813,6 +10040,51 @@
         ],
         "title": "AuthorJournalRow"
       },
+      "AuthorOpenairePersonOut": {
+        "properties": {
+          "openaire_person_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Openaire Person Id"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "fetched_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fetched At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "openaire_person_id",
+          "display_name",
+          "fetched_at"
+        ],
+        "title": "AuthorOpenairePersonOut",
+        "description": "The OpenAIRE person record fetched by the author's ORCID."
+      },
       "AuthorOpenalexOnly": {
         "properties": {
           "total": {
@@ -10262,6 +10534,139 @@
         "title": "AuthorOpenalexOnlyWork",
         "description": "One OpenAlex-only (missed) work in the author page's dedicated\nsection: same gates the merged works list used to apply, but the list\nis the section's own \u2014 never truncated by the works cap."
       },
+      "AuthorOrcidEmploymentOut": {
+        "properties": {
+          "org_name": {
+            "type": "string",
+            "title": "Org Name"
+          },
+          "org_ror": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Org Ror"
+          },
+          "department_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department Name"
+          },
+          "role_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role Title"
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Date"
+          },
+          "end_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "org_name",
+          "org_ror",
+          "department_name",
+          "role_title",
+          "start_date",
+          "end_date"
+        ],
+        "title": "AuthorOrcidEmploymentOut",
+        "description": "One employment affiliation from the author's ORCID record."
+      },
+      "AuthorOrcidEvidence": {
+        "properties": {
+          "orcid": {
+            "type": "string",
+            "title": "Orcid"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "works_total": {
+            "type": "integer",
+            "title": "Works Total"
+          },
+          "works_matched": {
+            "type": "integer",
+            "title": "Works Matched"
+          },
+          "harvested_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Harvested At"
+          },
+          "employments": {
+            "items": {
+              "$ref": "#/components/schemas/AuthorOrcidEmploymentOut"
+            },
+            "type": "array",
+            "title": "Employments"
+          },
+          "openaire_person": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuthorOpenairePersonOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "orcid",
+          "status",
+          "works_total",
+          "works_matched",
+          "harvested_at",
+          "employments"
+        ],
+        "title": "AuthorOrcidEvidence",
+        "description": "ORCID-derived facts shown in the author page's ORCID block.\n\nWorks counts come from DOI matches against the institution's works;\nemployments are self-declared. harvested_at gates the displayed\nfreshness."
+      },
       "AuthorOut": {
         "properties": {
           "pure_uuid": {
@@ -10380,6 +10785,16 @@
               }
             ],
             "title": "Research Portal Url"
+          },
+          "orcid_evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuthorOrcidEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -10537,6 +10952,14 @@
               }
             ],
             "title": "Openalex Only Count"
+          },
+          "research_outputs": {
+            "items": {
+              "$ref": "#/components/schemas/AuthorResearchOutput"
+            },
+            "type": "array",
+            "title": "Research Outputs",
+            "default": []
           }
         },
         "type": "object",
@@ -10550,6 +10973,127 @@
           "works"
         ],
         "title": "AuthorProfileResponse"
+      },
+      "AuthorResearchOutput": {
+        "properties": {
+          "doi": {
+            "type": "string",
+            "title": "Doi"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "item_type": {
+            "type": "string",
+            "enum": [
+              "dataset",
+              "software",
+              "other"
+            ],
+            "title": "Item Type"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "datacite",
+              "zenodo",
+              "scholix"
+            ],
+            "title": "Source"
+          },
+          "publisher": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publisher"
+          },
+          "publication_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publication Year"
+          },
+          "landing_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Landing Url"
+          },
+          "works": {
+            "items": {
+              "$ref": "#/components/schemas/AuthorResearchOutputWork"
+            },
+            "type": "array",
+            "title": "Works",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "doi",
+          "title",
+          "item_type",
+          "source"
+        ],
+        "title": "AuthorResearchOutput",
+        "description": "One dataset or software record of the author's \"Datasets and\nsoftware\" section. `source` names where the record came from (datacite,\nzenodo, or scholix), so the frontend can attach the right SourceNote."
+      },
+      "AuthorResearchOutputWork": {
+        "properties": {
+          "pure_uuid": {
+            "type": "string",
+            "title": "Pure Uuid"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "doi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doi"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pure_uuid",
+          "title"
+        ],
+        "title": "AuthorResearchOutputWork",
+        "description": "One institutional work Scholexplorer links to a dataset or\nsoftware record."
       },
       "AuthorSearchResponse": {
         "properties": {
@@ -10809,6 +11353,39 @@
             ],
             "title": "Oa Status Source",
             "default": "openalex"
+          },
+          "citation_count_opencitations": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Citation Count Opencitations"
+          },
+          "retraction_notice_doi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retraction Notice Doi"
+          },
+          "pmcid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pmcid"
           }
         },
         "type": "object",
@@ -12972,6 +13549,17 @@
             ],
             "title": "Journal Count"
           },
+          "portal_journal_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Portal Journal Count"
+          },
           "apc_euro_total": {
             "type": "number",
             "title": "Apc Euro Total",
@@ -14006,6 +14594,174 @@
         "title": "FreshnessStatus",
         "description": "How fresh a data source is, judged from harvest_runs. ok: a run\nsucceeded within the expected interval. overdue: none did. failed: the\nnewest run failed."
       },
+      "FunderAwardItem": {
+        "properties": {
+          "award": {
+            "type": "string",
+            "title": "Award"
+          },
+          "openalex_award_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Openalex Award Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "amount_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Usd"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Date"
+          },
+          "end_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Date"
+          },
+          "lead_investigator_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lead Investigator Name"
+          },
+          "lead_investigator_orcid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lead Investigator Orcid"
+          },
+          "funded_works_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Funded Works Count"
+          },
+          "n_ut_works": {
+            "type": "integer",
+            "title": "N Ut Works",
+            "default": 0
+          },
+          "harvested_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Harvested At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "award",
+          "harvested_at"
+        ],
+        "title": "FunderAwardItem",
+        "description": "One grant behind the funder's works, matched from OpenAlex awards.\n\naward is the number as the works carry it; amount fields stay None\nwhen OpenAlex has none, which is common across funders."
+      },
+      "FunderAwardsResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FunderAwardItem"
+            },
+            "type": "array",
+            "title": "Items",
+            "default": []
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "matched": {
+            "type": "integer",
+            "title": "Matched",
+            "default": 0
+          },
+          "currencies": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Currencies",
+            "default": []
+          }
+        },
+        "type": "object",
+        "title": "FunderAwardsResponse",
+        "description": "Grants for one funder across its OpenAlex twin ids, with per-\ninstitution works counts. Amounts are never summed across currencies;\ncurrencies lists the distinct currencies the amounts carry."
+      },
       "FunderDetailResponse": {
         "properties": {
           "id": {
@@ -14874,6 +15630,11 @@
             "title": "Retracted",
             "default": 0
           },
+          "retracted_crossref": {
+            "type": "integer",
+            "title": "Retracted Crossref",
+            "default": 0
+          },
           "canonical_total": {
             "anyOf": [
               {
@@ -15361,6 +16122,50 @@
             ],
             "title": "Language"
           },
+          "license": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License"
+          },
+          "short_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Short Title"
+          },
+          "homepage_url_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Homepage Url Source"
+          },
+          "language_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language Source"
+          },
           "primary_topic": {
             "anyOf": [
               {
@@ -15531,10 +16336,415 @@
         ],
         "title": "JournalBatchResponse"
       },
+      "JournalDetailItem": {
+        "properties": {
+          "issn_l": {
+            "type": "string",
+            "title": "Issn L"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "publisher_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publisher Name"
+          },
+          "publisher_canonical": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publisher Canonical"
+          },
+          "is_oa": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Oa"
+          },
+          "is_in_doaj": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is In Doaj"
+          },
+          "in_scimago": {
+            "type": "boolean",
+            "title": "In Scimago",
+            "default": false
+          },
+          "last_active_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Active Year"
+          },
+          "deal_covered": {
+            "type": "boolean",
+            "title": "Deal Covered",
+            "default": false
+          },
+          "deal_cap_reached": {
+            "type": "boolean",
+            "title": "Deal Cap Reached",
+            "default": false
+          },
+          "works": {
+            "type": "integer",
+            "title": "Works",
+            "default": 0
+          },
+          "quartile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quartile"
+          },
+          "twoyr_mean_citedness": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Twoyr Mean Citedness"
+          },
+          "oa_type": {
+            "$ref": "#/components/schemas/OaType",
+            "default": "subscription"
+          },
+          "pub_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pub Type"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "license": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License"
+          },
+          "short_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Short Title"
+          },
+          "homepage_url_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Homepage Url Source"
+          },
+          "language_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language Source"
+          },
+          "primary_topic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primary Topic"
+          },
+          "apc_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApcSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "apc_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apc Currency"
+          },
+          "apc_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apc Price"
+          },
+          "apc_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apc Year"
+          },
+          "apc_original_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apc Original Currency"
+          },
+          "apc_original_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apc Original Price"
+          },
+          "apc_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apc Low"
+          },
+          "apc_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apc High"
+          },
+          "apc_stats": {
+            "items": {
+              "$ref": "#/components/schemas/ApcAggregateOut"
+            },
+            "type": "array",
+            "title": "Apc Stats",
+            "default": []
+          },
+          "funder_fit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FunderFitOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "doaj_licenses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Doaj Licenses",
+            "default": []
+          },
+          "doaj_persistence": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Doaj Persistence",
+            "default": []
+          },
+          "doaj_languages": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Doaj Languages",
+            "default": []
+          },
+          "doaj_subjects": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Doaj Subjects",
+            "default": []
+          },
+          "doaj_oa_start": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doaj Oa Start"
+          },
+          "doaj_boai": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doaj Boai"
+          },
+          "doaj_review_process": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doaj Review Process"
+          },
+          "crossref_dois_by_year": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Crossref Dois By Year",
+            "default": {}
+          },
+          "crossref_coverage": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Crossref Coverage",
+            "default": {}
+          },
+          "crossref_harvested_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crossref Harvested At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "issn_l",
+          "title",
+          "publisher_name",
+          "is_oa",
+          "is_in_doaj"
+        ],
+        "title": "JournalDetailItem",
+        "description": "List row plus the venue facts only the detail page shows: the full\nDOAJ profile and the Crossref deposit volume and metadata coverage.\nSearch and batch rows leave them out so that every result row stays\nsmall."
+      },
       "JournalDetailResponse": {
         "properties": {
           "journal": {
-            "$ref": "#/components/schemas/JournalListItem"
+            "$ref": "#/components/schemas/JournalDetailItem"
           },
           "issns": {
             "items": {
@@ -15603,6 +16813,132 @@
               }
             ],
             "title": "Doaj Homepage Url"
+          },
+          "homepage_url_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Homepage Url Source"
+          },
+          "language_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language Source"
+          },
+          "doaj_licenses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Doaj Licenses",
+            "default": []
+          },
+          "doaj_persistence": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Doaj Persistence",
+            "default": []
+          },
+          "doaj_languages": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Doaj Languages",
+            "default": []
+          },
+          "doaj_subjects": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Doaj Subjects",
+            "default": []
+          },
+          "doaj_oa_start": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doaj Oa Start"
+          },
+          "doaj_boai": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doaj Boai"
+          },
+          "doaj_review_process": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doaj Review Process"
+          },
+          "short_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Short Title"
+          },
+          "crossref_dois_by_year": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Crossref Dois By Year",
+            "default": {}
+          },
+          "crossref_coverage": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Crossref Coverage",
+            "default": {}
+          },
+          "crossref_harvested_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crossref Harvested At"
           },
           "openaccess_nl_slug": {
             "anyOf": [
@@ -15895,6 +17231,50 @@
               }
             ],
             "title": "Language"
+          },
+          "license": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License"
+          },
+          "short_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Short Title"
+          },
+          "homepage_url_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Homepage Url Source"
+          },
+          "language_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language Source"
           },
           "primary_topic": {
             "anyOf": [
@@ -17852,6 +19232,70 @@
               }
             ],
             "title": "Ror"
+          },
+          "ror_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ror Id"
+          },
+          "ror_match_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ror Match Method"
+          },
+          "ror_matched_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ror Matched At"
+          },
+          "ror_country_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ror Country Code"
+          },
+          "ror_country_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ror Country Name"
+          },
+          "ror_types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Ror Types",
+            "default": []
           }
         },
         "type": "object",
@@ -17903,7 +19347,9 @@
           },
           "external_ids": {
             "$ref": "#/components/schemas/PublisherExternalIds",
-            "default": {}
+            "default": {
+              "ror_types": []
+            }
           }
         },
         "type": "object",
@@ -18606,6 +20052,283 @@
           "path"
         ],
         "title": "SearchIn"
+      },
+      "SemanticDealRef": {
+        "properties": {
+          "publisher": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publisher"
+          },
+          "consortium": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consortium"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "title": "SemanticDealRef",
+        "description": "One deal covering an aggregated journal; minimal card fields."
+      },
+      "SemanticJournalItem": {
+        "properties": {
+          "issn_l": {
+            "type": "string",
+            "title": "Issn L"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "work_count": {
+            "type": "integer",
+            "title": "Work Count"
+          },
+          "in_directory": {
+            "type": "boolean",
+            "title": "In Directory",
+            "default": false
+          },
+          "deals": {
+            "items": {
+              "$ref": "#/components/schemas/SemanticDealRef"
+            },
+            "type": "array",
+            "title": "Deals",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "issn_l",
+          "work_count"
+        ],
+        "title": "SemanticJournalItem",
+        "description": "One venue aggregated over the matched works.\n\nin_directory marks journals the /{code}/journals detail route can\nserve (an issn_l in the journals table); unlisted venues show a title\nonly. work_count counts the matched works in this topic."
+      },
+      "SemanticSearchResponse": {
+        "properties": {
+          "query": {
+            "type": "string",
+            "title": "Query"
+          },
+          "scope": {
+            "type": "string",
+            "title": "Scope"
+          },
+          "fallback_used": {
+            "type": "boolean",
+            "title": "Fallback Used",
+            "default": false
+          },
+          "available": {
+            "type": "boolean",
+            "title": "Available",
+            "default": true
+          },
+          "budget_exhausted": {
+            "type": "boolean",
+            "title": "Budget Exhausted",
+            "default": false
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "cached": {
+            "type": "boolean",
+            "title": "Cached",
+            "default": false
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          },
+          "unmapped": {
+            "type": "integer",
+            "title": "Unmapped",
+            "default": 0
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SemanticWorkItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "journals": {
+            "items": {
+              "$ref": "#/components/schemas/SemanticJournalItem"
+            },
+            "type": "array",
+            "title": "Journals"
+          },
+          "attribution": {
+            "$ref": "#/components/schemas/Attribution"
+          }
+        },
+        "type": "object",
+        "required": [
+          "query",
+          "scope",
+          "attribution"
+        ],
+        "title": "SemanticSearchResponse"
+      },
+      "SemanticWorkItem": {
+        "properties": {
+          "w_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "W Id"
+          },
+          "doi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doi"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "cited_by_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cited By Count"
+          },
+          "oa_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oa Status"
+          },
+          "venue_issn_l": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Venue Issn L"
+          },
+          "venue_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Venue Name"
+          },
+          "mapped_via": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "openalex_id",
+                  "doi"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mapped Via"
+          },
+          "in_pure": {
+            "type": "boolean",
+            "title": "In Pure",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "title": "SemanticWorkItem",
+        "description": "One matched work of the institution.\n\ntitle/year/cited_by_count come from the stored openalex_works row when\nthe result mapped onto one (mapped_via set); for an unmapped result\nthey come from the live OpenAlex payload, and venue fields are null."
       },
       "SettingsUpdate": {
         "properties": {
@@ -20166,6 +21889,28 @@
             "title": "Cited By Count",
             "default": 0
           },
+          "citation_count_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Citation Count Source"
+          },
+          "citation_count_opencitations": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Citation Count Opencitations"
+          },
           "is_retracted": {
             "anyOf": [
               {
@@ -20176,6 +21921,39 @@
               }
             ],
             "title": "Is Retracted"
+          },
+          "retraction_crossref": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retraction Crossref"
+          },
+          "retraction_notice_doi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retraction Notice Doi"
+          },
+          "pmcid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pmcid"
           },
           "type": {
             "anyOf": [

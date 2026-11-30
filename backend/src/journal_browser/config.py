@@ -197,6 +197,23 @@ class Settings(BaseSettings):
     # 50 batched A-ids per keyed call). 0 disables the sweep.
     openalex_author_sweep_max_authors: int = 2000
 
+    # ORCID public API token for a registered client: lifts the daily
+    # read quota from 25,000 (per IP, keyless) to 100,000 per client id.
+    # Optional; every ORCID harvest route stays readable without it.
+    orcid_api_token: str = ""
+    # Days an author's ORCID works + employments read stays fresh; the
+    # nightly harvest re-reads authors older than this, in rotating
+    # slices that stay far below the daily quota.
+    orcid_refresh_days: int = 30
+    # Authors without an ORCID whose name-based ORCID discovery this run
+    # may search (rotating slice, no-external-id authors first).
+    # Discovery results are candidates only and never confirm an
+    # identity. 0 disables discovery.
+    orcid_discovery_max_authors: int = 300
+    # Expanded-search hits stored per searched author (the review queue
+    # shows them as candidates).
+    orcid_max_candidates_per_author: int = 5
+
     # Admin-curated ISSN ignore-list: treated as nonexistent on every
     # journal surface (search, facets, similar, author venues; detail 404s).
     ignored_issns: list[str] = []
@@ -238,10 +255,32 @@ def load_settings_yaml() -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+def _bridge_openalex_pacing_env() -> None:
+    """Map JB_OPENALEX_MIN_INTERVAL_S onto the bibliofabric OpenAlex client's
+    per-second rate (requests per second = 1 / interval). The bibliofabric
+    client reads OPENALEX_MAX_REQUESTS_PER_SECOND itself when it is built,
+    so every OpenAlexClient in the process honors the pacing knob without
+    each construction site needing to pass it. An explicit
+    OPENALEX_MAX_REQUESTS_PER_SECOND wins."""
+    raw = os.environ.get("JB_OPENALEX_MIN_INTERVAL_S")
+    if not raw:
+        return
+    try:
+        interval = float(raw)
+    except (TypeError, ValueError):
+        return
+    # An interval of 0 (or less) means "no floor": leave the client's own
+    # default rate in place instead of dividing by zero.
+    if interval <= 0:
+        return
+    os.environ.setdefault("OPENALEX_MAX_REQUESTS_PER_SECOND", f"{1.0 / interval:.6f}")
+
+
 def get_settings() -> Settings:
     """Env-built Settings with settings.yaml merged over it. Reloads when
     the file's mtime changes, so admin edits land without a restart; with
     no file this is exactly the env behavior."""
+    _bridge_openalex_pacing_env()
     path = settings_yaml_path()
     try:
         mtime: float | None = path.stat().st_mtime

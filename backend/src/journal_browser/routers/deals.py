@@ -16,7 +16,7 @@ from ..db import get_session
 from ..deps import InstitutionDep
 from ..models import Deal, DealJournal, Publisher
 from ..schemas import DealOut
-from ..services.deal_coverage import apc_agg, covered_join
+from ..services.deal_coverage import apc_agg, covered_join, portal_agg
 from ..services.deals import deal_out, deals_list
 
 router = APIRouter(prefix="/deals", tags=["deals"])
@@ -37,6 +37,7 @@ async def list_deals(
 async def deal_detail(deal_id: int, session: SessionDep, institution: InstitutionDep) -> DealOut:
     covered = covered_join(institution.id)
     apc = apc_agg(institution)
+    portal = portal_agg(institution.id)
     row = (
         await session.execute(
             covered(
@@ -46,15 +47,23 @@ async def deal_detail(deal_id: int, session: SessionDep, institution: Institutio
                     func.count(DealJournal.issn_l.distinct()),
                     func.coalesce(apc.c.apc_euro_total, 0),
                     func.coalesce(apc.c.apc_n, 0),
+                    func.coalesce(portal.c.portal_n, 0),
                 )
                 .outerjoin(Publisher, Publisher.id == Deal.publisher_id)
                 .outerjoin(apc, apc.c.deal_id == Deal.id)
+                .outerjoin(portal, portal.c.deal_id == Deal.id)
                 .where(Deal.id == deal_id)
-                .group_by(Deal.id, Publisher.name, apc.c.apc_euro_total, apc.c.apc_n)
+                .group_by(
+                    Deal.id,
+                    Publisher.name,
+                    apc.c.apc_euro_total,
+                    apc.c.apc_n,
+                    portal.c.portal_n,
+                )
             )
         )
     ).first()
     if row is None:
         raise HTTPException(status_code=404, detail="deal not found")
-    deal, name, count, euro, n = row
-    return deal_out(deal, name, int(count or 0), euro, n)
+    deal, name, count, euro, n, portal_n = row
+    return deal_out(deal, name, int(count or 0), euro, n, int(portal_n or 0))

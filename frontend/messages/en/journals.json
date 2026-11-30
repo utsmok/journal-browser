@@ -12,6 +12,7 @@
     "unknownPublisher": "Unknown publisher",
     "imprint": "Published by {name}",
     "homepage": "Journal homepage",
+    "viaWikidata": "Homepage via Wikidata",
     "metadataSource": "Metadata: OpenAlex",
     "doajBadge": "DOAJ",
     "doajHint": "Listed in DOAJ, the Directory of Open Access Journals",
@@ -180,6 +181,7 @@
     "fwciN": "n = {count, plural, one {# work} other {# works}}",
     "retractedLabel": "Retracted {short} works",
     "retractedHint": "{short} works in this journal that OpenAlex marks as retracted.",
+    "retractedCrossref": "Crossref-confirmed {count, plural, one {# work} other {# works}}",
     "openaireLabel": "Matched publications",
     "openaireHint": "{name} publications that OpenAIRE matched to this journal.",
     "sjrLabel": "SJR",
@@ -280,5 +282,34 @@
     "copy": "Copy",
     "copied": "Copied",
     "copyFailed": "Copy failed"
+  },
+  "crossref": {
+    "title": "Crossref deposits",
+    "description": "DOIs registered with Crossref by publication year, for deal-covered and recommended journals.",
+    "total": "{count} DOIs registered in total.",
+    "recentWindow": "Most recent years shown ({from} to {to}).",
+    "yearColumn": "Year",
+    "doisColumn": "DOIs",
+    "coverageHeading": "Metadata coverage",
+    "coverage": {
+      "orcidsCurrent": "ORCIDs on current records: {pct}%",
+      "orcidsBackfile": "ORCIDs on older records: {pct}%",
+      "references": "Reference lists deposited: {pct}%",
+      "abstracts": "Abstracts deposited: {pct}%",
+      "licenses": "License metadata deposited: {pct}%"
+    }
+  },
+  "doajProfile": {
+    "title": "DOAJ record",
+    "description": "Policy details from the journal's entry in the Directory of Open Access Journals.",
+    "licenses": "License",
+    "preservation": "Preservation",
+    "languages": "Languages",
+    "subjects": "Subjects",
+    "oaStart": "Open access since",
+    "boai": "BOAI compliant",
+    "boaiYes": "Yes",
+    "boaiNo": "No",
+    "review": "Review process"
   }
 }

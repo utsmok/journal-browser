@@ -9,6 +9,7 @@ become facts.
 """
 
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
@@ -18,6 +19,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    Numeric,
     Text,
     text,
 )
@@ -203,7 +205,7 @@ class AuthorIdentity(Base):
             name="ck_author_identities_status",
         ),
         CheckConstraint(
-            "source IN ('openalex', 'openaire', 'people')",
+            "source IN ('openalex', 'openaire', 'people', 'orcid')",
             name="ck_author_identities_source",
         ),
         Index(
@@ -239,3 +241,46 @@ class OpenalexFunder(Base):
     works_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     cited_by_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     updated_at: Mapped[datetime] = _tstamp()
+
+
+class FunderAward(Base):
+    """One grant behind a work_funders award line (jobs/harvest_funder_awards.py).
+
+    Keyed on the bare OpenAlex funder id plus the award string exactly as
+    work_funders stores it, so the funder pages can join the two tables on
+    the raw value. openalex_award_id is the matched OpenAlex award ("G…"
+    id); it stays NULL when OpenAlex has no award for the pair, which is
+    common — amounts arrive for only some funders, and unmatched pairs keep
+    their row so the nightly TTL sweep does not re-query them forever. Raw
+    payloads live in source_records (source openalex, entity award).
+    """
+
+    __tablename__ = "funder_awards"
+
+    funder_openalex_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    award: Mapped[str] = mapped_column(Text, primary_key=True)
+    # Bare OpenAlex award id ("G8506002601"); NULL = nothing matched.
+    openalex_award_id: Mapped[str | None] = mapped_column(Text, nullable=True, index=True)
+    title: Mapped[str | None] = mapped_column(Text, nullable=True)
+    funder_scheme: Mapped[str | None] = mapped_column(Text, nullable=True)
+    funding_type: Mapped[str | None] = mapped_column(Text, nullable=True)
+    amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
+    amount_usd: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
+    currency: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Upstream sends ISO dates, sometimes year-only; kept verbatim.
+    start_date: Mapped[str | None] = mapped_column(Text, nullable=True)
+    end_date: Mapped[str | None] = mapped_column(Text, nullable=True)
+    lead_investigator_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    lead_investigator_orcid: Mapped[str | None] = mapped_column(Text, nullable=True)
+    funded_works_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    harvested_at: Mapped[datetime] = _tstamp()
+
+    __table_args__ = (
+        CheckConstraint(
+            "end_date IS NULL OR start_date IS NULL OR end_date >= start_date",
+            name="ck_funder_awards_period",
+        ),
+        CheckConstraint(
+            "currency IS NULL OR char_length(currency) <= 8", name="ck_funder_awards_currency"
+        ),
+    )

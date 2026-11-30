@@ -170,6 +170,18 @@ async def test_doaj_harvest(db, monkeypatch):
         assert (row.doaj_apc_max, row.doaj_apc_currency) == (3610.0, "USD")
         assert row.doaj_homepage_url == "https://www.sciencedirect.com/journal/jag"
         assert row.doaj_harvested_at is not None
+        assert row.doaj_licenses == ["CC BY", "CC BY-NC"]
+        assert row.doaj_languages == ["English", "German"]
+        assert row.doaj_persistence == ["CLOCKSS", "Portico", "national library Sweden"]
+        assert row.doaj_subjects == [
+            "Earth sciences",
+            "Environmental science",
+            "remote sensing",
+            "land cover",
+        ]
+        assert row.doaj_oa_start == 2005
+        assert row.doaj_boai is True
+        assert row.doaj_review_process == "Double blind peer review"
     assert rows["9999-9991"].doaj_in_doaj is False  # OA candidate, not listed
     assert rows["3333-3339"].doaj_in_doaj is None  # no OA evidence, untouched
 

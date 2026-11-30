@@ -46,12 +46,23 @@ GLOBAL_STEPS: list[tuple[str, list[str]]] = [
     # pattern derivation needs publisher names; matching needs both sources
     ("deals-reconcile", ["jobs/reconcile.py"]),
     ("deals-issn-l", ["jobs/backfill_issn_l.py"]),
+    # the Portal pass resolves what the issn_map sweep could not
+    ("deals-issn-portal", ["jobs/harvest_issn_portal.py"]),
+    # registry links for publishers without one (external-id match)
+    ("publisher-ror", ["jobs/harvest_publisher_ror.py"]),
     ("scimagojr", ["jobs/ingest_scimagojr.py"]),
     ("flags", ["jobs/backfill_flags.py"]),
     # needs is_oa/apc_prices (journals) + latest_apc_euro (openapc denorm)
     ("oa-colors", ["jobs/harvest_oa_colors.py"]),
     # DOAJ canon sweep: OA-model truth; stamps doaj_* on journals
     ("doaj", ["jobs/harvest_doaj.py"]),
+    # Wikidata gap fill: needs the journals universe and the DOAJ sweep
+    # done, so it only fills what neither source provided.
+    ("wikidata-journals", ["jobs/harvest_wikidata_journals.py"]),
+    # Crossref journal records for the deal + recommended pool
+    ("crossref-journals", ["jobs/harvest_crossref_journals.py"]),
+    # ISO 4 short titles from the LTWA table, over all journals
+    ("ltwa-abbrevs", ["jobs/harvest_ltwa_abbrevs.py"]),
 ]
 
 GLOBAL_DEPS: dict[str, list[str]] = {
@@ -63,11 +74,16 @@ GLOBAL_DEPS: dict[str, list[str]] = {
     "openapc": [],  # aggregates are ISSN-keyed, no journals needed
     "deals-reconcile": ["journals", "deals-openaccess-nl", "deals-jct"],
     "deals-issn-l": ["deals-reconcile"],
+    "deals-issn-portal": ["deals-issn-l"],
+    "publisher-ror": ["publishers"],  # OpenAlex publisher ids for the match
     "scimagojr": ["journals"],  # resolves ISSNs against the journals universe
     "flags": ["journals"],  # works_2020_plus / last_active_year recompute
     "oa-colors": ["journals", "openapc"],
     # the sweep stamps OA candidates, which journals ingest creates
     "doaj": ["journals"],
+    "wikidata-journals": ["journals", "doaj"],
+    "crossref-journals": ["deals-issn-l", "journals"],
+    "ltwa-abbrevs": ["journals"],
 }
 
 #: Per-institution layer, in order. Every step takes --institution CODE.
@@ -97,11 +113,24 @@ INST_STEPS: list[tuple[str, list[str]]] = [
     # works row or before author extraction existed. Must precede
     # author-ids, which iterates the edges.
     ("pure-authors", ["jobs/backfill_pure_authors.py"]),
+    # ORCID evidence for the identity cascade: orcid-works pairs and
+    # employment affiliations, before author-ids reads them.
+    ("author-orcid", ["jobs/harvest_author_orcid.py"]),
     # Author identity resolution (the ported cascade; runs with no DSN).
     ("author-ids", ["jobs/resolve_author_ids.py"]),
     # Author roster + edges from the source adapter (local tables by
     # default; the ut-metadata DSN is an opt-in accelerator).
     ("authors", ["jobs/ingest_authors.py"]),
+    # OpenAIRE person records by stored ORCID: author page evidence.
+    ("openaire-persons", ["jobs/harvest_openaire_persons.py"]),
+    # DataCite rung of the enrichment ladder: DOI registration agencies
+    # for the DOIs both OpenAlex and Crossref missed.
+    ("enrich-datacite", ["jobs/harvest_enrich_datacite.py"]),
+    # arXiv / bioRxiv / medRxiv DOI backfill for DOI-less works.
+    ("preprints", ["jobs/harvest_preprints.py"]),
+    # Datasets and software by creator ORCID (DataCite + Zenodo); needs
+    # the author roster and its ORCIDs.
+    ("research-outputs", ["jobs/harvest_research_outputs.py"]),
 ]
 
 #: Per-institution dependencies: names within an institution are prefixed
@@ -118,8 +147,15 @@ INST_DEPS: dict[str, list[str]] = {
     "reconcile": ["stats", "deals-reconcile"],
     "openalex-works": ["stats"],
     "pure-authors": ["pure-cerif", "openalex-works"],
-    "author-ids": ["openalex-works", "pure-entities", "pure-cerif", "pure-authors"],
+    "author-orcid": ["pure-authors"],
+    "author-ids": ["openalex-works", "pure-entities", "pure-cerif", "pure-authors", "author-orcid"],
     "authors": ["author-ids", "reconcile"],
+    "openaire-persons": ["author-orcid", "reconcile"],
+    # The agency split runs after the OpenAlex/Crossref rungs; preprints
+    # only needs DOI-less works; the ORCID sweep needs the author roster.
+    "enrich-datacite": ["enrich"],
+    "preprints": ["pure"],
+    "research-outputs": ["authors"],
 }
 
 #: Institution-neutral, so it runs once after every stats layer.
@@ -128,12 +164,27 @@ EMBEDDINGS_STEP = ("embeddings", ["jobs/embed_journals.py"])
 #: Institution-neutral funder chain, run once after the per-institution
 #: layer so a fresh deployment fills /funders without a manual wave:
 #: work funders read every institution's works by DOI (free singletons);
-#: OpenAlex funders gap-fill from work_funders rows; OpenAIRE funders is
-#: an independent curated canon pull.
+#: funder awards match the stored award numbers against OpenAlex awards
+#: (budget-gated list requests); OpenAlex funders gap-fill from
+#: work_funders rows; OpenAIRE funders is an independent curated canon
+#: pull.
 FUNDER_STEPS: list[tuple[str, list[str]]] = [
     ("work-funders", ["jobs/harvest_work_funders.py"]),
+    ("funder-awards", ["jobs/harvest_funder_awards.py"]),
     ("openalex-funders", ["jobs/harvest_openalex_funders.py"]),
     ("openaire-funders", ["jobs/harvest_openaire_funders.py"]),
+]
+
+#: Institution-neutral work-signal fills, run once after the funder
+#: chain (they read the built openalex_works store and the works
+#: table): OpenCitations counts for DOIs OpenAlex misses, Crossref
+#: retraction checks for the flagged DOIs, Europe PMC answers for every
+#: canonical DOI. Each job self-skips once its per-DOI stores are fresh,
+#: so the nightly waves keep them current afterwards.
+SIGNAL_STEPS: list[tuple[str, list[str]]] = [
+    ("work-citations", ["jobs/harvest_work_citations.py"]),
+    ("work-retractions", ["jobs/harvest_work_retractions.py"]),
+    ("work-fulltext", ["jobs/harvest_work_fulltext.py"]),
 ]
 
 
@@ -215,9 +266,9 @@ async def run_step(name: str, job_args: list[str]) -> bool:
 
 def build_plan(codes: list[str], only_institution: str | None) -> tuple[list, dict]:
     """(steps, deps) for the run: global layer, per-institution layers,
-    the funder chain, embeddings last. only_institution drops the global
-    layer, the funder chain, and embeddings (they are shared and already
-    built)."""
+    the funder chain, the work-signal fills, embeddings last.
+    only_institution drops the global layer, the shared chains, and
+    embeddings (they are shared and already built)."""
     steps = list(GLOBAL_STEPS)
     deps = dict(GLOBAL_DEPS)
     stats_names: list[str] = []
@@ -236,6 +287,13 @@ def build_plan(codes: list[str], only_institution: str | None) -> tuple[list, di
             # step is the layer's tail gate, same as embeddings); each
             # later funder step waits on the previous one.
             deps[name] = list(stats_names) if i == 0 else [funder_dep_names[i - 1]]
+        signal_dep_names = [name for name, _ in SIGNAL_STEPS]
+        for i, (name, job_args) in enumerate(SIGNAL_STEPS):
+            steps.append((name, job_args))
+            # The signal fills read every institution's works and store
+            # rows (the stats gate, same as the funder chain); each
+            # later signal step waits on the previous one.
+            deps[name] = list(stats_names) if i == 0 else [signal_dep_names[i - 1]]
         steps.append(EMBEDDINGS_STEP)
         deps[EMBEDDINGS_STEP[0]] = stats_names
     else:

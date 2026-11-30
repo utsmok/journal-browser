@@ -27,6 +27,7 @@ export const SOURCE_INFO: Record<string, SourceInfo> = {
   },
   crossref: { name: "Crossref", harvest: "crossref", url: "https://www.crossref.org" },
   openaire: { name: "OpenAIRE", harvest: "openaire", url: "https://openaire.eu" },
+  orcid: { name: "ORCID", harvest: "orcid", url: "https://orcid.org" },
   "openalex-authors": {
     name: "OpenAlex authors",
     harvest: "openalex",

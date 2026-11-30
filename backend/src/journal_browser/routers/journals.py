@@ -40,6 +40,7 @@ from ..schemas import (
     InstitutionMetrics,
     JournalBatchItem,
     JournalBatchResponse,
+    JournalDetailItem,
     JournalDetailResponse,
     JournalListItem,
     JournalSearchResponse,
@@ -190,6 +191,26 @@ ATTRIBUTION = {
         url="https://openpolicyfinder.jisc.ac.uk",
         caveat_codes=["jisc-policy-currency", "jisc-cc-by-nc-nd"],
     ),
+    "license": Attribution(
+        source="doaj",
+        url="https://doaj.org",
+        caveat_codes=["doaj-journal-fields"],
+    ),
+    "preservation": Attribution(
+        source="doaj",
+        url="https://doaj.org",
+        caveat_codes=["doaj-journal-fields"],
+    ),
+    "ltwa": Attribution(
+        source="issn ltwa",
+        url="https://www.issn.org/2-resources/3-multi-sector/ltwa",
+        caveat_codes=["ltwa-approximate"],
+    ),
+    "crossref": Attribution(
+        source="crossref",
+        url="https://www.crossref.org",
+        caveat_codes=["crossref-journal-scope"],
+    ),
 }
 
 
@@ -231,6 +252,18 @@ async def search_journals(
             max_length=120,
             description="Comma-separated ISO 639-1 codes; unknown values match nothing",
         ),
+    ] = None,
+    license: Annotated[
+        str | None,
+        Query(
+            max_length=200,
+            description="Pipe-separated DOAJ license names (e.g. CC BY|CC BY-NC); "
+            "OR-combined, unknown values match nothing",
+        ),
+    ] = None,
+    preserved: Annotated[
+        bool | None,
+        Query(description="Only journals whose DOAJ record names a digital-preservation service"),
     ] = None,
     sort: JournalSort = "relevance",
     dir: Annotated[str | None, Query(pattern="^(asc|desc)$")] = None,
@@ -291,6 +324,8 @@ async def search_journals(
         green_oa=list(green_oa) if green_oa else None,
         pub_type=_split_pipe(pub_type),
         languages=_split_csv(language),
+        license=_split_pipe(license),
+        preserved=preserved,
         sort=sort,
         dir=dir,
         cursor=cursor,
@@ -932,7 +967,7 @@ async def _build_journal_detail(
     )
     apc.update(search_service.paid_block(paid_aggregates))
     return await cache_epoch(session), JournalDetailResponse(
-        journal=JournalListItem(
+        journal=JournalDetailItem(
             issn_l=journal.issn_l,
             title=journal.title,
             publisher_name=journal.publisher_name,
@@ -958,6 +993,19 @@ async def _build_journal_detail(
         counts_by_year=journal.counts_by_year or [],
         homepage_url=journal.doaj_homepage_url or journal.homepage_url,
         doaj_homepage_url=journal.doaj_homepage_url,
+        homepage_url_source=("doaj" if journal.doaj_homepage_url else journal.homepage_url_source),
+        language_source=journal.language_source,
+        doaj_licenses=journal.doaj_licenses or [],
+        doaj_persistence=journal.doaj_persistence or [],
+        doaj_languages=journal.doaj_languages or [],
+        doaj_subjects=journal.doaj_subjects or [],
+        doaj_oa_start=journal.doaj_oa_start,
+        doaj_boai=journal.doaj_boai,
+        doaj_review_process=journal.doaj_review_process,
+        short_title=journal.short_title,
+        crossref_dois_by_year=journal.crossref_dois_by_year or {},
+        crossref_coverage=journal.crossref_coverage or {},
+        crossref_harvested_at=journal.crossref_harvested_at,
         openaccess_nl_slug=oa_nl_slug,
         type=journal.type,
         harvested_at=journal.harvested_at,

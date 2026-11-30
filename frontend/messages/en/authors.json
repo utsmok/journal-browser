@@ -103,7 +103,30 @@
     "publishNext": "Where to publish next",
     "alternatives": "Alternatives",
     "publications": "Publications",
-    "notInPure": "Not linked in Pure"
+    "notInPure": "Not linked in Pure",
+    "researchOutputs": "Datasets and software",
+    "orcid": "ORCID record"
+  },
+  "researchOutputs": {
+    "intro": "Datasets and software whose creators carry this author's ORCID, found in DataCite and Zenodo, plus the works Scholexplorer links to each record.",
+    "caption": "Datasets and software linked to this author",
+    "colLinkedWorks": "Linked works",
+    "types": {
+      "dataset": "Dataset",
+      "software": "Software",
+      "other": "Other"
+    },
+    "sources": {
+      "datacite": "DataCite",
+      "zenodo": "Zenodo",
+      "scholix": "Scholexplorer"
+    }
+  },
+  "orcid": {
+    "worksMatched": "{matched, plural, one{1 of the works} other{# of the works}} in this profile (of {total} the ORCID record claims) match works here by DOI.",
+    "since": "since {date}",
+    "openaireLinked": "OpenAIRE also links a person record to this ORCID.",
+    "howBuilt": "The works count and the employment list come from the researcher's own ORCID record, re-read nightly. ORCID does not verify either; the works were matched by DOI against the publications stored here."
   },
   "cards": {
     "alternatives": "Alternatives for paywalled venues",
@@ -130,6 +153,7 @@
     "colPublisher": "Publisher",
     "colType": "Type",
     "colLinks": "Links",
+    "colSource": "Source",
     "colPartner": "Partner",
     "colCountry": "Country",
     "colOa": "Open access",

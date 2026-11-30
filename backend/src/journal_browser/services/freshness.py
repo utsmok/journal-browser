@@ -133,7 +133,17 @@ SOURCES: tuple[Source, ...] = (
         "openaire",
         FreshnessSchedule.WEEKLY,
         harvest="openaire",
-        entities=("work", "facts"),
+        entities=("work", "facts", "person"),
+        scoped=True,
+    ),
+    # refresh_wave.sh: harvest_author_orcid, for every hosted institution,
+    # before resolve_author_ids so the orcid-works rung reads fresh
+    # evidence the same night.
+    Source(
+        "orcid",
+        FreshnessSchedule.NIGHTLY,
+        harvest="orcid",
+        entities=("person",),
         scoped=True,
     ),
     # refresh_wave.sh: resolve_author_ids, for every hosted institution.
@@ -160,6 +170,51 @@ SOURCES: tuple[Source, ...] = (
         entities=("journal_embeddings",),
         public=False,
     ),
+    # source_wave.sh: harvest_enrich_datacite after enrich. DataCite
+    # registration agencies for leftover DOIs; identity rows + type and
+    # publisher gap fill (work, dataset rows for institution datasets).
+    Source(
+        "datacite",
+        FreshnessSchedule.WEEKLY,
+        harvest="datacite",
+        entities=("work", "dataset"),
+        scoped=True,
+    ),
+    # source_wave.sh: harvest_preprints. arXiv title gate candidates.
+    Source(
+        "arxiv",
+        FreshnessSchedule.WEEKLY,
+        harvest="arxiv",
+        entities=("work",),
+        scoped=True,
+    ),
+    # source_wave.sh: harvest_preprints. Published-article links for
+    # bioRxiv and medRxiv DOIs.
+    Source(
+        "rxiv",
+        FreshnessSchedule.WEEKLY,
+        harvest="rxiv",
+        entities=("work",),
+        scoped=True,
+    ),
+    # source_wave.sh: harvest_research_outputs. Zenodo creator-ORCID
+    # sweep for institutional datasets and software.
+    Source(
+        "zenodo",
+        FreshnessSchedule.WEEKLY,
+        harvest="zenodo",
+        entities=("dataset",),
+        scoped=True,
+    ),
+    # refresh_wave.sh: harvest_scholix nightly backlog. Dataset and
+    # software links for institutional work DOIs (work_research_links).
+    Source(
+        "scholix",
+        FreshnessSchedule.NIGHTLY,
+        harvest="scholix",
+        entities=("link",),
+        scoped=True,
+    ),
     # ── Shared by all institutions ─────────────────────────────────────
     # harvest_journals.py is in neither wave.
     Source(
@@ -181,6 +236,38 @@ SOURCES: tuple[Source, ...] = (
         harvest="openalex",
         entities=("work",),
     ),
+    # refresh_wave.sh: harvest_funder_awards. The match phase runs only
+    # when pairs are due (TTL window), so a quiet night still records a
+    # completed run.
+    Source(
+        "openalex-awards",
+        FreshnessSchedule.NIGHTLY,
+        harvest="openalex",
+        entities=("award",),
+    ),
+    # refresh_wave.sh: harvest_work_citations. Records its run every
+    # night (even when no DOI is due), so no stamp fallback is needed.
+    Source(
+        "opencitations",
+        FreshnessSchedule.NIGHTLY,
+        harvest="opencitations",
+        entities=("citation_count",),
+    ),
+    # refresh_wave.sh: harvest_work_retractions (small store-derived
+    # DOI set; also records a run every night).
+    Source(
+        "crossref-retractions",
+        FreshnessSchedule.NIGHTLY,
+        harvest="crossref",
+        entities=("retraction",),
+    ),
+    # source_wave.sh: harvest_work_fulltext (the PubMed-sized sweep).
+    Source(
+        "europepmc",
+        FreshnessSchedule.WEEKLY,
+        harvest="europepmc",
+        entities=("fulltext",),
+    ),
     # source_wave.sh: deals-openaccess-nl, deals-jct, deals-oaforward, openapc and doaj.
     Source(
         "openaccess-nl",
@@ -192,6 +279,46 @@ SOURCES: tuple[Source, ...] = (
     Source("oaforward", FreshnessSchedule.WEEKLY, harvest="oaforward", entities=("deal",)),
     Source("openapc", FreshnessSchedule.WEEKLY, harvest="openapc", entities=("apc_row",)),
     Source("doaj", FreshnessSchedule.WEEKLY, harvest="doaj", entities=("journal",)),
+    # source_wave.sh: wikidata-journals fills missing homepages and
+    # languages after the DOAJ sweep, so it runs later in the week.
+    Source(
+        "wikidata",
+        FreshnessSchedule.WEEKLY,
+        harvest="wikidata",
+        entities=("journal",),
+    ),
+    # source_wave.sh: crossref-journals covers the bounded deal and
+    # recommended pool, after deals-issn-l rebuilt the pool.
+    Source(
+        "crossref-journals",
+        FreshnessSchedule.WEEKLY,
+        harvest="crossref_journals",
+        entities=("journal",),
+    ),
+    # source_wave.sh: issn-ltwa is a weekly recompute of the
+    # short_title column over all journals.
+    Source(
+        "issn-ltwa",
+        FreshnessSchedule.WEEKLY,
+        harvest="issn_ltwa",
+        entities=("abbrev",),
+    ),
+    # source_wave.sh: deals-issn-portal (only ISSNs still flagged, so a
+    # quiet week still records a completed run).
+    Source(
+        "issn-portal",
+        FreshnessSchedule.WEEKLY,
+        harvest="issn_portal",
+        entities=("issn",),
+    ),
+    # refresh_wave.sh: publisher-ror (only publishers without a link, so
+    # a quiet night still records a completed run).
+    Source(
+        "publisher-ror",
+        FreshnessSchedule.NIGHTLY,
+        harvest="ror_publisher",
+        entities=("publisher",),
+    ),
     # source_wave.sh: jisc lands the records. normalize_jisc.py, which
     # writes the tables the browser serves, is in neither wave.
     Source(
@@ -217,7 +344,9 @@ SOURCES: tuple[Source, ...] = (
     Source("scimago", FreshnessSchedule.MANUAL, harvest="scimagojr", entities=("export",)),
     # refresh_wave.sh: harvest_ror. Records its run every night (even when 0
     # partners are due for 30-day refresh); falls back to PartnerInstitution
-    # updated_at if no run row exists yet.
+    # updated_at if no run row exists yet. The stage also bulk-refreshes
+    # from the monthly Zenodo dump (jobs/harvest_ror.py --dump-latest),
+    # which skips releases it has already stored.
     Source(
         "ror",
         FreshnessSchedule.NIGHTLY,

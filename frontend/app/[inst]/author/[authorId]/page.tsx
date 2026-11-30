@@ -10,13 +10,16 @@ import { DealBadge, OaStatusChip, OaTypeBadge } from "@/components/badges";
 import { CardPager } from "@/components/card-pager";
 import { orgTypeCssVar } from "@/components/collaborations/labels";
 import { CollapsibleCard } from "@/components/collapsible-card";
+import { OrcidEvidence } from "@/components/author/orcid-evidence";
 import { ACCESS_TEXT, DataIcon, DealGlyph, LockIcon, WorksGlyph } from "@/components/data-icons";
 import { DetailSummaryPanel } from "@/components/detail-summary";
 import { doiHref, GapEntryTableRows, WorkLinks, WorkTypeCell } from "@/components/gap-entries";
+import { WorkSignalLinks } from "@/components/work-signals";
 import { GapCsvButton } from "@/components/gap-csv-button";
 import { SectionNav, useLastDirectoryHref } from "@/components/journal/section-nav";
 import { External, MoreToggle } from "@/components/journal/shared";
 import { LoadingBar } from "@/components/loading-bar";
+import { ResearchOutputsSection } from "@/components/research-outputs";
 import { SourceNote } from "@/components/source-note";
 import { DetailSkeleton, ErrorPanel } from "@/components/states";
 import { InsetPanel } from "@/components/sub-panel";
@@ -115,8 +118,19 @@ export default function AuthorPage() {
     );
   if (isError || !data) return <ErrorPanel message={errorMessage(tc, error)} backHref={backHref} />;
 
-  const { author, oa_by_year, journals, topics, similar, alternatives, works, top_partners } = data;
+  const {
+    author,
+    oa_by_year,
+    journals,
+    topics,
+    similar,
+    alternatives,
+    works,
+    top_partners,
+    research_outputs,
+  } = data;
   const partners = top_partners ?? [];
+  const outputs = research_outputs ?? [];
   const journalPages = Math.max(1, Math.ceil(journals.length / PAGE_SIZE));
   const workPages = Math.max(1, Math.ceil(works.length / PAGE_SIZE));
   const journalRows = journals.slice((journalPage - 1) * PAGE_SIZE, journalPage * PAGE_SIZE);
@@ -151,6 +165,10 @@ export default function AuthorPage() {
     ...(data.openalex_only.available
       ? [{ id: "openalex-only", label: t("sections.notInPure") }]
       : []),
+    ...(outputs.length > 0
+      ? [{ id: "research-outputs", label: t("sections.researchOutputs") }]
+      : []),
+    ...(author.orcid_evidence ? [{ id: "orcid", label: t("sections.orcid") }] : []),
   ];
 
   return (
@@ -599,6 +617,15 @@ export default function AuthorPage() {
                             openalexUrl={w.openalex_url}
                             pureUrl={w.pure_url}
                           />
+                          <WorkSignalLinks
+                            doi={w.doi}
+                            citationCountOpencitations={w.citation_count_opencitations}
+                            citationCountSource={
+                              w.citation_count_opencitations != null ? "opencitations" : undefined
+                            }
+                            pmcid={w.pmcid}
+                            retractionNoticeDoi={w.retraction_notice_doi}
+                          />
                         </TableCell>
                       </TableRow>
                     );
@@ -692,6 +719,14 @@ export default function AuthorPage() {
                   howBuilt={tc("sourceNote.explain.crisGaps")}
                 />
               </div>
+            </CollapsibleCard>
+          )}
+
+          <ResearchOutputsSection outputs={outputs} />
+
+          {author.orcid_evidence && (
+            <CollapsibleCard id="orcid" title={t("sections.orcid")} defaultOpen={false} compact>
+              <OrcidEvidence evidence={author.orcid_evidence} />
             </CollapsibleCard>
           )}
         </div>

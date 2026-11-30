@@ -82,9 +82,16 @@ STAGES=(
   "deals-oaforward||ingest_oaforward.py"
   "deals-reconcile||reconcile.py||deals-openaccess-nl,deals-jct"
   "deals-issn-l||backfill_issn_l.py||deals-reconcile"
+  "deals-issn-portal||harvest_issn_portal.py||deals-issn-l"
   "openapc||ingest_openapc.py"
   "doaj||harvest_doaj.py"
+  "wikidata-journals||harvest_wikidata_journals.py"
+  "crossref-journals||harvest_crossref_journals.py"
+  "ltwa-abbrevs||harvest_ltwa_abbrevs.py"
   "jisc||harvest_jisc.py"
+  # Per-DOI Europe PMC free-full-text sweep (free route, client-paced;
+  # the empty answers store a miss so the queue stays PubMed-sized).
+  "work-fulltext||harvest_work_fulltext.py"
 )
 
 wave_begin source_wave "${from:+resume}"
@@ -110,8 +117,12 @@ for code in $codes; do
     "pure-cerif:$code||harvest_pure.py --cerif --institution $code||pure:$code"
     "pure-entities:$code||harvest_pure_entities.py --institution $code||pure:$code"
     "enrich:$code||enrich_works.py --institution $code||pure:$code"
+    "enrich-datacite:$code||harvest_enrich_datacite.py --institution $code||enrich:$code"
+    "preprints:$code||harvest_preprints.py --institution $code||pure:$code"
+    "research-outputs:$code||harvest_research_outputs.py --institution $code||pure:$code"
     "openaire:$code||harvest_openaire.py --institution $code||pure:$code,deals-issn-l"
     "openaire-facts:$code||derive_openaire_facts.py --institution $code||openaire:$code"
+    "openaire-persons:$code||harvest_openaire_persons.py --institution $code||openaire:$code"
   )
 done
 # Flags recompute over the fresh corpus, then stats per institution

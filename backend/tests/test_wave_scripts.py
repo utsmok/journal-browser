@@ -366,3 +366,28 @@ def test_backup_waits_for_refresh_wave_lock(sandbox):
         holder.wait(timeout=5)
     assert r.returncode == 0, r.stderr
     assert elapsed >= 0.35
+
+
+def test_refresh_wave_passes_stage_arguments_and_keeps_old_entries(sandbox):
+    """The three-segment harvest_ror entry runs its job with --dump-latest,
+    and the two-segment entries keep running their plain stage script."""
+    r = sandbox.run("refresh_wave.sh")
+
+    assert r.returncode == 0, r.stderr
+    assert "jobs/harvest_ror.py --dump-latest" in sandbox.jobs
+    assert "jobs/derive_funder_aliases.py" in sandbox.jobs
+    assert "jobs/harvest_scholix.py" in sandbox.jobs
+    assert "jobs/harvest_publisher_ror.py" in sandbox.jobs
+    assert "jobs/embed_journals.py" in sandbox.jobs
+
+
+def test_refresh_wave_args_entry_enforces_its_requires(sandbox):
+    """A failed dependency skips the args stage like any other stage."""
+    sandbox.fail("jobs/derive_work_partners.py")
+
+    r = sandbox.run("refresh_wave.sh")
+
+    assert r.returncode == 1
+    assert "jobs/derive_work_partners.py" in sandbox.jobs
+    assert "jobs/harvest_ror.py --dump-latest" not in sandbox.jobs
+    assert "skipping harvest_ror (needs derive_work_partners)" in r.stdout

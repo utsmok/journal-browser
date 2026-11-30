@@ -5,6 +5,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    ForeignKey,
     Index,
     Integer,
     Text,
@@ -219,4 +220,36 @@ class UsageEvent(Base):
         Index("ix_usage_events_ts", "ts"),
         Index("ix_usage_events_type_ts", "event_type", "ts"),
         Index("ix_usage_events_session", "session_id"),
+    )
+
+
+class SemanticSearchCache(Base):
+    """Cached OpenAlex scoped-search page for one institution and query.
+
+    A scoped works search (semantic or keyword) costs 10 OpenAlex credits,
+    so services/search/semantic.py stores the trimmed result payloads here
+    and re-maps them onto the live openalex_works rows on every read. Rows
+    older than the service TTL are treated as misses and replaced on the
+    next paid call; the housekeeping delete on write keeps the table small.
+    """
+
+    __tablename__ = "semantic_search_cache"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    institution_id: Mapped[int] = mapped_column(
+        ForeignKey("institutions.id", ondelete="CASCADE"), nullable=False
+    )
+    query_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    scope: Mapped[str] = mapped_column(Text, nullable=False)
+    total: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    results: Mapped[list[Any]] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = _tstamp()
+
+    __table_args__ = (
+        CheckConstraint(
+            "scope IN ('semantic', 'title_and_abstract')", name="ck_semantic_search_cache_scope"
+        ),
+        UniqueConstraint(
+            "institution_id", "query_hash", "scope", name="uq_semantic_search_cache_query"
+        ),
     )

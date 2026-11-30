@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-13",
+  "generatedAt": "2026-11-30",
   "steps": [
     {
       "id": "journals",
@@ -58,6 +58,22 @@
       ]
     },
     {
+      "id": "deals-issn-portal",
+      "band": "global",
+      "script": "harvest_issn_portal.py",
+      "deps": [
+        "deals-issn-l"
+      ]
+    },
+    {
+      "id": "publisher-ror",
+      "band": "global",
+      "script": "harvest_publisher_ror.py",
+      "deps": [
+        "publishers"
+      ]
+    },
+    {
       "id": "scimagojr",
       "band": "global",
       "script": "ingest_scimagojr.py",
@@ -86,6 +102,32 @@
       "id": "doaj",
       "band": "global",
       "script": "harvest_doaj.py",
+      "deps": [
+        "journals"
+      ]
+    },
+    {
+      "id": "wikidata-journals",
+      "band": "global",
+      "script": "harvest_wikidata_journals.py",
+      "deps": [
+        "doaj",
+        "journals"
+      ]
+    },
+    {
+      "id": "crossref-journals",
+      "band": "global",
+      "script": "harvest_crossref_journals.py",
+      "deps": [
+        "deals-issn-l",
+        "journals"
+      ]
+    },
+    {
+      "id": "ltwa-abbrevs",
+      "band": "global",
+      "script": "harvest_ltwa_abbrevs.py",
       "deps": [
         "journals"
       ]
@@ -177,10 +219,19 @@
       ]
     },
     {
+      "id": "author-orcid",
+      "band": "institution",
+      "script": "harvest_author_orcid.py",
+      "deps": [
+        "pure-authors"
+      ]
+    },
+    {
       "id": "author-ids",
       "band": "institution",
       "script": "resolve_author_ids.py",
       "deps": [
+        "author-orcid",
         "openalex-works",
         "pure-authors",
         "pure-cerif",
@@ -194,6 +245,95 @@
       "deps": [
         "author-ids",
         "reconcile"
+      ]
+    },
+    {
+      "id": "openaire-persons",
+      "band": "institution",
+      "script": "harvest_openaire_persons.py",
+      "deps": [
+        "author-orcid",
+        "reconcile"
+      ]
+    },
+    {
+      "id": "enrich-datacite",
+      "band": "institution",
+      "script": "harvest_enrich_datacite.py",
+      "deps": [
+        "enrich"
+      ]
+    },
+    {
+      "id": "preprints",
+      "band": "institution",
+      "script": "harvest_preprints.py",
+      "deps": [
+        "pure"
+      ]
+    },
+    {
+      "id": "research-outputs",
+      "band": "institution",
+      "script": "harvest_research_outputs.py",
+      "deps": [
+        "authors"
+      ]
+    },
+    {
+      "id": "work-funders",
+      "band": "final",
+      "script": "harvest_work_funders.py",
+      "deps": [
+        "stats"
+      ]
+    },
+    {
+      "id": "funder-awards",
+      "band": "final",
+      "script": "harvest_funder_awards.py",
+      "deps": [
+        "work-funders"
+      ]
+    },
+    {
+      "id": "openalex-funders",
+      "band": "final",
+      "script": "harvest_openalex_funders.py",
+      "deps": [
+        "funder-awards"
+      ]
+    },
+    {
+      "id": "openaire-funders",
+      "band": "final",
+      "script": "harvest_openaire_funders.py",
+      "deps": [
+        "openalex-funders"
+      ]
+    },
+    {
+      "id": "work-citations",
+      "band": "final",
+      "script": "harvest_work_citations.py",
+      "deps": [
+        "stats"
+      ]
+    },
+    {
+      "id": "work-retractions",
+      "band": "final",
+      "script": "harvest_work_retractions.py",
+      "deps": [
+        "work-citations"
+      ]
+    },
+    {
+      "id": "work-fulltext",
+      "band": "final",
+      "script": "harvest_work_fulltext.py",
+      "deps": [
+        "work-retractions"
       ]
     },
     {

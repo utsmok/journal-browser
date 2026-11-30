@@ -12,6 +12,7 @@ from .app_data import (
     Feedback,
     Limitation,
     ManualOverride,
+    SemanticSearchCache,
     StatusChangeLog,
     UsageEvent,
 )
@@ -31,24 +32,50 @@ from .jisc import (
     JiscRepository,
 )
 from .journals import Journal, JournalFlags, ScimagojrMetric
-from .openaire import OpenaireFunder, OpenaireFunderStream
+from .openaire import OpenaireFunder, OpenaireFunderStream, OpenairePerson
 from .openalex import (
     AuthorIdentity,
+    FunderAward,
     OpenalexFunder,
     OpenalexWork,
     OpenalexWorkAuthor,
     OpenalexWorkParent,
 )
+from .orcid import (
+    AuthorOrcidCandidate,
+    AuthorOrcidEmployment,
+    AuthorOrcidRecord,
+    AuthorOrcidWork,
+)
 from .people import PeopleUtwentePerson, PeopleUtwentePersonOrg
 from .pure import PureOrg, PureOrgParent, PurePerson, PurePersonOrg, WorkPureAuthor
 from .reference import Institution, IssnMap, OpenalexPublisher, Publisher
+from .research_outputs import (
+    OUTPUT_SOURCES,
+    OUTPUT_TYPES,
+    ResearchOutput,
+    ResearchOutputAuthor,
+    WorkResearchLink,
+)
+from .work_signals import (
+    WorkCitationCount,
+    WorkCitationFormat,
+    WorkFullText,
+    WorkRetraction,
+)
 from .works import WORK_IDENTITY_UQ, OpenaireWorkFacts, Work, WorkFunder, WorkIdentity
 
 __all__ = [
+    "OUTPUT_SOURCES",
+    "OUTPUT_TYPES",
     "WORK_IDENTITY_UQ",
     "ApcEvidence",
     "Author",
     "AuthorIdentity",
+    "AuthorOrcidCandidate",
+    "AuthorOrcidEmployment",
+    "AuthorOrcidRecord",
+    "AuthorOrcidWork",
     "AuthorWork",
     "Base",
     "CacheEpoch",
@@ -58,6 +85,7 @@ __all__ = [
     "DocEdit",
     "Feedback",
     "FunderAlias",
+    "FunderAward",
     "FunderLink",
     "HarvestRun",
     "HarvestState",
@@ -78,6 +106,7 @@ __all__ = [
     "ManualOverride",
     "OpenaireFunder",
     "OpenaireFunderStream",
+    "OpenairePerson",
     "OpenaireWorkFacts",
     "OpenalexFunder",
     "OpenalexPublisher",
@@ -93,14 +122,22 @@ __all__ = [
     "PurePerson",
     "PurePersonOrg",
     "RawFile",
+    "ResearchOutput",
+    "ResearchOutputAuthor",
     "ScimagojrMetric",
+    "SemanticSearchCache",
     "SourceRecord",
     "StatusChangeLog",
     "UsageEvent",
     "Work",
+    "WorkCitationCount",
+    "WorkCitationFormat",
+    "WorkFullText",
     "WorkFunder",
     "WorkIdentity",
     "WorkPartner",
     "WorkPureAuthor",
+    "WorkResearchLink",
+    "WorkRetraction",
     "_tstamp",
 ]

@@ -97,6 +97,8 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
     oaTypes,
     pubTypes,
     languages,
+    licenses,
+    preserved,
     semanticMode,
     semantic,
     funderFits,
@@ -215,6 +217,8 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
     oaTypes,
     pubTypes,
     languages,
+    licenses,
+    preserved,
   };
 
   const toggleFilter = (key: string, value: string) =>
@@ -227,6 +231,7 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
   const multiFilters: Record<string, { values: string[]; sep: string }> = {
     oa_type: { values: oaTypes, sep: "," },
     language: { values: languages, sep: "," },
+    license: { values: licenses, sep: "|" },
     quartile: { values: quartiles, sep: "|" },
     topic: { values: topics, sep: "|" },
     publisher: { values: publishers, sep: "|" },
@@ -301,6 +306,14 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
                   title={t("table.doajTooltip")}
                 >
                   DOAJ
+                </span>
+              )}
+              {info.row.original.license && (
+                <span
+                  className="ml-2 cursor-help align-middle text-[10px] font-medium uppercase tracking-wide text-[var(--muted-foreground)]"
+                  title={t("table.licenseTooltip")}
+                >
+                  {info.row.original.license}
                 </span>
               )}
             </div>
@@ -484,6 +497,8 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
       oaTypes.length > 0 ||
       pubTypes.length > 0 ||
       languages.length > 0 ||
+      licenses.length > 0 ||
+      preserved !== null ||
       !active ||
       !vouched,
   );
@@ -510,6 +525,8 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
       oa_type: undefined,
       pub_type: undefined,
       language: undefined,
+      license: undefined,
+      preserved: undefined,
       active: undefined,
       vouched: undefined,
     });
@@ -620,6 +637,22 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
       }`,
       onRemove: () => toggleMulti("language", v),
     })),
+    ...licenses.map((v) => ({
+      id: `license:${v}`,
+      label: `${tc("facets.groupLicense")}: ${v}`,
+      onRemove: () => toggleMulti("license", v),
+    })),
+    ...(preserved !== null
+      ? [
+          {
+            id: "preserved",
+            label: `${tc("facets.groupPreserved")}: ${
+              preserved === "true" ? tc("facets.preservedYes") : tc("facets.preservedNo")
+            }`,
+            onRemove: () => update({ preserved: undefined }),
+          },
+        ]
+      : []),
     ...(hasApc !== null
       ? [
           {
@@ -1051,6 +1084,12 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
                                 <>
                                   {" · "}
                                   {pubTypeLabel(row.pub_type)}
+                                </>
+                              )}
+                              {row.license && (
+                                <>
+                                  {" · "}
+                                  {row.license}
                                 </>
                               )}
                               {topicVal && (
