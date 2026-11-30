@@ -27,8 +27,7 @@ function DataExplorerMenu({ prefix }: { prefix: string }) {
   const containerRef = React.useRef<HTMLDivElement>(null);
 
   const partnersHref = `${prefix}/collaborations`;
-  const researchHref = `${prefix}/search`;
-  const active = pathname.startsWith(partnersHref) || pathname === researchHref;
+  const active = pathname.startsWith(partnersHref);
 
   React.useEffect(() => {
     setOpen(false);
@@ -53,7 +52,6 @@ function DataExplorerMenu({ prefix }: { prefix: string }) {
   return (
     <div ref={containerRef} className="relative">
       <NavLink href={partnersHref} label={t("nav.dataExplorerPartners")} className="lg:hidden" />
-      <NavLink href={researchHref} label={t("nav.dataExplorerResearch")} className="lg:hidden" />
       <button
         type="button"
         aria-expanded={open}
@@ -88,19 +86,6 @@ function DataExplorerMenu({ prefix }: { prefix: string }) {
             </span>
             <span className="block whitespace-normal text-xs text-[var(--muted-foreground)]">
               {t("nav.dataExplorerPartnersDesc")}
-            </span>
-          </Link>
-          <Link
-            role="menuitem"
-            href={researchHref}
-            onClick={() => setOpen(false)}
-            className={cn(menuItem, "py-2", pathname === researchHref && "bg-[var(--muted)]")}
-          >
-            <span className="block text-sm font-medium text-[var(--foreground)]">
-              {t("nav.dataExplorerResearch")}
-            </span>
-            <span className="block whitespace-normal text-xs text-[var(--muted-foreground)]">
-              {t("nav.dataExplorerResearchDesc")}
             </span>
           </Link>
         </div>

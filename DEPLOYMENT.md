@@ -387,30 +387,6 @@ new admin endpoint is protected even without its own `AdminDep`. Failed
 logins lock out a client IP after 5 attempts in 15 minutes, and all clients
 after 50.
 
-### The works search endpoint
-
-`GET /api/v1/{code}/search/works?q=...` runs a topic search over the
-institution's research. The query goes to OpenAlex's server-side scoped
-search, restricted to the institution's OpenAlex id, so nothing needs to be
-indexed locally. A fresh query costs 10 OpenAlex credits, and OpenAlex caps
-the semantic ranking at 1 request per second; the bibliofabric client
-paces the whole process at that cap. The endpoint therefore:
-
-- gates on the daily budget reserve (`openalex_budget_ok` in
-  `harvest/common.py`) and answers with an explanation instead of a search
-  when the reserve is spent,
-- caches each result page for a day per query in the
-  `semantic_search_cache` table, so repeat visits cost nothing,
-- falls back to OpenAlex's keyword scope when the semantic ranking is
-  unavailable, and reports the fallback in the response,
-- sits in the heavy per-client rate-limit group in `ratelimit.py`.
-
-Each result is mapped onto the stored `openalex_works` row by OpenAlex id
-or DOI; the response flags results the store has not ingested yet and
-aggregates the journals of the matches, with their deal coverage. The
-search page under `/{code}/search` shows the OpenAlex SourceNote backed by
-the `openalex-semantic-search` limitation row.
-
 ## Adding a second institution
 
 One deployment serves any number of universities at `/{code}/...` paths

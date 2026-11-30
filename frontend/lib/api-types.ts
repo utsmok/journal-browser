@@ -1205,32 +1205,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/{institution_code}/search/works": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Search Institution Works
-         * @description Search the institution's research for one topic.
-         *
-         *     OpenAlex ranks the results (embedding-based semantic scope) restricted
-         *     to the institution's works; each result maps onto the stored works by
-         *     OpenAlex id or DOI, and the venues of the matches aggregate into the
-         *     journals list. Results cache for a day per query; a spent daily budget
-         *     answers with an explanation instead of a search.
-         */
-        get: operations["search_institution_works_api_v1__institution_code__search_works_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/{institution_code}/meta/limitations": {
         parameters: {
             query?: never;
@@ -5149,118 +5123,6 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
-        /**
-         * SemanticDealRef
-         * @description One deal covering an aggregated journal; minimal card fields.
-         */
-        SemanticDealRef: {
-            /** Publisher */
-            publisher?: string | null;
-            /** Consortium */
-            consortium?: string | null;
-            /** Status */
-            status?: string | null;
-        };
-        /**
-         * SemanticJournalItem
-         * @description One venue aggregated over the matched works.
-         *
-         *     in_directory marks journals the /{code}/journals detail route can
-         *     serve (an issn_l in the journals table); unlisted venues show a title
-         *     only. work_count counts the matched works in this topic.
-         */
-        SemanticJournalItem: {
-            /** Issn L */
-            issn_l: string;
-            /** Title */
-            title?: string | null;
-            /** Work Count */
-            work_count: number;
-            /**
-             * In Directory
-             * @default false
-             */
-            in_directory: boolean;
-            /**
-             * Deals
-             * @default []
-             */
-            deals: components["schemas"]["SemanticDealRef"][];
-        };
-        /** SemanticSearchResponse */
-        SemanticSearchResponse: {
-            /** Query */
-            query: string;
-            /** Scope */
-            scope: string;
-            /**
-             * Fallback Used
-             * @default false
-             */
-            fallback_used: boolean;
-            /**
-             * Available
-             * @default true
-             */
-            available: boolean;
-            /**
-             * Budget Exhausted
-             * @default false
-             */
-            budget_exhausted: boolean;
-            /** Reason */
-            reason?: string | null;
-            /**
-             * Cached
-             * @default false
-             */
-            cached: boolean;
-            /** Total */
-            total?: number | null;
-            /**
-             * Unmapped
-             * @default 0
-             */
-            unmapped: number;
-            /** Items */
-            items?: components["schemas"]["SemanticWorkItem"][];
-            /** Journals */
-            journals?: components["schemas"]["SemanticJournalItem"][];
-            attribution: components["schemas"]["Attribution"];
-        };
-        /**
-         * SemanticWorkItem
-         * @description One matched work of the institution.
-         *
-         *     title/year/cited_by_count come from the stored openalex_works row when
-         *     the result mapped onto one (mapped_via set); for an unmapped result
-         *     they come from the live OpenAlex payload, and venue fields are null.
-         */
-        SemanticWorkItem: {
-            /** W Id */
-            w_id?: string | null;
-            /** Doi */
-            doi?: string | null;
-            /** Title */
-            title: string;
-            /** Year */
-            year?: number | null;
-            /** Cited By Count */
-            cited_by_count?: number | null;
-            /** Oa Status */
-            oa_status?: string | null;
-            /** Venue Issn L */
-            venue_issn_l?: string | null;
-            /** Venue Name */
-            venue_name?: string | null;
-            /** Mapped Via */
-            mapped_via?: ("openalex_id" | "doi") | null;
-            /**
-             * In Pure
-             * @default false
-             */
-            in_pure: boolean;
-        };
         /** SettingsUpdate */
         SettingsUpdate: {
             /** Values */
@@ -8554,40 +8416,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DealOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    search_institution_works_api_v1__institution_code__search_works_get: {
-        parameters: {
-            query: {
-                q: string;
-                limit?: number;
-            };
-            header?: never;
-            path: {
-                institution_code: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SemanticSearchResponse"];
                 };
             };
             /** @description Validation Error */

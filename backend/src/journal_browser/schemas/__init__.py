@@ -171,12 +171,6 @@ from .journals import (
     WorkUtAuthor,
     WorkUtGroup,
 )
-from .semantic_search import (
-    SemanticDealRef,
-    SemanticJournalItem,
-    SemanticSearchResponse,
-    SemanticWorkItem,
-)
 
 __all__ = [
     "AdminDealDetail",
@@ -309,10 +303,6 @@ __all__ = [
     "RecommendResponse",
     "RecommendedJournal",
     "ScimagojrOut",
-    "SemanticDealRef",
-    "SemanticJournalItem",
-    "SemanticSearchResponse",
-    "SemanticWorkItem",
     "SimilarJournalItem",
     "SimilarJournalsBundle",
     "SourceFreshness",

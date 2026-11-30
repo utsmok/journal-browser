@@ -12,7 +12,6 @@ from .app_data import (
     Feedback,
     Limitation,
     ManualOverride,
-    SemanticSearchCache,
     StatusChangeLog,
     UsageEvent,
 )
@@ -125,7 +124,6 @@ __all__ = [
     "ResearchOutput",
     "ResearchOutputAuthor",
     "ScimagojrMetric",
-    "SemanticSearchCache",
     "SourceRecord",
     "StatusChangeLog",
     "UsageEvent",

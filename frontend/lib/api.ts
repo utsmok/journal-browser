@@ -560,13 +560,6 @@ export function similarRequest(inst: string, issnL: string): ApiRequest {
   return { path: `/${inst}/journals/${encodeURIComponent(issnL)}/similar` };
 }
 
-/** Topic search over the institution's works (OpenAlex scoped search). */
-export type SemanticSearchResponse = Schemas["SemanticSearchResponse"];
-
-export function worksSearchRequest(inst: string, q: string): ApiRequest {
-  return { path: `/${inst}/search/works`, query: { q } };
-}
-
 export function dealsRequest(inst: string, status: "current" | "archive" | "all"): ApiRequest {
   return { path: `/${inst}/deals`, query: { status } };
 }

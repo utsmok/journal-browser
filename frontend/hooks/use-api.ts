@@ -34,7 +34,6 @@ import {
   publishersRequest,
   similarRequest,
   usageDirectoryFilters,
-  worksSearchRequest,
   type AuthorFetchOptions,
   type AuthorSearchFilters,
   type AuthorSearchResponse,
@@ -57,7 +56,6 @@ import {
   type PublisherPartsFilter,
   type PublisherSearchParams,
   type PublisherSearchResponse,
-  type SemanticSearchResponse,
   type SimilarJournalsBundle,
   type WorksPage,
   type YearParams,
@@ -251,22 +249,6 @@ export function useSimilar(issnL: string | undefined) {
     queryFn: ({ signal }) =>
       getRequest<SimilarJournalsBundle>(similarRequest(inst, issnL ?? ""), signal),
     enabled: Boolean(issnL),
-    retry: false,
-  });
-}
-
-/**
- * Topic search over the institution's works. The backend pays OpenAlex
- * credits per fresh query and caches for a day, so the hook only fires
- * for a submitted query of at least two characters.
- */
-export function useWorkSearch(q: string | undefined) {
-  const inst = useInstitution();
-  return useQuery({
-    queryKey: qk.workSearch(inst, q ?? ""),
-    queryFn: ({ signal }) =>
-      getRequest<SemanticSearchResponse>(worksSearchRequest(inst, q ?? ""), signal),
-    enabled: Boolean(q && q.trim().length >= 2),
     retry: false,
   });
 }

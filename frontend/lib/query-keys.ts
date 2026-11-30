@@ -39,7 +39,6 @@ export const qk = {
     ["journal-batch", i, issnLs, years.year_from ?? null, years.year_to ?? null] as const,
   journalGaps: (i: string, issnL: string) => ["journal-gaps", i, issnL] as const,
   similar: (i: string, issnL: string) => ["similar", i, issnL] as const,
-  workSearch: (i: string, q: string) => ["work-search", i, q] as const,
   works: (
     i: string,
     issnL: string,
