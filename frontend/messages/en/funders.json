@@ -70,7 +70,7 @@
     "grantsLead": "Lead investigator",
     "grantsSource": "OpenAlex awards",
     "grantsHowBuilt": "Matched on the award numbers the {inst} works carry. OpenAlex has award records for only some funders, and amounts are missing for many of the records it does have, so an empty amount means OpenAlex does not know it, not that the grant was free. Amounts are never added up across currencies.",
-    "grantsTotal": "Total over grants that all report {total}",
+    "grantsTotal": "{count, plural, one {# grant reports an amount of {total}} other {# grants report an amount, which adds up to {total}}}.",
     "pagerGrants": "grants",
     "policyShortStructured": "Structured rules",
     "policyShortText": "Text-only",

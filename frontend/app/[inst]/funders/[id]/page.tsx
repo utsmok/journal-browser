@@ -310,9 +310,10 @@ function GrantsCard({
   const [page, setPage] = React.useState(1);
   const rows = items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   // A total only exists when every amount speaks one currency; anything
-  // wider stays unsummed.
+  // wider stays unsummed. It covers the grants that report an amount.
+  const withAmount = items.filter((a) => a.amount != null);
   const singleCurrencyTotal =
-    currencies.length === 1 ? items.reduce((sum, a) => sum + (a.amount ?? 0), 0) : null;
+    currencies.length === 1 ? withAmount.reduce((sum, a) => sum + (a.amount ?? 0), 0) : null;
   return (
     <CollapsibleCard
       id="funder-awards"
@@ -364,7 +365,10 @@ function GrantsCard({
       )}
       {singleCurrencyTotal != null && (
         <p className="text-xs text-[var(--muted-foreground)]">
-          {t("detail.grantsTotal", { total: apcAmount(currencies[0], singleCurrencyTotal) })}
+          {t("detail.grantsTotal", {
+            count: withAmount.length,
+            total: apcAmount(currencies[0], singleCurrencyTotal),
+          })}
         </p>
       )}
       <div className="border-t border-[var(--border)] pt-2">
