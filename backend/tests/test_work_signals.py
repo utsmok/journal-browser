@@ -2,8 +2,8 @@
 the works-tab signal fields, and the copy-citation endpoint cache."""
 
 from datetime import UTC, datetime
-from types import SimpleNamespace
 
+from bibliofabric.crossref import Work as CrossrefWork
 from sqlalchemy import select
 
 from conftest import requires_db
@@ -46,6 +46,26 @@ FULL_CSL = {
 
 MINIMAL_CSL = {"DOI": "10.5/bare", "type": "article-journal"}
 
+# Recorded from doi.org content negotiation for 10.1001/jama.1986.03370100093024
+# (2026-11). doi.org answers Crossref metadata-search type names
+# ("journal-article"), not the CSL-schema spellings the Crossref API
+# uses ("article-journal").
+DOI_ORG_CSL = {
+    "id": "10.1001/jama.1986.03370100093024",
+    "type": "journal-article",
+    "DOI": "10.1001/jama.1986.03370100093024",
+    "url": "http://jama.jamanetwork.com/article.aspx?articleid=369959",
+    "title": "Noncontraceptive Hormones and Rheumatoid Arthritis in "
+    "Perimenopausal and Postmenopausal Women",
+    "container-title": "JAMA: The Journal of the American Medical Association",
+    "volume": "256",
+    "issue": "6",
+    "page": "727-731",
+    "publisher": "American Medical Association (AMA)",
+    "issued": {"date-parts": [[1986, 3, 14]]},
+    "author": [{"family": "Vandenbroucke", "given": "Jan P."}],
+}
+
 
 def test_format_apa_full():
     text = format_apa(FULL_CSL, "10.5/full")
@@ -80,12 +100,68 @@ def test_format_bibtex_minimal_still_renders():
     assert "doi = {10.5/bare}" in text
 
 
+def test_format_bibtex_doi_org_type_names():
+    """doi.org's journal-article type renders a @article entry with a
+    journal field, not @misc. Failed before the doi.org spellings joined
+    _BIBTEX_TYPES (live CSL recorded 2026-11)."""
+    text = format_bibtex(DOI_ORG_CSL, "10.1001/jama.1986.03370100093024")
+    assert text.startswith("@article{vandenbroucke1986noncontracep,")
+    assert "journal = {JAMA: The Journal of the American Medical Association}" in text
+    assert "number = {6}" in text
+    assert "pages = {727-731}" in text
+    assert "year = {1986}" in text
+
+
+def test_format_apa_from_doi_org_csl():
+    text = format_apa(DOI_ORG_CSL, "10.1001/jama.1986.03370100093024")
+    assert text == (
+        "Vandenbroucke, J. P. (1986). "
+        "Noncontraceptive Hormones and Rheumatoid Arthritis in "
+        "Perimenopausal and Postmenopausal Women. "
+        "JAMA: The Journal of the American Medical Association, 256, (6), 727-731. "
+        "https://doi.org/10.1001/jama.1986.03370100093024"
+    )
+
+
 def test_notice_doi_prefers_the_publisher_entry():
-    publisher = SimpleNamespace(doi="10.1000/notice", source="crossmark")
-    watch = SimpleNamespace(doi="10.1000/watch", source="retraction-watch")
-    assert notice_doi_of(SimpleNamespace(retractions=[watch, publisher])) == "10.1000/notice"
-    assert notice_doi_of(SimpleNamespace(retractions=[watch])) == "10.1000/watch"
-    assert notice_doi_of(SimpleNamespace(retractions=[])) is None
+    # Real bibliofabric Work models; entries recorded from live Crossref
+    # answers (updated-by of 10.1002/advs.201801982 and
+    # 10.1001/jama.2014.7247, 2026-11).
+    both = CrossrefWork(
+        updated_by=[
+            {
+                "DOI": "10.1002/advs.202304457",
+                "type": "retraction",
+                "label": "Retraction",
+                "source": "retraction-watch",
+                "updated": {"date-parts": [[2023, 8, 15]]},
+                "record-id": "46978",
+            },
+            {
+                "DOI": "10.1002/advs.202304457",
+                "type": "retraction",
+                "label": "Retraction",
+                "source": "publisher",
+                "updated": {"date-parts": [[2023, 8, 15]]},
+            },
+        ]
+    )
+    watch = CrossrefWork(
+        updated_by=[
+            {
+                "DOI": "10.1001/jama.2017.1282",
+                "type": "retraction",
+                "label": "Retraction",
+                "source": "retraction-watch",
+                "updated": {"date-parts": [[2017, 4, 18]]},
+                "record-id": "7886",
+            }
+        ]
+    )
+    empty = CrossrefWork()
+    assert notice_doi_of(both) == "10.1002/advs.202304457"
+    assert notice_doi_of(watch) == "10.1001/jama.2017.1282"
+    assert notice_doi_of(empty) is None
 
 
 def test_agreement_of_maps_crossref_answers():

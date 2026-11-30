@@ -18,6 +18,7 @@ from journal_browser.harvest.enrich_datacite import enrich_datacite
 from journal_browser.harvest.preprints import backfill_preprints
 from journal_browser.harvest.research_outputs import (
     _entity_doi,
+    _zenodo_creators,
     harvest_research_outputs,
     harvest_scholix_links,
 )
@@ -360,6 +361,26 @@ def _async_iter(items):
     return _gen()
 
 
+def test_zenodo_creators_read_real_records():
+    """Real Zenodo records (fixtures captured 2026-11-30): most creators
+    carry no orcid key, so the model exposes no such attribute; the
+    extractor must read it as None instead of crashing the pass."""
+    import json
+    from pathlib import Path
+
+    from bibliofabric.zenodo import ZenodoRecord
+
+    path = Path(__file__).parent / "fixtures" / "zenodo_records_page.json"
+    with open(path) as fh:
+        raw_records = json.load(fh)
+    records = [ZenodoRecord.model_validate(raw) for raw in raw_records]
+    assert len(records) == 25
+    flat = [creator for record in records for creator in _zenodo_creators(record)]
+    assert len(flat) >= 40
+    assert all(set(creator) == {"name", "orcid"} for creator in flat)
+    assert any(creator["orcid"] is None for creator in flat)
+
+
 @requires_db
 async def test_research_outputs_orcid_join_keeps_only_matching_creators(
     db, institution_factory, monkeypatch
@@ -415,7 +436,10 @@ async def test_research_outputs_orcid_join_keeps_only_matching_creators(
             publication_date="2023-05-01",
             resource_type=SimpleNamespace(id="dataset", title="Dataset", type=None),
             creators=[
-                SimpleNamespace(name="Test Author", affiliation=None, orcid="0000-0002-1825-0097")
+                # Real Zenodo records: most creators carry no orcid key,
+                # so the model exposes no orcid attribute for them.
+                SimpleNamespace(name="No Orcid Colleague", affiliation=None),
+                SimpleNamespace(name="Test Author", affiliation=None, orcid="0000-0002-1825-0097"),
             ],
         ),
         links={"self_html": "https://zenodo.org/records/100"},

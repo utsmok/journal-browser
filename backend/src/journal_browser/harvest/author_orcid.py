@@ -367,22 +367,31 @@ async def _discovery_pool(session: AsyncSession, institution: Institution) -> li
     )
 
 
-async def _discovery_fresh(
-    session: AsyncSession, institution: Institution, author: Author, ttl: timedelta
-) -> bool:
-    """True when the author's discovery candidates are younger than the
-    TTL (a search that found nothing updates no candidate row, so the
-    searched-at stamp rides author_orcid_records with a discovery
-    marker; simpler: re-searching a no-hit author is one cheap request,
-    and only hit-bearing authors stay fresh)."""
+async def _discovery_fresh_uuids(
+    session: AsyncSession, institution: Institution, pool: list[Author], ttl: timedelta
+) -> set[str]:
+    """Pure uuids whose discovery candidates are younger than the TTL.
+
+    One grouped query for the whole pool: a per-author freshness read
+    would issue one SELECT per ORCID-less author (tens of thousands per
+    night on the live roster) before the rotating slice caps the actual
+    searches. A search that found nothing updates no candidate row, so a
+    no-hit author stays due and is re-searched (one cheap request)."""
+    if not pool:
+        return set()
     cutoff = datetime.now(UTC) - ttl
-    latest = await session.scalar(
-        select(func.max(AuthorOrcidCandidate.updated_at)).where(
-            AuthorOrcidCandidate.institution_id == institution.id,
-            AuthorOrcidCandidate.author_pure_uuid == author.pure_uuid,
+    rows = await session.execute(
+        select(
+            AuthorOrcidCandidate.author_pure_uuid,
+            func.max(AuthorOrcidCandidate.updated_at),
         )
+        .where(
+            AuthorOrcidCandidate.institution_id == institution.id,
+            AuthorOrcidCandidate.author_pure_uuid.in_([a.pure_uuid for a in pool]),
+        )
+        .group_by(AuthorOrcidCandidate.author_pure_uuid)
     )
-    return latest is not None and latest >= cutoff
+    return {uuid for uuid, latest in rows.all() if latest is not None and latest >= cutoff}
 
 
 async def discover_author_orcid(
@@ -578,11 +587,8 @@ async def harvest_author_orcid(
             await ingest.commit()
         if discover_on:
             pool = await _discovery_pool(session, institution)
-            due = [
-                author
-                for author in pool
-                if not await _discovery_fresh(session, institution, author, ttl)
-            ]
+            fresh = await _discovery_fresh_uuids(session, institution, pool, ttl)
+            due = [author for author in pool if author.pure_uuid not in fresh]
             for author in _rotating_slice(due, settings.orcid_discovery_max_authors):
                 line = await discover_author_orcid(orc, session, ingest, institution, author)
                 stats["discovery_searched"] += 1

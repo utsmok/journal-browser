@@ -29,11 +29,20 @@ TTL_DAYS = 90
 
 #: CSL types -> BibTeX entry types (unknown types become @misc).
 _BIBTEX_TYPES = {
+    # CSL-schema spellings (api.crossref.org answers) and doi.org
+    # content-negotiation spellings (Crossref metadata-search names,
+    # observed live 2026-11: "journal-article", "proceedings-article",
+    # "book-chapter") both appear in cached CSL payloads.
     "article-journal": "article",
+    "journal-article": "article",
     "book": "book",
+    "monograph": "book",
     "chapter": "incollection",
+    "book-chapter": "incollection",
     "paper-conference": "inproceedings",
+    "proceedings-article": "inproceedings",
     "thesis": "phdthesis",
+    "dissertation": "phdthesis",
     "report": "techreport",
     "webpage": "misc",
 }

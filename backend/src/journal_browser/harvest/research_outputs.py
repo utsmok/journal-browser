@@ -175,7 +175,8 @@ def _zenodo_creators(record: Any) -> list[dict[str, Any]]:
     if record.metadata is None:
         return []
     return [
-        {"name": creator.name, "orcid": creator.orcid} for creator in record.metadata.creators or []
+        {"name": creator.name, "orcid": getattr(creator, "orcid", None)}
+        for creator in record.metadata.creators or []
     ]
 
 

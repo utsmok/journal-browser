@@ -8,15 +8,31 @@ when the person's own ORCID claims exactly its matched works.
 """
 
 import logging
+from datetime import timedelta
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import select
+from bibliofabric.orcid.models import (
+    EmploymentsSection,
+    ExpandedResult,
+    ExternalId,
+    ExternalIds,
+    TextValue,
+    Title,
+    WorkGroup,
+    WorksSection,
+    WorkSummary,
+)
+from sqlalchemy import event, select
 from sqlalchemy.exc import IntegrityError
 from tests.conftest import requires_db
 
 from journal_browser.harvest.author_ids import resolve_author_ids
+from journal_browser.harvest.author_names import bare_orcid
 from journal_browser.harvest.author_orcid import (
+    _discovery_fresh_uuids,
+    _discovery_pool,
     employment_entries,
     employment_rows,
     harvest_author_orcid,
@@ -45,16 +61,108 @@ ORCID_P1 = "0000-0002-1825-0097"
 
 
 def _summary(put_code, doi, title=None):
-    ext_ids = SimpleNamespace(external_id=[SimpleNamespace(type="doi", value=doi)] if doi else [])
-    return SimpleNamespace(
+    """A real WorkSummary the way the ORCID wire models it (aliases on,
+    DOIs under external-ids)."""
+    ext_ids = ExternalIds(external_id=[ExternalId(type="doi", value=doi)] if doi else [])
+    return WorkSummary(
         put_code=put_code,
         external_ids=ext_ids,
-        title=SimpleNamespace(title=SimpleNamespace(text=title)) if title else None,
+        title=Title(title=TextValue(value=title)) if title else None,
     )
 
 
 def _works_section(*summaries):
-    return SimpleNamespace(group=[SimpleNamespace(work_summary=list(summaries))])
+    return WorksSection(group=[WorkGroup(work_summary=list(summaries))])
+
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def _fixture(name: str):
+    import json
+
+    return json.load(open(FIXTURES / name))
+
+
+class TestRealWireShapes:
+    """The parsers against sections recorded from the live ORCID API
+    (fixtures captured 2026-11-30): typed bibliofabric models, alias-keyed
+    wire payloads, SafeStr fields."""
+
+    def test_works_dois_on_recorded_section(self):
+        works = WorksSection.model_validate(_fixture("orcid_works_section.json"))
+        dois = works_dois(works)
+        assert dois, "the recorded section carries DOI works"
+        for put_code, doi, title in dois:
+            assert isinstance(put_code, int)
+            assert doi.startswith("10.")
+            assert title is None or isinstance(title, str)
+
+    def test_employment_rows_on_recorded_section(self):
+        section = EmploymentsSection.model_validate(_fixture("orcid_employments_section.json"))
+        entries = employment_entries(section)
+        assert len(entries) == 3
+        rows = employment_rows(1, "p-1", entries)
+        assert [r["org_name"] for r in rows] == [
+            "Universite de Lille",
+            "École Normale Supérieure de Lyon",
+            "University of Twente",
+        ]
+        assert rows[0]["org_ror"] is None
+        assert rows[1]["org_ror"] == "04zmssz18"
+        assert rows[2]["org_ror"] == "006hf6230"
+        assert rows[2]["start_date"] == "2005-04-01"
+        # The payload column keeps the raw wire dict verbatim.
+        assert all(r["payload"] == e for r, e in zip(rows, entries, strict=True))
+
+    def test_expanded_search_hit_fields(self):
+        hits = [
+            ExpandedResult.model_validate(raw)
+            for raw in _fixture("orcid_expanded_search.json")["results"]
+        ]
+        assert hits
+        assert bare_orcid(hits[0].orcid_id) == "0000-0002-5836-5569"
+        assert hits[0].family_names == "Schönherr"
+
+
+class TestDiscoveryFreshness:
+    """Discovery freshness is one grouped query for the whole pool, not
+    one SELECT per ORCID-less author (58k+ on the live roster)."""
+
+    @requires_db
+    async def test_fresh_uuids_in_one_query(self, db, institution_factory):
+        inst = await institution_factory(code="ut", ror=UT_ROR)
+        db.add_all(
+            [
+                Author(institution_id=inst.id, pure_uuid=f"p-{n}", name=f"Author {n}")
+                for n in range(3)
+            ]
+        )
+        db.add(AuthorOrcidCandidate(institution_id=inst.id, author_pure_uuid="p-0", orcid=ORCID_P1))
+        await db.commit()
+        pool = await _discovery_pool(db, inst)
+        assert len(pool) == 3
+
+        counter = {"selects": 0}
+
+        def _count(conn, cursor, statement, parameters, context, executemany):
+            if statement.lstrip().upper().startswith("SELECT"):
+                counter["selects"] += 1
+
+        bind = db.get_bind()
+        event.listen(bind, "before_cursor_execute", _count)
+        try:
+            fresh = await _discovery_fresh_uuids(db, inst, pool, timedelta(days=30))
+        finally:
+            event.remove(bind, "before_cursor_execute", _count)
+        assert fresh == {"p-0"}
+        assert counter["selects"] <= 2
+
+    @requires_db
+    async def test_empty_pool_is_no_query(self, db, institution_factory):
+        inst = await institution_factory(code="ut", ror=UT_ROR)
+        fresh = await _discovery_fresh_uuids(db, inst, [], timedelta(days=30))
+        assert fresh == set()
 
 
 class TestWorksDois:
@@ -359,9 +467,9 @@ class _FakeClient:
 
 
 def _works_payload():
-    payload = _works_section(_summary(101, "10.1000/d1", "A paper"))
-    payload.model_dump = lambda mode="python": {"group": []}
-    return payload
+    """A real WorksSection carrying one DOI match for w1; model_dump is
+    native, so the source_records payload is the full section JSON."""
+    return _works_section(_summary(101, "10.1000/d1", "A paper"))
 
 
 @requires_db
@@ -405,7 +513,14 @@ class TestSyncAuthorIdempotence:
             )
         )
         await db.commit()
-        client = _FakeClient(_FakeActivities(works=_works_payload(), employments=None))
+        client = _FakeClient(
+            _FakeActivities(
+                works=_works_payload(),
+                employments=EmploymentsSection.model_validate(
+                    _fixture("orcid_employments_section.json")
+                ),
+            )
+        )
         ingest = IngestSession(db)
         await ingest.start_run("orcid", "person", "resync", {})
         for _ in range(2):
@@ -423,8 +538,6 @@ class TestSyncAuthorIdempotence:
             .all()
         )
         assert len(records) == 1
-        # The fake works payload serializes to {"group": []} but carries
-        # one summary, so the sync sees a non-empty section: ok.
         assert records[0].status == "ok"
         assert records[0].works_matched == 1
 
