@@ -72,18 +72,16 @@ export function ResearchOutputsSection({ outputs }: { outputs: ResearchOutput[] 
           {rows.map((row) => (
             <TableRow key={row.doi}>
               <TableCell className="max-w-72">
-                {row.landing_url ? (
-                  <a
-                    href={row.landing_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="underline decoration-dotted underline-offset-2"
-                  >
-                    {row.title}
-                  </a>
-                ) : (
-                  row.title
-                )}
+                {/* Scholexplorer targets carry no landing page; their DOI
+                    still resolves to the record. */}
+                <a
+                  href={row.landing_url || `https://doi.org/${row.doi}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline decoration-dotted underline-offset-2"
+                >
+                  {row.title}
+                </a>
               </TableCell>
               <TableCell>{t(`researchOutputs.types.${row.item_type}`)}</TableCell>
               <TableCell>{row.publication_year ?? "—"}</TableCell>
