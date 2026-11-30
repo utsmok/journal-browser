@@ -703,7 +703,7 @@ async def test_scholix_links_store_datasets_and_stamp_works(db, institution_fact
     await db.commit()
 
     assert stats["links"] == 1
-    assert stats["targets"] == 0
+    assert stats["targets"] == 1
     assert stats["without_doi_target"] == 1
     output = (
         await db.execute(select(ResearchOutput).where(ResearchOutput.doi == "10.1234/ds-1"))

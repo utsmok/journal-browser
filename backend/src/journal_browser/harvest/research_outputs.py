@@ -486,6 +486,7 @@ async def harvest_scholix_links(
             "without_doi_target": 0,
             "author_edges": 0,
         }
+        stored: set[str] = set()
         if not works:
             return stats
 
@@ -539,6 +540,7 @@ async def harvest_scholix_links(
                         landing_url=None,
                         creators=creators,
                     )
+                    stored.add(target_doi)
                     stats["author_edges"] += await _write_author_edges(
                         s,
                         institution_id=institution_id,
@@ -564,6 +566,7 @@ async def harvest_scholix_links(
                 work.scholix_checked_at = now
                 if n % COMMIT_EVERY == 0:
                     await ingest.commit()
+        stats["targets"] = len(stored)
         return stats
 
     return await run_harvest(
