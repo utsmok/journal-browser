@@ -62,7 +62,7 @@ export default function WorksSearchPageClient() {
         {/* isPending stays true while the query is disabled (no query yet);
             isFetching is true only while a request is in flight. */}
         <Button type="submit" disabled={search.isFetching || input.trim().length < 2}>
-          <Search aria-hidden className="size-4" />
+          <Search aria-hidden className="size-4 shrink-0" />
           {search.isFetching ? t("form.submitting") : t("form.submit")}
         </Button>
       </form>
