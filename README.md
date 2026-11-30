@@ -66,9 +66,7 @@ one harvest run — see "Adding a second institution" in
 |---|---|
 | Backend | Python 3.12, FastAPI, SQLAlchemy 2 (async), `uv` |
 | Database | PostgreSQL 17 + `pgvector` |
-| OpenAlex | [`aletheca`](https://github.com/utsmok/aletheca) (bibliofabric-based client) |
-| OpenAIRE | [`aireloom`](https://github.com/utsmok/AIREloom) |
-| Crossref | [`stavrophora`](https://github.com/utsmok/stavrophora) |
+| OpenAlex, OpenAIRE, Crossref | [`bibliofabric`](https://github.com/utsmok/bibliofabric) (`bibliofabric.openalex`, `bibliofabric.openaire`, `bibliofabric.crossref`) |
 | Frontend | Next.js (App Router), TypeScript |
 | Deployment | Docker Compose |
 

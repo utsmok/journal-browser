@@ -57,14 +57,14 @@ def load_contract_titles(path: Path) -> list[str]:
 
 async def fetch_emerald_sources() -> list[dict]:
     """All OpenAlex sources under the Emerald host organization."""
-    from aletheca import AlethecaClient
-    from aletheca.filters import SourcesFilters
+    from bibliofabric.openalex import OpenAlexClient
+    from bibliofabric.openalex.filters import SourcesFilters
 
     out = []
     client_kwargs: dict = {}
     if api_key := get_settings().openalex_api_key:
         client_kwargs["api_key"] = api_key
-    async with AlethecaClient(**client_kwargs) as client:
+    async with OpenAlexClient(**client_kwargs) as client:
         async for s in client.sources.iterate(
             filters=SourcesFilters(host_organization=EMERALD_HOST_ORG)
         ):
@@ -134,7 +134,7 @@ async def resolve_unmatched(unmatched: list[str]) -> dict[str, dict]:
     """Search OpenAlex sources by title for contract titles the host-org
     filter missed (renamed or differently-attributed Emerald journals).
     """
-    from aletheca import AlethecaClient
+    from bibliofabric.openalex import OpenAlexClient
 
     resolved: dict[str, dict] = {}
     if not unmatched:
@@ -142,7 +142,7 @@ async def resolve_unmatched(unmatched: list[str]) -> dict[str, dict]:
     client_kwargs: dict[str, Any] = {}
     if api_key := get_settings().openalex_api_key:
         client_kwargs["api_key"] = api_key
-    async with AlethecaClient(**client_kwargs) as client:
+    async with OpenAlexClient(**client_kwargs) as client:
         for title in unmatched:
             try:
                 page = await client.sources.search(query=title, page_size=5)

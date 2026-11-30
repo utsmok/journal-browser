@@ -14,6 +14,7 @@ fully failed chunk fails the run.
 """
 
 from datetime import UTC, datetime
+from urllib.parse import unquote
 
 import httpx
 import pytest
@@ -428,45 +429,23 @@ async def test_detail_serves_when_enrichment_missing(detail_api):
 # ── Per-DOI enricher: failure isolation ───────────────────────────────────
 
 
-class _FakeOA:
-    def __init__(self, status: str):
-        self.oa_status = status
+class _FakeClient:
+    """Answers the ``works/doi%3A...`` singleton GETs fetch_works_by_doi
+    sends: an Exception outcome raises, a dict is the response body."""
 
-
-class _FakeWork:
-    """Shape _openalex_work_fields reads (object open_access, model_dump)."""
-
-    def __init__(self, wid: str, oa_status: str | None = None):
-        self.id = wid
-        self.open_access = _FakeOA(oa_status) if oa_status else None
-        self.primary_location = None
-        self.locations = []
-
-    def model_dump(self, mode: str = "json"):
-        return {"id": self.id}
-
-
-class _FakeWorks:
     def __init__(self, behavior: dict):
         self.behavior = behavior
 
-    async def get(self, url: str):
-        doi = url.removeprefix("https://doi.org/")
+    async def request(self, method: str, path: str) -> httpx.Response:
+        doi = unquote(path).removeprefix("works/doi:")
         outcome = self.behavior.get(doi)
         if isinstance(outcome, Exception):
             raise outcome
-        return outcome if outcome is not None else _FakeWork(f"W-for-{doi}")
-
-
-class _FakeClient:
-    def __init__(self, behavior: dict):
-        self.works = _FakeWorks(behavior)
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *exc):
-        return False
+        return httpx.Response(
+            200,
+            json=outcome or {"id": f"W-for-{doi}"},
+            request=httpx.Request(method, f"https://x.test/{path}"),
+        )
 
 
 def _api_error(status: int) -> APIError:
@@ -481,7 +460,7 @@ async def test_enrich_fetch_isolates_failures():
     """A 404 is a miss (no error, no fake match); other failures are
     isolated and counted; only a fully failed chunk fails loudly."""
     behavior = {
-        "10.1/ok": _FakeWork("W1", oa_status="gold"),
+        "10.1/ok": {"id": "W1", "open_access": {"oa_status": "gold"}},
         "10.1/gone": _api_error(404),
         "10.1/bad": _api_error(500),
         "10.1/slow": RateLimitError("slow down"),

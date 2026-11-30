@@ -2,12 +2,12 @@
 
 Ladder per docs/plan-pure-openaire-crossref.md, per work:
 
-1. OpenAlex (aletheca, one single-entity GET per DOI): confirms the DOI
+1. OpenAlex (bibliofabric.openalex, one single-entity GET per DOI): confirms the DOI
    identity, fills oa_status, and supplies the journal via the work's
    primary source. Singleton GETs bill $0 (measured 2026-11-20:
    x-ratelimit-cost-usd 0; list pages $0.0001, searches $0.001), unlike
    the 50-DOI pipe-OR batch filter this replaced.
-2. Crossref (stavrophora, env-paced, polite pool): gap fill for DOIs OpenAlex
+2. Crossref (bibliofabric.crossref, env-paced, polite pool): gap fill for DOIs OpenAlex
    does not know; supplies the journal ISSN list.
 3. Pure CERIF issn (already on the row from the OAI harvest).
 
@@ -22,6 +22,7 @@ from collections.abc import Sequence
 from typing import Any
 from urllib.parse import quote
 
+from bibliofabric import attached_request, validate_model
 from bibliofabric.exceptions import (
     APIError,
     NetworkError,
@@ -29,6 +30,8 @@ from bibliofabric.exceptions import (
     RateLimitError,
     TimeoutError,
 )
+from bibliofabric.ids import is_doi
+from bibliofabric.openalex import Work as OpenAlexWork
 from sqlalchemy import exists, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,6 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..harvest.common import (
     canonical_oa_status,
     normalize_issn,
+    openalex_work_payload,
     resolve_issn_l,
 )
 from ..ingest import IngestSession
@@ -72,44 +76,37 @@ def _chunk(items: list[str], size: int) -> list[list[str]]:
 async def _get_work_by_doi(client: Any, doi: str, stats: dict[str, int] | None) -> Any:
     """Fetch one work by DOI via OpenAlex's $0 ``works/doi%3A...`` path.
 
-    ``aletheca``'s ``WorksClient.normalize_id()`` strips ``https://doi.org/``
-    and ``doi:``, which routes ``client.works.get("https://doi.org/...")`` to
-    ``/works/<bare_doi>`` — billed by OpenAlex as a list/credit lookup ($0.0001)
-    instead of a $0 singleton. Bypassing ``item_path`` when the underlying
-    ``aletheca`` HTTP client is present keeps DOI lookups $0 and watches
-    ``x-ratelimit-cost-usd`` for upstream pricing drift.
+    ``client.works.get(doi)`` requests the same path, but it hides the
+    response, and this harvest reads ``x-ratelimit-cost-usd`` from every
+    response to catch upstream pricing drift. So the request goes through
+    the client directly and the body is validated into a Work here.
     """
-    if hasattr(client.works, "_client") and hasattr(client.works, "_validate"):
-        clean = doi.strip().lower()
-        for prefix in ("https://doi.org/", "http://doi.org/", "doi:"):
-            clean = clean.removeprefix(prefix)
-        path = f"works/{quote(f'doi:{clean}', safe='')}"
-        response = await client.works._client.request("GET", path)
-        raw_cost = getattr(response, "headers", {}).get("x-ratelimit-cost-usd")
-        if raw_cost is not None:
-            try:
-                cost = float(raw_cost)
-            except ValueError:
-                cost = 0.0
-            if cost > 0:
-                if stats is None or not stats.get("unexpected_singleton_cost"):
-                    logger.warning(
-                        "openalex DOI singleton %s billed $%s (expected $0); "
-                        "pricing drift detected",
-                        clean,
-                        raw_cost,
-                    )
-                if stats is not None:
-                    stats["unexpected_singleton_cost"] = (
-                        stats.get("unexpected_singleton_cost", 0) + 1
-                    )
-        raw_item = client.works._client.unwrapper.item(response.json())
-        return client.works._validate(
-            raw_item,
-            request=getattr(response, "request", None),
-            response=response,
-        )
-    return await client.works.get(f"https://doi.org/{doi}")
+    clean = doi.strip().lower()
+    for prefix in ("https://doi.org/", "http://doi.org/", "doi:"):
+        clean = clean.removeprefix(prefix)
+    path = f"works/{quote(f'doi:{clean}', safe='')}"
+    response = await client.request("GET", path)
+    raw_cost = response.headers.get("x-ratelimit-cost-usd")
+    if raw_cost is not None:
+        try:
+            cost = float(raw_cost)
+        except ValueError:
+            cost = 0.0
+        if cost > 0:
+            if stats is None or not stats.get("unexpected_singleton_cost"):
+                logger.warning(
+                    "openalex DOI singleton %s billed $%s (expected $0); pricing drift detected",
+                    clean,
+                    raw_cost,
+                )
+            if stats is not None:
+                stats["unexpected_singleton_cost"] = stats.get("unexpected_singleton_cost", 0) + 1
+    return validate_model(
+        OpenAlexWork,
+        response.json(),
+        request=attached_request(response),
+        response=response,
+    )
 
 
 async def fetch_works_by_doi(
@@ -246,7 +243,7 @@ async def _confirm_identity(
 
 
 def _openalex_work_fields(work: Any) -> dict[str, Any]:
-    """Extract the fields we keep from one aletheca Work model."""
+    """Extract the fields we keep from one bibliofabric.openalex Work model."""
     fields: dict[str, Any] = {}
     oa = getattr(work, "open_access", None)
     oa_status = canonical_oa_status(getattr(oa, "oa_status", None))
@@ -364,7 +361,7 @@ async def enrich_openalex(
     listing and search stages.
     `refresh_matched` widens the selection from
     journal-less works to every DOI work of the institution."""
-    from aletheca import AlethecaClient
+    from bibliofabric.openalex import OpenAlexClient
 
     works = (
         await _works_for_refresh(session, institution_id, limit)
@@ -388,7 +385,7 @@ async def enrich_openalex(
         institution_id=institution_id,
     )
     fetch_stats: dict[str, int] = {}
-    async with AlethecaClient(**client_kwargs) as client:
+    async with OpenAlexClient(**client_kwargs) as client:
         dois = sorted(by_doi)
         for at in range(0, len(dois), FETCH_CHUNK):
             chunk = dois[at : at + FETCH_CHUNK]
@@ -425,7 +422,7 @@ async def enrich_openalex(
                     setattr(ut, name, value)
                 await ingest.ingest_record(
                     str(getattr(work, "id", "") or f"doi:{doi}"),
-                    work.model_dump(mode="json"),
+                    openalex_work_payload(work),
                 )
                 await _confirm_identity(
                     session,
@@ -499,8 +496,8 @@ async def _works_for_crossref(
 async def enrich_crossref(
     session: AsyncSession, institution_id: int, limit: int | None = None
 ) -> dict[str, int]:
-    """Gap fill: DOIs OpenAlex missed -> stavrophora; journal via ISSN list."""
-    from stavrophora import StavrophoraClient
+    """Gap fill: DOIs OpenAlex missed -> Crossref; journal via ISSN list."""
+    from bibliofabric.crossref import CrossrefClient
 
     works = await _works_for_crossref(session, institution_id, limit)
     stats = {"works": len(works), "matched": 0, "journal_resolved": 0}
@@ -508,6 +505,14 @@ async def enrich_crossref(
         return stats
 
     by_doi = {w.doi_normalized: w for w in works}
+    # Crossref rejects a whole filter batch over one malformed DOI, and
+    # batch_get_by_doi refuses to send such a batch: skip them up front.
+    malformed = sorted(d for d in by_doi if not is_doi(d))
+    if malformed:
+        logger.warning("crossref enrichment: skipped %d malformed DOIs", len(malformed))
+        stats["dois_rejected"] = len(malformed)
+        for doi in malformed:
+            del by_doi[doi]
     ingest = IngestSession(session)
     await ingest.start_run(
         "crossref",
@@ -516,7 +521,7 @@ async def enrich_crossref(
         {"via": "batch_get_by_doi"},
         institution_id=institution_id,
     )
-    async with StavrophoraClient(mailto=_settings().contact_email) as client:
+    async with CrossrefClient(mailto=_settings().contact_email) as client:
         for chunk in _chunk(list(by_doi), BATCH_SIZE):
             found = await _batch_by_doi_resilient(client.works.batch_get_by_doi, chunk, stats)
             for key, work in found.items():

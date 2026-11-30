@@ -8,14 +8,6 @@ resolution-markers = [
 ]
 
 [[package]]
-name = "aireloom"
-version = "0.8.0"
-source = { git = "https://github.com/utsmok/bibliofabric?subdirectory=packages%2Faireloom&tag=aireloom-v0.8.0#876dec46feb8d733f46d0975bc753661031bbc9d" }
-dependencies = [
-    { name = "bibliofabric" },
-]
-
-[[package]]
 name = "alembic"
 version = "1.20.1"
 source = { registry = "https://pypi.org/simple" }
@@ -27,14 +19,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/93/1c/00909e0fbebad2121d916fdcab044cae988146680e9ee4387ba25fef8747/alembic-1.20.1.tar.gz", hash = "sha256:83490def1f723413db5096591f7609ac52544805be93849170088ed04f5a2e0b", size = 2103576, upload-time = "2026-10-22T03:24:35.93Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/11/3c/8740f5b4e1bd57333e4f84265b9b6363da4f7cf70f5622dd1e2fde7a0bd5/alembic-1.20.1-py3-none-any.whl", hash = "sha256:9970712cfb81ea26c8658d378aaa5b8f6ff9146e5bb111d70497c164016cf598", size = 270355, upload-time = "2026-10-22T03:24:37.667Z" },
-]
-
-[[package]]
-name = "aletheca"
-version = "0.4.0"
-source = { git = "https://github.com/utsmok/bibliofabric?subdirectory=packages%2Faletheca&tag=aletheca-v0.4.0#876dec46feb8d733f46d0975bc753661031bbc9d" }
-dependencies = [
-    { name = "bibliofabric" },
 ]
 
 [[package]]
@@ -145,13 +129,17 @@ wheels = [
 
 [[package]]
 name = "bibliofabric"
-version = "0.6.0"
-source = { git = "https://github.com/utsmok/bibliofabric?subdirectory=packages%2Fbibliofabric&tag=aletheca-v0.4.0#876dec46feb8d733f46d0975bc753661031bbc9d" }
+version = "0.10.0"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "tenacity" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/35/44/dee603410ad3ff26bee826174fd89d45b4d3854cbd7dc03c42df37962eaf/bibliofabric-0.10.0.tar.gz", hash = "sha256:dc350cb6203ab96eeecd8900e28715883f3ee3c01b08f4323d6373a603c5079c", size = 475434, upload-time = "2026-11-29T22:26:01.843Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/05/e7/b84e30c6b23075fe854cbd7f685553e419cf22e809280a6859475f7c0a20/bibliofabric-0.10.0-py3-none-any.whl", hash = "sha256:433533d59703edb97426e322c7b97041e9b09a4d60ef88528ad838abb621a40f", size = 680180, upload-time = "2026-11-29T22:26:00.406Z" },
 ]
 
 [[package]]
@@ -750,9 +738,7 @@ name = "journal-browser-backend"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
-    { name = "aireloom" },
     { name = "alembic" },
-    { name = "aletheca" },
     { name = "asyncpg" },
     { name = "beautifulsoup4" },
     { name = "bibliofabric" },
@@ -770,7 +756,6 @@ dependencies = [
     { name = "pydantic-settings" },
     { name = "pyyaml" },
     { name = "sqlalchemy", extra = ["asyncio"] },
-    { name = "stavrophora" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -785,12 +770,10 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aireloom", git = "https://github.com/utsmok/bibliofabric?subdirectory=packages%2Faireloom&tag=aireloom-v0.8.0" },
     { name = "alembic", specifier = ">=1.20.1" },
-    { name = "aletheca", git = "https://github.com/utsmok/bibliofabric?subdirectory=packages%2Faletheca&tag=aletheca-v0.4.0" },
     { name = "asyncpg", specifier = ">=0.30" },
     { name = "beautifulsoup4", specifier = ">=4.15.0" },
-    { name = "bibliofabric", git = "https://github.com/utsmok/bibliofabric?subdirectory=packages%2Fbibliofabric&tag=bibliofabric-v0.6.0" },
+    { name = "bibliofabric", specifier = ">=0.10,<0.11" },
     { name = "currencyconverter", specifier = ">=0.18.22" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "fastembed", specifier = ">=0.9.0" },
@@ -805,7 +788,6 @@ requires-dist = [
     { name = "pydantic-settings", specifier = ">=2.6" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0" },
-    { name = "stavrophora", git = "https://github.com/utsmok/bibliofabric?subdirectory=packages%2Fstavrophora&tag=stavrophora-v0.3.0" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.32" },
 ]
 
@@ -2146,14 +2128,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/48/bb/3d8757f21e9a53d9035c9eb039a777047139a16bfdbedfc7a58241c3d914/starlette-1.10.0.tar.gz", hash = "sha256:b8399098d4c1e3522734f7235dc79b1fc967f96cf139c81e0fa30479e0685f9b", size = 2734356, upload-time = "2026-10-24T15:04:12.342Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/88/2e/947cfe02def9371c07cd5bf5b6b61c829e9aecb9904db02a66cfafbc1eec/starlette-1.10.0-py3-none-any.whl", hash = "sha256:478c0ab3b4ced6e82719849c118fa406f0278a3499c1a898cd15cd31bdc38ce4", size = 80571, upload-time = "2026-10-24T15:04:10.371Z" },
-]
-
-[[package]]
-name = "stavrophora"
-version = "0.3.0"
-source = { git = "https://github.com/utsmok/bibliofabric?subdirectory=packages%2Fstavrophora&tag=stavrophora-v0.3.0#876dec46feb8d733f46d0975bc753661031bbc9d" }
-dependencies = [
-    { name = "bibliofabric" },
 ]
 
 [[package]]

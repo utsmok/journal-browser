@@ -1,4 +1,4 @@
-"""Harvest OpenAlex sources (journals) via aletheca.
+"""Harvest OpenAlex sources (journals) via bibliofabric.openalex.
 
 Two routes (ut-metadata practice): seed lookups for deal-covered ISSNs
 (keyless batch calls), then a full cursor-paged sweep for the browsable
@@ -12,7 +12,8 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
-from aletheca import AlethecaClient
+from bibliofabric import ValidationError
+from bibliofabric.openalex import OpenAlexClient
 from sqlalchemy import delete, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,6 +26,7 @@ from .common import (
     normalize_issn,
     openalex_budget_ok,
     paced_single_gets,
+    record_validation_failures,
     require_openalex_key,
     upsert_issn_map,
 )
@@ -43,7 +45,7 @@ def openalex_id_to_pk(openalex_id: str | None) -> str:
 
 
 async def resolve_institution_openalex_id(
-    client: AlethecaClient, session: AsyncSession, institution: Institution
+    client: OpenAlexClient, session: AsyncSession, institution: Institution
 ) -> str:
     """OpenAlex I-id for one hosted institution (keyless ROR lookup); the
     resolved id is cached on the institution row."""
@@ -178,7 +180,7 @@ async def _upsert_journal(session: AsyncSession, payload: dict[str, Any]) -> str
     return values["issn_l"]
 
 
-async def seed_deal_journals(client: AlethecaClient, session: AsyncSession) -> dict[str, int]:
+async def seed_deal_journals(client: OpenAlexClient, session: AsyncSession) -> dict[str, int]:
     """Fetch sources for all deal-list ISSNs (keyless, 50/batch)."""
     from ..models import DealJournal
 
@@ -278,7 +280,7 @@ async def prune_orphan_issn_map(session: AsyncSession) -> int:
 
 
 async def sweep_all_sources(
-    client: AlethecaClient, session: AsyncSession, limit: int | None
+    client: OpenAlexClient, session: AsyncSession, limit: int | None
 ) -> dict:
     """Full cursor sweep of OpenAlex sources; keyed harvest, per-page commits.
 
@@ -303,7 +305,7 @@ async def sweep_all_sources(
     sweep_stopped = False
     page: list[tuple[str, dict[str, Any]]] = []
 
-    parse_failures: list[tuple[dict[str, Any], Exception]] = []
+    parse_failures: list[ValidationError] = []
     async for item in client.sources.iterate(
         page_size=PER_PAGE,
         on_page=commit_page,
@@ -334,8 +336,7 @@ async def sweep_all_sources(
         if limit is not None and seen >= limit:
             logger.info("Reached --limit %s", limit)
             break
-    for raw, exc in parse_failures:
-        await ingest.record_parse_failure({"source_pk": raw.get("id"), "reason": str(exc)})
+    await record_validation_failures(ingest, parse_failures)
     await ingest.ingest_records(page)
     pruned = await prune_orphan_issn_map(session)
     finish: dict[str, Any] = {"journals_normalized": normalized, "issn_map_pruned": pruned}
@@ -347,7 +348,7 @@ async def sweep_all_sources(
 
 
 async def harvest_journals_delta(
-    client: AlethecaClient, session: AsyncSession, limit: int | None = None
+    client: OpenAlexClient, session: AsyncSession, limit: int | None = None
 ) -> dict:
     """Fetch full source payloads for journals cited by stored works but
     missing from journals — paced free single-entity GETs, no listing.
@@ -460,7 +461,7 @@ async def refresh_existing_journals(session: AsyncSession, limit: int | None = N
         client_kwargs: dict[str, Any] = {}
         if api_key := get_settings().openalex_api_key:
             client_kwargs["api_key"] = api_key
-        async with AlethecaClient(**client_kwargs) as chunk_client:
+        async with OpenAlexClient(**client_kwargs) as chunk_client:
             payloads, failed = await paced_single_gets(
                 chunk_client.sources.get, [f"https://openalex.org/{pk}" for pk in chunk]
             )
@@ -516,7 +517,7 @@ async def harvest_journals(
     api_key = get_settings().openalex_api_key
     if api_key:
         client_kwargs["api_key"] = api_key
-    async with AlethecaClient(**client_kwargs) as client:
+    async with OpenAlexClient(**client_kwargs) as client:
         # Institution OpenAlex ids resolve lazily in each institution's
         # stats harvest (resolve_institution_openalex_id); the journals
         # harvest itself is institution-neutral.

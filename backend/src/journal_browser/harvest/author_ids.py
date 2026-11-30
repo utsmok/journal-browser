@@ -36,6 +36,7 @@ from datetime import UTC, datetime
 from operator import itemgetter
 from typing import Any
 
+from bibliofabric import ValidationError
 from sqlalchemy import case, distinct, exists, func, or_, select, text
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -64,7 +65,13 @@ from .author_cascade import (
     openalex_entries,
 )
 from .author_names import bare_orcid, decompose_parts
-from .common import openalex_budget_ok, paced_single_gets, require_openalex_key
+from .common import (
+    openalex_budget_ok,
+    openalex_work_payload,
+    paced_single_gets,
+    record_validation_failures,
+    require_openalex_key,
+)
 from .openalex_journals import openalex_id_to_pk, resolve_institution_openalex_id
 from .org_closure import load_org_tree
 
@@ -349,7 +356,7 @@ async def sweep_author_works(
                 else {}
             ),
         }
-        parse_failures: list[tuple[dict[str, Any], Exception]] = []
+        parse_failures: list[ValidationError] = []
         async for item in client.works.iterate(
             page_size=PER_PAGE,
             filters=filters,
@@ -357,7 +364,7 @@ async def sweep_author_works(
             on_error="skip",
             failures=parse_failures,
         ):
-            payload = item.model_dump(mode="json")
+            payload = openalex_work_payload(item)
             if not payload.get("id"):
                 await ingest.record_parse_failure(
                     {"source_pk": None, "reason": "work parse failure"}
@@ -365,8 +372,7 @@ async def sweep_author_works(
                 continue
             await ingest.ingest_record(openalex_id_to_pk(payload.get("id")), payload)
             stats["works_seen"] += 1
-        for raw, exc in parse_failures:
-            await ingest.record_parse_failure({"source_pk": raw.get("id"), "reason": str(exc)})
+        await record_validation_failures(ingest, parse_failures)
         await ingest.finish_run("completed", {})
         await session.commit()
     return stats
@@ -1163,13 +1169,13 @@ async def resolve_author_ids(
     # ── sweeps + projection refresh ──────────────────────────────────────
     sweep_stats: dict[str, Any] = {}
     if run_sweeps:
-        from aletheca import AlethecaClient
+        from bibliofabric.openalex import OpenAlexClient
 
         settings = get_settings()
         client_kwargs: dict[str, Any] = {}
         if settings.openalex_api_key:
             client_kwargs["api_key"] = settings.openalex_api_key
-        async with AlethecaClient(**client_kwargs) as client:
+        async with OpenAlexClient(**client_kwargs) as client:
             sweep_stats["gather"] = await gather_openalex_authors(
                 client, session, institution, limit=listing_limit
             )

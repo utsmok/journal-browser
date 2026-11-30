@@ -10,7 +10,8 @@ import re
 from typing import Any
 
 import httpx
-from aletheca import AlethecaClient
+from bibliofabric.openaire import OpenAireClient
+from bibliofabric.openalex import OpenAlexClient
 from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,11 +29,6 @@ from journal_browser.models import (
 
 from .common import paced_single_gets
 from .openalex_journals import openalex_id_to_pk
-
-try:
-    from aireloom import AireloomClient
-except ImportError:  # pragma: no cover
-    AireloomClient = None
 
 logger = logging.getLogger(__name__)
 
@@ -84,7 +80,7 @@ async def _upsert(session: AsyncSession, model: Any, pk: str, rows: list[dict[st
 
 
 def _openalex_row(f: Any) -> dict[str, Any]:
-    """openalex_funders row from an aletheca Funder entity."""
+    """openalex_funders row from a bibliofabric.openalex Funder entity."""
     ids = getattr(f, "ids", None)
 
     def _id(key: str) -> Any:
@@ -138,7 +134,7 @@ async def refresh_openalex_funders(session: AsyncSession) -> dict[str, int]:
     chunk_size = 2_000
     for start in range(0, len(ids), chunk_size):
         chunk = ids[start : start + chunk_size]
-        async with AlethecaClient(**client_kwargs) as client:
+        async with OpenAlexClient(**client_kwargs) as client:
             payloads, failed = await paced_single_gets(
                 client.funders.get, [f"https://openalex.org/{i}" for i in chunk]
             )
@@ -203,7 +199,7 @@ async def harvest_openalex_funders(session: AsyncSession) -> dict[str, int]:
         client_kwargs: dict[str, Any] = {}
         if api_key := get_settings().openalex_api_key:
             client_kwargs["api_key"] = api_key
-        async with AlethecaClient(**client_kwargs) as client:
+        async with OpenAlexClient(**client_kwargs) as client:
             payloads, failed = await paced_single_gets(client.funders.get, todo)
         for _pid, payload in payloads.items():
             if payload is not None:
@@ -237,7 +233,7 @@ OPENAIRE_FUNDER_CODES = ("NWO", "EC", "WT", "NSF")
 
 
 def _openaire_row(funder: Any) -> dict[str, Any]:
-    """openaire_funders row from an aireloom FundingFunder payload."""
+    """openaire_funders row from a bibliofabric.openaire FundingFunder payload."""
     oid = str(getattr(funder, "id", "") or "").strip()
     if not oid:
         raise RuntimeError("openaire sweep: funder row without id")
@@ -261,11 +257,9 @@ async def harvest_openaire_funders(session: AsyncSession) -> dict[str, int]:
     funder_short_name and collect the funder canon from funding.funder.
     Idempotent: reruns refresh every row.
     """
-    if AireloomClient is None:  # pragma: no cover
-        raise RuntimeError("openaire sweep: aireloom not installed")
     stats = {"codes": 0, "projects_seen": 0, "upserted": 0, "with_ror": 0}
     by_id: dict[str, dict[str, Any]] = {}
-    async with AireloomClient() as client:
+    async with OpenAireClient() as client:
         for code in OPENAIRE_FUNDER_CODES:
             resp = await client.projects.search(
                 filters={"funder_short_name": code}, page_size=OPENAIRE_PAGE_SIZE, page=1

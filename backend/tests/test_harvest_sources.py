@@ -8,8 +8,9 @@ import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import unquote
 
-import aletheca
+import bibliofabric.openalex as bf_openalex
 import httpx
 import pytest
 from bibliofabric.exceptions import NotFoundError
@@ -860,9 +861,9 @@ async def test_work_funders_upsert_and_raw_payloads(db, institution_factory, mon
 
 
 def test_grants_rows_reads_work_award_models():
-    """aletheca hands back WorkAward pydantic models, not dicts: the sweep
-    that reads them with .get dies on the first awarded work."""
-    from aletheca.models import WorkAward
+    """bibliofabric.openalex hands back WorkAward pydantic models, not dicts:
+    the sweep that reads them with .get dies on the first awarded work."""
+    from bibliofabric.openalex.models import WorkAward
 
     awards = [
         WorkAward(
@@ -928,7 +929,7 @@ async def test_harvest_work_funders_stores_raw_payload(db, institution_factory, 
             return False
 
     monkeypatch.setattr(wfm, "fetch_works_by_doi", _fake_fetch)
-    monkeypatch.setattr(wfm, "AlethecaClient", _FakeClient)
+    monkeypatch.setattr(wfm, "OpenAlexClient", _FakeClient)
     stats = await harvest_work_funders(db)
     assert stats["rows_upserted"] == 0 and stats["records_stored"] == 1
     raw = (
@@ -1627,7 +1628,7 @@ async def test_openalex_reserve_gate_stops_stage(db, institution_factory, monkey
         def __init__(self, *a, **k):
             raise AssertionError("client constructed despite exhausted budget")
 
-    monkeypatch.setattr("journal_browser.harvest.institution_stats.AlethecaClient", _NoClient)
+    monkeypatch.setattr("journal_browser.harvest.institution_stats.OpenAlexClient", _NoClient)
     assert await openalex_budget_ok("gate") is False
 
     stats = await harvest_institution_stats(db, ut)
@@ -1658,22 +1659,23 @@ async def test_enrich_openalex_commits_per_chunk(db, institution_factory, monkey
 
     calls = {"n": 0}
 
-    async def _get(url: str):
+    async def _request(method: str, path: str):
         calls["n"] += 1
         if calls["n"] > 4:  # third chunk: every lookup fails
             raise ValueError("openalex down")
-        doi = url.rsplit("/", 1)[-1]
+        doi = unquote(path).rsplit("/", 1)[-1]
         return SimpleNamespace(
-            id=f"https://openalex.org/W-{doi}",
-            open_access=SimpleNamespace(oa_status="gold"),
-            primary_location=SimpleNamespace(source=SimpleNamespace(issn_l=None, issn=[])),
-            locations=[],
-            model_dump=lambda mode="json": {"id": f"https://openalex.org/W-{doi}"},
+            headers={},
+            request=None,
+            json=lambda: {
+                "id": f"https://openalex.org/W-{doi}",
+                "open_access": {"oa_status": "gold"},
+            },
         )
 
     class _FakeClient:
         def __init__(self, **_kw):
-            self.works = SimpleNamespace(get=_get)
+            self.request = _request
 
         async def __aenter__(self):
             return self
@@ -1681,7 +1683,7 @@ async def test_enrich_openalex_commits_per_chunk(db, institution_factory, monkey
         async def __aexit__(self, *exc):
             return False
 
-    monkeypatch.setattr(aletheca, "AlethecaClient", _FakeClient)
+    monkeypatch.setattr(bf_openalex, "OpenAlexClient", _FakeClient)
 
     with pytest.raises(RuntimeError, match=r"openalex down"):
         await enrich_openalex(db, ut.id)
@@ -1725,30 +1727,28 @@ async def test_enrich_openalex_resolves_journal_via_free_singleton(
     _mk_work(db, ut, "w-j", run, doi="10.1234/wj", title="venue outcome", year=2022)
     await db.commit()
 
-    fetched_urls: list[str] = []
+    fetched_paths: list[str] = []
 
-    def _venue_work(id_or_url: str) -> SimpleNamespace:
-        source = SimpleNamespace(issn_l="0044-229X", issn=["0044-229X"])
-        primary = SimpleNamespace(source=source)
+    async def _request(method: str, path: str):
+        fetched_paths.append(path)
+        primary = {"source": {"issn_l": "0044-229X", "issn": ["0044-229X"]}}
         return SimpleNamespace(
-            id=f"https://openalex.org/W-{id_or_url}",
-            open_access=SimpleNamespace(oa_status="gold"),
-            primary_location=primary,
-            locations=[primary],
-            model_dump=lambda mode="json": {"id": f"https://openalex.org/W-{id_or_url}"},
+            headers={},
+            request=None,
+            json=lambda: {
+                "id": "https://openalex.org/W1",
+                "open_access": {"oa_status": "gold"},
+                "primary_location": primary,
+                "locations": [primary],
+            },
         )
-
-    class _FakeWorks:
-        async def get(self, id_or_url: str):
-            fetched_urls.append(id_or_url)
-            return _venue_work(id_or_url)
 
     client_kwargs: dict = {}
 
     class _FakeClient:
         def __init__(self, **kwargs):
             client_kwargs.update(kwargs)
-            self.works = _FakeWorks()
+            self.request = _request
 
         async def __aenter__(self):
             return self
@@ -1756,7 +1756,7 @@ async def test_enrich_openalex_resolves_journal_via_free_singleton(
         async def __aexit__(self, *exc):
             return False
 
-    monkeypatch.setattr(aletheca, "AlethecaClient", _FakeClient)
+    monkeypatch.setattr(bf_openalex, "OpenAlexClient", _FakeClient)
     stats = await enrich_openalex(db, ut.id)
     await db.commit()
 
@@ -1766,7 +1766,7 @@ async def test_enrich_openalex_resolves_journal_via_free_singleton(
     ).scalar_one()
     assert work.journal_issn_l == "0044-229X" and work.oa_status == "gold"
     # Free-route: one path-shaped singleton GET per DOI, no query string.
-    assert fetched_urls == ["https://doi.org/10.1234/wj"]
+    assert fetched_paths == ["works/doi%3A10.1234%2Fwj"]
     assert client_kwargs.get("api_key", "") == ""
 
 
@@ -1827,20 +1827,7 @@ async def test_fetch_works_by_doi_uses_doi_prefix_and_detects_cost_drift():
             json=lambda: {"id": f"https://openalex.org/{path}"},
         )
 
-    fake_works = SimpleNamespace(
-        _client=SimpleNamespace(
-            request=_request,
-            unwrapper=SimpleNamespace(item=lambda body: body),
-        ),
-        _validate=lambda data, **_kw: SimpleNamespace(
-            id=data["id"],
-            model_dump=lambda mode="json": data,
-        ),
-        get=lambda *_a, **_kw: (_ for _ in ()).throw(
-            AssertionError("bare works.get must not be called when _client is present")
-        ),
-    )
-    fake_client = SimpleNamespace(works=fake_works)
+    fake_client = SimpleNamespace(request=_request)
 
     stats_free: dict[str, int] = {}
     found, errored, first_error = await fetch_works_by_doi(
@@ -1902,17 +1889,7 @@ async def test_harvest_work_funders_runs_below_reserve_and_stops_on_cost_drift(
 
     class _FakeClient:
         def __init__(self, **_kw):
-            self.works = SimpleNamespace(
-                _client=SimpleNamespace(
-                    request=_request,
-                    unwrapper=SimpleNamespace(item=lambda body: body),
-                ),
-                _validate=lambda data, **_kw: SimpleNamespace(
-                    id=data["id"],
-                    awards=[],
-                    model_dump=lambda mode="json": data,
-                ),
-            )
+            self.request = _request
 
         async def __aenter__(self):
             return self
@@ -1920,7 +1897,7 @@ async def test_harvest_work_funders_runs_below_reserve_and_stops_on_cost_drift(
         async def __aexit__(self, *exc):
             return False
 
-    monkeypatch.setattr(work_funders_mod, "AlethecaClient", _FakeClient)
+    monkeypatch.setattr(work_funders_mod, "OpenAlexClient", _FakeClient)
 
     # First run: $0 cost -> both chunks run despite low daily credits.
     stats_free = await harvest_work_funders(db, ttl_days=30)

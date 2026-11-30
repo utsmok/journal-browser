@@ -10,7 +10,7 @@
 # wave burned ~7h of the fresh daily budget on the then credit-priced
 # oa-colors step, and a 5-second funder crash stopped the remaining stages
 # via the exit gate. Live-verified 2026-11-26, singleton GETs (including
-# `works/doi%3A...`, working around aletheca's bare-DOI normalization)
+# `works/doi%3A...`, the route bibliofabric.openalex uses for DOI lookups)
 # bill $0, while list pages cost $0.0001 and searches $0.001. Only
 # credit-priced list/search stages (harvest_stats, resolve_author_ids's
 # rotating author-works sweep, and fresh-install harvest_publishers) gate

@@ -13,7 +13,8 @@ from collections import Counter
 from datetime import UTC, datetime
 from typing import Any
 
-from aletheca import AlethecaClient
+from bibliofabric import ValidationError
+from bibliofabric.openalex import OpenAlexClient
 from sqlalchemy import delete, func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,7 +22,13 @@ from ..config import get_settings, work_type_excluded
 from ..ingest import IngestSession
 from ..models import Institution, InstitutionTrend, InstitutionWorksStats, Journal, Work
 from ..queries import work_type_not_excluded
-from .common import OA_STATUSES, openalex_budget_ok, require_openalex_key
+from .common import (
+    OA_STATUSES,
+    openalex_budget_ok,
+    openalex_work_payload,
+    record_validation_failures,
+    require_openalex_key,
+)
 from .openalex_journals import resolve_institution_openalex_id
 
 logger = logging.getLogger(__name__)
@@ -66,7 +73,7 @@ async def harvest_institution_stats(
     if settings.openalex_api_key:
         client_kwargs["api_key"] = settings.openalex_api_key
 
-    async with AlethecaClient(**client_kwargs) as client:
+    async with OpenAlexClient(**client_kwargs) as client:
         inst_id = await resolve_institution_openalex_id(client, session, institution)
         filter_set = f"institutions.id={inst_id}"
         await session.commit()
@@ -87,11 +94,11 @@ async def harvest_institution_stats(
         unlinked = 0
         current_year = datetime.now(UTC).year
 
-        # aletheca's iterate does not support field selection; the full
+        # Field selection would drop keys the stored payload keeps; the full
         # work payload lands in source_records (shared store: an identical
         # payload re-harvested for another institution dedupes here; the
         # keys in ingest.PAYLOAD_DROP_KEYS are not kept).
-        parse_failures: list[tuple[dict[str, Any], Exception]] = []
+        parse_failures: list[ValidationError] = []
         stats_stopped = False
         async for item in client.works.iterate(
             page_size=PER_PAGE,
@@ -108,7 +115,7 @@ async def harvest_institution_stats(
             on_error="skip",
             failures=parse_failures,
         ):
-            payload = item.model_dump(mode="json")
+            payload = openalex_work_payload(item)
             if not payload.get("id"):
                 await ingest.record_parse_failure(
                     {"source_pk": None, "reason": "work parse failure"}
@@ -148,8 +155,7 @@ async def harvest_institution_stats(
                 logger.info("Reached --limit %s", limit)
                 break
 
-        for raw, exc in parse_failures:
-            await ingest.record_parse_failure({"source_pk": raw.get("id"), "reason": str(exc)})
+        await record_validation_failures(ingest, parse_failures)
         finish: dict[str, Any] = {"works_unlinked_to_journal": unlinked}
         if stats_stopped:
             finish["openalex_reserve_stop"] = 1
@@ -250,7 +256,7 @@ async def write_pure_canon_stats(session: AsyncSession, institution: Institution
 
 
 async def _corresponding_counts(
-    client: AlethecaClient, inst_id: str, institution
+    client: OpenAlexClient, inst_id: str, institution
 ) -> dict[int, int]:
     """Native per-year corresponding-author counts (known approximation)."""
     counts: dict[int, int] = {}

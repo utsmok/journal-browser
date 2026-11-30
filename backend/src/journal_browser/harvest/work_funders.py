@@ -16,7 +16,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
-from aletheca import AlethecaClient
+from bibliofabric.openalex import OpenAlexClient
 from sqlalchemy import delete, func, or_, select, text, tuple_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -40,16 +40,15 @@ UPSERT_COLS = ("funder_name", "award")
 
 
 def _award_field(award: Any, name: str) -> Any:
-    """One award field: an attribute on the WorkAward model aletheca
-    returns (bibliofabric 0.6 family), a key on a plain dict (tests,
-    stored payloads)."""
+    """One award field: an attribute on the bibliofabric.openalex WorkAward
+    model, a key on a plain dict (tests, stored payloads)."""
     return award.get(name) if isinstance(award, dict) else getattr(award, name, None)
 
 
 def grants_rows(inst_id: int, pure_uuid: str, awards: Sequence[Any] | None) -> list[dict[str, Any]]:
     """work_funders rows from one work's awards; deduped by funder (first
     award wins), entries without a funder id skipped. Awards arrive as
-    aletheca WorkAward models, one per fetched work."""
+    bibliofabric.openalex WorkAward models, one per fetched work."""
     rows: dict[str, dict[str, Any]] = {}
     for g in awards or []:
         funder_id = str(_award_field(g, "funder_id") or "").rsplit("/", 1)[-1]
@@ -164,7 +163,7 @@ async def harvest_work_funders(session: AsyncSession, *, ttl_days: int = 30) -> 
         client_kwargs["api_key"] = api_key
 
     fetch_stats: dict[str, int] = {}
-    async with AlethecaClient(**client_kwargs) as client:
+    async with OpenAlexClient(**client_kwargs) as client:
         for at in range(0, len(works), WORK_CHUNK):
             if fetch_stats.get("unexpected_singleton_cost"):
                 stats["unexpected_singleton_cost"] = fetch_stats["unexpected_singleton_cost"]

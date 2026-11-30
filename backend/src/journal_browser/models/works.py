@@ -167,9 +167,9 @@ class OpenaireWorkFacts(Base):
     diamond: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     # OpenAIRE openAccessColor, verbatim (e.g. 'gold', 'hybrid').
     oa_color: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # aireloom computed license (first non-empty instance license).
+    # ResearchProduct.license (first non-empty instance license).
     license: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # aireloom computed open_access_url (first OPEN instance url).
+    # ResearchProduct.open_access_url (first OPEN instance url).
     oa_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Max embargo end across instances.
     embargo_end: Mapped[date | None] = mapped_column(Date, nullable=True)

@@ -78,8 +78,8 @@ def facts_from_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """openaire_work_facts columns from one stored research product payload.
 
     Pure function of the payload so tests run without a database. Field
-    paths match the stored aireloom dumps (license/open_access_url are
-    aireloom computed properties, serialized top-level by model_dump).
+    paths match the stored payloads (license/open_access_url are
+    ResearchProduct properties, stored top-level by openaire.product_payload).
     """
     usage = (payload.get("indicators") or {}).get("usageCounts") or {}
     fos = sorted(

@@ -10,7 +10,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
-from bibliofabric.exceptions import NotFoundError
+from bibliofabric.exceptions import NotFoundError, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,6 +28,27 @@ RETRY_STATUS = {429, 500, 502, 503, 504}
 
 HTTP_RETRY_SLEEP = 5.0
 HTTP_RETRY_MAX_SLEEP = 60.0
+
+
+def openalex_work_payload(work: Any) -> dict[str, Any]:
+    """Stored JSON payload for one bibliofabric.openalex Work.
+
+    ``rerank_score`` is a search-only field (always null outside semantic
+    search) that bibliofabric 0.10 added to the model. Leaving it out keeps
+    the payload, and so the source_records content hash, identical to the
+    pre-0.10 dumps: an extra null key would store a new version of every
+    work on the next refresh."""
+    return work.model_dump(mode="json", exclude={"rerank_score"})
+
+
+async def record_validation_failures(
+    ingest: IngestSession, failures: list[ValidationError]
+) -> None:
+    """Record the records an ``on_error="skip"`` sweep collected as parse
+    failures, keyed by the raw record's id when it has one."""
+    for exc in failures:
+        raw = exc.raw if isinstance(exc.raw, dict) else {}
+        await ingest.record_parse_failure({"source_pk": raw.get("id"), "reason": str(exc)})
 
 
 def retry_delay(attempt: int, retry_after: str) -> float:

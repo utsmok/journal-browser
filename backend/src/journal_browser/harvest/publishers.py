@@ -13,7 +13,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
-from aletheca import AlethecaClient
+from bibliofabric.openalex import OpenAlexClient
 from sqlalchemy import delete, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import CursorResult
@@ -121,7 +121,7 @@ async def _store(session: AsyncSession, rows: list[dict[str, Any]]) -> None:
         )
 
 
-async def _fetch(client: AlethecaClient, ids: list[str]) -> dict[str, dict[str, Any] | None]:
+async def _fetch(client: OpenAlexClient, ids: list[str]) -> dict[str, dict[str, Any] | None]:
     """Batched pipe-filter lookups; ids absent from the response map to
     None (404s are normal for some publisher entities)."""
     out: dict[str, dict[str, Any] | None] = {}
@@ -182,7 +182,7 @@ async def harvest_publishers(session: AsyncSession) -> dict[str, int]:
         client_kwargs: dict[str, Any] = {}
         if api_key := get_settings().openalex_api_key:
             client_kwargs["api_key"] = api_key
-        async with AlethecaClient(**client_kwargs) as client:
+        async with OpenAlexClient(**client_kwargs) as client:
             payloads = await _fetch(client, todo)
             # Root publishers referenced by a fetched lineage but never
             # seen themselves still need their display name.

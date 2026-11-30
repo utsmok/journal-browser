@@ -1,4 +1,4 @@
-"""Harvest OpenAIRE research products for UT via aireloom (phase 9).
+"""Harvest OpenAIRE research products for UT via bibliofabric.openaire (phase 9).
 
 Full sweep of the Graph's research products linked to the home institution
 (affiliations.organization_id filter), stored verbatim in source_records; DOI matches
@@ -8,6 +8,9 @@ against works become confirmed work_identity rows.
 import logging
 from typing import Any
 
+from bibliofabric import ValidationError
+from bibliofabric.openaire import OpenAireClient, ResearchProduct
+from bibliofabric.openaire.filters import ResearchProductsFilters
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,17 +18,27 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import get_settings
 from ..ingest import IngestSession
 from ..models import WORK_IDENTITY_UQ, Work, WorkIdentity
+from .common import record_validation_failures
 
 logger = logging.getLogger(__name__)
 
 SOURCE = "openaire"
 PAGE_SIZE = 100  # OpenAIRE Graph v3 pageSize maximum
 
-try:
-    from aireloom import AireloomClient
-    from aireloom.filters import ResearchProductsFilters
-except ImportError:  # pragma: no cover
-    AireloomClient = None
+#: Convenience properties stored top-level next to the wire fields. The
+#: aireloom models serialized them through model_dump; the stored payload
+#: shape (and the JSONB paths that read it, e.g. openaire_facts) keeps them.
+_PRODUCT_PROPERTIES = (
+    "doi",
+    "all_dois",
+    "is_open_access",
+    "open_access_url",
+    "citation_count",
+    "publication_year",
+    "journal_name",
+    "author_names",
+    "license",
+)
 
 
 def _org_id(institution) -> str | None:
@@ -48,6 +61,15 @@ def _strip_nuls(payload: dict[str, Any]) -> dict[str, Any]:
 
     text = json.dumps(payload, default=str).replace("\\u0000", "")
     return json.loads(text)
+
+
+def product_payload(product: ResearchProduct) -> dict[str, Any]:
+    """Stored payload for one research product: the wire (camelCase) fields
+    plus the convenience properties, NUL-stripped."""
+    payload = product.model_dump(mode="json", by_alias=True)
+    for name in _PRODUCT_PROPERTIES:
+        payload[name] = getattr(product, name)
+    return _strip_nuls(payload)
 
 
 def _extract_doi(product: Any) -> str | None:
@@ -82,8 +104,6 @@ async def harvest_openaire_products(
 
     DOI matches become confirmed work_identity rows (source='openaire').
     """
-    if AireloomClient is None:  # pragma: no cover
-        raise RuntimeError("aireloom is not installed")
     org_id = _org_id(institution)
     if org_id is None:
         return {"skipped": f"institution {institution.code!r} has no openaire_org_id"}
@@ -105,15 +125,15 @@ async def harvest_openaire_products(
     )
 
     stats: dict[str, Any] = {"matched_doi": 0, "no_doi": 0}
-    async with AireloomClient() as client:
-        failures: list[tuple[dict[str, Any], Exception]] = []
+    async with OpenAireClient() as client:
+        failures: list[ValidationError] = []
         async for item in client.research_products.iterate(
             filters=ResearchProductsFilters(affiliations_organization_id=org_id),
             page_size=PAGE_SIZE,
             on_error="skip",
             failures=failures,
         ):
-            payload = _strip_nuls(item.model_dump(mode="json"))
+            payload = product_payload(item)
             _kind, _ = await ingest.ingest_record(item.id, payload)
             doi = _extract_doi(item)
             if doi and (uuid := doi_to_work.get(doi)):
@@ -128,8 +148,7 @@ async def harvest_openaire_products(
                 stats["no_doi"] += 1
             if limit is not None and ingest.records_seen >= limit:
                 break
-        for raw, exc in failures:
-            await ingest.record_parse_failure({"source_pk": raw.get("id"), "reason": str(exc)})
+        await record_validation_failures(ingest, failures)
     final = await ingest.finish_run("completed", stats)
     await ingest.commit()
     return final
