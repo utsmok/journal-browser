@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useTranslations } from "next-intl";
 
+import { CardPager } from "@/components/card-pager";
 import { CollapsibleCard } from "@/components/collapsible-card";
 import { SourceNote } from "@/components/source-note";
 import {
@@ -30,6 +31,9 @@ const SOURCE_DOCS: Record<ResearchOutput["source"], string> = {
   scholix: "https://scholexplorer.openaire.eu",
 };
 
+/** Rows per page, like the author page's other long tables. */
+const PAGE_SIZE = 10;
+
 /**
  * Datasets and software tied to one author: creator-ORCID matches from
  * DataCite and Zenodo, plus the works Scholexplorer links to each.
@@ -37,9 +41,11 @@ const SOURCE_DOCS: Record<ResearchOutput["source"], string> = {
 export function ResearchOutputsSection({ outputs }: { outputs: ResearchOutput[] }) {
   const t = useTranslations("authors");
   const tc = useTranslations("common");
+  const [page, setPage] = React.useState(1);
 
   if (outputs.length === 0) return null;
-
+  const pages = Math.ceil(outputs.length / PAGE_SIZE);
+  const rows = outputs.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   return (
     <CollapsibleCard
       id="research-outputs"
@@ -63,7 +69,7 @@ export function ResearchOutputsSection({ outputs }: { outputs: ResearchOutput[] 
           </TableRow>
         </TableHeader>
         <TableBody>
-          {outputs.map((row) => (
+          {rows.map((row) => (
             <TableRow key={row.doi}>
               <TableCell className="max-w-72">
                 {row.landing_url ? (
@@ -97,12 +103,20 @@ export function ResearchOutputsSection({ outputs }: { outputs: ResearchOutput[] 
                   <ul className="space-y-1">
                     {(row.works ?? []).map((work) => (
                       <li key={work.pure_uuid}>
-                        <a
-                          href={`./${work.pure_uuid}`}
-                          className="underline decoration-dotted underline-offset-2"
-                        >
-                          {work.title}
-                        </a>
+                        {/* OJB has no page per work; the DOI is the stable
+                            place to read it. */}
+                        {work.doi ? (
+                          <a
+                            href={`https://doi.org/${work.doi}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="underline decoration-dotted underline-offset-2"
+                          >
+                            {work.title}
+                          </a>
+                        ) : (
+                          work.title
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -112,6 +126,15 @@ export function ResearchOutputsSection({ outputs }: { outputs: ResearchOutput[] 
           ))}
         </TableBody>
       </Table>
+      {pages > 1 && (
+        <CardPager
+          page={page}
+          pages={pages}
+          total={outputs.length}
+          onPage={setPage}
+          label={t("detail.pagerOutputs")}
+        />
+      )}
     </CollapsibleCard>
   );
 }
