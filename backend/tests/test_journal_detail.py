@@ -235,7 +235,13 @@ async def detail_api(client, db, institution_factory):
                 harvest_run_id=oa_run.id,
             ),
             InstitutionWorksStats(
-                institution_id=ut.id, source="pure_canon", issn_l=MAIN, year=2021, works_count=10
+                institution_id=ut.id,
+                source="pure_canon",
+                issn_l=MAIN,
+                year=2021,
+                works_count=10,
+                oa_gold=6,
+                oa_green=4,
             ),
             InstitutionWorksStats(
                 institution_id=ut.id,
@@ -257,6 +263,21 @@ async def detail_api(client, db, institution_factory):
                 year=2022,
                 works_count=5,
                 oa_green=5,
+            ),
+            InstitutionWorksStats(
+                institution_id=ut.id,
+                source="pure_canon",
+                issn_l=MAIN,
+                year=2023,
+                works_count=4,
+            ),
+            InstitutionWorksStats(
+                institution_id=ut.id,
+                source="openalex_institution_filter",
+                issn_l=MAIN,
+                year=2023,
+                works_count=6,
+                oa_bronze=6,
             ),
         ]
     )
@@ -302,7 +323,9 @@ async def test_detail_carries_enrichment_fields(detail_api):
     assert body["doaj_homepage_url"] == "https://doaj.example/journal"
     # Publisher registry link joins through the canonical publisher name.
     assert body["openaccess_nl_slug"] == "alpha-press"
-    assert body["journal"]["works"] == 15  # pure_canon 10 + openalex-only year 5
+    # The card total keeps its own rule: per year the institution's own works
+    # where they have a row (10, and 4 for 2023), else OpenAlex (5).
+    assert body["journal"]["works"] == 19
 
     openalex = body["openalex"]
     assert openalex["id"] == "S123456"
@@ -320,12 +343,24 @@ async def test_detail_carries_enrichment_fields(detail_api):
     assert body["openaire"]["with_usage"] == 0
 
     stats = {s["year"]: s for s in body["stats"]}
+    # Count and colours come from one row: the institution's own works
+    # (pure_canon) where they have one, so the bar is always filled.
     assert stats[2021]["works_count"] == 10
     assert stats[2021]["works_count_source"] == "pure_canon"
-    assert (stats[2021]["oa_gold"], stats[2021]["oa_hybrid"], stats[2021]["oa_green"]) == (3, 2, 4)
+    assert (stats[2021]["oa_gold"], stats[2021]["oa_hybrid"], stats[2021]["oa_green"]) == (6, 0, 4)
+    assert sum(v for k, v in stats[2021].items() if k.startswith("oa_")) == 10
     # An OpenAlex-only year keeps its own count and is labeled as such.
     assert stats[2022]["works_count"] == 5
     assert stats[2022]["works_count_source"] == "openalex_institution_filter"
+    # A pure_canon row without a split (written before the split existed)
+    # cannot fill a bar: that year takes the OpenAlex row as a whole.
+    assert (stats[2023]["works_count"], stats[2023]["works_count_source"]) == (
+        6,
+        "openalex_institution_filter",
+    )
+    assert stats[2023]["oa_bronze"] == 6
+    # The OpenAlex rows stay visible as the labeled cross-check.
+    assert body["stats_totals"] == {"pure_canon": 14, "openalex_institution_filter": 23}
 
     green = body["green_oa"]
     assert green["in_opf"] is True

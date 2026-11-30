@@ -77,6 +77,7 @@ from .search import (
     oa_type_case,
     sort_order,
 )
+from .works_query import yearly_works
 
 DEFAULT_LIMIT = 20
 MAX_LIMIT = 100
@@ -772,35 +773,10 @@ async def _build_publisher_bundle(
         .scalars()
         .all()
     )
-    by_source = {
-        source: {s.year: s for s in stats_rows if s.source == source}
-        for source in ("pure_canon", "openalex_institution_filter")
-    }
-    # Works count: Pure-canonical when present; OA split: always OpenAlex
-    # (journal-detail convention).
-    works_by_year = []
-    for year in sorted({s.year for s in stats_rows}, reverse=True):
-        oa_row = by_source["openalex_institution_filter"].get(year)
-        primary = by_source["pure_canon"].get(year)
-        if oa_row is None and primary is None:
-            continue
-        split = oa_row if oa_row is not None else primary
-        assert split is not None  # the guard above continued when both rows are None
-        works_by_year.append(
-            {
-                "year": year,
-                "works_count": primary.works_count if primary is not None else split.works_count,
-                "works_count_source": (
-                    "pure_canon" if primary is not None else "openalex_institution_filter"
-                ),
-                "oa_gold": split.oa_gold,
-                "oa_hybrid": split.oa_hybrid,
-                "oa_green": split.oa_green,
-                "oa_bronze": split.oa_bronze,
-                "oa_diamond": split.oa_diamond,
-                "oa_closed": split.oa_closed,
-            }
-        )
+    # One row per year: the institution's own works (pure_canon) when they
+    # have a row, else the OpenAlex institution-filter row; count and OA
+    # split always from that same row (see works_query.yearly_works).
+    works_by_year = list(reversed(yearly_works(stats_rows)))
 
     async def _q_authorship(own: AsyncSession):
         return await venue_authorship(own, institution, issns=issns, year_range=years)

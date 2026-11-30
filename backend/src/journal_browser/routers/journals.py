@@ -62,7 +62,12 @@ from ..services.cache import SWR_CACHE, swr_get, swr_put, swr_schedule
 from ..services.concurrency import together
 from ..services.deal_coverage import DEAL_FIELDS, deal_institution_join, dj_scope
 from ..services.funder_fit import JournalFacts, compute_funder_fit
-from ..services.works_query import YEAR_BUCKETS, clamped_year_range
+from ..services.works_query import (
+    clamped_year_range,
+    preferred_works_count,
+    works_totals_by_source,
+    yearly_works,
+)
 from ..vocab import GreenOa, OaType
 from .params import JournalSort, PartsFilter, SearchIn
 
@@ -762,9 +767,11 @@ async def _build_journal_detail(
     ).one_or_none()
     deal_cap_reached = bool(flags_row.deal_cap_reached) if flags_row else False
     openaire_diamond = bool(flags_row.openaire_diamond) if flags_row else False
-    # Phase 10: pure_canon is the primary works count; the OpenAlex
-    # institution-filter rows keep the OA split and stay visible as the
-    # labeled cross-check (decision 13-style honesty about sources).
+    # One row per year: the institution's own works (pure_canon) when they
+    # have a row, else the OpenAlex institution-filter row; count and OA
+    # split always from that same row (see works_query.yearly_works). The
+    # OpenAlex rows stay visible through stats_totals as the labeled
+    # cross-check (decision 13-style honesty about sources).
     stats_rows = list(
         (
             await session.execute(
@@ -787,37 +794,8 @@ async def _build_journal_detail(
         .scalars()
         .all()
     )
-    by_source = {
-        source: {s.year: s for s in stats_rows if s.source == source}
-        for source in ("pure_canon", "openalex_institution_filter")
-    }
-    stats_totals = {
-        source: sum(s.works_count for s in years.values()) for source, years in by_source.items()
-    }
-    stats: list[dict[str, Any]] = []
-    works_source_by_year: dict[int, str] = {}
-    for year in sorted({s.year for s in stats_rows}):
-        oa_row = by_source["openalex_institution_filter"].get(year)
-        primary = by_source["pure_canon"].get(year)
-        if oa_row is not None:
-            row = {
-                "year": year,
-                "works_count": primary.works_count if primary is not None else oa_row.works_count,
-                **{f"oa_{k}": getattr(oa_row, f"oa_{k}") for k in YEAR_BUCKETS},
-            }
-            if primary is not None:
-                works_source_by_year[year] = "pure_canon"
-        elif primary is not None:
-            row = {
-                "year": year,
-                "works_count": primary.works_count,
-                **{f"oa_{k}": getattr(primary, f"oa_{k}") for k in YEAR_BUCKETS},
-            }
-            works_source_by_year[year] = "pure_canon"
-        else:
-            row = None
-        if row is not None:
-            stats.append(row)
+    stats_totals = works_totals_by_source(stats_rows)
+    stats = yearly_works(stats_rows)
     sjr_rows = list(
         (
             await session.execute(
@@ -977,7 +955,7 @@ async def _build_journal_detail(
             last_active_year=journal.last_active_year,
             deal_covered=bool(deals),
             deal_cap_reached=deal_cap_reached,
-            works=sum(s["works_count"] for s in stats),
+            works=preferred_works_count(stats_rows),
             quartile=journal.latest_quartile,
             twoyr_mean_citedness=summary_stats.get("two_yr_mean_citedness"),
             oa_type=oa_type_val,
@@ -1015,15 +993,7 @@ async def _build_journal_detail(
             )
             for d in deals
         ],
-        stats=[
-            StatsYear(
-                **s,
-                works_count_source=works_source_by_year.get(
-                    s["year"], "openalex_institution_filter"
-                ),
-            )
-            for s in stats
-        ],
+        stats=[StatsYear(**s) for s in stats],
         scimagojr=[
             ScimagojrOut(
                 year=r.year,

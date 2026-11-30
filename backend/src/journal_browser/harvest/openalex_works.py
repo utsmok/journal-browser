@@ -36,6 +36,7 @@ from ..models import (
 )
 from ..queries import oa_openness_desc, oa_openness_rank
 from .common import canonical_oa_status
+from .institution_stats import write_pure_canon_stats
 
 logger = logging.getLogger(__name__)
 
@@ -393,6 +394,9 @@ async def rebuild_openalex_works(session: AsyncSession, institution: Institution
         )
         .values(oa_status=canon.c.oa)
     )
+    # The pure_canon stats rows draw their OA split from works.oa_status,
+    # so they are rebuilt once the fold-back has written it.
+    pure_canon_rows = await write_pure_canon_stats(session, institution)
     stats = {
         "works": works_count,
         "parse_failures": parse_failures,
@@ -401,6 +405,7 @@ async def rebuild_openalex_works(session: AsyncSession, institution: Institution
         "attributions": attributions,
         "journals_language_stamped": stamped.rowcount,
         "works_oa_synced": synced.rowcount,
+        "pure_canon_rows": pure_canon_rows,
     }
     logger.info("openalex_works[%s]: %s", institution.code, stats)
     return stats

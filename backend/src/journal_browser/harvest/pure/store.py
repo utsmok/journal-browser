@@ -73,23 +73,14 @@ async def upsert_work(
     )
     # The OpenAlex canon sync (build_openalex_works) is the authoritative
     # writer of oa_status for DOI-matched works: most-open color across all
-    # W-ids of the DOI. A Pure re-harvest must not downgrade it, so on
-    # conflict keep the stored value whenever an OpenAlex row carries a
-    # color for this DOI; Pure rights only fill works OpenAlex does not
-    # know (owner decision 2026-11-19). The EXISTS must correlate to the
-    # row being upserted: `excluded` is the INSERT's excluded pseudo-table,
-    # which SQLAlchemy can only render as a literal column reference here
-    # (stmt.excluded would compile as a `works AS excluded` alias and widen
-    # the match institution-wide).
-    canon_keep = (
-        select(OpenalexWork.w_id)
-        .where(
-            OpenalexWork.institution_id == institution_id,
-            OpenalexWork.doi_normalized == literal_column("excluded.doi_normalized"),
-            OpenalexWork.oa_status.is_not(None),
-        )
-        .exists()
-    )
+    # W-ids of the DOI. A Pure pass must not downgrade it; Pure rights only
+    # fill works OpenAlex does not know (owner decision 2026-11-19).
+    #
+    # The EXISTS must correlate to the row being upserted: `excluded` is
+    # the INSERT's excluded pseudo-table, which SQLAlchemy can only render
+    # as a literal column reference here (stmt.excluded would compile as a
+    # `works AS excluded` alias and widen the match institution-wide).
+    canon_keep = _canon_colour_kept(institution_id, literal_column("excluded.doi_normalized"))
     stmt = stmt.on_conflict_do_update(
         index_elements=[Work.institution_id, Work.pure_uuid],
         set_={
@@ -172,6 +163,20 @@ async def store_pure_work_authors(
     return len(rows)
 
 
+def _canon_colour_kept(institution_id: int, doi: Any) -> Any:
+    """EXISTS: OpenAlex carries a colour for this DOI, so the stored
+    oa_status wins over a Pure rights value (see upsert_work)."""
+    return (
+        select(OpenalexWork.w_id)
+        .where(
+            OpenalexWork.institution_id == institution_id,
+            OpenalexWork.doi_normalized == doi,
+            OpenalexWork.oa_status.is_not(None),
+        )
+        .exists()
+    )
+
+
 async def backfill_cerif(
     session: AsyncSession, uuid: str, cerif: dict[str, Any], *, institution_id: int
 ) -> None:
@@ -180,13 +185,22 @@ async def backfill_cerif(
     doi_normalized is UNIQUE across works and cerif records can repeat a
     DOI another uuid already claimed, so the DOI is only set when free.
     """
+    stored_row = (
+        await session.execute(
+            select(Work.doi_normalized).where(
+                Work.institution_id == institution_id, Work.pure_uuid == uuid
+            )
+        )
+    ).first()
+    if stored_row is None:
+        return
+    stored_doi = stored_row.doi_normalized
     values: dict[str, Any] = {"updated_at": datetime.now(UTC)}
     if issn := _dc_first(cerif.get("issn")):
         values["cerif_issn"] = issn
     if publisher := _dc_first(cerif.get("publisher")):
         values["publisher"] = publisher
-    if oa := canonical_access(_dc_first(cerif.get("oa_status"))):
-        values["oa_status"] = oa
+    doi_set = False
     if doi := extract_doi(cerif.get("doi") or ""):
         owner = await session.scalar(
             select(Work.pure_uuid).where(
@@ -197,6 +211,16 @@ async def backfill_cerif(
         )
         if owner is None:
             values["doi_normalized"] = doi
+            doi_set = True
+    if oa := canonical_access(_dc_first(cerif.get("oa_status"))):
+        # Same rule as upsert_work: OpenAlex's colour for the DOI the row
+        # carries after this update wins over the Pure rights value. The
+        # DOI is passed as a value, never as a works column: a column
+        # reference would put the whole works table inside the EXISTS.
+        carried = doi if doi_set else stored_doi
+        values["oa_status"] = case(
+            (_canon_colour_kept(institution_id, carried), Work.oa_status), else_=oa
+        )
     if len(values) == 1:
         return
     from sqlalchemy import update

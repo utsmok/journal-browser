@@ -158,3 +158,85 @@ def strata_match(n_works: int, values: list[str]) -> bool:
 def empty_year_buckets() -> dict[str, int]:
     """Fresh per-year OA counter dict in canonical bucket order."""
     return dict.fromkeys(YEAR_BUCKETS, 0)
+
+
+#: institution_works_stats sources, in the order the OA-over-time charts
+#: prefer them.
+STATS_SOURCES = ("pure_canon", "openalex_institution_filter")
+PURE, OPENALEX = STATS_SOURCES
+
+
+def _blank() -> dict[str, int]:
+    return {"works_count": 0, **empty_year_buckets()}
+
+
+def _sum_stats(rows: Sequence[Any]) -> dict[tuple[str, int], dict[str, int]]:
+    """Sum institution_works_stats rows per (source, year).
+
+    A publisher passes thousands of journals and a venue passes one, and
+    both carry the same kind of rows, so summing is the one rule that serves
+    both. Counts add up independently of the six OA buckets. Every year
+    gets an entry for both sources, zeroed when it has no row."""
+    sums: dict[tuple[str, int], dict[str, int]] = {}
+    for s in rows:
+        for key in ((PURE, s.year), (OPENALEX, s.year), (s.source, s.year)):
+            sums.setdefault(key, _blank())
+        acc = sums[(s.source, s.year)]
+        acc["works_count"] += s.works_count
+        for status in YEAR_BUCKETS:
+            acc[status] += getattr(s, f"oa_{status}")
+    return sums
+
+
+def yearly_works(rows: Sequence[Any]) -> list[dict[str, Any]]:
+    """OA-over-time rows for one venue or one publisher, oldest first.
+
+    Each year takes the pure_canon row (the institution's own works) when
+    it carries an OA split, else the OpenAlex institution-filter row. The
+    count and the split come from that same row: the two sources count
+    different populations (Pure works by their journal link, OpenAlex
+    works by any author of the institution), so a count from one with the
+    colours of the other drew a bar that its segments did not fill.
+
+    A pure_canon row with a zero split was written by a build before the
+    split existed. It cannot fill a bar, so such a year takes the OpenAlex
+    row when there is one, and is served as it is otherwise.
+    """
+    sums = _sum_stats(rows)
+    out: list[dict[str, Any]] = []
+    for year in sorted({year for _, year in sums}):
+        pure, openalex = sums[(PURE, year)], sums[(OPENALEX, year)]
+        has_split = sum(pure[status] for status in YEAR_BUCKETS) > 0
+        acc, source = (
+            (openalex, OPENALEX) if not has_split and openalex["works_count"] else (pure, PURE)
+        )
+        out.append(
+            {
+                "year": year,
+                "works_count": acc["works_count"],
+                "works_count_source": source,
+                **{f"oa_{status}": acc[status] for status in YEAR_BUCKETS},
+            }
+        )
+    return out
+
+
+def works_totals_by_source(rows: Sequence[Any]) -> dict[str, int]:
+    """Total works_count per source over the given stats rows."""
+    sums = _sum_stats(rows)
+    return {
+        source: sum(acc["works_count"] for (s, _), acc in sums.items() if s == source)
+        for source in STATS_SOURCES
+    }
+
+
+def preferred_works_count(rows: Sequence[Any]) -> int:
+    """Total works over the given stats rows: per year the count of the
+    institution's own works (pure_canon) where they have a row, else the
+    OpenAlex count. The works total of the journal card; it does not follow
+    the chart's fallback for pure_canon rows without a split."""
+    sums = _sum_stats(rows)
+    return sum(
+        sums[(PURE, year)]["works_count"] or sums[(OPENALEX, year)]["works_count"]
+        for year in {year for _, year in sums}
+    )

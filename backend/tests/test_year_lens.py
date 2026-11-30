@@ -341,3 +341,19 @@ async def test_default_serves_full_window(lens_api):
         clamped = await _pick(lens_api, surface, {"year_from": WINDOW_START, "year_to": WINDOW_END})
         assert clamped == surface["default"]
         assert await _pick(lens_api, surface) == surface["default"]
+
+
+@requires_db
+async def test_publisher_trend_sums_over_its_journals(lens_api):
+    """The publisher chart draws one row per year, summed over every
+    journal of the publisher. It used to keep one arbitrary journal's row
+    per year (Elsevier BV showed about 40 works where its card showed
+    7,713)."""
+    r = await lens_api.get("/api/v1/ut/publishers/BetaPress")
+    assert r.status_code == 200
+    trend = {
+        row["year"]: (row["works_count"], row["works_count_source"])
+        for row in r.json()["works_by_year"]
+    }
+    # BetaPress is BBBB (2021: 4, 2023: 3) plus CCCC (2021: 1).
+    assert trend == {2021: (5, "pure_canon"), 2023: (3, "pure_canon")}

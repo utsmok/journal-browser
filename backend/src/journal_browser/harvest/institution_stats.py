@@ -207,15 +207,23 @@ async def write_pure_canon_stats(session: AsyncSession, institution: Institution
 
     Window-bounded (institution.data_window_*): journal_flags.works_count,
     the has_works facet, and the detail-page totals describe the selected
-    year span. The OA split stays at zero: the OpenAlex dimension remains
-    the OA-split source of truth.
+    year span. Each row also carries the OA split of the counted works
+    (works.oa_status, NULL counts as closed): the journal and publisher
+    charts draw this row's split next to its count, so both must describe
+    the same works. The split is only current after the OpenAlex canon sync
+    has written works.oa_status, so build_openalex_works calls this again.
     """
+    split = [
+        func.count().filter(func.coalesce(Work.oa_status, "closed") == status).label(f"oa_{status}")
+        for status in sorted(OA_STATUSES)
+    ]
     rows = (
         await session.execute(
             select(
-                Work.journal_issn_l,
+                Work.journal_issn_l.label("issn_l"),
                 Work.year,
-                func.count(),
+                func.count().label("works_count"),
+                *split,
             )
             .where(
                 Work.institution_id == institution.id,
@@ -237,11 +245,12 @@ async def write_pure_canon_stats(session: AsyncSession, institution: Institution
         {
             "institution_id": institution.id,
             "source": "pure_canon",
-            "issn_l": issn_l,
-            "year": year,
-            "works_count": count,
+            "issn_l": row.issn_l,
+            "year": row.year,
+            "works_count": row.works_count,
+            **{f"oa_{status}": getattr(row, f"oa_{status}") for status in sorted(OA_STATUSES)},
         }
-        for issn_l, year, count in rows
+        for row in rows
     ]
     await session.execute(
         delete(InstitutionWorksStats).where(

@@ -427,6 +427,7 @@ async def test_rebuild_language_stamp_oa_foldback_and_stats_keys(db, institution
         "attributions",
         "journals_language_stamped",
         "works_oa_synced",
+        "pure_canon_rows",
     }
     assert stats["works"] == 5
     assert stats["parse_failures"] == 1
