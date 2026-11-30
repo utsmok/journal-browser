@@ -17,7 +17,9 @@ from conftest import requires_db
 from journal_browser.harvest.enrich_datacite import enrich_datacite
 from journal_browser.harvest.preprints import backfill_preprints
 from journal_browser.harvest.research_outputs import (
+    KEPT_ITEM_TYPES,
     _entity_doi,
+    _item_type_zenodo,
     _zenodo_creators,
     harvest_research_outputs,
     harvest_scholix_links,
@@ -379,6 +381,24 @@ def test_zenodo_creators_read_real_records():
     assert len(flat) >= 40
     assert all(set(creator) == {"name", "orcid"} for creator in flat)
     assert any(creator["orcid"] is None for creator in flat)
+
+
+def test_zenodo_item_type_reads_the_type_field_of_real_records():
+    """The legacy Zenodo API sets resource_type.type and leaves id null;
+    reading id typed every live record "other", datasets and software
+    included, and let papers into the datasets-and-software section."""
+    import json
+    from collections import Counter
+    from pathlib import Path
+
+    from bibliofabric.zenodo import ZenodoRecord
+
+    path = Path(__file__).parent / "fixtures" / "zenodo_records_page.json"
+    with open(path) as fh:
+        records = [ZenodoRecord.model_validate(raw) for raw in json.load(fh)]
+    types = Counter(_item_type_zenodo(record) for record in records)
+    assert types == Counter({"other": 21, "software": 3, "dataset": 1})
+    assert {"dataset", "software"} == KEPT_ITEM_TYPES
 
 
 @requires_db

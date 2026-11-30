@@ -160,14 +160,24 @@ def _item_type_datacite(record: Any) -> str:
 
 
 def _item_type_zenodo(record: Any) -> str:
+    """The legacy Zenodo records API puts the type in resource_type.type
+    ("dataset", "software", "publication", ...) and leaves id null; id is
+    only a fallback for the newer API shape."""
     type_id = ""
     if record.metadata is not None and record.metadata.resource_type is not None:
-        type_id = (record.metadata.resource_type.id or "").lower()
+        resource_type = record.metadata.resource_type
+        type_id = (resource_type.type or resource_type.id or "").lower()
     if type_id == "dataset":
         return "dataset"
     if type_id == "software":
         return "software"
     return "other"
+
+
+#: Item types the datasets-and-software canon keeps. Papers, slides and
+#: posters deposited in Zenodo or DataCite are publications, which the
+#: works corpus already covers.
+KEPT_ITEM_TYPES = frozenset({"dataset", "software"})
 
 
 def _zenodo_creators(record: Any) -> list[dict[str, Any]]:
@@ -213,6 +223,11 @@ async def _matched_rows(
     stats["scanned"] += 1
     matched_uuids = sorted({orcids[o] for o in _record_orcids(creators) if o in orcids})
     if not matched_uuids or not title:
+        return
+    if item_type not in KEPT_ITEM_TYPES:
+        # A paper, slide deck or poster: the payload stays in
+        # source_records, the canon keeps datasets and software only.
+        stats["skipped_type"] = stats.get("skipped_type", 0) + 1
         return
     await _upsert_output(
         session,

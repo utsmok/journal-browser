@@ -44,6 +44,9 @@ async def author_research_outputs(
             .where(
                 ResearchOutputAuthor.institution_id == institution.id,
                 ResearchOutputAuthor.author_pure_uuid == pure_uuid,
+                # The section lists datasets and software; rows an earlier
+                # harvest typed "other" stay out of it.
+                ResearchOutput.item_type.in_(("dataset", "software")),
             )
             .order_by(ResearchOutput.publication_year.desc().nulls_last(), ResearchOutput.title)
         )
