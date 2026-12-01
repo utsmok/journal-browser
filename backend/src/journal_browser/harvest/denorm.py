@@ -28,6 +28,7 @@ from .. import currency
 from ..ingest import bump_cache_epoch
 from ..models import Institution, Journal
 from ..vocab import ApcSource
+from .follow import journals_write_lock
 
 # Decision 16 (docs/decisions.md): proceedings-like titles with no deal and
 # no institution works are hidden from browse. Recomputed wholesale so deal
@@ -461,12 +462,16 @@ async def refresh_quartiles(session: AsyncSession) -> None:
     # The guarded QUARTILES_SQL clears journals that dropped out of
     # scimagojr_metrics via its RIGHT JOIN; the old blanket reset would
     # rewrite all 144k journals every run.
+    await journals_write_lock(session)
     await session.execute(QUARTILES_SQL)
     await bump_cache_epoch(session)
 
 
 async def refresh_apcs(session: AsyncSession) -> None:
     """Recompute the paid amount and the list price on every journal."""
+    # Callers (OpenAPC, DOAJ, the journals harvest) can run beside the
+    # journals sweep and its followers (harvest/follow.py).
+    await journals_write_lock(session)
     await session.execute(PAID_APC_SQL)
     await session.run_sync(refresh_list_prices)
     await bump_cache_epoch(session)

@@ -124,8 +124,7 @@ async def test_backfill_flags_resets_empty_counts_by_year(db):
         ]
     )
     await db.commit()
-    await db.execute(backfill.UPDATE, {"window_start": 2020, "window_end": 9999})
-    await db.execute(backfill.RESET_EMPTY)
+    await backfill.recompute(db, {"window_start": 2020, "window_end": 9999}, -1, 2**62)
     one = await db.scalar(select(Journal).where(Journal.issn_l == "0000-0001"))
     two = await db.scalar(select(Journal).where(Journal.issn_l == "0000-0002"))
     assert (one.works_2020_plus, one.last_active_year) == (0, None)

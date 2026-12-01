@@ -135,6 +135,26 @@ export function OpsCard({ basePath }: { basePath: string }) {
           </ul>
         </div>
       )}
+      {ops_.paused.length > 0 && (
+        <div
+          role="status"
+          data-testid="ops-paused-steps"
+          className="rounded-[var(--radius)] border bg-[var(--card)] p-4 text-sm"
+        >
+          <p className="font-semibold">{t("ops.pausedTitle", { count: ops_.paused.length })}</p>
+          <p className="mt-1 text-muted-foreground">{t("ops.pausedNote")}</p>
+          <ul className="mt-2 space-y-0.5">
+            {ops_.paused.map((row) => (
+              <li key={row.step}>
+                <strong>{row.step}</strong>
+                {row.reason ? `: ${row.reason}` : ""}
+                {" · "}
+                {t("ops.pausedSince", { date: formatDateTime(row.paused_at) })}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-2 rounded-[var(--radius)] border bg-[var(--card)] p-4">
           <p className="text-xs font-medium uppercase tracking-wide text-[var(--muted-foreground)]">

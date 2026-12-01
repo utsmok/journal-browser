@@ -19,6 +19,7 @@ from fastapi import APIRouter
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ...harvest.follow import paused_steps
 from ...models import (
     ApcEvidence,
     Deal,
@@ -184,4 +185,8 @@ async def ops_status(session: SessionDep, _: AdminDep) -> dict[str, Any]:
         "backup": _backup_status(),
         "sources": sources,
         "tables": await _tables(session),
+        "paused": [
+            {"step": step, "reason": stats.get("reason"), "paused_at": at}
+            for step, stats, at in await paused_steps(session)
+        ],
     }

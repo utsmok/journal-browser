@@ -1464,6 +1464,8 @@ export interface components {
             tables: {
                 [key: string]: string | null;
             };
+            /** Paused */
+            paused: components["schemas"]["OpsPausedStepOut"][];
         };
         /** AdminRunOut */
         AdminRunOut: {
@@ -4584,6 +4586,22 @@ export interface components {
             started_at: string | null;
             /** Finished At */
             finished_at: string | null;
+        };
+        /**
+         * OpsPausedStepOut
+         * @description A harvest step paused at the OpenAlex daily budget reserve; the
+         *     nightly wave resumes it after the 00:00 UTC reset.
+         */
+        OpsPausedStepOut: {
+            /** Step */
+            step: string;
+            /** Reason */
+            reason: string | null;
+            /**
+             * Paused At
+             * Format: date-time
+             */
+            paused_at: string;
         };
         /**
          * OpsScheduleOut

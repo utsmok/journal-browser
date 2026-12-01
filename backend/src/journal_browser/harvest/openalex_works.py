@@ -36,6 +36,7 @@ from ..models import (
 )
 from ..queries import oa_openness_desc, oa_openness_rank
 from .common import canonical_oa_status
+from .follow import journals_write_lock
 from .institution_stats import write_pure_canon_stats
 
 logger = logging.getLogger(__name__)
@@ -343,6 +344,7 @@ async def rebuild_openalex_works(session: AsyncSession, institution: Institution
         .group_by(OpenalexWork.venue_issn_l, OpenalexWork.language)
         .subquery()
     )
+    await journals_write_lock(session)
     stamped = await session.execute(
         update(Journal)
         .where(Journal.issn_l == modal.c.issn_l, modal.c.rn == 1)

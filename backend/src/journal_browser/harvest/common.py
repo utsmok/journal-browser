@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import get_settings
 from ..ingest import IngestSession, store_raw_file
 from ..models import Institution, IssnMap
+from .follow import record_plan_pause
 
 logger = logging.getLogger(__name__)
 
@@ -453,7 +454,9 @@ async def openalex_budget_ok(stage: str, stats: dict[str, Any] | None = None) ->
     a keyless install. Singleton GETs bill $0 (measured 2026-11-20); the
     budget is drawn by list pages ($0.0001) and searches ($0.001), so the
     gate mainly protects the priced stages and catches pricing drift.
-    Trips log a warning and set stats["openalex_reserve_stop"] = 1."""
+    Trips log a warning, set stats["openalex_reserve_stop"] = 1 and, inside a
+    bootstrap step, register that step as paused so jobs/resume_paused.py
+    reruns it after the 00:00 UTC reset (harvest/follow.py)."""
     remaining = await openalex_credits_remaining()
     if remaining is None:
         return True
@@ -469,6 +472,7 @@ async def openalex_budget_ok(stage: str, stats: dict[str, Any] | None = None) ->
     )
     if stats is not None:
         stats["openalex_reserve_stop"] = 1
+    await record_plan_pause(f"OpenAlex daily budget reserve ({stage})")
     return False
 
 

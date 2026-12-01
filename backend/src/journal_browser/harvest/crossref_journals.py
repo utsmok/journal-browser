@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import get_settings
 from ..models import DealJournal, Journal
 from .common import run_harvest
+from .follow import journals_write_lock
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +68,23 @@ async def harvest_crossref_journals(
         if not issn_ls:
             return {"journals": 0, "records": 0, "not_found": 0}
         records = not_found = 0
+        pending: list[tuple[str, dict[str, Any]]] = []
+
+        async def flush() -> None:
+            # One short locked write per block: the HTTP calls stay outside
+            # the journals write lock (harvest/follow.py).
+            if not pending:
+                return
+            await journals_write_lock(session)
+            for key, values in pending:
+                await session.execute(
+                    Journal.__table__.update()
+                    .where(Journal.__table__.c.issn_l == key)
+                    .values(**values)
+                )
+            pending.clear()
+            await ingest.commit()
+
         async with CrossrefClient(mailto=get_settings().contact_email) as client:
             for issn_l in issn_ls:
                 try:
@@ -75,11 +93,7 @@ async def harvest_crossref_journals(
                     # Crossref does not know the journal; stamp the attempt
                     # so it does not retry every run.
                     not_found += 1
-                    await session.execute(
-                        Journal.__table__.update()
-                        .where(Journal.__table__.c.issn_l == issn_l)
-                        .values(crossref_harvested_at=datetime.now(UTC))
-                    )
+                    pending.append((issn_l, {"crossref_harvested_at": datetime.now(UTC)}))
                     continue
                 dois_by_year = (
                     dict(journal.breakdowns.dois_by_issued_year) if journal.breakdowns else {}
@@ -89,18 +103,20 @@ async def harvest_crossref_journals(
                     issn_l,
                     journal.model_dump(mode="json"),
                 )
-                await session.execute(
-                    Journal.__table__.update()
-                    .where(Journal.__table__.c.issn_l == issn_l)
-                    .values(
-                        crossref_dois_by_year={str(y): n for y, n in dois_by_year.items()},
-                        crossref_coverage=dict(coverage),
-                        crossref_harvested_at=datetime.now(UTC),
+                pending.append(
+                    (
+                        issn_l,
+                        {
+                            "crossref_dois_by_year": {str(y): n for y, n in dois_by_year.items()},
+                            "crossref_coverage": dict(coverage),
+                            "crossref_harvested_at": datetime.now(UTC),
+                        },
                     )
                 )
                 records += 1
-                if records % 100 == 0:
-                    await ingest.commit()
+                if len(pending) >= 100:
+                    await flush()
+            await flush()
         return {"journals": len(issn_ls), "records": records, "not_found": not_found}
 
     return await run_harvest(

@@ -4,12 +4,14 @@ Usage: uv run python jobs/harvest_journals.py [--seed-deals-only] [--sweep-all] 
 
 Default is the credit-free route: keyless deal seed + paced singleton
 delta for works-referenced journals missing from the table (singleton
-GETs bill $0; list pages cost $0.0001). --sweep-all
-runs the full listing sweep (costs credits) — a rare manual operation,
-not a per-refresh step. --refresh re-fetches every stored journal via
-$0 singleton GETs (for upstream corrections such as citation
-re-matches) instead of the delta. All routes stop cleanly once the
-daily budget falls below the JB_OPENALEX_RESERVE_USD reserve.
+GETs bill $0; list pages cost $0.0001). --sweep-all runs the full listing
+sweep (costs credits): the first boot runs it, and a rerun continues an
+interrupted or paused sweep from its stored cursor. --refresh re-fetches
+every stored journal via $0 singleton GETs (for upstream corrections such
+as citation re-matches) instead of the delta. All routes stop cleanly once
+the daily budget falls below the JB_OPENALEX_RESERVE_USD reserve; a
+stopped sweep registers itself as paused and jobs/resume_paused.py
+continues it after the 00:00 UTC reset.
 """
 
 import asyncio
@@ -50,15 +52,6 @@ async def main() -> None:
         await session.commit()
     await engine.dispose()
     print(json.dumps({"sweep": stats, "publishers_linked": linked, "corpus": counts}))
-    if sweep_all and (counts["all"] == 0 or stats["delta"].get("openalex_reserve_stop")):
-        # A sweep that stored nothing (missing OPENALEX_API_KEY) or stopped at
-        # the OpenAlex budget reserve leaves a partial universe that no later
-        # wave completes, so it must fail the bootstrap. The sweep commits per
-        # page; rerun it after the 00:00 UTC budget reset.
-        raise SystemExit(
-            "harvest_journals: --sweep-all did not finish (no OpenAlex key or "
-            "daily budget spent); rerun it after the budget resets at 00:00 UTC"
-        )
 
 
 if __name__ == "__main__":

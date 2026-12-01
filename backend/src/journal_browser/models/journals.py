@@ -3,11 +3,13 @@ from typing import Any
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     Computed,
     ForeignKey,
     Integer,
     Numeric,
+    Sequence,
     String,
     Text,
     text,
@@ -16,6 +18,10 @@ from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base
+
+#: Stamps journals.ingest_seq on every OpenAlex upsert; registered on the
+#: metadata so create_all (tests) builds it like migration 0017 does.
+JOURNALS_INGEST_SEQ = Sequence("journals_ingest_seq", metadata=Base.metadata)
 
 
 class Journal(Base):
@@ -180,6 +186,13 @@ class Journal(Base):
     # cited works), written only by jobs/embed_journals.py; powers the
     # embedding path of similar_journals (services/search.py).
     embedding: Mapped[Any] = mapped_column(Vector(384), nullable=True)
+    # sha256 of the text `embedding` was computed from; the embeddings step
+    # skips journals whose text is unchanged.
+    embedding_text_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # nextval('journals_ingest_seq') at the last OpenAlex upsert (sweep,
+    # delta, refresh, deal seed). Journal-derived steps follow it with a
+    # watermark (harvest/follow.py); their own writes never bump it.
+    ingest_seq: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
 
 
 class ScimagojrMetric(Base):

@@ -3,8 +3,11 @@
 Missing exports are materialized from the tracked seeds in backend/data/
 (scimagojr.com sits behind Cloudflare, so the CSVs cannot be downloaded).
 
-Usage: uv run python jobs/ingest_scimagojr.py [year ...]
-Default: the three most recent years with a seed or landing export.
+Usage: uv run python jobs/ingest_scimagojr.py [year ...] [--follow [--upto SEQ]]
+Default: the three most recent years with a seed or landing export, matched
+against every journal. --follow matches only the journals stamped since the
+last run, up to journals.ingest_seq SEQ (harvest/follow.py); the bootstrap
+runs it beside the journals sweep.
 """
 
 import asyncio
@@ -16,8 +19,8 @@ from pathlib import Path
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from journal_browser.config import get_settings
-from journal_browser.harvest.denorm import refresh_quartiles
-from journal_browser.harvest.scimagojr import SOURCE, ingest_year
+from journal_browser.harvest.follow import follow_args
+from journal_browser.harvest.scimagojr import SOURCE, ingest_exports
 
 SEED_DIR = Path(__file__).resolve().parent.parent / "data" / "scimagojr"
 
@@ -36,10 +39,11 @@ def materialize_seed(year: int, landing: Path) -> bool:
 
 
 async def main() -> None:
+    follow, upto, rest = follow_args(sys.argv[1:])
     # Default to the three most recent exports we actually have; seeds
     # ship with the repo (scimagojr.com is Cloudflare-hard to download).
     landing = Path(get_settings().landing_dir)
-    years = [int(a) for a in sys.argv[1:]]
+    years = [int(a) for a in rest]
     if not years:
         have = {int(p.name[7:11]) for p in SEED_DIR.glob("export_*.csv.gz")}
         have |= {int(p.name[7:11]) for p in (landing / SOURCE).glob("export_*.csv")}
@@ -47,18 +51,14 @@ async def main() -> None:
         if not years:
             print(json.dumps({"skipped": "no scimagojr exports available"}))
             return
-    engine = create_async_engine(get_settings().database_url)
-    maker = async_sessionmaker(engine, expire_on_commit=False)
-    results = []
     for year in years:
         materialize_seed(year, landing)
-        async with maker() as session:
-            results.append(await ingest_year(session, year, landing))
+    engine = create_async_engine(get_settings().database_url)
+    maker = async_sessionmaker(engine, expire_on_commit=False)
     async with maker() as session:
-        await refresh_quartiles(session)
-        await session.commit()
+        result = await ingest_exports(session, years, landing, follow=follow, upto=upto)
     await engine.dispose()
-    print(json.dumps(results))
+    print(json.dumps(result, default=str))
 
 
 if __name__ == "__main__":

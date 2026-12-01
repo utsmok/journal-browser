@@ -11,16 +11,17 @@ root unless noted.
 
 - Docker with Compose v2.24+ (the test and per-institute overrides use the
   `!override` merging feature).
-- Memory: 12–16 GB RAM recommended for a multi-institution instance (`db` 6g with
-  `shared_buffers=1GB` and `effective_cache_size=4GB`, `scheduler` 3g,
-  `bootstrap` 3g, `backend` 2g, `frontend` 512m).
-- Disk, measured on the Twente-scale live instance: about 130 GB for the
-  database volume, plus the raw landing zone and one `pg_dump -Fc` archive
-  per night (an estimated 6.5 GB each with zstd compression; the default
-  retention keeps 7). The bulk of the database was the `journal_flags`
-  table materialized for every known institution; pruning it to active
-  institutions shrinks the database by roughly 90 GB. A narrower data
-  window or a smaller institution needs far less.
+- Memory: 12–16 GB RAM (`db` 6g with `shared_buffers=1GB` and
+  `effective_cache_size=4GB`, `scheduler` 3g, `bootstrap` 3g, `backend` 2g,
+  `frontend` 512m). The `db` cap came from two out-of-memory kills on the
+  live instance in November 2026; do not lower it.
+- Disk, measured on the live instance on 2026-12-01 (Twente from 2010 plus
+  Groningen for 2025): a 33 GB database, of which `source_records` is 25 GB,
+  and nightly `pg_dump -Fc` zstd archives of 3 to 3.7 GB each (the default
+  retention keeps 7). The shared journal layer is most of the volume, so a
+  narrower data window shrinks the database less than you might expect.
+  Allow 150 GB on the data disk for one institution, including dumps,
+  images and growth.
 - A free [OpenAlex API key](https://openalex.org) for the journals sweep.
 
 ## Configuration
@@ -133,11 +134,31 @@ mkdir backend/state && mv backend/settings.yaml backend/state/
 
 The one-shot `bootstrap` service runs `backend/jobs/bootstrap.py`, which
 executes the harvest jobs as a dependency DAG: independent steps (OpenAlex
-journals, the two deal harvests, OpenAPC, your repository) run concurrently,
+journals, the deal harvests, OpenAPC, your repository) run concurrently,
 and everything else starts as soon as its inputs are in. A failed step stops
 new steps from launching and is named in the summary; the backend service
 stays down until the pipeline succeeds, so a half-filled database is never
 served.
+
+The steps derived from journal rows do not wait for the journals sweep to
+finish. Every OpenAlex journal upsert stamps `journals.ingest_seq`, and the
+follower steps (`scimagojr`, `flags`, `doaj`, `ltwa-abbrevs`, `embeddings`;
+`FOLLOWERS` in `jobs/bootstrap.py`) keep a watermark in `harvest_state`
+(`local` / `journal_follow`). While the sweep lands pages, each follower
+reruns with `--follow` as soon as 10,000 or 20,000 new journals are past
+its watermark, and once more after the sweep ends. Writers that can overlap
+take one Postgres advisory lock per write transaction
+(`harvest/follow.py`), so they cannot deadlock. The deal-register ISSN
+steps still wait for the whole universe: run earlier, they would ask the
+ISSN Portal for ISSNs that the sweep still brings.
+
+A spent OpenAlex budget does not fail the first boot. A credit-priced step
+that reaches `JB_OPENALEX_RESERVE_USD` keeps what it stored and registers
+itself as paused (`harvest_state` `local` / `paused`; the sweep also stores
+its cursor). The plan still completes, prints the paused steps, and the
+site starts on the data harvested so far. `jobs/resume_paused.py`, the first
+stage of the nightly wave, continues them after the 00:00 UTC reset, and
+the admin status card lists them until then.
 
 Expect the first boot to take 1.5–2 hours, dominated by the OpenAlex journals
 sweep (~60 min for the ~177k journal universe) and journal embeddings (~45 min
@@ -168,7 +189,7 @@ wave (see "Daily refresh wave" below) repeats a subset of these stages.
 
 | Job | Source | Produces |
 |---|---|---|
-| `harvest_journals` | OpenAlex | The journal universe (~177k rows), ISSNs, topics, OA status. Default route is credit-free (deal seed + singleton delta for missing journals; singleton GETs bill $0); `--refresh` re-fetches every stored journal via $0 singleton GETs to pick up upstream corrections (counts fields), `--sweep-all` costs credits ($0.0001 per page) and is a rare manual operation that requires an API key |
+| `harvest_journals` | OpenAlex | The journal universe (~186k rows), ISSNs, topics, OA status. Default route is credit-free (deal seed + singleton delta for missing journals; singleton GETs bill $0); `--refresh` re-fetches every stored journal via $0 singleton GETs to pick up upstream corrections (counts fields). `--sweep-all` lists every source (credit-priced, $0.0001 per 100-source page, about $0.19 in all; needs an API key): the first boot runs it, every page commits with its cursor, and a rerun after a stop continues from that cursor |
 | `harvest_publishers` | OpenAlex | Publisher lineage: `journals.publisher_canonical` groups sub-brands (e.g. IEEE Communications Society) under their root publisher. Ids absent from a response cache as NULL-lineage rows and are retried after a week. Credit-priced only on a fresh install |
 | `scrape_openaccess_nl` | openaccess.nl | Deal pages: narrative, conditions, participation text |
 | `ingest_jct` | cOAlition S JCT public dump | ESAC agreements + journal lists |
@@ -214,7 +235,7 @@ wave (see "Daily refresh wave" below) repeats a subset of these stages.
 | `harvest_research_outputs` | DataCite and Zenodo search APIs, queried per institution name | `research_outputs` + `research_output_authors`: records whose creators carry an author's exact ORCID (normalized, dashed form) become the datasets-and-software canon; the first source to create a row keeps it and `item_type` only moves away from `other`. Upserts by DOI, so re-runs refresh display fields without duplicating |
 | `harvest_scholix` | Scholexplorer link API (`source_pid` = bare work DOI; resolver URLs or `doi:` prefixes return 0 links) | `research_outputs` rows with source `scholix` plus `work_research_links`: dataset and software targets of institutional work DOIs, relation name included. A target whose creators carry a confirmed ORCID of an institution author also gets its `research_output_authors` rows, which puts it on that author's page next to the linked work; identifiers OpenAIRE inferred from co-authorship (`orcid_pending`) are ignored. Each checked work gets a `works.scholix_checked_at` stamp. A run asks at most `JB_SCHOLIX_LIMIT` works per institution (default 1500), never-checked works first and then the oldest check, so the nightly run works through the corpus as a resumable backlog (the host paces itself to about one request per second) |
 | `harvest_people_utwente` | people.utwente.nl directory (its own JSON-RPC search endpoint) | Per-author people profile: portrait, canonical name, email, org list, org edges resolved onto `pure_orgs` (`people_utwente_person_orgs`, gap-fill evidence like `pure_person_orgs`), and the profile's research.utwente.nl portal link as the match oracle. Runs 20 author pipelines in flight (`--concurrency`), so the confirmed roster takes roughly 30-45 minutes; external — keep it out of the daily wave. Outcomes are stamped in batches of 50, so re-runs only see new authors (`--retry-missed` / `--refresh` re-open old ones) |
-| `embed_journals` | stats-built text | Journal embeddings for similar-journals |
+| `embed_journals` | stats-built text | Journal embeddings for similar-journals. Each vector stores the sha256 of its text, so a rerun only embeds new or changed texts; `--follow` embeds the journals stamped since the last run |
 
 Recommendation surfaces (journal similar lists, author similar lists and
 alternatives, the journal finder) only offer journals with OpenAlex works in
@@ -484,7 +505,9 @@ while the budget is fresh. A failing stage no longer stops the wave: the
 stages that need its output are skipped, every other stage still runs, and
 the wave exits with code 1 (details follow the stage list).
 
-The stages, in order:
+The first stage, `resume_paused`, continues the first-boot steps a spent
+OpenAlex budget paused (see "First boot") and does nothing when none are
+paused. The other stages, in order:
 
 1. `harvest_stats`. It touches credit-priced OpenAlex works filters
    ($0.0001 per page), runs at the top while the budget is fresh, and

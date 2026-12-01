@@ -8,10 +8,17 @@ API's cosine-distance ordering is a plain similarity ranking.
 Uses fastembed (same ONNX model as query-time encoding, CPU-only, runs in
 the bootstrap container):
 
-  uv run python jobs/embed_journals.py [--limit N] [--batch 256]
+  uv run python jobs/embed_journals.py [--limit N] [--batch 256] [--follow [--upto SEQ]]
+
+Each vector is stored with the sha256 of its text (embedding_text_hash),
+and a journal whose text hashes the same keeps its vector, so a rerun only
+pays the model for new or changed texts. --follow reads only the journals
+stamped since the last run (harvest/follow.py); the bootstrap runs it beside
+the journals sweep, and a full run after the works stats re-embeds the few
+journals whose most-cited works changed their text.
 
 Memory does not grow with the corpus. Journals stream out of the database
-through a server-side cursor, and each DB_CHUNK of vectors is stored and
+in keyset-paginated chunks, and each DB_CHUNK of vectors is stored and
 dropped before the next is computed. The one-shot run held every journal
 row, every text and every vector at once, on top of the ONNX session's
 largest call: 2.6 GB for 40k journals, and the scheduler killed it at
@@ -30,6 +37,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 from collections.abc import AsyncIterator, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -38,6 +46,13 @@ from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from journal_browser.config import get_settings
+from journal_browser.harvest.follow import (
+    follow_batches,
+    journals_write_lock,
+    latest_seq,
+    set_watermark,
+    watermark,
+)
 from journal_browser.ingest import IngestSession
 from journal_browser.models import Journal
 from journal_browser.services.embeddings import MODEL_NAME, embed_text
@@ -80,6 +95,17 @@ WORKS_SQL = text(
 DB_CHUNK = 2000
 #: Journal rows per fetch of the streaming cursor.
 STREAM_ROWS = 2000
+#: Watermark key (harvest/follow.py); the bootstrap step of the same name.
+FOLLOW_STEP = "embeddings"
+
+#: Columns of one journal row the run reads.
+ROW_COLUMNS = (
+    Journal.issn_l,
+    Journal.title,
+    Journal.topics,
+    Journal.embedding_text_hash,
+    Journal.embedding.is_not(None).label("has_embedding"),
+)
 #: Attention cells (texts x longest text in tokens, squared) one model call
 #: may hold. The model's 12 attention heads take about 200 bytes per cell
 #: while a call runs, and ONNX Runtime's arena grows in doubling chunks
@@ -122,46 +148,55 @@ def embed_batch(model: TextEmbedding, texts: Sequence[str], batch: int) -> np.nd
     return vectors
 
 
-async def _store(session: AsyncSession, vectors: list[tuple[str, np.ndarray]]) -> None:
+def text_hash(content: str) -> str:
+    return hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+
+async def _store(session: AsyncSession, vectors: list[tuple[str, str, np.ndarray]]) -> None:
+    await journals_write_lock(session)
     await session.execute(
         update(Journal),
-        [{"issn_l": key, "embedding": vector.tolist()} for key, vector in vectors],
+        [
+            {"issn_l": key, "embedding": vector.tolist(), "embedding_text_hash": digest}
+            for key, digest, vector in vectors
+        ],
         execution_options={"synchronize_session": False},
     )
 
 
 async def _stream_journals(
     session_factory: async_sessionmaker[AsyncSession], limit: int | None
-) -> AsyncIterator[tuple[str, str | None, Any]]:
-    """(issn_l, title, topics) per journal via keyset-paginated short read
-    transactions, avoiding long-lived cursors across model inference."""
+) -> AsyncIterator[list[Any]]:
+    """Every journal in issn_l order, STREAM_ROWS per chunk, via short read
+    transactions (no long-lived cursor across model inference)."""
     last_issn: str | None = None
     yielded = 0
     while limit is None or yielded < limit:
         chunk_limit = STREAM_ROWS if limit is None else min(STREAM_ROWS, limit - yielded)
-        stmt = (
-            select(Journal.issn_l, Journal.title, Journal.topics)
-            .order_by(Journal.issn_l)
-            .limit(chunk_limit)
-        )
+        stmt = select(*ROW_COLUMNS).order_by(Journal.issn_l).limit(chunk_limit)
         if last_issn is not None:
             stmt = stmt.where(Journal.issn_l > last_issn)
         async with session_factory() as reader:
-            batch_rows = (await reader.execute(stmt)).all()
-        if not batch_rows:
+            rows = list((await reader.execute(stmt)).all())
+        if not rows:
             break
-        for issn_l, title, topics in batch_rows:
-            last_issn = issn_l
-            yielded += 1
-            yield issn_l, title, topics
-        if len(batch_rows) < chunk_limit:
+        last_issn = rows[-1].issn_l
+        yielded += len(rows)
+        yield rows
+        if len(rows) < chunk_limit:
             break
 
 
 async def embed(
-    session_factory: async_sessionmaker[AsyncSession], limit: int | None, batch: int
+    session_factory: async_sessionmaker[AsyncSession],
+    limit: int | None,
+    batch: int,
+    follow: bool = False,
+    upto: int | None = None,
 ) -> None:
-    """Embed the journals of the database `session_factory` connects to."""
+    """Embed the journals of the database `session_factory` connects to:
+    every journal, or with follow=True those stamped since the last run.
+    Journals whose text hash matches their stored vector are skipped."""
     async with session_factory() as reader:
         works = {row.issn_l: list(row.titles) for row in (await reader.execute(WORKS_SQL)).all()}
 
@@ -172,20 +207,25 @@ async def embed(
     cleared = 0
     async with session_factory() as session:
         ingest = IngestSession(session)
+        mode = "follow" if follow else "embed"
         await ingest.start_run(
-            "local", "journal_embeddings", "embed", {"limit": limit, "batch": batch}
+            "local", "journal_embeddings", mode, {"limit": limit, "batch": batch}
         )
+        newest = await latest_seq(session)
         keys: list[str] = []  # every journal with text, in row order
-        texts: list[tuple[str, str]] = []  # the model batch in the making
-        vectors: list[tuple[str, np.ndarray]] = []  # waiting for the next UPDATE
+        texts: list[tuple[str, str, str]] = []  # (key, hash, text): the model batch in the making
+        vectors: list[tuple[str, str, np.ndarray]] = []  # waiting for the next UPDATE
         model: TextEmbedding | None = None
-        rows = skipped = stored = 0
+        rows = skipped = unchanged = stored = 0
 
         async def embed_texts() -> None:
             nonlocal model
             model = model or _load_model()
-            embedded = embed_batch(model, [content for _key, content in texts], batch)
-            vectors.extend(zip((key for key, _content in texts), embedded, strict=True))
+            embedded = embed_batch(model, [content for *_k, content in texts], batch)
+            vectors.extend(
+                (key, digest, vector)
+                for (key, digest, _content), vector in zip(texts, embedded, strict=True)
+            )
             texts.clear()
 
         async def store_vectors() -> None:
@@ -196,33 +236,54 @@ async def embed(
             print(f"stored {stored}", flush=True)
             vectors.clear()
 
-        try:
-            async for issn_l, title, topics in _stream_journals(session_factory, limit):
+        async def take(chunk: list[Any]) -> None:
+            nonlocal rows, skipped, unchanged
+            for row in chunk:
                 rows += 1
-                content = embed_text(title, topics, works.get(issn_l))
+                content = embed_text(row.title, row.topics, works.get(row.issn_l))
                 if not content:
                     skipped += 1
                     continue
-                keys.append(issn_l)
-                texts.append((issn_l, content))
+                keys.append(row.issn_l)
+                digest = text_hash(content)
+                if row.has_embedding and row.embedding_text_hash == digest:
+                    unchanged += 1
+                    continue
+                texts.append((row.issn_l, digest, content))
                 if len(texts) < batch:
                     continue
                 await embed_texts()
                 if len(vectors) >= DB_CHUNK:
                     await store_vectors()
+
+        async def drain() -> None:
             if texts:
                 await embed_texts()
             if vectors:
                 await store_vectors()
+
+        try:
+            if follow:
+                async for chunk in follow_batches(
+                    session, FOLLOW_STEP, ROW_COLUMNS, DB_CHUNK, upto
+                ):
+                    await take(chunk)
+                    # Vectors land before the watermark moves past them.
+                    await drain()
+            else:
+                async for chunk in _stream_journals(session_factory, limit):
+                    await take(chunk)
+                await drain()
             print(
-                f"embedded {len(keys)} of {rows} journals (skipped: {skipped} without text)",
+                f"embedded {stored} of {rows} journals (unchanged: {unchanged}, "
+                f"skipped: {skipped} without text)",
                 flush=True,
             )
 
             # Full runs also retire vectors whose text vanished (e.g. a journal
             # lost both title and topics): a stale vector would keep ranking it
-            # in semantic results. --limit runs leave the rest of the DB alone.
-            if limit is None:
+            # in semantic results. --limit and follow runs leave the rest alone.
+            if limit is None and not follow:
                 keyset = set(keys)
                 embedded = (
                     (
@@ -234,19 +295,28 @@ async def embed(
                     .all()
                 )
                 stale = [k for k in embedded if k not in keyset]
+                if stale:
+                    await journals_write_lock(session)
                 for start in range(0, len(stale), DB_CHUNK):
                     await session.execute(
                         update(Journal)
                         .where(Journal.issn_l.in_(stale[start : start + DB_CHUNK]))
-                        .values(embedding=None)
+                        .values(embedding=None, embedding_text_hash=None)
                     )
                 if stale:
                     await session.commit()
                     print(f"cleared {len(stale)} stale embeddings", flush=True)
                 cleared = len(stale)
+                if newest > await watermark(session, FOLLOW_STEP):
+                    await set_watermark(session, FOLLOW_STEP, newest)
             await ingest.finish_run(
                 "completed",
-                {"embedded": len(keys), "skipped_no_text": skipped, "cleared_stale": cleared},
+                {
+                    "embedded": stored,
+                    "unchanged": unchanged,
+                    "skipped_no_text": skipped,
+                    "cleared_stale": cleared,
+                },
             )
             await session.commit()
         except Exception as exc:
@@ -256,13 +326,15 @@ async def embed(
             raise
 
 
-def main(limit: int | None, batch: int) -> None:
+def main(limit: int | None, batch: int, follow: bool, upto: int | None) -> None:
     """The job: one engine from the settings, closed with the run."""
 
     async def run() -> None:
         engine = create_async_engine(get_settings().database_url)
         try:
-            await embed(async_sessionmaker(engine, expire_on_commit=False), limit, batch)
+            await embed(
+                async_sessionmaker(engine, expire_on_commit=False), limit, batch, follow, upto
+            )
         finally:
             await engine.dispose()
 
@@ -281,5 +353,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--limit", type=int, default=None, help="embed only the first N journals")
     parser.add_argument("--batch", type=int, default=256, help="most texts in one model call")
+    parser.add_argument(
+        "--follow", action="store_true", help="only journals stamped since the last run"
+    )
+    parser.add_argument("--upto", type=int, default=None, help="last journals.ingest_seq to read")
     args = parser.parse_args()
-    main(args.limit, args.batch)
+    main(args.limit, args.batch, args.follow, args.upto)

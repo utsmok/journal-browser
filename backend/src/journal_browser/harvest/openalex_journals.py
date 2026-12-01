@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from bibliofabric import ValidationError
+from bibliofabric.exceptions import APIError
 from bibliofabric.openalex import OpenAlexClient
 from sqlalchemy import delete, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -21,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import get_settings
 from ..ingest import IngestSession
 from ..models import Institution, IssnMap, Journal, Publisher
+from ..models.journals import JOURNALS_INGEST_SEQ
 from .common import (
     issn_checksum_ok,
     normalize_issn,
@@ -31,12 +33,17 @@ from .common import (
     upsert_issn_map,
 )
 from .denorm import refresh_apcs
+from .follow import checkpoint, journals_write_lock, pause, resolve, resume_point
 
 logger = logging.getLogger(__name__)
 
 SOURCE = "openalex"
 ENTITY_TYPE = "sources"
 PER_PAGE = 100
+
+#: Continuation key and resume command of the full sweep (harvest/follow.py).
+SWEEP_STEP = "journals"
+SWEEP_COMMAND = ("jobs/harvest_journals.py", "--sweep-all")
 
 
 def openalex_id_to_pk(openalex_id: str | None) -> str:
@@ -171,10 +178,12 @@ async def _upsert_journal(session: AsyncSession, payload: dict[str, Any]) -> str
         )
         await upsert_issn_map(session, values["issns"], stored_issn_l, SOURCE)
         return stored_issn_l
+    await journals_write_lock(session)
+    stamped = {**values, "ingest_seq": JOURNALS_INGEST_SEQ.next_value()}
     await session.execute(
         pg_insert(Journal)
-        .values(**values)
-        .on_conflict_do_update(index_elements=["issn_l"], set_=values)
+        .values(**stamped)
+        .on_conflict_do_update(index_elements=["issn_l"], set_=stamped)
     )
     await upsert_issn_map(session, values["issns"], values["issn_l"], SOURCE)
     return values["issn_l"]
@@ -225,7 +234,7 @@ async def _upsert_journal_page(session: AsyncSession, payloads: list[dict[str, A
         if values is None:
             continue
         counted += 1
-        journal_rows[values["issn_l"]] = values
+        journal_rows[values["issn_l"]] = {**values, "ingest_seq": JOURNALS_INGEST_SEQ.next_value()}
         for issn in set(values["issns"]) | {values["issn_l"]}:
             issn_rows[issn] = {"issn": issn, "issn_l": values["issn_l"], "source": SOURCE}
     if journal_rows:
@@ -245,6 +254,7 @@ async def _upsert_journal_page(session: AsyncSession, payloads: list[dict[str, A
         keyed_issn: dict[str, str] = {oid: il for il, oid in existing}
         rows = [r for r in rows if keyed_issn.get(r["openalex_id"]) in (None, r["issn_l"])]
         if rows:
+            await journals_write_lock(session)
             stmt = pg_insert(Journal).values(rows)
             await session.execute(
                 stmt.on_conflict_do_update(
@@ -287,61 +297,97 @@ async def sweep_all_sources(
     Per page: one bulk source_records store, one bulk journals upsert, one
     bulk issn_map upsert (memoized per page). ~3 round trips per 100-source
     page instead of ~1.25M sequential ones.
+
+    Every committed page checkpoints the next cursor (harvest/follow.py), so
+    a sweep that dies or stops at the OpenAlex budget reserve resumes where
+    it stopped. A budget stop registers the sweep as paused, and
+    jobs/resume_paused.py continues it after the 00:00 UTC reset. A stored
+    cursor that OpenAlex no longer accepts restarts the sweep from the top.
     """
-    ingest = IngestSession(session)
     # Keyless requests serve only the first cursor page; the full sweep
     # must fail with its name rather than complete with a fraction of
     # the journal universe.
     require_openalex_key("harvest_journals --sweep-all")
-    filter_set = "all"
-    config = {"per_page": PER_PAGE, "route": "sweep"}
-    await ingest.start_run(SOURCE, ENTITY_TYPE, filter_set, config)
+    ingest = IngestSession(session)
+    resumed_from = ((await resume_point(session, SWEEP_STEP)) or {}).get("cursor")
+    config = {"per_page": PER_PAGE, "route": "sweep", "resumed": resumed_from is not None}
+    await ingest.start_run(SOURCE, ENTITY_TYPE, "all", config)
 
-    async def commit_page(_page: int, _cursor: str | None) -> None:
-        await ingest.commit()
-
-    normalized = 0
-    seen = 0
-    sweep_stopped = False
+    counts = {"seen": 0, "normalized": 0}
+    state: dict[str, Any] = {"cursor": resumed_from, "stop": False}
     page: list[tuple[str, dict[str, Any]]] = []
-
     parse_failures: list[ValidationError] = []
-    async for item in client.sources.iterate(
-        page_size=PER_PAGE,
-        on_page=commit_page,
-        on_error="skip",
-        failures=parse_failures,
-    ):
-        payload = payload_dict(item)
-        pk = payload.get("id") if payload else None
-        if not pk:
-            seen += 1
-            await ingest.record_parse_failure(
-                {
-                    "source_pk": None,
-                    "reason": "source model parse failure",
-                    "raw_type": type(item).__name__,
-                }
-            )
-            continue
-        seen += 1
-        page.append((pk, payload))
-        if len(page) >= PER_PAGE:
+
+    async def flush() -> None:
+        if page:
             await ingest.ingest_records(page)
-            normalized += await _upsert_journal_page(session, [p for _, p in page])
-            page = []
-        if seen % PER_PAGE == 0 and not await openalex_budget_ok("harvest_journals --sweep-all"):
-            sweep_stopped = True
-            break
-        if limit is not None and seen >= limit:
-            logger.info("Reached --limit %s", limit)
-            break
+            counts["normalized"] += await _upsert_journal_page(session, [p for _, p in page])
+            page.clear()
+
+    async def commit_page(_page: int, next_cursor: str | None) -> None:
+        # Fires after the consumer handled every item of the page, so the
+        # page's rows and the cursor past it commit together.
+        await flush()
+        state["cursor"] = next_cursor
+        await checkpoint(session, SWEEP_STEP, SWEEP_COMMAND, cursor=next_cursor)
+        await ingest.commit()
+        if next_cursor is not None and not await openalex_budget_ok("harvest_journals --sweep-all"):
+            state["stop"] = True
+
+    async def run(start: str | None) -> None:
+        async for item in client.sources.iterate(
+            page_size=PER_PAGE,
+            cursor=start,
+            on_page=commit_page,
+            on_error="skip",
+            failures=parse_failures,
+        ):
+            if state["stop"]:
+                break
+            counts["seen"] += 1
+            payload = payload_dict(item)
+            pk = payload.get("id") if payload else None
+            if not pk or payload is None:
+                await ingest.record_parse_failure(
+                    {
+                        "source_pk": None,
+                        "reason": "source model parse failure",
+                        "raw_type": type(item).__name__,
+                    }
+                )
+                continue
+            page.append((pk, payload))
+            if limit is not None and counts["seen"] >= limit:
+                logger.info("Reached --limit %s", limit)
+                break
+
+    try:
+        await run(resumed_from)
+    except APIError as exc:
+        if resumed_from is None or counts["seen"]:
+            raise
+        logger.warning("stored sweep cursor rejected (%s); restarting from the first page", exc)
+        state["cursor"] = None
+        await run(None)
     await record_validation_failures(ingest, parse_failures)
-    await ingest.ingest_records(page)
+    await flush()
     pruned = await prune_orphan_issn_map(session)
-    finish: dict[str, Any] = {"journals_normalized": normalized, "issn_map_pruned": pruned}
-    if sweep_stopped:
+    finish: dict[str, Any] = {
+        "journals_normalized": counts["normalized"],
+        "issn_map_pruned": pruned,
+        "resumed": resumed_from is not None,
+    }
+    if state["stop"]:
         finish["openalex_reserve_stop"] = 1
+        await pause(
+            session,
+            SWEEP_STEP,
+            SWEEP_COMMAND,
+            cursor=state["cursor"],
+            reason="OpenAlex daily budget reserve",
+        )
+    else:
+        await resolve(session, SWEEP_STEP)
     stats = await ingest.finish_run("completed", finish)
     await session.commit()
     return stats
@@ -544,6 +590,7 @@ async def refresh_publisher_links(session: AsyncSession) -> int:
         p.name.casefold().strip(): p.id
         for p in (await session.execute(select(Publisher))).scalars()
     }
+    await journals_write_lock(session)
     linked = 0
     for issn_l, publisher_name in rows:
         if not publisher_name:

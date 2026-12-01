@@ -39,6 +39,9 @@ cd "$(dirname "$0")/.."
 # nightly sources for the data-freshness table; move a stage's entry there
 # when the stage moves to or from this wave.
 STAGES=(
+  # Bootstrap steps a spent OpenAlex budget paused (jobs/resume_paused.py):
+  # first, so they get the fresh budget. A no-op when nothing is paused.
+  resume_paused
   # Credit-priced sweep, while the daily budget is fresh (see header).
   harvest_stats
   # Store rebuild + backfills before author resolution: the resolver reads

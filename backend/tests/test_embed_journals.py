@@ -108,3 +108,36 @@ async def test_embed_run_streams_batches_and_retires_stale_vectors(db, db_engine
     ).scalar_one()
     assert (run.status, run.stats["embedded"], run.stats["skipped_no_text"]) == ("completed", 5, 2)
     assert run.stats["cleared_stale"] == 1
+
+
+@requires_db
+async def test_embed_rerun_pays_the_model_only_for_changed_texts(db, db_engine, monkeypatch):
+    """Vectors carry their text's hash: a rerun embeds nothing, and a
+    journal whose title changed is the only one embedded again."""
+    db.add_all(
+        [journal_factory("0000-0001", title="Alpha"), journal_factory("0000-0002", title="Beta")]
+    )
+    await db.commit()
+    calls: list[str] = []
+
+    class _CountingModel(_FakeModel):
+        def embed(self, texts, batch_size):
+            calls.extend(texts)
+            return super().embed(texts, batch_size)
+
+    monkeypatch.setattr(embed_journals, "_load_model", _CountingModel)
+    maker = async_sessionmaker(db_engine, expire_on_commit=False)
+
+    await embed_journals.embed(maker, None, 8)
+    assert len(calls) == 2
+    await embed_journals.embed(maker, None, 8)
+    assert len(calls) == 2  # unchanged texts keep their vectors
+
+    beta = await db.scalar(select(Journal).where(Journal.issn_l == "0000-0002"))
+    beta.title = "Beta Letters"
+    await db.commit()
+    await embed_journals.embed(maker, None, 8)
+    assert calls[2:] == [embed_text("Beta Letters", None, None)]
+    db.expire_all()
+    stored = await db.scalar(select(Journal).where(Journal.issn_l == "0000-0002"))
+    assert _read_vector(stored) == _stored_vector("Beta Letters", None)

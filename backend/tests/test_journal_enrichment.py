@@ -329,7 +329,7 @@ async def test_doaj_row_without_lists_stores_sql_null(db):
     """A DOAJ row with no licenses or preservation services stores SQL NULL.
     A JSON null scalar made jsonb_array_length fail in the journal search,
     which answered every request with HTTP 500 on live (2026-11-30)."""
-    from journal_browser.harvest.doaj import _apply_rows
+    from journal_browser.harvest.doaj import _BATCH_COLUMNS, _apply_batch, issn_index
 
     db.add(journal_factory("5555-5555", title="Bare DOAJ Journal"))
     await db.commit()
@@ -347,7 +347,8 @@ async def test_doaj_row_without_lists_stores_sql_null(db):
         "boai": None,
         "review_process": None,
     }
-    assert await _apply_rows(db, [fields]) == 1
+    rows = list((await db.execute(select(*_BATCH_COLUMNS))).all())
+    assert await _apply_batch(db, issn_index([fields]), rows) == (1, 0)
     await db.commit()
     types = (
         await db.execute(

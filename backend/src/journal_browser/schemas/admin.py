@@ -258,6 +258,15 @@ class OpsBackupOut(BaseModel):
     modified_at: datetime | None = None
 
 
+class OpsPausedStepOut(BaseModel):
+    """A harvest step paused at the OpenAlex daily budget reserve; the
+    nightly wave resumes it after the 00:00 UTC reset."""
+
+    step: str
+    reason: str | None
+    paused_at: datetime
+
+
 class AdminOpsStatusOut(BaseModel):
     """Ops dashboard payload (GET /admin/ops/status)."""
 
@@ -267,6 +276,7 @@ class AdminOpsStatusOut(BaseModel):
     backup: OpsBackupOut
     sources: list[SourceFreshness]
     tables: dict[str, datetime | None]
+    paused: list[OpsPausedStepOut]
 
 
 class AdminDealJournal(BaseModel):

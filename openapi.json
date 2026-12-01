@@ -9300,6 +9300,13 @@
             },
             "type": "object",
             "title": "Tables"
+          },
+          "paused": {
+            "items": {
+              "$ref": "#/components/schemas/OpsPausedStepOut"
+            },
+            "type": "array",
+            "title": "Paused"
           }
         },
         "type": "object",
@@ -9309,7 +9316,8 @@
           "schedules",
           "backup",
           "sources",
-          "tables"
+          "tables",
+          "paused"
         ],
         "title": "AdminOpsStatusOut",
         "description": "Ops dashboard payload (GET /admin/ops/status)."
@@ -18118,6 +18126,38 @@
         ],
         "title": "OpsLastWaveStageOut",
         "description": "One wave stage (a global harvest run) inside the latest wave cluster."
+      },
+      "OpsPausedStepOut": {
+        "properties": {
+          "step": {
+            "type": "string",
+            "title": "Step"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "paused_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Paused At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step",
+          "reason",
+          "paused_at"
+        ],
+        "title": "OpsPausedStepOut",
+        "description": "A harvest step paused at the OpenAlex daily budget reserve; the\nnightly wave resumes it after the 00:00 UTC reset."
       },
       "OpsScheduleOut": {
         "properties": {

@@ -2,103 +2,130 @@
 
 Designed for a fresh database. docker compose boots this once via the
 `bootstrap` service; in auto mode (default) it exits fast when the plan
-has demonstrably completed (journals present AND the embeddings step's
-harvest_state marker), and refuses to skip a partial bootstrap. Restarts
-of a complete deployment are cheap. Independent steps run concurrently
-(the journals sweep dominates wall time while Pure/OpenAPC/deal scrapes
-run beside it). Every step is an idempotent standalone job; a failure
-stops new steps from starting and names the failed ones.
+has demonstrably completed (journals present AND the plan's harvest_state
+marker), and refuses to skip a partial bootstrap. Restarts of a complete
+deployment are cheap. Independent steps run concurrently; every step is an
+idempotent standalone job; a failure stops new steps from starting and
+names the failed ones.
 
 Two layers: global steps build the shared core once (journals universe,
 deal register, OpenAPC, Scimago, ISSN-L); per-institution steps run once
-for every hosted institution (Pure, enrich, OpenAIRE, stats). Embeddings
-are institution-neutral and run last. `--institution CODE` runs only that
-institution's layer (onboarding = one institutions row + this).
+for every hosted institution (Pure, enrich, OpenAIRE, stats). `--institution
+CODE` runs only that institution's layer (onboarding = one institutions
+row + this).
+
+The journals sweep is the long pole (about 75 minutes). Steps derived from
+journal rows do not wait for it: they follow it (FOLLOWERS, harvest/
+follow.py), rerunning on the journals that landed since their last run
+whenever a batch's worth has arrived, and once more after the sweep ends.
+Every writer that can overlap another takes the journals write lock; the
+rest are ordered by their dependencies.
+
+A step that stops at the OpenAlex daily budget does not fail the plan: it
+registers itself as paused (harvest/follow.py), the plan completes with
+the data harvested so far, and jobs/resume_paused.py continues the paused
+steps after the 00:00 UTC budget reset (first stage of the nightly wave).
 
 Usage: uv run python jobs/bootstrap.py [--always] [--from STEP]
        uv run python jobs/bootstrap.py --institution rug
 """
 
 import asyncio
+import contextlib
+import json
+import os
 import sys
 import time
-from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from journal_browser.config import get_settings
-from journal_browser.harvest.common import ensure_home_institution, openalex_credits_remaining
+from journal_browser.harvest.common import ensure_home_institution
+from journal_browser.harvest.follow import (
+    PLAN_COMMAND_ENV,
+    PLAN_STEP_ENV,
+    latest_seq,
+    paused_steps,
+    watermark,
+)
 from journal_browser.ingest import IngestSession
-from journal_browser.models import HarvestRun, HarvestState, Journal
+from journal_browser.models import HarvestState, Journal
 from journal_browser.queries import get_active_institutions
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
+
+#: The producer the followers track.
+FOLLOWED = "journals"
+
+#: Follower steps (harvest/follow.py) and the number of new journals that
+#: triggers another run while the sweep lands pages. Each run's fixed cost
+#: (process start, the export/CSV/table/model load) sets the size.
+FOLLOWERS: dict[str, int] = {
+    "scimagojr": 20_000,
+    "flags": 20_000,
+    "doaj": 20_000,
+    "ltwa-abbrevs": 20_000,
+    "embeddings": 10_000,
+}
+#: Seconds between a follower's checks for new journals.
+FOLLOW_POLL_S = 30
 
 # Topological order (also the --from resume order). DEPS gates concurrency.
 GLOBAL_STEPS: list[tuple[str, list[str]]] = [
     # The full listing sweep: the default credit-free route only seeds deal
     # ISSNs and works-referenced journals, which a fresh database has none of.
     ("journals", ["jobs/harvest_journals.py", "--sweep-all"]),
-    ("publishers", ["jobs/harvest_publishers.py"]),
     ("deals-openaccess-nl", ["jobs/scrape_openaccess_nl.py"]),
     ("deals-jct", ["jobs/ingest_jct.py"]),
     # hosted institutions' own agreements (OA Forward registry)
     ("deals-oaforward", ["jobs/ingest_oaforward.py"]),
     ("openapc", ["jobs/ingest_openapc.py"]),
+    # Followers of the journals sweep.
+    ("scimagojr", ["jobs/ingest_scimagojr.py", "--follow"]),
+    ("flags", ["jobs/backfill_flags.py", "--follow"]),
+    # DOAJ canon: OA-model truth; stamps doaj_* on journals
+    ("doaj", ["jobs/harvest_doaj.py", "--follow"]),
+    # ISO 4 short titles from the LTWA table
+    ("ltwa-abbrevs", ["jobs/harvest_ltwa_abbrevs.py", "--follow"]),
+    # Title + topics now; the works-stats titles join in embeddings-refresh.
+    ("embeddings", ["jobs/embed_journals.py", "--follow"]),
+    ("publishers", ["jobs/harvest_publishers.py"]),
+    # registry links for publishers without one (external-id match)
+    ("publisher-ror", ["jobs/harvest_publisher_ror.py"]),
     # pattern derivation needs publisher names; matching needs both sources
     ("deals-reconcile", ["jobs/reconcile.py"]),
     ("deals-issn-l", ["jobs/backfill_issn_l.py"]),
     # the Portal pass resolves what the issn_map sweep could not
     ("deals-issn-portal", ["jobs/harvest_issn_portal.py"]),
-    # registry links for publishers without one (external-id match)
-    ("publisher-ror", ["jobs/harvest_publisher_ror.py"]),
-    ("scimagojr", ["jobs/ingest_scimagojr.py"]),
-    ("flags", ["jobs/backfill_flags.py"]),
     # needs is_oa/apc_prices (journals) + latest_apc_euro (openapc denorm)
     ("oa-colors", ["jobs/harvest_oa_colors.py"]),
-    # DOAJ canon sweep: OA-model truth; stamps doaj_* on journals
-    ("doaj", ["jobs/harvest_doaj.py"]),
-    # Wikidata gap fill: needs the journals universe and the DOAJ sweep
-    # done, so it only fills what neither source provided.
-    ("wikidata-journals", ["jobs/harvest_wikidata_journals.py"]),
-    # Crossref journal records for the deal + recommended pool
-    ("crossref-journals", ["jobs/harvest_crossref_journals.py"]),
-    # ISO 4 short titles from the LTWA table, over all journals
-    ("ltwa-abbrevs", ["jobs/harvest_ltwa_abbrevs.py"]),
 ]
 
-# Every step after "journals" that writes the journals table runs one at a
-# time, in listed order: these jobs update journal rows in long
-# transactions, and two at once deadlock (a fresh bootstrap on 2026-12-01
-# lost scimagojr to a deadlock against its neighbours). The deal scrapes,
-# OpenAPC and the institutions' repository harvests still run beside the
-# journals sweep, which dominates the wall time.
+# The steps from "publishers" on update journal rows without the write
+# lock, so they wait for every writer that can run beside the sweep (the
+# sweep, its followers and OpenAPC's APC refresh) and run one at a time.
+# The deal-register ISSN steps need the whole universe anyway: run earlier,
+# they would ask the ISSN Portal for ISSNs the sweep still brings.
 GLOBAL_DEPS: dict[str, list[str]] = {
     "journals": [],
-    "publishers": ["journals"],  # lineage resolves source_records host orgs
     "deals-openaccess-nl": [],
     "deals-jct": [],
     "deals-oaforward": [],
     "openapc": [],  # aggregates are ISSN-keyed, no journals needed
+    **{name: [] for name in FOLLOWERS},  # they start with the sweep
+    "publishers": ["journals", "openapc", *FOLLOWERS],
+    "publisher-ror": ["publishers"],  # writes publishers only
     "deals-reconcile": ["publishers", "deals-openaccess-nl", "deals-jct"],
     "deals-issn-l": ["deals-reconcile"],
     "deals-issn-portal": ["deals-issn-l"],
-    "publisher-ror": ["publishers"],  # writes publishers only
-    "scimagojr": ["deals-issn-portal"],  # resolves ISSNs against the universe
-    "flags": ["scimagojr"],  # works_2020_plus / last_active_year recompute
-    "oa-colors": ["flags", "openapc"],
-    # the sweep stamps OA candidates, which journals ingest creates
-    "doaj": ["oa-colors"],
-    "wikidata-journals": ["doaj"],
-    "crossref-journals": ["wikidata-journals"],
-    "ltwa-abbrevs": ["crossref-journals"],
+    "oa-colors": ["deals-issn-portal"],
 }
 
 #: The last journals writer of the global layer; per-institution steps that
 #: update journal rows (stats and everything after it) wait for it.
-GLOBAL_JOURNALS_TAIL = "ltwa-abbrevs"
+GLOBAL_JOURNALS_TAIL = "oa-colors"
 
 #: Per-institution layer, in order. Every step takes --institution CODE.
 INST_STEPS: list[tuple[str, list[str]]] = [
@@ -172,8 +199,10 @@ INST_DEPS: dict[str, list[str]] = {
     "research-outputs": ["authors"],
 }
 
-#: Institution-neutral, so it runs once after every stats layer.
-EMBEDDINGS_STEP = ("embeddings", ["jobs/embed_journals.py"])
+#: Institution-neutral full embeddings pass once every institution's works
+#: stats landed: the follower embedded title + topics, and this pass only
+#: re-embeds the journals whose most-cited works changed their text.
+EMBEDDINGS_REFRESH_STEP = ("embeddings-refresh", ["jobs/embed_journals.py"])
 
 #: Institution-neutral funder chain, run once after the per-institution
 #: layer so a fresh deployment fills /funders without a manual wave:
@@ -199,6 +228,15 @@ SIGNAL_STEPS: list[tuple[str, list[str]]] = [
     ("work-citations", ["jobs/harvest_work_citations.py"]),
     ("work-retractions", ["jobs/harvest_work_retractions.py"]),
     ("work-fulltext", ["jobs/harvest_work_fulltext.py"]),
+]
+
+#: Journal gap fills nothing else reads, last and off the critical path:
+#: Wikidata homepage/language for what DOAJ and OpenAlex left empty (capped
+#: per run; the weekly source wave cycles the rest), and Crossref journal
+#: records for the deal + recommended pool. Both take the write lock.
+ENRICH_STEPS: list[tuple[str, list[str]]] = [
+    ("wikidata-journals", ["jobs/harvest_wikidata_journals.py"]),
+    ("crossref-journals", ["jobs/harvest_crossref_journals.py"]),
 ]
 
 
@@ -251,46 +289,26 @@ async def bootstrap_progress() -> tuple[bool, bool]:
     return progress
 
 
-async def _record_plan_complete(mode: str, step_count: int) -> None:
+async def _plan_end() -> list[str]:
+    """The paused steps the plan leaves for jobs/resume_paused.py."""
+    engine = create_async_engine(get_settings().database_url)
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+    async with maker() as session:
+        paused = [step for step, _stats, _at in await paused_steps(session)]
+    await engine.dispose()
+    return paused
+
+
+async def _record_plan_complete(mode: str, step_count: int, paused: list[str]) -> None:
     """Persist the plan-completion marker; the auto-skip keys on it."""
     engine = create_async_engine(get_settings().database_url)
     maker = async_sessionmaker(engine, expire_on_commit=False)
     async with maker() as session:
         ingest = IngestSession(session)
         await ingest.start_run("local", "bootstrap_plan", mode, {"steps": step_count})
-        await ingest.finish_run("completed", {"steps": step_count})
+        await ingest.finish_run("completed", {"steps": step_count, "paused": paused})
         await session.commit()
     await engine.dispose()
-
-
-async def _budget_stops(session: AsyncSession, since: datetime) -> list[str]:
-    """Harvest runs since `since` that stopped at the OpenAlex budget reserve."""
-    rows = await session.execute(
-        select(HarvestRun.source, HarvestRun.entity_type)
-        .where(
-            HarvestRun.started_at >= since,
-            HarvestRun.stats.has_key("openalex_reserve_stop"),
-        )
-        .distinct()
-    )
-    return sorted(f"{source}/{entity}" for source, entity in rows.all())
-
-
-async def budget_stops(since: datetime) -> list[str]:
-    """Steps a spent OpenAlex budget cut short during this plan. Credit-priced
-    stages stop "cleanly" at the reserve, which suits a nightly wave but
-    leaves a first boot partial. Not every gate records the stop in its run
-    stats, so a remaining budget below the reserve counts too: it stays
-    there until the 00:00 UTC reset."""
-    engine = create_async_engine(get_settings().database_url)
-    maker = async_sessionmaker(engine, expire_on_commit=False)
-    async with maker() as session:
-        stopped = await _budget_stops(session, since)
-    await engine.dispose()
-    remaining = await openalex_credits_remaining()
-    if remaining is not None and remaining < get_settings().openalex_reserve_usd:
-        stopped.append(f"budget below reserve at the end (${remaining:.4f} left)")
-    return stopped
 
 
 def _step_after(args: list[str]) -> str | None:
@@ -307,7 +325,12 @@ def _step_after(args: list[str]) -> str | None:
 async def run_step(name: str, job_args: list[str]) -> bool:
     started = time.monotonic()
     print(f"bootstrap[{name}]: {' '.join(job_args)}", flush=True)
-    proc = await asyncio.create_subprocess_exec(sys.executable, *job_args, cwd=BACKEND_ROOT)
+    # A budget stop inside the job registers the step under this name and
+    # command (harvest/follow.py record_plan_pause).
+    env = {**os.environ, PLAN_STEP_ENV: name, PLAN_COMMAND_ENV: json.dumps(job_args)}
+    proc = await asyncio.create_subprocess_exec(
+        sys.executable, *job_args, cwd=BACKEND_ROOT, env=env
+    )
     code = await proc.wait()
     elapsed = time.monotonic() - started
     if code != 0:
@@ -317,14 +340,48 @@ async def run_step(name: str, job_args: list[str]) -> bool:
     return True
 
 
+async def run_follower(
+    name: str, job_args: list[str], producer_done: asyncio.Event, threshold: int
+) -> bool:
+    """Run a follower step while the producer lands journals: once at least
+    `threshold` journals were stamped past the step's watermark, and once
+    more after the producer ends (harvest/follow.py)."""
+    started = time.monotonic()
+    runs = 0
+    engine = create_async_engine(get_settings().database_url)
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        while True:
+            finished = producer_done.is_set()
+            async with maker() as session:
+                newest = await latest_seq(session)
+                behind = newest - await watermark(session, name)
+            if behind >= threshold or (finished and behind > 0):
+                if not await run_step(name, [*job_args, "--upto", str(newest)]):
+                    return False
+                runs += 1
+                continue
+            if finished:
+                elapsed = time.monotonic() - started
+                print(
+                    f"bootstrap[{name}]: caught up after {runs} runs in {elapsed:.0f}s", flush=True
+                )
+                return True
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(producer_done.wait(), FOLLOW_POLL_S)
+    finally:
+        await engine.dispose()
+
+
 def build_plan(codes: list[str], only_institution: str | None) -> tuple[list, dict]:
     """(steps, deps) for the run: global layer, per-institution layers,
-    the funder chain, the work-signal fills, embeddings last.
-    only_institution drops the global layer, the shared chains, and
-    embeddings (they are shared and already built)."""
+    the funder chain, the work-signal fills, the embeddings refresh and the
+    journal gap fills. only_institution drops the global layer and the
+    shared tail (they are shared and already built)."""
     steps = list(GLOBAL_STEPS)
     deps = dict(GLOBAL_DEPS)
     stats_names: list[str] = []
+    reconcile_names: list[str] = []
     for code in codes:
         for name, job_args in INST_STEPS:
             full = f"{name}:{code}"
@@ -332,23 +389,26 @@ def build_plan(codes: list[str], only_institution: str | None) -> tuple[list, di
             deps[full] = [dep if dep in GLOBAL_DEPS else f"{dep}:{code}" for dep in INST_DEPS[name]]
             if name == "stats":
                 stats_names.append(full)
+            if name == "reconcile":
+                reconcile_names.append(full)
     if only_institution is None:
-        funder_dep_names = [name for name, _ in FUNDER_STEPS]
-        for i, (name, job_args) in enumerate(FUNDER_STEPS):
+        # The funder chain and the signal fills read every institution's
+        # works (the stats step is the layer's tail gate); each later step
+        # of a chain waits on the previous one.
+        tail_gate = stats_names or [GLOBAL_JOURNALS_TAIL]
+        for chain in (FUNDER_STEPS, SIGNAL_STEPS):
+            for i, (name, job_args) in enumerate(chain):
+                steps.append((name, job_args))
+                deps[name] = list(tail_gate) if i == 0 else [chain[i - 1][0]]
+        # After every institution's stats (the works-stats titles) and its
+        # reconcile, which updates journal rows without the write lock.
+        steps.append(EMBEDDINGS_REFRESH_STEP)
+        deps[EMBEDDINGS_REFRESH_STEP[0]] = [*tail_gate, *reconcile_names]
+        previous = EMBEDDINGS_REFRESH_STEP[0]
+        for name, job_args in ENRICH_STEPS:
             steps.append((name, job_args))
-            # work-funders waits for every institution's works (the stats
-            # step is the layer's tail gate, same as embeddings); each
-            # later funder step waits on the previous one.
-            deps[name] = list(stats_names) if i == 0 else [funder_dep_names[i - 1]]
-        signal_dep_names = [name for name, _ in SIGNAL_STEPS]
-        for i, (name, job_args) in enumerate(SIGNAL_STEPS):
-            steps.append((name, job_args))
-            # The signal fills read every institution's works and store
-            # rows (the stats gate, same as the funder chain); each
-            # later signal step waits on the previous one.
-            deps[name] = list(stats_names) if i == 0 else [signal_dep_names[i - 1]]
-        steps.append(EMBEDDINGS_STEP)
-        deps[EMBEDDINGS_STEP[0]] = stats_names
+            deps[name] = [previous]
+            previous = name
     else:
         wanted = {f"{name}:{only_institution}" for name, _ in INST_STEPS}
         steps = [s for s in steps if s[0] in wanted]
@@ -373,6 +433,8 @@ async def run_serial(steps: list, deps: dict, from_step: str | None) -> int:
 
 async def run_parallel(steps: list, deps: dict) -> int:
     started = time.monotonic()
+    by_name = dict(steps)
+    producer_done = asyncio.Event()
     running: dict[asyncio.Task, str] = {}
     done: set[str] = set()
     failed: list[str] = []
@@ -383,13 +445,20 @@ async def run_parallel(steps: list, deps: dict) -> int:
             if failed or not all(dep in done for dep in deps[name]):
                 continue
             pending.remove(name)
-            task = asyncio.create_task(run_step(name, dict(steps)[name]))
-            running[task] = name
+            if name in FOLLOWERS:
+                job = run_follower(name, by_name[name], producer_done, FOLLOWERS[name])
+            else:
+                job = run_step(name, by_name[name])
+            running[asyncio.create_task(job)] = name
         if not running:  # only unsatisfiable steps left
             break
         done_tasks, _ = await asyncio.wait(running, return_when=asyncio.FIRST_COMPLETED)
         for task in done_tasks:
             name = running.pop(task)
+            if name == FOLLOWED:
+                # Succeeded, paused or failed: the followers catch up on
+                # whatever it stored and finish.
+                producer_done.set()
             try:
                 ok = task.result()
             except Exception:
@@ -460,25 +529,23 @@ async def main() -> int:
             )
             return 1
     steps, deps = build_plan(codes, only_institution)
-    plan_started = datetime.now(UTC)
     # --from is repair mode: serial, in listed order
     if resume_from is not None:
         rc = await run_serial(steps, deps, normalize_from(resume_from, steps))
     else:
         rc = await run_parallel(steps, deps)
     if rc == 0:
-        stopped = await budget_stops(plan_started)
-        if stopped:
+        paused = await _plan_end()
+        if paused:
             print(
-                "bootstrap: the OpenAlex daily budget ran out during the plan, so "
-                f"these steps stored partial data: {', '.join(stopped)}. Rerun after "
-                "the 00:00 UTC reset with --always (or a key with more budget).",
+                "bootstrap: the OpenAlex daily budget ran out; these steps stored "
+                f"what they had and are paused: {', '.join(paused)}. The nightly "
+                "wave continues them after the 00:00 UTC reset "
+                "(jobs/resume_paused.py); the site serves the data harvested so far.",
                 flush=True,
             )
-            rc = 1
-    if rc == 0:
         mode_name = "repair" if resume_from else ("institution" if only_institution else "full")
-        await _record_plan_complete(mode_name, len(steps))
+        await _record_plan_complete(mode_name, len(steps), paused)
     return rc
 
 

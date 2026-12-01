@@ -59,9 +59,10 @@ class HarvestState(Base):
     updated_at: Mapped[datetime] = _tstamp()
 
     __table_args__ = (
-        # Same vocabulary as ck_harvest_runs_status; NULL = never run.
+        # ck_harvest_runs_status plus 'paused' (a credit-priced harvest that
+        # stopped at the OpenAlex budget reserve); NULL = never run.
         CheckConstraint(
-            "status IN ('running', 'completed', 'failed', 'superseded')",
+            "status IN ('running', 'completed', 'failed', 'superseded', 'paused')",
             name="ck_harvest_state_status",
         ),
         # Partial uniques keep one state row per key for global (NULL) and

@@ -470,7 +470,8 @@ async def store_raw_file(
     """Write bytes to the landing dir unless this exact version exists.
 
     Returns (path, sha256, is_new_version). Files are content-addressed:
-    landing/<source>/<entity_type>/<sha256><suffix>.
+    landing/<source>/<entity_type>/<sha256><suffix>. A re-fetch of the same
+    version touches the file, so its mtime is the last time it was fetched.
     """
     h = sha256_bytes(data)
     landing = Path(get_settings().landing_dir) / source / entity_type
@@ -479,6 +480,8 @@ async def store_raw_file(
     is_new = not path.exists()
     if is_new:
         path.write_bytes(data)
+    else:
+        path.touch()
     await session.execute(
         pg_insert(RawFile)
         .values(

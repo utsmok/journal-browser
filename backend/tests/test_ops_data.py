@@ -228,7 +228,7 @@ async def test_check_constraints_reject_illegal_states(db):
             needs_curation_reason="ambiguous cap numbers",
             curation_resolved_reason="previously dismissed",
         ),  # live flag with dismissal
-        HarvestState(source="s", entity_type="e", filter_set="all", status="paused"),
+        HarvestState(source="s", entity_type="e", filter_set="all", status="stalled"),
     ]
     for row in bad_rows:
         db.add(row)

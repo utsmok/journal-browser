@@ -4,10 +4,10 @@ auto-mode progress. Replaces test_paced_gets.py, test_source_health.py,
 test_issn_map_prune.py, test_flags_prune.py, test_scaffolds.py and
 test_bootstrap_auto.py."""
 
+import asyncio
 import importlib.util
 import sys
 import types
-from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
@@ -20,9 +20,11 @@ from conftest import journal_factory, requires_db
 from journal_browser.config import get_settings, reset_settings_cache
 from journal_browser.harvest.common import paced_single_gets
 from journal_browser.harvest.denorm import refresh_deal_flags, refresh_institution_stats
+from journal_browser.harvest.follow import set_watermark
 from journal_browser.harvest.journal_citations import cited_by_institution
 from journal_browser.harvest.openalex_journals import prune_orphan_issn_map
-from journal_browser.models import HarvestRun, HarvestState, Institution, IssnMap, Journal
+from journal_browser.models import HarvestState, Institution, IssnMap, Journal
+from journal_browser.models.journals import JOURNALS_INGEST_SEQ
 from journal_browser.services import source_health
 
 
@@ -180,48 +182,81 @@ async def test_hosted_codes_seeds_home_institution_on_fresh_db(db):
     assert await bootstrap_mod._hosted_codes(db) == [code]  # idempotent
 
 
-def test_bootstrap_plan_never_runs_two_journals_writers_at_once():
-    # Global steps that update journal rows deadlock when they overlap, so
-    # for every pair one must transitively wait for the other.
+def _ancestors(deps: dict[str, list[str]], step: str) -> set[str]:
+    seen: set[str] = set()
+    stack = list(deps[step])
+    while stack:
+        dep = stack.pop()
+        if dep not in seen:
+            seen.add(dep)
+            stack.extend(deps[dep])
+    return seen
+
+
+def test_bootstrap_plan_orders_every_journals_writer_without_the_lock():
+    # Steps that update journal rows deadlock when they overlap. The sweep,
+    # its followers, OpenAPC (APC refresh) and the late gap fills take the
+    # journals write lock and may overlap one another; every other writer
+    # must be ordered against all writers.
     _steps, deps = bootstrap_mod.build_plan(["ut"], None)
-
-    def ancestors(step: str) -> set[str]:
-        seen: set[str] = set()
-        stack = list(deps[step])
-        while stack:
-            dep = stack.pop()
-            if dep not in seen:
-                seen.add(dep)
-                stack.extend(deps[dep])
-        return seen
-
-    writers = [
-        "journals", "publishers", "deals-reconcile", "deals-issn-l", "deals-issn-portal",
-        "scimagojr", "flags", "oa-colors", "doaj", "wikidata-journals", "crossref-journals",
-        "ltwa-abbrevs", "stats:ut", "reconcile:ut",
+    locked = [
+        "journals", "openapc", *bootstrap_mod.FOLLOWERS, "embeddings-refresh",
+        "wikidata-journals", "crossref-journals",
     ]  # fmt: skip
-    for i, a in enumerate(writers):
-        for b in writers[i + 1 :]:
-            assert a in ancestors(b) or b in ancestors(a), f"{a} and {b} may overlap"
+    unlocked = [
+        "publishers", "deals-reconcile", "deals-issn-l", "deals-issn-portal", "oa-colors",
+        "stats:ut", "reconcile:ut",
+    ]  # fmt: skip
+    for a in unlocked:
+        for b in [*locked, *unlocked]:
+            if a != b:
+                ordered = a in _ancestors(deps, b) or b in _ancestors(deps, a)
+                assert ordered, f"{a} and {b} may overlap"
+
+
+def test_bootstrap_followers_start_with_the_sweep():
+    _steps, deps = bootstrap_mod.build_plan(["ut"], None)
+    for name in bootstrap_mod.FOLLOWERS:
+        assert deps[name] == []
+        assert name in _ancestors(deps, "publishers")
+    # The institution layer's stats waits for the whole journal layer.
+    assert set(bootstrap_mod.FOLLOWERS) <= _ancestors(deps, "stats:ut")
+
+
+def test_institution_plan_has_no_followers():
+    steps, deps = bootstrap_mod.build_plan(["ut"], "ut")
+    assert not set(bootstrap_mod.FOLLOWERS) & {name for name, _ in steps}
+    assert all(not set(bootstrap_mod.FOLLOWERS) & set(v) for v in deps.values())
 
 
 @requires_db
-async def test_budget_stops_names_runs_cut_short_by_the_openalex_reserve(db):
-    since = datetime.now(UTC)
-    db.add_all(
-        [
-            HarvestRun(
-                source="openalex", entity_type="sources", status="completed",
-                config_fingerprint="x", stats={"openalex_reserve_stop": 1},
-            ),
-            HarvestRun(
-                source="pure", entity_type="work", status="completed",
-                config_fingerprint="x", stats={"records_stored": 5},
-            ),
-        ]
-    )  # fmt: skip
-    await db.commit()
-    assert await bootstrap_mod._budget_stops(db, since) == ["openalex/sources"]
+async def test_follower_runs_in_batches_while_the_producer_lands_journals(
+    db, db_engine, monkeypatch
+):
+    # Stamps land while the follower polls: it runs once a threshold's worth
+    # arrived, then once more after the producer ends, each time up to the
+    # newest stamp it saw.
+    calls: list[list[str]] = []
+
+    async def fake_run_step(name, job_args):
+        calls.append(job_args)
+        async with async_sessionmaker(db_engine, expire_on_commit=False)() as session:
+            await set_watermark(session, name, int(job_args[-1]))
+            await session.commit()
+        return True
+
+    monkeypatch.setattr(bootstrap_mod, "run_step", fake_run_step)
+    monkeypatch.setattr(bootstrap_mod, "FOLLOW_POLL_S", 0.05)
+    done = asyncio.Event()
+    follower = asyncio.create_task(bootstrap_mod.run_follower("flags", ["x.py"], done, 3))
+    for n in range(4):
+        db.add(journal_factory(f"0000-000{n}", ingest_seq=JOURNALS_INGEST_SEQ.next_value()))
+        await db.commit()
+        await asyncio.sleep(0.15)
+    done.set()
+    assert await follower
+    assert len(calls) == 2  # one at the threshold, one catch-up for the fourth
+    assert int(calls[0][-1]) < int(calls[1][-1])
 
 
 def _patch_auto_mode(monkeypatch, progress):

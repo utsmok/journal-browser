@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import get_settings
 from ..models import Journal
 from .common import run_harvest
+from .follow import journals_write_lock
 
 logger = logging.getLogger(__name__)
 
@@ -163,6 +164,9 @@ async def harvest_wikidata_journals(
                     f"sparql:{index:04d}",
                     {"issns": batch, "rows": rows},
                 )
+                # Writes queue on the journals write lock; the SPARQL call
+                # above stays outside it (harvest/follow.py).
+                await journals_write_lock(session)
                 for issn, (website, code) in parse_bindings(rows).items():
                     issn_l = by_issn.get(issn)
                     if issn_l is None:

@@ -6,21 +6,26 @@ then every row denormalizes onto journals by ISSN match (print/eISSN
 against journals.issn_l and journals.issns). DOAJ's own APC declaration
 becomes the gold/diamond canon, and its journal URL the canon homepage.
 
-After a successful full parse, OA candidates without a match stamp
-doaj_in_doaj=false, so NULL means "never swept" and classification only
-trusts swept rows.
+OA candidates that the CSV does not list stamp doaj_in_doaj=false, so NULL
+means "never swept" and classification only trusts swept rows.
+
+A full run downloads the CSV and matches every journal. A follow run
+(harvest/follow.py) matches only the journals stamped since the last run
+and reuses a CSV fetched in the last FOLLOW_CSV_MAX_AGE, so the bootstrap
+can run it every few thousand journals while the sweep lands pages.
 """
 
 import logging
 import re
+import time
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Text, bindparam, select
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy import bindparam, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models import Journal
+from ..models import Journal, RawFile
 from .common import (
     HarvestDataError,
     download_to_landing,
@@ -31,12 +36,19 @@ from .common import (
     run_harvest,
 )
 from .denorm import refresh_apcs
+from .follow import follow_batches, journals_write_lock, latest_seq, set_watermark, watermark
 
 logger = logging.getLogger(__name__)
 
 SOURCE = "doaj"
 ENTITY_TYPE = "journal"
 CSV_URL = "https://doaj.org/csv"
+#: Watermark key (harvest/follow.py); the bootstrap step of the same name.
+FOLLOW_STEP = "doaj"
+#: Journals matched per transaction.
+BATCH = 5_000
+#: A follow run reuses a landed CSV fetched within this many seconds.
+FOLLOW_CSV_MAX_AGE = 24 * 3600
 
 _C = {
     "title": "Journal title",
@@ -121,50 +133,32 @@ def journal_fields(row: dict[str, str]) -> dict[str, Any] | None:
     }
 
 
-async def _stamp_not_listed(session: AsyncSession) -> int:
-    """OA candidates that a complete sweep never matched: not in DOAJ."""
-    result = await session.execute(
-        Journal.__table__.update()
-        .where(
-            Journal.__table__.c.doaj_in_doaj.is_(None),
-            (Journal.__table__.c.is_oa.is_(True)) | (Journal.__table__.c.is_in_doaj.is_(True)),
-        )
-        .values(doaj_in_doaj=False)
-    )
-    return result.rowcount or 0
+def issn_index(fields_list: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """ISSN -> the first CSV record listing it (CSV order, as before)."""
+    index: dict[str, dict[str, Any]] = {}
+    for fields in fields_list:
+        for issn in fields["issns"]:
+            index.setdefault(issn, fields)
+    return index
 
 
-async def _apply_rows(session: AsyncSession, fields_list: list[dict[str, Any]]) -> int:
-    """Denormalize parsed rows onto journals; returns matched journals."""
-    all_issns = {i for f in fields_list for i in f["issns"]}
-    ordered = sorted(all_issns)
+async def _apply_batch(
+    session: AsyncSession, index: dict[str, dict[str, Any]], journals: list[Any]
+) -> tuple[int, int]:
+    """Denormalize the CSV onto one batch of journals (rows with issn_l,
+    issns, is_oa, is_in_doaj, doaj_in_doaj). Returns (matched, stamped):
+    a journal matches via its issn_l or any variant ISSN; an unmatched OA
+    candidate never swept before is stamped as not listed."""
     matched: dict[str, dict[str, Any]] = {}
-    # asyncpg caps query arguments at 32,767: the in_() list must chunk.
-    for at in range(0, len(ordered), 20_000):
-        chunk = ordered[at : at + 20_000]
-        # jsonb ?| needs an explicitly typed text[]; a bare list binds as jsonb.
-        variants = bindparam("variant_issns", chunk, type_=ARRAY(Text))
-        rows = (
-            await session.execute(
-                select(Journal.issn_l, Journal.issns).where(
-                    Journal.issn_l.in_(chunk) | Journal.issns.op("?|")(variants)
-                )
-            )
-        ).all()
-        for issn_l, issns in rows:
-            if issn_l in matched:
-                continue
-            # A record matches via its own ISSNs or any journal variant ISSN.
-            fields = next(
-                (
-                    f
-                    for f in fields_list
-                    if issn_l in f["issns"] or set(issns or ()) & set(f["issns"])
-                ),
-                None,
-            )
-            if fields is not None:  # pragma: no branch - defensive
-                matched[issn_l] = fields
+    not_listed: list[str] = []
+    for row in journals:
+        fields = next((index[i] for i in (row.issn_l, *(row.issns or ())) if i in index), None)
+        if fields is not None:
+            matched[row.issn_l] = fields
+        elif row.doaj_in_doaj is None and (row.is_oa or row.is_in_doaj):
+            not_listed.append(row.issn_l)
+    if not matched and not not_listed:
+        return 0, 0
     now = datetime.now(UTC)
     params = [
         {
@@ -182,12 +176,14 @@ async def _apply_rows(session: AsyncSession, fields_list: list[dict[str, Any]]) 
             "b_review": f["review_process"],
             "b_now": now,
         }
-        for issn_l, f in matched.items()
+        for issn_l, f in sorted(matched.items())
     ]
+    table = Journal.__table__
+    await journals_write_lock(session)
     if params:
         await session.execute(
-            Journal.__table__.update()
-            .where(Journal.__table__.c.issn_l == bindparam("b_issn_l"))
+            table.update()
+            .where(table.c.issn_l == bindparam("b_issn_l"))
             .values(
                 doaj_in_doaj=True,
                 doaj_has_apc=bindparam("b_has_apc"),
@@ -205,31 +201,96 @@ async def _apply_rows(session: AsyncSession, fields_list: list[dict[str, Any]]) 
             ),
             params,
         )
-    return len(params)
+    if not_listed:
+        await session.execute(
+            table.update()
+            .where(table.c.issn_l.in_(sorted(not_listed)), table.c.doaj_in_doaj.is_(None))
+            .values(doaj_in_doaj=False)
+        )
+    return len(params), len(not_listed)
 
 
-async def harvest_doaj(session: AsyncSession) -> dict[str, Any]:
-    """Download the DOAJ journal CSV and denormalize it onto journals."""
+_BATCH_COLUMNS = (
+    Journal.issn_l,
+    Journal.issns,
+    Journal.is_oa,
+    Journal.is_in_doaj,
+    Journal.doaj_in_doaj,
+)
+
+
+async def _recent_landed_csv(session: AsyncSession) -> bytes | None:
+    """The newest landed DOAJ CSV when it was fetched within
+    FOLLOW_CSV_MAX_AGE (store_raw_file touches a re-fetched file)."""
+    paths = (
+        await session.execute(
+            select(RawFile.path).where(RawFile.source == SOURCE, RawFile.entity_type == ENTITY_TYPE)
+        )
+    ).scalars()
+    files = [p for p in map(Path, paths) if p.exists()]
+    if not files:
+        return None
+    newest = max(files, key=lambda p: p.stat().st_mtime)
+    if time.time() - newest.stat().st_mtime > FOLLOW_CSV_MAX_AGE:
+        return None
+    return newest.read_bytes()
+
+
+async def harvest_doaj(
+    session: AsyncSession, follow: bool = False, upto: int | None = None
+) -> dict[str, Any]:
+    """Denormalize the DOAJ journal CSV onto journals: every journal, or
+    with follow=True only those stamped since the last run (up to `upto`)."""
 
     async def body(ingest) -> dict[str, Any]:  # type: ignore[no-untyped-def]
-        data, _ = await download_to_landing(
-            session, ingest, SOURCE, ENTITY_TYPE, CSV_URL, ".csv", source_pk="journals"
-        )
+        data = await _recent_landed_csv(session) if follow else None
+        reused = data is not None
+        if data is None:
+            data, _ = await download_to_landing(
+                session, ingest, SOURCE, ENTITY_TYPE, CSV_URL, ".csv", source_pk="journals"
+            )
         rows = parse_csv_rows(data)
         require_headers(rows, set(_C.values()), "doaj journals")
         fields_list = [f for row in rows if (f := journal_fields(row))]
         if not fields_list:
             raise HarvestDataError("DOAJ CSV parsed to zero ISSN-bearing rows")
-        matched = await _apply_rows(session, fields_list)
-        stamped = await _stamp_not_listed(session)
+        index = issn_index(fields_list)
+        matched = stamped = 0
+        if follow:
+            async for batch in follow_batches(session, FOLLOW_STEP, _BATCH_COLUMNS, BATCH, upto):
+                m, s = await _apply_batch(session, index, batch)
+                matched, stamped = matched + m, stamped + s
+        else:
+            newest = await latest_seq(session)
+            after = ""
+            while True:
+                batch = (
+                    await session.execute(
+                        select(*_BATCH_COLUMNS)
+                        .where(Journal.issn_l > after)
+                        .order_by(Journal.issn_l)
+                        .limit(BATCH)
+                    )
+                ).all()
+                if not batch:
+                    break
+                m, s = await _apply_batch(session, index, list(batch))
+                matched, stamped = matched + m, stamped + s
+                await session.commit()
+                after = batch[-1].issn_l
+            if newest > await watermark(session, FOLLOW_STEP):
+                await set_watermark(session, FOLLOW_STEP, newest)
         return {
             "rows": len(rows),
             "issn_rows": len(fields_list),
             "journals_matched": matched,
             "stamped_not_listed": stamped,
+            "csv_reused": reused,
         }
 
-    stats = await run_harvest(SOURCE, ENTITY_TYPE, "all", {"csv": CSV_URL}, body, session)
+    filter_set = "follow" if follow else "all"
+    stats = await run_harvest(SOURCE, ENTITY_TYPE, filter_set, {"csv": CSV_URL}, body, session)
     # doaj_apc_max feeds the list price columns.
     await refresh_apcs(session)
+    await session.commit()
     return stats
