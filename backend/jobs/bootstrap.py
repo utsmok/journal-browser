@@ -28,6 +28,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from journal_browser.config import get_settings
+from journal_browser.harvest.common import ensure_home_institution
 from journal_browser.ingest import IngestSession
 from journal_browser.models import HarvestState, Journal
 from journal_browser.queries import get_active_institutions
@@ -36,7 +37,9 @@ BACKEND_ROOT = Path(__file__).resolve().parent.parent
 
 # Topological order (also the --from resume order). DEPS gates concurrency.
 GLOBAL_STEPS: list[tuple[str, list[str]]] = [
-    ("journals", ["jobs/harvest_journals.py"]),
+    # The full listing sweep: the default credit-free route only seeds deal
+    # ISSNs and works-referenced journals, which a fresh database has none of.
+    ("journals", ["jobs/harvest_journals.py", "--sweep-all"]),
     ("publishers", ["jobs/harvest_publishers.py"]),
     ("deals-openaccess-nl", ["jobs/scrape_openaccess_nl.py"]),
     ("deals-jct", ["jobs/ingest_jct.py"]),
@@ -188,13 +191,22 @@ SIGNAL_STEPS: list[tuple[str, list[str]]] = [
 ]
 
 
+async def _hosted_codes(session: AsyncSession) -> list[str]:
+    """Codes of the hosted institutions, seeding the env-configured home
+    institution first: on a fresh database no job has created its row yet,
+    and without it the plan would have no per-institution layer."""
+    await ensure_home_institution(session)
+    await session.commit()
+    return [inst.code for inst in await get_active_institutions(session) if inst.code]
+
+
 async def hosted_codes() -> list[str]:
     engine = create_async_engine(get_settings().database_url)
     maker = async_sessionmaker(engine, expire_on_commit=False)
     async with maker() as session:
-        codes = [inst.code for inst in await get_active_institutions(session)]
+        codes = await _hosted_codes(session)
     await engine.dispose()
-    return [c for c in codes if c]
+    return codes
 
 
 async def _bootstrap_progress(session: AsyncSession) -> tuple[bool, bool]:

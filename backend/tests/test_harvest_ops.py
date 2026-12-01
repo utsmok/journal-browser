@@ -16,7 +16,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from conftest import journal_factory, requires_db
-from journal_browser.config import reset_settings_cache
+from journal_browser.config import get_settings, reset_settings_cache
 from journal_browser.harvest.common import paced_single_gets
 from journal_browser.harvest.denorm import refresh_deal_flags, refresh_institution_stats
 from journal_browser.harvest.journal_citations import cited_by_institution
@@ -168,6 +168,15 @@ async def test_bootstrap_progress_states(db):
     )
     await db.commit()
     assert await bootstrap_mod._bootstrap_progress(db) == (True, True)  # plan marker written
+
+
+@requires_db
+async def test_hosted_codes_seeds_home_institution_on_fresh_db(db):
+    # A fresh database has no institutions row until some job creates it;
+    # the plan must still get the env-configured home institution's layer.
+    code = get_settings().institution_code
+    assert await bootstrap_mod._hosted_codes(db) == [code]
+    assert await bootstrap_mod._hosted_codes(db) == [code]  # idempotent
 
 
 def _patch_auto_mode(monkeypatch, progress):

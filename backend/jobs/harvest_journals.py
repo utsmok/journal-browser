@@ -50,6 +50,10 @@ async def main() -> None:
         await session.commit()
     await engine.dispose()
     print(json.dumps({"sweep": stats, "publishers_linked": linked, "corpus": counts}))
+    if sweep_all and counts["all"] == 0:
+        # A sweep that stored nothing (missing OPENALEX_API_KEY, spent budget)
+        # must fail the bootstrap instead of serving an empty universe.
+        raise SystemExit("harvest_journals: --sweep-all left the journals table empty")
 
 
 if __name__ == "__main__":
