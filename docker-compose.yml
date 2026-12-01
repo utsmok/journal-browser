@@ -2,7 +2,9 @@
 # .env.example documents flows through here, so a new institute only edits
 # .env and re-runs docker compose up.
 x-backend-env: &backend-env
-  JB_DATABASE_URL: postgresql+asyncpg://journal:journal@db:5432/journalbrowser
+  # JB_DB_PASSWORD is required (see .env.example); it must be URL-safe
+  # because it lands in this DSN.
+  JB_DATABASE_URL: postgresql+asyncpg://journal:${JB_DB_PASSWORD:?set JB_DB_PASSWORD in .env}@db:5432/journalbrowser
   # API engine pool. 10 + 20 stays well inside Postgres's default
   # max_connections (100), which the scheduler's job engines share.
   JB_DB_POOL_SIZE: ${JB_DB_POOL_SIZE:-10}
@@ -103,7 +105,9 @@ services:
     logging: *default-logging
     environment:
       POSTGRES_USER: journal
-      POSTGRES_PASSWORD: journal
+      # Only read when the pgdata volume is first initialized; changing it
+      # later needs ALTER ROLE journal PASSWORD '...' inside the database.
+      POSTGRES_PASSWORD: ${JB_DB_PASSWORD:?set JB_DB_PASSWORD in .env}
       POSTGRES_DB: journalbrowser
     # HNSW index builds (pgvector) need shared memory beyond the 64 MB
     # container default; the graph for ~134k vectors peaks around 100 MB.
@@ -223,7 +227,7 @@ services:
     # write root-owned files into the host mounts.
     user: root
     environment:
-      JB_DATABASE_URL: postgresql+asyncpg://journal:journal@db:5432/journalbrowser
+      JB_DATABASE_URL: postgresql+asyncpg://journal:${JB_DB_PASSWORD:?set JB_DB_PASSWORD in .env}@db:5432/journalbrowser
       # Author ingest (jobs/ingest_authors.py) reads the same read-only
       # ut-metadata DSN the backend serves from; unset keeps the job skipping.
       JB_UT_METADATA_DSN: ${JB_UT_METADATA_DSN:-}
@@ -289,9 +293,10 @@ services:
       JB_ADMIN_CONTACT: ${JB_ADMIN_CONTACT:-}
       JB_RESEARCH_PORTAL_URL: ${JB_RESEARCH_PORTAL_URL:-https://research.utwente.nl}
     ports:
-      # 0.0.0.0 on purpose: the frontend is the public surface, published
-      # through the host's reverse proxy; db/backend stay loopback-only.
-      - "3000:3000"
+      # Loopback only: a reverse proxy on the same host terminates TLS and
+      # forwards to it. A proxy on another machine needs an untracked
+      # compose.override.yml that publishes the port on the LAN interface.
+      - "127.0.0.1:3000:3000"
     healthcheck:
       test: ["CMD", "wget", "-qO", "-", "http://127.0.0.1:3000/"]
       interval: 30s
