@@ -750,16 +750,22 @@ def test_null_overlay_keys_use_defaults(monkeypatch, tmp_path):
     reset_settings_cache()
 
 
-def test_repo_example_yaml_boots(monkeypatch, tmp_path):
+def test_repo_example_yaml_keeps_env_values(monkeypatch, tmp_path):
     """The shipped settings.yaml.example (what the entrypoint copies on
-    first boot) must load without a settings validation error."""
+    first boot) loads, and the .env values still apply: a seeded overlay
+    that shadowed them blanked the API keys and the data window."""
     _example_overlay(monkeypatch, tmp_path)
+    monkeypatch.setenv("OPENALEX_API_KEY", "env-key")
+    monkeypatch.setenv("JB_ADMIN_PASSWORD", "env-password")
+    monkeypatch.setenv("JB_DATA_WINDOW_START", "2025")
+    monkeypatch.setenv("JB_DATA_WINDOW_END", "2025")
     example = Path(__file__).resolve().parents[1] / "settings.yaml.example"
     (tmp_path / "settings.yaml").write_bytes(example.read_bytes())
+    reset_settings_cache()
     s = get_settings()
-    assert s.institution_code == "ut"
-    assert s.data_window_end is None  # example's `0` = open-ended window
-    assert s.admin_contact == ""
+    assert s.openalex_api_key == "env-key"
+    assert s.admin_password == "env-password"
+    assert (s.data_window_start, s.data_window_end) == (2025, 2025)
     reset_settings_cache()
 
 

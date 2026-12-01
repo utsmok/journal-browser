@@ -46,7 +46,7 @@ def _org_id(institution) -> str | None:
 
     The OpenAIRE id is NOT derivable from the ROR — it is a lookup, not a
     transformation. Unset means the harvest is off for this institution
-    (find yours at api.openaire.eu/graph/v1/organizations?legalName=<name>).
+    (find yours at api.openaire.eu/graph/v3/organizations?pid=<ROR URL>).
     """
     return institution.openaire_org_id or None
 
