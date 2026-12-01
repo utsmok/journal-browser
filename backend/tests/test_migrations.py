@@ -7,6 +7,7 @@ constraint assertion; the 0053 browse-marker test retired with the squash
 of the migration history."""
 
 import asyncio
+import importlib.util
 import json
 import secrets
 from collections.abc import Callable
@@ -285,3 +286,51 @@ async def test_openalex_funder_ids_bare_up_and_prefixed_back(mig_db):
         assert "ix_authors_name_fold_trgm" in idx_names
     finally:
         await conn.close()
+
+
+@requires_db
+async def test_limitations_seed_round_trip(mig_db):
+    """0018 restores the 20 limitation codes the squash dropped: a filled
+    database keeps its own rows on the way up, and downgrade -1 removes
+    exactly the 20 seeded codes."""
+    spec = importlib.util.spec_from_file_location(
+        "m0018_limitations_seed",
+        BACKEND_DIR / "alembic/versions/0018_limitations_seed.py",
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    codes = [row["code"] for row in module.MISSING_LIMITATIONS]
+    _name, url = mig_db
+
+    # A filled database: pre-squash history left every seeded code in place,
+    # often with a locally edited hint.
+    await _alembic(command.upgrade, "0017_journal_ingest_seq")
+    conn = await asyncpg.connect(url.replace("+asyncpg", ""))
+    await conn.execute(
+        "insert into limitations (code, source, scope, hint, severity, url) values "
+        "('corpus-cutoff', 'project', 'search.corpus', 'local edit kept', 'info', null)"
+    )
+    await conn.close()
+
+    await _alembic(command.upgrade, "head")
+    conn = await asyncpg.connect(url.replace("+asyncpg", ""))
+    try:
+        rows = await conn.fetch("select code, hint from limitations")
+        assert len(rows) == 42  # 22 from earlier migrations + the 20 seeded codes
+        hints = {r["code"]: r["hint"] for r in rows}
+        assert set(hints) >= set(codes)
+        assert hints["corpus-cutoff"] == "local edit kept"  # ON CONFLICT DO NOTHING
+    finally:
+        await conn.close()
+
+    await _alembic(command.downgrade, "-1")
+    conn = await asyncpg.connect(url.replace("+asyncpg", ""))
+    try:
+        left = {r["code"] for r in await conn.fetch("select code from limitations")}
+        assert len(left) == 22  # the codes earlier migrations seed
+        assert not (left & set(codes))  # downgrade removes exactly the 20 seeded codes
+    finally:
+        await conn.close()
+
+    await _alembic(command.upgrade, "head")  # re-seeds cleanly

@@ -5,6 +5,7 @@ test_ingest.py, test_state_constraints.py, test_logging_setup.py,
 test_embedding_text.py, test_common.py, test_issn.py and test_reconcile.py."""
 
 import logging
+import os
 
 import pytest
 from sqlalchemy import func, select
@@ -44,6 +45,7 @@ from journal_browser.models import (
     Work,
     WorkIdentity,
 )
+from journal_browser.services import embeddings
 from journal_browser.services.embeddings import clean_title, embed_text
 
 # ── Ingest core ───────────────────────────────────────────────────────────
@@ -345,6 +347,27 @@ def test_embedding_text_golden():
     assert many is not None
     assert len(many.split(" | ")) == 9  # cleaned title + 5 topics + 3 works
     assert embed_text(None, [], []) is None
+
+
+def test_encode_query_threads_from_affinity(monkeypatch):
+    """encode_query passes one ONNX inference thread per CPU the process
+    may use: os.cpu_count() reports the host's cores under a cpuset, and
+    the oversubscribed thread pool makes onnxruntime log
+    pthread_setaffinity_np failures on every backend start."""
+    seen = {}
+
+    class FakeModel:
+        def __init__(self, **kwargs):
+            seen.update(kwargs)
+
+        def query_embed(self, texts):
+            return iter([[0.5, 0.5]])
+
+    monkeypatch.setattr(embeddings, "_query_model", None)
+    monkeypatch.setattr("fastembed.TextEmbedding", FakeModel)
+    assert embeddings.encode_query("nematology") == [0.5, 0.5]
+    assert seen["model_name"] == embeddings.MODEL_NAME
+    assert seen["threads"] == len(os.sched_getaffinity(0))
 
 
 # ── ISSN gating and boundary parsers ──────────────────────────────────────

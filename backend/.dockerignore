@@ -5,3 +5,9 @@ tests
 __pycache__
 *.pyc
 .pytest_cache
+# Host data: bind-mounted or runtime-generated, never baked into the image.
+landing
+landing-test
+landing-groningen
+state
+logs
