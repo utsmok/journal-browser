@@ -346,11 +346,12 @@ def _load_model(follow: bool = False) -> TextEmbedding:
     """The ONNX model, with one inference thread per CPU this process may
     use (os.cpu_count() reports the host's cores inside a container with a
     cpuset, and the oversubscribed threads starved the sweep beside it).
-    A follow run leaves one CPU to the journals sweep it runs next to."""
+    A follow run takes half of them: the journals sweep it runs next to
+    parses each page in Python on one CPU, and Postgres needs another."""
     from fastembed import TextEmbedding
 
     cpus = len(os.sched_getaffinity(0))
-    threads = max(1, cpus - 1) if follow else cpus
+    threads = max(1, cpus // 2) if follow else cpus
     model = TextEmbedding(model_name=MODEL_NAME, threads=threads)
     print(f"model={MODEL_NAME} backend=fastembed threads={threads}", flush=True)
     return model
