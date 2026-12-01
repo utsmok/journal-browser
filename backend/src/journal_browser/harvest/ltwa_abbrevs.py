@@ -18,9 +18,9 @@ import json
 import logging
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
-from sqlalchemy import bindparam, select
+from sqlalchemy import Table, bindparam, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
@@ -89,7 +89,7 @@ def short_title_changes(rows: list[Any], table: LtwaTable) -> tuple[list[dict], 
 async def _write(session: AsyncSession, updates: list[dict], clears: list[dict]) -> None:
     if not updates and not clears:
         return
-    table = Journal.__table__
+    table = cast(Table, Journal.__table__)
     await journals_write_lock(session)
     if updates:
         await session.execute(

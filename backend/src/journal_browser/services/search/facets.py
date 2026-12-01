@@ -14,7 +14,7 @@ from .. import funder_fit as funder_fit_mod
 from ..cache import FACET_CACHE, cache_get, cache_put
 from ..concurrency import together
 from .classify import OA_TYPES
-from .query import as_filter_list, base_query
+from .query import BaseQueryFilters, as_filter_list, base_query
 
 
 def _norm_seq(v: str | Sequence[str] | None) -> tuple[str, ...] | None:
@@ -125,7 +125,7 @@ async def facet_counts(
     hit = cache_get(FACET_CACHE, cache_key, 86400 if is_default_view else 3600)
     if hit is not None:
         return hit
-    defaults = {
+    defaults: BaseQueryFilters = {
         "institution_id": institution_id,
         "q": q,
         "search_in": search_in,

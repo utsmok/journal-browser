@@ -1,9 +1,10 @@
 import logging
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import case, delete, literal_column, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...identifiers import norm_title
@@ -242,14 +243,17 @@ async def retire_absent(session: AsyncSession, run_ids: list[int], institution_i
         return 0
     from sqlalchemy import update
 
-    result = await session.execute(
-        update(Work)
-        .where(
-            Work.institution_id == institution_id,
-            Work.last_seen_run.not_in(run_ids),
-            Work.retired_at.is_(None),
-        )
-        .values(retired_at=datetime.now(UTC))
+    result = cast(
+        CursorResult[Any],
+        await session.execute(
+            update(Work)
+            .where(
+                Work.institution_id == institution_id,
+                Work.last_seen_run.not_in(run_ids),
+                Work.retired_at.is_(None),
+            )
+            .values(retired_at=datetime.now(UTC))
+        ),
     )
     return result.rowcount or 0
 

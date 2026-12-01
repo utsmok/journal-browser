@@ -1,8 +1,15 @@
 from datetime import date
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, constr, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StringConstraints,
+    model_validator,
+)
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -47,7 +54,7 @@ class DealUpdate(BaseModel):
     start_year: int | None = Field(default=None, ge=1900, le=2100)
     end_year: int | None = Field(default=None, ge=1900, le=2100)
     corresponding_authors_only: StrictBool | None = None
-    cap_numbers: dict[constr(pattern=r"^\d{4}$"), int] | None = None
+    cap_numbers: dict[Annotated[str, StringConstraints(pattern=r"^\d{4}$")], int] | None = None
     cap_text: str | None = None
     cap_usage: list[CapUsageEntry] | None = None
     summary: str | None = None
@@ -136,7 +143,9 @@ async def _deal_detail(session: AsyncSession, deal_id: int) -> dict[str, Any]:
         .all()
     )
     return {
-        **_deal_payload(deal, publisher, int(journal_count or 0), list(codes)),
+        **_deal_payload(
+            deal, publisher, int(journal_count or 0), [c for c in codes if c is not None]
+        ),
         "journals": [
             {
                 "issn": dj.issn,
@@ -184,6 +193,8 @@ async def list_deals(session: SessionDep, _: AdminDep) -> list[dict[str, Any]]:
             .order_by(Institution.code)
         )
     ).all():
+        if code is None:
+            continue
         participations.setdefault(deal_id, []).append(code)
     return [
         _deal_payload(deal, name, int(count), participations.get(deal.id, []))

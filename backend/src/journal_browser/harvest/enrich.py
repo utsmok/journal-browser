@@ -352,7 +352,7 @@ async def enrich_openalex(
     client_kwargs: dict[str, Any] = {}
     if get_api_key := getattr(_settings(), "openalex_api_key", ""):
         client_kwargs["api_key"] = get_api_key
-    by_doi = {w.doi_normalized: w for w in works}
+    by_doi: dict[str, Work] = {w.doi_normalized: w for w in works if w.doi_normalized is not None}
     ingest = IngestSession(session)
     await ingest.start_run(
         "openalex",
@@ -481,7 +481,7 @@ async def enrich_crossref(
     if not works:
         return stats
 
-    by_doi = {w.doi_normalized: w for w in works}
+    by_doi: dict[str, Work] = {w.doi_normalized: w for w in works if w.doi_normalized is not None}
     # Crossref rejects a whole filter batch over one malformed DOI, and
     # batch_get_by_doi refuses to send such a batch: skip them up front.
     malformed = sorted(d for d in by_doi if not is_doi(d))

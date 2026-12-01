@@ -2,8 +2,11 @@
 an interrupted download leaves no partial landing file, a finished one is
 recorded content-addressed and deduplicated."""
 
+from typing import cast
+
 import httpx
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from conftest import requires_db
 from journal_browser.harvest import common
@@ -45,7 +48,12 @@ async def test_interrupted_download_leaves_no_partial_file(tmp_path, monkeypatch
         await fetch_bytes("https://upstream.test/file.csv", retries=1)
     with pytest.raises(Exception):  # noqa: B017
         await download_to_landing(
-            None, None, "test", "export", "https://upstream.test/file.csv", ".csv"
+            cast(AsyncSession, None),
+            cast(IngestSession, None),
+            "test",
+            "export",
+            "https://upstream.test/file.csv",
+            ".csv",
         )
 
     assert list(downloads.iterdir()) == []

@@ -6,8 +6,10 @@ needs_curation instead of being dropped (limitation: issn-mapping).
 """
 
 import logging
+from typing import Any, cast
 
 from sqlalchemy import exists, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import Deal, DealJournal
@@ -37,10 +39,13 @@ async def backfill_deal_issn_l(session: AsyncSession) -> dict[str, int]:
     # Deals with no journal rows at all need curation (JCT lists are never
     # empty; scraper-only deals without a resolvable list are the gap).
     no_journals = ~exists(select(DealJournal.deal_id).where(DealJournal.deal_id == Deal.id))
-    result = await session.execute(
-        update(Deal)
-        .where(no_journals, Deal.needs_curation.is_(False))
-        .values(needs_curation=True, needs_curation_reason="no journal list resolved")
+    result = cast(
+        CursorResult[Any],
+        await session.execute(
+            update(Deal)
+            .where(no_journals, Deal.needs_curation.is_(False))
+            .values(needs_curation=True, needs_curation_reason="no journal list resolved")
+        ),
     )
     await session.commit()
     stats = {

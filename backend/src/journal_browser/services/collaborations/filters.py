@@ -472,12 +472,12 @@ def _search_condition(needle: str) -> Any:
         pattern = rf"\m{escaped}" if needle[0].isalnum() else escaped
         return or_(
             PartnerInstitution.ror == needle,
-            needle == any_(PartnerInstitution.acronyms),
+            any_(PartnerInstitution.acronyms) == needle,
             haystack.op("~*")(pattern),
         )
     return or_(
         PartnerInstitution.ror == needle,
-        needle == any_(PartnerInstitution.acronyms),
+        any_(PartnerInstitution.acronyms) == needle,
         haystack.contains(needle, autoescape=True),
     )
 
@@ -697,7 +697,7 @@ def _ordered(stmt: Any, sort: str, direction: str | None, query_text: str | None
         # Promote exact acronym / exact name hits to the top of search results.
         order_terms.append(
             case(
-                (needle == any_(columns["acronyms"]), 0),
+                (any_(columns["acronyms"]) == needle, 0),
                 (func.lower(columns["name"]) == needle, 0),
                 else_=1,
             )

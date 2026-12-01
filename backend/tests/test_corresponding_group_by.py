@@ -2,6 +2,9 @@
 with the window years the buckets leave out zero-filled."""
 
 from types import SimpleNamespace
+from typing import cast
+
+from bibliofabric.openalex import OpenAlexClient
 
 from journal_browser.harvest.institution_stats import _corresponding_counts
 from journal_browser.models import Institution
@@ -10,7 +13,7 @@ from journal_browser.models import Institution
 class _FakeWorks:
     def __init__(self, page):
         self.page = page
-        self.calls: list[tuple[str, dict]] = []
+        self.calls: list[tuple[str, dict | None]] = []
 
     async def group_by(self, field, *, filters=None, **_kw):
         self.calls.append((field, filters))
@@ -36,7 +39,7 @@ async def test_one_group_by_call_zero_fills_the_window_years():
         ]
     )
     client = _FakeClient(page)
-    counts = await _corresponding_counts(client, "I94624287", _institution())
+    counts = await _corresponding_counts(cast(OpenAlexClient, client), "I94624287", _institution())
 
     assert counts == {2020: 0, 2021: 5, 2022: 0, 2023: 7, 2024: 0}
     assert client.works.calls == [
@@ -49,6 +52,6 @@ async def test_one_group_by_call_zero_fills_the_window_years():
 
 async def test_a_failed_group_by_keeps_the_counts_empty():
     client = _FakeClient(RuntimeError("openalex down"))
-    counts = await _corresponding_counts(client, "I94624287", _institution())
+    counts = await _corresponding_counts(cast(OpenAlexClient, client), "I94624287", _institution())
 
     assert counts == {}

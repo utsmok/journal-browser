@@ -29,7 +29,7 @@ def encode_query(text: str) -> list[float]:
         from fastembed import TextEmbedding
 
         _query_model = TextEmbedding(model_name=MODEL_NAME)
-    return [float(v) for v in next(_query_model.query_embed([text]))]
+    return [float(v) for v in next(iter(_query_model.query_embed([text])))]
 
 
 #: Journal-title boilerplate that carries no subject signal (owner request:

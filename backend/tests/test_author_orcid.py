@@ -11,8 +11,10 @@ import logging
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
+from bibliofabric.orcid import OrcidClient
 from bibliofabric.orcid.models import (
     EmploymentsSection,
     ExpandedResult,
@@ -173,8 +175,8 @@ class TestDiscoveryFreshness:
         await db.flush()
         db.add(AuthorOrcidCandidate(institution_id=inst.id, author_pure_uuid="p-0", orcid=ORCID_P1))
         await db.commit()
-        pool = [SimpleNamespace(pure_uuid=f"p-{n}") for n in range(40_000)]
-        fresh = await _discovery_fresh_uuids(db, inst, pool, timedelta(days=30))  # type: ignore[arg-type]
+        pool = cast(list[Author], [SimpleNamespace(pure_uuid=f"p-{n}") for n in range(40_000)])
+        fresh = await _discovery_fresh_uuids(db, inst, pool, timedelta(days=30))
         assert fresh == {"p-0"}
 
 
@@ -552,7 +554,7 @@ class TestSyncAuthorIdempotence:
         ingest = IngestSession(db)
         await ingest.start_run("orcid", "person", "resync", {})
         for _ in range(2):
-            stats = await sync_author(client, db, ingest, inst, author)
+            stats = await sync_author(cast(OrcidClient, client), db, ingest, inst, author)
             await db.commit()
         await ingest.finish_run("completed", {})
         assert stats["fetch_error"] is None
@@ -592,10 +594,10 @@ class TestSyncAuthorIdempotence:
         await db.commit()
         ingest = IngestSession(db)
         await ingest.start_run("orcid", "person", "resync", {})
-        await sync_author(good, db, ingest, inst, author)
+        await sync_author(cast(OrcidClient, good), db, ingest, inst, author)
         await db.commit()
         bad = _FakeClient(_FakeActivities(exc=RuntimeError("503 upstream")))
-        stats = await sync_author(bad, db, ingest, inst, author)
+        stats = await sync_author(cast(OrcidClient, bad), db, ingest, inst, author)
         await db.commit()
         assert stats["fetch_error"] is not None
         works = (
@@ -622,7 +624,7 @@ class TestSyncAuthorIdempotence:
         await db.commit()
         ingest = IngestSession(db)
         await ingest.start_run("orcid", "person", "resync", {})
-        stats = await sync_author(_FakeClient(None), db, ingest, inst, author)
+        stats = await sync_author(cast(OrcidClient, _FakeClient(None)), db, ingest, inst, author)
         assert stats["fetch_error"] == "invalid stored orcid"
 
     async def test_checksum_failure_is_skipped(self, db, institution_factory):
@@ -634,7 +636,7 @@ class TestSyncAuthorIdempotence:
         await db.commit()
         ingest = IngestSession(db)
         await ingest.start_run("orcid", "person", "resync", {})
-        stats = await sync_author(_FakeClient(None), db, ingest, inst, author)
+        stats = await sync_author(cast(OrcidClient, _FakeClient(None)), db, ingest, inst, author)
         assert stats["fetch_error"] == "invalid stored orcid"
 
     def test_lowercase_check_character_is_valid(self):
@@ -690,7 +692,7 @@ class TestStaleSelection:
             stats = await harvest_author_orcid(
                 db,
                 inst,
-                client=_FakeClient(_FakeActivities(exc=RuntimeError("quota"))),
+                client=cast(OrcidClient, _FakeClient(_FakeActivities(exc=RuntimeError("quota")))),
                 discover=False,
             )
         finally:

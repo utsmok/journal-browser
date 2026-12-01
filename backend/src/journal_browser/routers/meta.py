@@ -1,7 +1,7 @@
 """/api/v1/meta: limitations registry + freshness metadata."""
 
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
@@ -24,7 +24,7 @@ async def list_limitations(
     session: SessionDep,
     institution: InstitutionDep,
     source: Annotated[str | None, Query(max_length=50)] = None,
-) -> list[LimitationOut]:
+) -> list[dict[str, Any]]:
     query = select(Limitation).order_by(Limitation.source, Limitation.code)
     if source:
         query = query.where(Limitation.source == source)

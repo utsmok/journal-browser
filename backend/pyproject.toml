@@ -35,7 +35,7 @@ dev = [
     # so asyncpg futures cross event loops (tests/test_meta.py).
     "pytest-asyncio>=0.24,<1.5",
     "ruff>=0.17.1",
-    "ty>=0.0.107",
+    "ty>=1.0.0",
 ]
 
 [build-system]
@@ -71,19 +71,6 @@ allowed-confusables = ["–", "—", "×", "→"]
 
 [tool.ty.src]
 include = ["src", "jobs", "tests", "scripts"]
-
-[tool.ty.rules]
-# Alpha-ty false positives on SQLAlchemy/FastAPI/pydantic idioms (ORM Row
-# coercion, Mapped descriptors, JSONB looseness, constr() in annotations).
-# Structural rules (unresolved-import, call-non-callable, invalid-raise,
-# call-non-callable) stay at error; revisit these as ty matures.
-invalid-argument-type = "warn"
-missing-attribute = "warn"
-invalid-assignment = "warn"
-unsupported-operator = "warn"
-invalid-explicit-return = "warn"
-not-subscriptable = "warn"
-invalid-type-form = "warn"
 
 # `uv run lint-imports` (CI + pre-commit). harvest writes data and services
 # read it; shared helpers live below both (identifiers, queries, topics).

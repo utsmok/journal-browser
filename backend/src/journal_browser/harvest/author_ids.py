@@ -499,7 +499,7 @@ def _weak_rows(
         # evidence rivals the primary stays out.
         twins: list[ExtEntry] = []
         competing: list[str] = []
-        other_ids = {e.id for e, _m, _w in weak_outcomes} - {primary.id}
+        other_ids = {e.id for e, _m, _w in weak_outcomes if e.id} - {primary.id}
         n_primary = len({w for e, _m, w in weak_outcomes if e.id == primary.id})
         vetoed = False
         for other in sorted(other_ids):

@@ -22,10 +22,10 @@ import asyncio
 import json
 import logging
 import warnings
-from typing import Any
+from typing import Any, cast
 
 from bibliofabric.openalex import OpenAlexClient
-from sqlalchemy import bindparam, func, select, text
+from sqlalchemy import Table, bindparam, func, select, text
 from sqlalchemy import update as sa_update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -63,7 +63,7 @@ UPSERT_CHUNK = 2_000
 # checked. Core table form: through an ORM session, an entity update
 # with a parameter list would demand per-row primary keys. The IS NULL
 # guard keeps concurrent runs from double-marking.
-_WORKS = OpenalexWork.__table__
+_WORKS = cast(Table, OpenalexWork.__table__)
 MARK_CHECKED = (
     sa_update(_WORKS)
     .where(
@@ -261,7 +261,9 @@ async def backfill_parents(session: AsyncSession, institution_id: int | None) ->
             rows.append({"institution_id": iid, "parent_w_id": pid, **values})
             stats["parents_stored"] += 1
     for at in range(0, len(rows), UPSERT_CHUNK):
-        stmt = pg_insert(OpenalexWorkParent.__table__).values(rows[at : at + UPSERT_CHUNK])
+        stmt = pg_insert(cast(Table, OpenalexWorkParent.__table__)).values(
+            rows[at : at + UPSERT_CHUNK]
+        )
         await session.execute(
             stmt.on_conflict_do_update(
                 index_elements=[

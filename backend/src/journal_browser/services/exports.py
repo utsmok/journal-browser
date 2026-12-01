@@ -594,7 +594,7 @@ async def _canon_csv(
         .scalars()
         .all()
     )
-    publishers = await journal_publisher_map(session, issns)
+    publishers = await journal_publisher_map(session, [i for i in issns if i])
     rors = await _publisher_rors(session, publishers.values())
     dois = [
         d

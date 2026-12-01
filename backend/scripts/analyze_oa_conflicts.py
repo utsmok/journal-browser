@@ -31,6 +31,7 @@ import re
 import sys
 from collections import defaultdict
 from dataclasses import dataclass, field
+from typing import Any
 
 import httpx
 from sqlalchemy import text
@@ -287,7 +288,7 @@ async def main() -> None:
             f" -> openaire:{oa_verdict} openalex:{ax_verdict}"
         )
 
-    summary: dict[str, dict] = {"sampled": len(results), "per_pair": {}, "accuracy": {}}
+    summary: dict[str, Any] = {"sampled": len(results), "per_pair": {}, "accuracy": {}}
     for source, per_pair in tally.items():
         summary["per_pair"][source] = {k: dict(v) for k, v in per_pair.items()}
         totals = {"correct": 0, "wrong": 0, "unverifiable": 0}

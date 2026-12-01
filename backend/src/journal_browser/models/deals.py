@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
@@ -58,7 +58,7 @@ class Deal(Base):
     # ManualOverride rows, whose blanket False also suppressed future,
     # different problems (the reason text itself was lost on clearing).
     curation_resolved_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
-    last_reviewed: Mapped[str | None] = mapped_column(Date, nullable=True)
+    last_reviewed: Mapped[date | None] = mapped_column(Date, nullable=True)
     updated_at: Mapped[datetime] = _tstamp()
 
     __table_args__ = (

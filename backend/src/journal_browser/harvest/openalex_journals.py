@@ -10,13 +10,14 @@ the normalization step also feeds issn_map and the publishers table.
 
 import logging
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 from bibliofabric import ValidationError
 from bibliofabric.exceptions import APIError
 from bibliofabric.openalex import OpenAlexClient
 from sqlalchemy import delete, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
@@ -251,7 +252,7 @@ async def _upsert_journal_page(session: AsyncSession, payloads: list[dict[str, A
                 )
             )
         ).all()
-        keyed_issn: dict[str, str] = {oid: il for il, oid in existing}
+        keyed_issn: dict[str, str] = {oid: il for il, oid in existing if oid is not None}
         rows = [r for r in rows if keyed_issn.get(r["openalex_id"]) in (None, r["issn_l"])]
         if rows:
             await journals_write_lock(session)
@@ -283,8 +284,9 @@ async def prune_orphan_issn_map(session: AsyncSession) -> int:
     issn_l 1760-7760). The sweep re-adds rows for live targets, so pruning
     here converges the map to the journal universe on every full sweep.
     """
-    result = await session.execute(
-        delete(IssnMap).where(IssnMap.issn_l.not_in(select(Journal.issn_l)))
+    result = cast(
+        CursorResult[Any],
+        await session.execute(delete(IssnMap).where(IssnMap.issn_l.not_in(select(Journal.issn_l)))),
     )
     return result.rowcount or 0
 
@@ -478,6 +480,7 @@ async def refresh_existing_journals(session: AsyncSession, limit: int | None = N
                 select(Journal.openalex_id).where(Journal.openalex_id.is_not(None))
             )
         ).all()
+        if pk is not None
     )
     if limit is not None:
         todo = todo[:limit]

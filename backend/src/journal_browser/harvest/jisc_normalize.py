@@ -9,9 +9,9 @@ upsert the same provider PKs.
 
 import logging
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
-from sqlalchemy import Text, bindparam, func, select, text
+from sqlalchemy import Table, Text, bindparam, func, select, text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -520,7 +520,8 @@ async def _stamp_journals(
         )
     if params:
         await session.execute(
-            Journal.__table__.update()
+            cast(Table, Journal.__table__)
+            .update()
             .where(Journal.__table__.c.issn_l == bindparam("b_issn_l"))
             .values(
                 jisc_in_opf=True,

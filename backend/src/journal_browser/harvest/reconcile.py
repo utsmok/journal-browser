@@ -22,10 +22,12 @@ import logging
 import re
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
+from typing import Any, cast
 
 from sqlalchemy import ColumnElement, func, literal, or_, select, text, update
 from sqlalchemy import delete as sa_delete
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
@@ -221,10 +223,13 @@ async def derive_nl_deal_coverage(session: AsyncSession) -> dict[str, int]:
         has_journals = await session.scalar(
             select(func.count()).select_from(DealJournal).where(DealJournal.deal_id == deal.id)
         )
-        res = await session.execute(
-            pg_insert(DealInstitution)
-            .values([{"deal_id": deal.id, "institution_id": inst.id} for inst in participants])
-            .on_conflict_do_nothing(index_elements=["deal_id", "institution_id"])
+        res = cast(
+            CursorResult[Any],
+            await session.execute(
+                pg_insert(DealInstitution)
+                .values([{"deal_id": deal.id, "institution_id": inst.id} for inst in participants])
+                .on_conflict_do_nothing(index_elements=["deal_id", "institution_id"])
+            ),
         )
         stats["linked"] += res.rowcount or 0
         pname = (pub_names.get(deal.publisher_id) or "").strip()
@@ -757,6 +762,9 @@ async def reconcile_deals(session: AsyncSession) -> dict[str, int]:
         protected_bare = await _override_protected(session, bare)
         for did in set(bare) - protected_bare:
             deal = await session.get(Deal, did)
+            # The id comes from Deals selected in this session; get() reads
+            # the identity map, so None is unreachable.
+            assert deal is not None
             deal.needs_curation = True
             deal.needs_curation_reason = (
                 "consortium deal (ukb/surf) without enumerated members; "

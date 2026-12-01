@@ -455,12 +455,12 @@ async def search_publishers(
     q = q.strip() if q and q.strip() else None
     q_lower = q.lower() if q else None
 
-    def q_hit(p: PublisherRow) -> bool:
+    def q_hit(p: PublisherRow, q_lower: str) -> bool:
         return q_lower in p.name.lower() or any(q_lower in m for m in p.members_lower)
 
     # The q filter rides along in facet counts; the dimension filters don't
     # (drop-own-dimension).
-    q_base = [p for p in snap.values() if q_hit(p)] if q_lower else list(snap.values())
+    q_base = [p for p in snap.values() if q_hit(p, q_lower)] if q_lower else list(snap.values())
     preds = publisher_predicates(
         oa_types=oa_types,
         deal=deal,

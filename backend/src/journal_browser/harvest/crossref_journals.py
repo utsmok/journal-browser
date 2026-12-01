@@ -16,10 +16,10 @@ Rerun freely.
 
 import logging
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 from bibliofabric.exceptions import NotFoundError
-from sqlalchemy import func, select, text
+from sqlalchemy import Table, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
@@ -78,7 +78,8 @@ async def harvest_crossref_journals(
             await journals_write_lock(session)
             for key, values in pending:
                 await session.execute(
-                    Journal.__table__.update()
+                    cast(Table, Journal.__table__)
+                    .update()
                     .where(Journal.__table__.c.issn_l == key)
                     .values(**values)
                 )

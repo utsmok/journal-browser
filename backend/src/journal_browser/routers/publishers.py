@@ -101,8 +101,8 @@ async def search_publishers(
     # Pipe-joined multi-selects, OR'd within a dimension, AND'd across
     # dimensions. Values validate at the boundary (422); size stays a
     # hand-checked bucket list.
-    oa_types = list(oa_type) if oa_type else None
-    quartiles = list(quartile) if quartile else None
+    oa_types = [t.value for t in oa_type] if oa_type else None
+    quartiles = [str(q) for q in quartile] if quartile else None
     sizes = _split(size)
     if unknown := [v for v in sizes or [] if v not in publishers_service.SIZE_BUCKETS]:
         raise HTTPException(status_code=400, detail=f"unknown size: {unknown}")

@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
-from sqlalchemy import desc, func, select
+from sqlalchemy import desc, func, select, true
 
 from ...models import (
     AuthorIdentity,
@@ -99,7 +99,7 @@ async def admin_summary(
     stay instance-global (deals span institutions via participations).
     """
     since = datetime.now(UTC) - timedelta(hours=24)
-    run_filter = True
+    run_filter = true()
     if institution is not None:
         inst = await get_institution_or_404(session, institution)
         run_filter = HarvestRun.institution_id == inst.id
@@ -121,13 +121,13 @@ async def admin_summary(
         .select_from(Feedback)
         .where(Feedback.status.in_(("todo", "in_progress")))
     )
-    author_filter = AuthorIdentity.institution_id == inst.id if institution is not None else True
+    author_filter = AuthorIdentity.institution_id == inst.id if institution is not None else true()
     author_candidates = await session.scalar(
         select(func.count())
         .select_from(AuthorIdentity)
         .where(AuthorIdentity.status == "candidate", author_filter)
     )
-    work_filter = WorkIdentity.institution_id == inst.id if institution is not None else True
+    work_filter = WorkIdentity.institution_id == inst.id if institution is not None else true()
     work_candidates = await session.scalar(
         select(func.count())
         .select_from(WorkIdentity)

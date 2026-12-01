@@ -20,9 +20,9 @@ import re
 import time
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
-from sqlalchemy import bindparam, select
+from sqlalchemy import Table, bindparam, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import Journal, RawFile
@@ -178,7 +178,7 @@ async def _apply_batch(
         }
         for issn_l, f in sorted(matched.items())
     ]
-    table = Journal.__table__
+    table = cast(Table, Journal.__table__)
     await journals_write_lock(session)
     if params:
         await session.execute(

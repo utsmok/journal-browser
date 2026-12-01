@@ -1,6 +1,6 @@
 from collections.abc import Mapping, Sequence
 from enum import Enum
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 from sqlalchemy import (
     Numeric,
@@ -142,6 +142,37 @@ def as_filter_list(value: str | Sequence[str] | None) -> list[str] | None:
         return [val] if val else None
     parts = [str(v.value) if isinstance(v, Enum) else str(v) for v in value if v]
     return parts or None
+
+
+class BaseQueryFilters(TypedDict):
+    """base_query's kwargs, so callers that build the dict in one literal
+    (the facet defaults) can unpack it with ** and keep per-key types."""
+
+    institution_id: int
+    q: NotRequired[str | None]
+    search_in: NotRequired[str]
+    deal: NotRequired[str]
+    deal_id: NotRequired[int | None]
+    oa: NotRequired[bool | None]
+    doaj: NotRequired[bool | None]
+    quartile: NotRequired[str | Sequence[str] | None]
+    topic: NotRequired[str | Sequence[str] | None]
+    publisher: NotRequired[str | Sequence[str] | None]
+    has_apc: NotRequired[bool | None]
+    has_works: NotRequired[bool | None]
+    oa_types: NotRequired[list[str] | None]
+    green_oa: NotRequired[GreenOa | str | Sequence[GreenOa | str] | None]
+    fuzzy: NotRequired[bool]
+    funder_fit: NotRequired[bool | None]
+    funder_fit_value: NotRequired[str | Sequence[str] | None]
+    pub_type: NotRequired[str | Sequence[str] | None]
+    languages: NotRequired[list[str] | None]
+    license: NotRequired[str | Sequence[str] | None]
+    preserved: NotRequired[bool | None]
+    year_from: NotRequired[int | None]
+    year_to: NotRequired[int | None]
+    active: NotRequired[bool]
+    vouched: NotRequired[bool]
 
 
 def base_query(

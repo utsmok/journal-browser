@@ -21,10 +21,11 @@ them in place.
 
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import Text, and_, bindparam, delete, exists, func, or_, select, tuple_, update
 from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -103,11 +104,14 @@ async def superseded_versions(
 
 async def delete_versions(session: AsyncSession, ids: Sequence[int]) -> int:
     """Delete versions by id; one that apc_evidence points at stays. Returns the count."""
-    result = await session.execute(
-        delete(SourceRecord).where(
-            SourceRecord.id.in_(ids),
-            ~exists().where(ApcEvidence.source_record_id == SourceRecord.id),
-        )
+    result = cast(
+        CursorResult[Any],
+        await session.execute(
+            delete(SourceRecord).where(
+                SourceRecord.id.in_(ids),
+                ~exists().where(ApcEvidence.source_record_id == SourceRecord.id),
+            )
+        ),
     )
     return result.rowcount or 0
 

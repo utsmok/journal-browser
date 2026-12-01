@@ -17,9 +17,10 @@ The SQL lives here so the alembic backfill and the jobs share one source.
 
 from dataclasses import dataclass
 from decimal import ROUND_HALF_EVEN, Decimal
-from typing import Any
+from typing import Any, cast
 
-from sqlalchemy import Integer, bindparam, cast, func, or_, select, text
+from sqlalchemy import Integer, Table, bindparam, func, or_, select, text
+from sqlalchemy import cast as sql_cast
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
@@ -257,8 +258,8 @@ def refresh_list_prices(conn: Connection | Session, issn_ls: list[str] | None = 
             Journal.apc_prices,
             Journal.doaj_apc_max,
             Journal.doaj_apc_currency,
-            cast(func.extract("year", Journal.harvested_at), Integer).label("openalex_year"),
-            cast(func.extract("year", Journal.doaj_harvested_at), Integer).label("doaj_year"),
+            sql_cast(func.extract("year", Journal.harvested_at), Integer).label("openalex_year"),
+            sql_cast(func.extract("year", Journal.doaj_harvested_at), Integer).label("doaj_year"),
             *(getattr(Journal, name) for name in LIST_PRICE_BINDS),
         )
         .where(
@@ -290,7 +291,7 @@ def refresh_list_prices(conn: Connection | Session, issn_ls: list[str] | None = 
                 }
             )
     if changed:
-        journals = Journal.__table__
+        journals = cast(Table, Journal.__table__)
         conn.execute(
             journals.update()
             .where(journals.c.issn_l == bindparam("b_issn_l"))

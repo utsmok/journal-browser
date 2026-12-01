@@ -12,9 +12,9 @@ cost zero API calls.
 
 import logging
 from collections import Counter
-from typing import Any
+from typing import Any, cast
 
-from sqlalchemy import bindparam, func, select
+from sqlalchemy import Table, bindparam, func, select
 from sqlalchemy import update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -76,7 +76,7 @@ async def derive_oa_colors_local(session: AsyncSession) -> dict[str, Any]:
             if (color := observed_color(list(statuses))) is not None
         ]
         if updates:
-            journals_t = Journal.__table__
+            journals_t = cast(Table, Journal.__table__)
             await session.execute(
                 sa_update(journals_t)
                 .values(oa_status_observed=bindparam("b_color"))

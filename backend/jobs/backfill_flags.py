@@ -14,8 +14,10 @@ transaction; the bootstrap runs it beside the journals sweep.
 import asyncio
 import json
 import sys
+from typing import Any, cast
 
 from sqlalchemy import text
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from journal_browser.config import get_settings
@@ -81,9 +83,9 @@ async def recompute(session: AsyncSession, window: dict, low: int, high: int) ->
     """(rows updated, rows reset) for journals stamped in (low, high]."""
     await journals_write_lock(session)
     bounds = {"low": low, "high": high}
-    updated = (await session.execute(UPDATE, {**window, **bounds})).rowcount or 0
-    reset = (await session.execute(RESET_EMPTY, bounds)).rowcount or 0
-    return updated, reset
+    updated = cast(CursorResult[Any], await session.execute(UPDATE, {**window, **bounds}))
+    reset = cast(CursorResult[Any], await session.execute(RESET_EMPTY, bounds))
+    return updated.rowcount or 0, reset.rowcount or 0
 
 
 async def main() -> None:

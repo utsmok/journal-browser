@@ -6,9 +6,9 @@ counts, where evaluating the whole corpus in Python would defeat the shared
 base pass. Change them together or not at all."""
 
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
-from sqlalchemy import case, or_
+from sqlalchemy import ColumnExpressionArgument, case, or_
 from sqlalchemy.sql.elements import ColumnElement
 
 #: Rule 4: the funder's deposit timing demand, keyed on
@@ -77,16 +77,24 @@ def compute_funder_fit(
 
 
 def fit_case(
-    oa_type: ColumnElement[str],
-    deal_covered: ColumnElement[bool],
-    prohibited: ColumnElement[bool | None],
-    sa_submitted: ColumnElement[bool | None],
-    sa_accepted: ColumnElement[bool | None],
-    sa_published: ColumnElement[bool | None],
+    oa_type: ColumnExpressionArgument[str],
+    deal_covered: ColumnExpressionArgument[bool],
+    prohibited: ColumnExpressionArgument[bool | None],
+    sa_submitted: ColumnExpressionArgument[bool | None],
+    sa_accepted: ColumnExpressionArgument[bool | None],
+    sa_published: ColumnExpressionArgument[bool | None],
 ) -> ColumnElement[str]:
     """SQL twin of compute_funder_fit's status tiers. Only valid for a
     structured funder (the deal branch requires it); the text-only path
     never reaches SQL. Keep in rule order with compute_funder_fit."""
+    # ORM class attributes bind as ColumnExpressionArgument; the operator
+    # methods used here are declared on ColumnElement, so rebind once.
+    oa_type = cast(ColumnElement[str], oa_type)
+    deal_covered = cast(ColumnElement[bool], deal_covered)
+    prohibited = cast(ColumnElement[bool | None], prohibited)
+    sa_submitted = cast(ColumnElement[bool | None], sa_submitted)
+    sa_accepted = cast(ColumnElement[bool | None], sa_accepted)
+    sa_published = cast(ColumnElement[bool | None], sa_published)
     return case(
         (prohibited.is_(True), "no"),
         (oa_type.in_(("gold", "diamond")), "compliant"),

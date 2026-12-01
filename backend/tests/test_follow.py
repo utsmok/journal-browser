@@ -1,5 +1,8 @@
 """harvest/follow.py: watermarks, paused steps, and the resumable sweep."""
 
+from typing import cast
+
+from bibliofabric.openalex import OpenAlexClient
 from sqlalchemy import select
 
 from conftest import journal_factory, requires_db
@@ -68,7 +71,8 @@ async def test_paused_step_lifecycle(db):
     await checkpoint(db, "journals", ["jobs/harvest_journals.py", "--sweep-all"], cursor="c1")
     await db.commit()
     assert await paused_steps(db) == []  # running, not paused
-    assert (await resume_point(db, "journals"))["cursor"] == "c1"
+    resume = await resume_point(db, "journals")
+    assert resume is not None and resume["cursor"] == "c1"
 
     await pause(db, "journals", ["jobs/harvest_journals.py", "--sweep-all"], cursor="c2")
     await db.commit()
@@ -158,14 +162,16 @@ async def test_sweep_pauses_at_the_reserve_and_resumes_from_its_cursor(db, monke
 
     monkeypatch.setattr(openalex_journals, "openalex_budget_ok", budget_ok)
 
-    stats = await openalex_journals.sweep_all_sources(_Client(sources), db, None)
+    client = cast(OpenAlexClient, _Client(sources))
+    stats = await openalex_journals.sweep_all_sources(client, db, None)
     assert stats["openalex_reserve_stop"] == 1
     assert await step_status(db, "journals") == "paused"
-    assert (await resume_point(db, "journals"))["cursor"] == "c1"
+    paused = await resume_point(db, "journals")
+    assert paused is not None and paused["cursor"] == "c1"
     first = dict((await db.execute(select(Journal.issn_l, Journal.ingest_seq))).all())
     assert set(first) == {"0043-1354", "0028-0836"}
 
-    await openalex_journals.sweep_all_sources(_Client(sources), db, None)
+    await openalex_journals.sweep_all_sources(client, db, None)
     assert sources.cursors == [None, "c1"]
     assert await step_status(db, "journals") == "completed"
     after = dict((await db.execute(select(Journal.issn_l, Journal.ingest_seq))).all())

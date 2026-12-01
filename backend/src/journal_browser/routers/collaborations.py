@@ -7,7 +7,7 @@ coordinates come from partner_institutions (the ROR records).
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BeforeValidator
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -185,7 +185,7 @@ async def collaboration_map(
     session: SessionDep,
     institution: InstitutionDep,
     filters: FiltersDep,
-) -> CollaborationMapResponse:
+) -> Response:
     return await collaborations_service.collaboration_map(session, institution, filters)
 
 

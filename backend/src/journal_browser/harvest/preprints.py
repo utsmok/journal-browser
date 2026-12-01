@@ -18,10 +18,11 @@ candidate for human review, per the work_identity conventions.
 """
 
 import logging
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import exists, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..ingest import IngestSession
@@ -119,19 +120,22 @@ async def _link_identity(
     of one paper search to the same preprint, and the table keeps one
     work per record. The link stays with the work that got there first;
     the other work is searched again next run."""
-    result = await session.execute(
-        pg_insert(WorkIdentity)
-        .values(
-            institution_id=institution_id,
-            source=source,
-            source_pk=source_pk,
-            work_id=work.pure_uuid,
-            matched_by=matched_by,
-            confidence=confidence,
-            status=status,
-            note=note,
-        )
-        .on_conflict_do_nothing(constraint=WORK_IDENTITY_UQ)
+    result = cast(
+        CursorResult[Any],
+        await session.execute(
+            pg_insert(WorkIdentity)
+            .values(
+                institution_id=institution_id,
+                source=source,
+                source_pk=source_pk,
+                work_id=work.pure_uuid,
+                matched_by=matched_by,
+                confidence=confidence,
+                status=status,
+                note=note,
+            )
+            .on_conflict_do_nothing(constraint=WORK_IDENTITY_UQ)
+        ),
     )
     return result.rowcount == 1
 

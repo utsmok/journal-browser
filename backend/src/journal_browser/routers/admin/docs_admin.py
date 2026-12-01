@@ -28,9 +28,10 @@ class DocEditIn(BaseModel):
 async def put_doc_edit(
     slug: str, body: DocEditIn, session: SessionDep, _: AdminDep
 ) -> dict[str, Any]:
-    if read_doc(slug) is None:
+    doc = read_doc(slug)
+    if doc is None:
         raise HTTPException(404, f"unknown doc: {slug}")
-    slug = read_doc(slug)["slug"]  # canonical lower-case form
+    slug = doc["slug"]  # canonical lower-case form
     if not body.replacement.strip():
         raise HTTPException(422, "replacement must not be empty")
     row = await session.scalar(

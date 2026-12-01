@@ -4,6 +4,7 @@ touches the live budget."""
 
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from sqlalchemy import select
@@ -29,7 +30,7 @@ from journal_browser.models import (
 def _payload(award: str, funder: str = "F1", **kw):
     """Minimal award payload in both shapes the harvest reads; the model
     instance validates the fields against the real bibliofabric Award."""
-    base = {
+    base: dict[str, Any] = {
         "id": "https://openalex.org/G1",
         "display_name": "A grant",
         "funder_award_id": award,

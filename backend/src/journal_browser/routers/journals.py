@@ -561,7 +561,7 @@ async def journal_cris_gaps(
     if known is None:
         raise HTTPException(status_code=404, detail="journal not found")
     year_range = clamped_year_range(institution, year_from, year_to)
-    parts_list = list(parts) if parts else None
+    parts_list = [str(p) for p in parts] if parts else None
     swr_key = ("journal_cris_gaps", institution.id, known, year_range, tuple(parts_list or ()))
     epoch = await cache_epoch(session)
     fresh, bundle = swr_get(SWR_CACHE, swr_key, epoch)
@@ -888,7 +888,7 @@ async def _build_journal_detail(
         fit = compute_funder_fit(
             funder_policy,
             JournalFacts(
-                oa_type=oa_type_val.value if hasattr(oa_type_val, "value") else oa_type_val,
+                oa_type=oa_type_val,
                 prohibited=journal.jisc_oa_prohibited,
                 sa_submitted=journal.jisc_allows_sa_submitted,
                 sa_accepted=journal.jisc_allows_sa_accepted,

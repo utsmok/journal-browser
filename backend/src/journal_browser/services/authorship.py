@@ -21,7 +21,7 @@ instead of showing a misleading zero.
 """
 
 import warnings
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from typing import Any, Literal
 
 from sqlalchemy import (
@@ -626,7 +626,7 @@ async def _store_gap_payload(
             .order_by(OpenalexWork.year.desc().nulls_last(), func.lower(OpenalexWork.title))
         )
     ).all()
-    top_stubs, entries_total = _gap_entry_stubs(stub_rows)
+    top_stubs, entries_total = _gap_entry_stubs(list(stub_rows))
     served_wids = sorted(
         {
             wid
@@ -725,17 +725,19 @@ def venue_gap_predicate(
     ]
 
 
-def _flat_aids(aids: list[str]) -> list[str]:
+def _flat_aids(aids: Sequence[str | Sequence[str]]) -> list[str]:
     """Bare lowercase OpenAlex author ids from the possibly nested list
     (authors.openalex_ids stores lowercase ids; the store's authorships
     carry OpenAlex's canonical uppercase form)."""
     return sorted(
-        {aid.lower() for row in aids for aid in (row if isinstance(row, list) else [row]) if aid}
+        {aid.lower() for row in aids for aid in ([row] if isinstance(row, str) else row) if aid}
     )
 
 
 def aids_gap_predicate(
-    institution: Institution, aids: list[str], year_range: tuple[int, int] | None = None
+    institution: Institution,
+    aids: Sequence[str | Sequence[str]],
+    year_range: tuple[int, int] | None = None,
 ) -> list[Any]:
     """One attribution-keyed gap predicate: any of the given OpenAlex
     author ids, the store gates and the Pure DOI anti-join — the exact
@@ -796,16 +798,17 @@ async def chapter_rollup(
                 .group_by(parent_id, parent_name)
             )
         ).all()
+    unsorted_books: list[dict[str, Any]] = [
+        {
+            "parent_id": r.parent_id or None,
+            "name": str(r.name),
+            "chapters": int(r.chapters),
+            "titles": sorted(t for t in (r.titles or ()) if t),
+        }
+        for r in rows
+    ]
     books = sorted(
-        (
-            {
-                "parent_id": r.parent_id or None,
-                "name": str(r.name),
-                "chapters": int(r.chapters),
-                "titles": sorted(t for t in (r.titles or ()) if t),
-            }
-            for r in rows
-        ),
+        unsorted_books,
         key=lambda b: (-b["chapters"], str(b["name"]).lower(), b["parent_id"] or ""),
     )
     return {
@@ -860,7 +863,7 @@ async def venue_openalex_only(
 async def author_ids_openalex_only(
     session: AsyncSession,
     institution: Institution,
-    aids: list[str],
+    aids: Sequence[str | Sequence[str]],
     year_range: tuple[int, int] | None = None,
     parts: list[str] | None = None,
 ) -> dict[str, Any]:
@@ -922,7 +925,7 @@ async def venue_openalex_only_counts(
 async def author_ids_openalex_only_counts(
     session: AsyncSession,
     institution: Institution,
-    aids: list[str],
+    aids: Sequence[str | Sequence[str]],
     year_range: tuple[int, int] | None = None,
     parts: list[str] | None = None,
 ) -> dict[str, Any]:

@@ -182,7 +182,7 @@ async def test_enrich_datacite_splits_agencies_and_is_idempotent(
     crossref = rows["doi:10.1234/cr-1"]
     assert (crossref.status, crossref.note) == ("missing", "agency=Crossref")
     gone = rows["doi:10.1234/gone-1"]
-    assert gone.status == "missing" and "DOI does not exist" in gone.note
+    assert gone.status == "missing" and gone.note is not None and "DOI does not exist" in gone.note
     bad = rows["doi:not-a-doi"]
     assert bad.status == "missing" and bad.note == "malformed DOI"
 

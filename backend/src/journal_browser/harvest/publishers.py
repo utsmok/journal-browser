@@ -186,8 +186,10 @@ async def harvest_publishers(session: AsyncSession) -> dict[str, int]:
             payloads = await _fetch(client, todo)
             # Root publishers referenced by a fetched lineage but never
             # seen themselves still need their display name.
-            roots = {canonical_from_lineage(p.get("lineage")) for p in payloads.values() if p} - {
-                None
+            roots = {
+                pid
+                for p in payloads.values()
+                if p and (pid := canonical_from_lineage(p.get("lineage"))) is not None
             }
             need = sorted(roots - payloads.keys() - cache.keys())
             if need and await openalex_budget_ok("publishers roots", stats):
@@ -198,7 +200,7 @@ async def harvest_publishers(session: AsyncSession) -> dict[str, int]:
         await _store(session, rows)
         stats["fetched"] = sum(1 for p in payloads.values() if p)
         stats["failed"] = sum(1 for p in payloads.values() if not p)
-    result = await session.execute(BACKFILL_SQL)
+    result = cast(CursorResult[Any], await session.execute(BACKFILL_SQL))
     stats["journals_updated"] = result.rowcount or 0
     if stats["journals_updated"]:
         await bump_cache_epoch(session)

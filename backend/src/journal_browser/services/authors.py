@@ -473,7 +473,7 @@ async def _author_journals(
         .where(JournalFlags.institution_id == iid)
         .subquery()
     )
-    return (
+    rows = (
         await session.execute(
             select(
                 Work.journal_issn_l.label("issn_l"),
@@ -505,6 +505,7 @@ async def _author_journals(
             .order_by(func.count().desc(), Work.journal_issn_l)
         )
     ).all()
+    return list(rows)
 
 
 def _similar_item(row: Any) -> dict[str, Any]:

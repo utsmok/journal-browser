@@ -4,10 +4,10 @@ pin the parsing, the fill-only-NULL rule, the 404 stamping, and the
 recompute behavior."""
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 from bibliofabric.sparql import SparqlBindingValue
-from sqlalchemy import select, text
+from sqlalchemy import Table, select, text
 
 from conftest import journal_factory, requires_db
 from journal_browser.harvest.crossref_journals import (
@@ -254,7 +254,8 @@ async def test_crossref_pool_deal_and_vouched(db):
     assert {"2222-2222", "3333-3333"} <= pool
     assert "1111-1111" not in pool
     await db.execute(
-        Journal.__table__.update()
+        cast(Table, Journal.__table__)
+        .update()
         .where(Journal.__table__.c.issn_l == "2222-2222")
         .values(crossref_harvested_at=datetime.now(UTC))
     )

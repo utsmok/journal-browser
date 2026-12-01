@@ -18,6 +18,7 @@ import argparse
 import asyncio
 import json
 from datetime import UTC, datetime
+from typing import cast
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -80,6 +81,7 @@ async def main(code: str) -> None:
             {"source": "ut-metadata import"},
             institution_id=institution.id,
         )
+        assert ingest.run_id is not None  # start_run just created the run row
         stats = await import_works(session, institution, dsn, ingest.run_id)
         final = await ingest.finish_run("completed", stats)
         await ingest.commit()
@@ -110,7 +112,11 @@ async def import_works(
         canon = (await ext.exec_driver_sql(CANON_WORKS_SQL)).mappings().all()
         # work_id -> first (alphabetically) venue issn_l per canonical work.
         venues: dict[int, str] = {}
-        for work_id, issn_l in await ext.exec_driver_sql(VENUES_SQL):
+        venue_rows = cast(
+            list[tuple[int, str]],
+            (await ext.exec_driver_sql(VENUES_SQL)).all(),
+        )
+        for work_id, issn_l in venue_rows:
             venues.setdefault(work_id, issn_l)
 
     # Journal link target: upper-cased issn_l -> the stored journals form.

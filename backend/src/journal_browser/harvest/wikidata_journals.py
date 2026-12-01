@@ -16,9 +16,10 @@ construction.
 
 import logging
 from collections.abc import Iterable, Mapping
-from typing import Any
+from typing import Any, cast
 
-from sqlalchemy import func, select
+from sqlalchemy import Table, func, select
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
@@ -167,34 +168,41 @@ async def harvest_wikidata_journals(
                 # Writes queue on the journals write lock; the SPARQL call
                 # above stays outside it (harvest/follow.py).
                 await journals_write_lock(session)
+                journal_t = cast(Table, Journal.__table__)
                 for issn, (website, code) in parse_bindings(rows).items():
                     issn_l = by_issn.get(issn)
                     if issn_l is None:
                         continue
                     if website:
-                        res = await session.execute(
-                            Journal.__table__.update()
-                            .where(
-                                Journal.__table__.c.issn_l == issn_l,
-                                Journal.__table__.c.homepage_url.is_(None),
-                            )
-                            .values(homepage_url=website, homepage_url_source=SOURCE)
+                        res = cast(
+                            CursorResult[Any],
+                            await session.execute(
+                                journal_t.update()
+                                .where(
+                                    journal_t.c.issn_l == issn_l,
+                                    journal_t.c.homepage_url.is_(None),
+                                )
+                                .values(homepage_url=website, homepage_url_source=SOURCE)
+                            ),
                         )
                         filled_homepage += res.rowcount or 0
                     if code:
-                        res = await session.execute(
-                            Journal.__table__.update()
-                            .where(
-                                Journal.__table__.c.issn_l == issn_l,
-                                Journal.__table__.c.language.is_(None),
-                            )
-                            .values(language=code, language_source=SOURCE)
+                        res = cast(
+                            CursorResult[Any],
+                            await session.execute(
+                                journal_t.update()
+                                .where(
+                                    journal_t.c.issn_l == issn_l,
+                                    journal_t.c.language.is_(None),
+                                )
+                                .values(language=code, language_source=SOURCE)
+                            ),
                         )
                         filled_language += res.rowcount or 0
                 asked = sorted({by_issn[value] for value in batch})
                 await session.execute(
-                    Journal.__table__.update()
-                    .where(Journal.__table__.c.issn_l.in_(asked))
+                    journal_t.update()
+                    .where(journal_t.c.issn_l.in_(asked))
                     .values(wikidata_checked_at=func.now())
                 )
                 await ingest.commit()

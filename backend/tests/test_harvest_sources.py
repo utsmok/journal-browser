@@ -8,15 +8,17 @@ import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 from urllib.parse import unquote
 
 import bibliofabric.openalex as bf_openalex
 import httpx
 import pytest
 from bibliofabric.exceptions import NotFoundError
+from bibliofabric.openalex import OpenAlexClient
 from jobs.backfill_pure_authors import backfill_pure_work_authors
 from jobs.import_pure_export import import_pure_export
-from sqlalchemy import func, select, text, update
+from sqlalchemy import Table, func, select, text, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 import journal_browser.harvest.common as harvest_common
@@ -776,6 +778,7 @@ async def test_openaccess_nl_upsert_matches_page_url_and_owner_window(db):
     await db.flush()
     await db.refresh(local)
     assert (local.start_year, local.end_year) == (2026, 2028)
+    assert local.duration_text is not None
     assert "Twente local deal" in local.duration_text
     assert local.provenance is not None
     assert {p["source"] for p in local.provenance} == {"owner_curation", "openaccess.nl"}
@@ -833,7 +836,8 @@ async def test_openaire_facts_derive_idempotent_and_served(db, institution_facto
     assert await db.scalar(select(func.count()).select_from(OpenaireWorkFacts)) == 1
     # An unconfirmed identity prunes the derived row on the next refresh.
     await db.execute(
-        WorkIdentity.__table__.update()
+        cast(Table, WorkIdentity.__table__)
+        .update()
         .where(WorkIdentity.source_pk == "oa-1")
         .values(status="missing")
     )
@@ -1100,7 +1104,7 @@ async def test_journals_delta_fetches_only_missing(db):
         "topics": [],
     }
     client = _FakeSourcesClient({"S1234567890": payload})
-    stats = await harvest_journals_delta(client, db)
+    stats = await harvest_journals_delta(cast(OpenAlexClient, client), db)
     assert stats["referenced"] == 2 and stats["todo"] == 1 and stats["ingested"] == 1
     assert client.calls == ["https://openalex.org/S1234567890"]
     journal = (
@@ -1117,7 +1121,7 @@ async def test_journals_delta_fetches_only_missing(db):
         )
     ).scalar_one()
     assert landed.payload["display_name"] == "Delta Journal of Testing"
-    stats2 = await harvest_journals_delta(client, db)
+    stats2 = await harvest_journals_delta(cast(OpenAlexClient, client), db)
     assert stats2["todo"] == 0 and len(client.calls) == 1  # rerun fetches nothing
 
 
@@ -1264,7 +1268,9 @@ async def test_pure_export_import_and_backfill(db, institution_factory, tmp_path
     assert {r.source_pk for r in rows} == {UUID_1, UUID_2}
     full = next(r for r in rows if r.source_pk == UUID_1)
     assert full.payload["cerif"]["doi"] == "10.1234/full.1"
-    authors = publication_contributors(parse_metadata_xml(full.payload["metadata_xml"]), "Author")
+    metadata = parse_metadata_xml(full.payload["metadata_xml"])
+    assert metadata is not None
+    authors = publication_contributors(metadata, "Author")
     assert len(authors) == 3
     assert authors[2]["affiliations"] == [
         {"affiliation_id": "openaire_cris_orgunits/o-ext", "affiliation_name": "External Institute"}

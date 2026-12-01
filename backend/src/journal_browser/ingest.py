@@ -361,21 +361,15 @@ class IngestSession:
             .on_conflict_do_update(
                 # The two partial unique indexes have different column sets:
                 # the global one has no institution_id column to name.
-                **(
-                    {
-                        "index_elements": [
-                            "source",
-                            "entity_type",
-                            "filter_set",
-                            "institution_id",
-                        ],
-                        "index_where": text("institution_id IS NOT NULL"),
-                    }
+                index_elements=(
+                    ["source", "entity_type", "filter_set", "institution_id"]
                     if self.institution_id is not None
-                    else {
-                        "index_elements": ["source", "entity_type", "filter_set"],
-                        "index_where": text("institution_id IS NULL"),
-                    }
+                    else ["source", "entity_type", "filter_set"]
+                ),
+                index_where=(
+                    text("institution_id IS NOT NULL")
+                    if self.institution_id is not None
+                    else text("institution_id IS NULL")
                 ),
                 set_={
                     "status": status,

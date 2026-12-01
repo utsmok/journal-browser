@@ -21,9 +21,9 @@ import shutil
 import sys
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
-from sqlalchemy import select
+from sqlalchemy import Table, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -184,7 +184,9 @@ async def main(session, contract_path: Path) -> None:
 
     # Replace any previous derived rows for this deal, then write the
     # contract-reconstructed list (never touches other deals).
-    await session.execute(DealJournal.__table__.delete().where(DealJournal.deal_id == deal.id))
+    await session.execute(
+        cast(Table, DealJournal.__table__).delete().where(DealJournal.deal_id == deal.id)
+    )
     for title, s in matched.items():
         issn = (s.get("issn") or [None])[0]
         if not issn:
@@ -202,7 +204,9 @@ async def main(session, contract_path: Path) -> None:
     # The contract parties for this SURF deal are Twente only; a JCT re-ingest
     # links the Elsevier sheet's institution set, so clear everything else.
     await session.execute(
-        DealInstitution.__table__.delete().where(
+        cast(Table, DealInstitution.__table__)
+        .delete()
+        .where(
             DealInstitution.deal_id == deal.id,
             DealInstitution.institution_id != home.id,
         )

@@ -620,7 +620,7 @@ async def _build_unit_bundle(
     year_range: tuple[int, int] | None,
     sort: str,
     include_gaps: bool = True,
-) -> tuple[Any, dict[str, Any]]:
+) -> tuple[Any, dict[str, Any] | None]:
     """The uncached unit bundle; returns (epoch, bundle)."""
     iid = institution.id
     require_confirmed = institution.require_confirmed_affiliation

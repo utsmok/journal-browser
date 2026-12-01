@@ -77,6 +77,9 @@ async def _author_orcids(session: AsyncSession, institution_id: int) -> dict[str
     ).all()
     out: dict[str, str] = {}
     for pure_uuid, orcid in rows:
+        # orcid is NOT NULL in the query; the guard keeps the type honest.
+        if orcid is None:
+            continue
         normalized = normalize_orcid(orcid)
         if normalized:
             out[normalized] = pure_uuid

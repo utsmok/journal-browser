@@ -134,10 +134,8 @@ async def author_profile(
         ),
         alternatives=[
             AuthorAlternative(
-                **{
-                    **alt,
-                    "options": [AuthorSimilarJournal(**option) for option in alt["options"]],
-                }
+                **alt,
+                options=[AuthorSimilarJournal(**option) for option in alt["options"]],
             )
             for alt in profile["alternatives"]
         ],

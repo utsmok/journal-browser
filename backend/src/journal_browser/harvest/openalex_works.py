@@ -16,10 +16,11 @@ re-runs fold in new sweep data automatically.
 
 import logging
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
-from sqlalchemy import case, delete, func, select, text, update
+from sqlalchemy import Table, case, delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import distinct_on
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import AUTHOR_SWEEP_PREFIX, work_type_excluded
@@ -248,7 +249,7 @@ async def rebuild_openalex_works(session: AsyncSession, institution: Institution
 
     async def _flush_batch() -> None:
         if batch:
-            await session.execute(OpenalexWork.__table__.insert(), batch)
+            await session.execute(cast(Table, OpenalexWork.__table__).insert(), batch)
             batch.clear()
 
     result = await session.stream(
@@ -345,10 +346,13 @@ async def rebuild_openalex_works(session: AsyncSession, institution: Institution
         .subquery()
     )
     await journals_write_lock(session)
-    stamped = await session.execute(
-        update(Journal)
-        .where(Journal.issn_l == modal.c.issn_l, modal.c.rn == 1)
-        .values(language=modal.c.lang)
+    stamped = cast(
+        CursorResult[Any],
+        await session.execute(
+            update(Journal)
+            .where(Journal.issn_l == modal.c.issn_l, modal.c.rn == 1)
+            .values(language=modal.c.lang)
+        ),
     )
     # Fold the fresh OA picture back into the canonical works rows: their
     # oa_status comes from OpenAlex (harvest/enrich.py) but freezes once a
@@ -387,14 +391,17 @@ async def rebuild_openalex_works(session: AsyncSession, institution: Institution
         )
         .subquery()
     )
-    synced = await session.execute(
-        update(Work)
-        .where(
-            Work.institution_id == institution.id,
-            Work.doi_normalized == canon.c.doi,
-            Work.oa_status.is_distinct_from(canon.c.oa),
-        )
-        .values(oa_status=canon.c.oa)
+    synced = cast(
+        CursorResult[Any],
+        await session.execute(
+            update(Work)
+            .where(
+                Work.institution_id == institution.id,
+                Work.doi_normalized == canon.c.doi,
+                Work.oa_status.is_distinct_from(canon.c.oa),
+            )
+            .values(oa_status=canon.c.oa)
+        ),
     )
     # The pure_canon stats rows draw their OA split from works.oa_status,
     # so they are rebuilt once the fold-back has written it.

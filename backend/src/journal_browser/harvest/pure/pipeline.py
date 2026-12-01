@@ -137,6 +137,7 @@ async def _consume_oai_pages(
     limit: int | None,
 ) -> None:
     """Parse + ingest a page, then commit it (a crash loses at most one page)."""
+    assert ingest.run_id is not None  # start_run completes before this task starts
     while True:
         item = await queue.get()
         if item is None:
@@ -291,6 +292,7 @@ async def harvest_pure_years(
             "full_sweep": full_sweep,
         }
         await ingest.start_run(SOURCE, "work", set_spec, config, institution_id=institution.id)
+        assert ingest.run_id is not None
         run_ids.append(ingest.run_id)
         try:
             set_stats = await _harvest_set(

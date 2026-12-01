@@ -84,7 +84,7 @@ async def search_journals(
         hit = await session.scalar(select(1).select_from(subq).limit(1))
         if hit is None:
             fuzzy = True
-            subq = base_query(**{**filters, "fuzzy": True}).subquery()
+            subq = base_query(**filters, fuzzy=True).subquery()
             need_total = True
     order_col, direction = sort_order(sort, subq, dir)
     if dir in ("asc", "desc"):
@@ -186,7 +186,9 @@ async def search_journals(
     if include_facets:
         facets, facet_total = await facet_counts(session, funder_struct=funder_struct, **filters)
     else:
-        facets, facet_total = {}, total
+        # Facets skipped: need_total was True, so total is already the
+        # computed count and facet_total mirrors it.
+        facets, facet_total = {}, total or 0
     return {
         "items": items,
         # The facet base aggregate counts the identical filter set; the only

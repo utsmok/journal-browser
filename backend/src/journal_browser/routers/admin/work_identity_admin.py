@@ -133,6 +133,8 @@ async def set_work_identity_status(
             WorkIdentity.source_pk == body.source_pk,
         )
     )
+    if row is None:
+        raise HTTPException(404, "work identity row not found")
     return await _identity_payload(session, row)
 
 
