@@ -21,7 +21,7 @@ the job is idempotent.
 import logging
 from typing import Any
 
-from bibliofabric.exceptions import NotFoundError
+from bibliofabric.exceptions import ConfigurationError, NotFoundError
 from bibliofabric.issn import IssnClient
 from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -38,6 +38,7 @@ ENTITY = "issn"
 #: Reason texts written onto rows that stay flagged. The text names what
 #: the Portal pass learned, so the next reader does not re-probe blindly.
 REASON_UNREGISTERED = "the ISSN Portal does not know this ISSN"
+REASON_INVALID_ISSN = "the ISSN fails its check digit, so the ISSN Portal cannot list it"
 REASON_NO_LINK = "the ISSN Portal knows the ISSN but no ISSN-L could be resolved"
 REASON_NOT_A_CORPUS_JOURNAL = (
     "the ISSN-L resolves in the ISSN Portal but matches no journal in the corpus"
@@ -103,6 +104,7 @@ async def harvest_issn_portal(session: AsyncSession, *, limit: int | None = None
         "resolved": 0,
         "cancelled_resolved": 0,
         "unregistered": 0,
+        "invalid_issn": 0,
         "no_link": 0,
         "not_a_corpus_journal": 0,
         "failed": 0,
@@ -147,9 +149,17 @@ async def _resolve_one(
         stats["unregistered"] += 1
         await _flag(session, issn, REASON_UNREGISTERED)
         return
+    except ConfigurationError:
+        # The client rejects a checksum-invalid ISSN before any request (the
+        # Portal would answer 400). That verdict never changes, so stamp the
+        # rows for curation instead of failing the same ISSN on every run;
+        # the 2026-12-01 trial and live runs both hit 19 such ISSNs.
+        stats["invalid_issn"] += 1
+        await _flag(session, issn, REASON_INVALID_ISSN)
+        return
     except Exception as exc:  # transient network/API errors: keep the flag
         stats["failed"] += 1
-        logger.warning("issn_portal: %s failed: %s", issn, exc)
+        logger.warning("issn_portal: %s failed: %s: %s", issn, type(exc).__name__, exc)
         return
     if raw:
         await ingest.ingest_record(issn, raw)

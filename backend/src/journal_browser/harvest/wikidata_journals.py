@@ -33,18 +33,21 @@ SOURCE = "wikidata"
 ENTITY_TYPE = "journal"
 
 #: ISSN values (ISSN-L plus variants) one SPARQL query carries in its
-#: VALUES clause. WDQS takes a few hundred comfortably; the batch also
-#: bounds per-query cost.
-BATCH_ISSNS = 150
+#: VALUES clause. WDQS query time grows with the batch, and a wide batch
+#: can cross WDQS's 60-second query wall under load: run 835 on 2026-11-30
+#: timed out on a VALUES batch of ISSNs. 25 values keeps one query well
+#: under the wall even when WDQS is slow; the batch also bounds per-query
+#: cost.
+BATCH_ISSNS = 25
 
-#: Journals per run. A WDQS query of BATCH_ISSNS values answers in about
-#: ten seconds, so 15,000 journals take roughly 25 minutes; the stamp in
-#: journals.wikidata_checked_at moves each run on to journals not yet
-#: asked, so the whole list cycles in about twelve weekly runs.
+#: Journals per run. Small batches answer in a few seconds each and the
+#: client paces its requests, so 15,000 journals take roughly 25 minutes;
+#: the stamp in journals.wikidata_checked_at moves each run on to journals
+#: not yet asked, so the whole list cycles in about twelve weekly runs.
 DEFAULT_LIMIT = 15_000
 
-#: Seconds one SPARQL query may take. WDQS answers most VALUES batches in
-#: about ten seconds but sometimes takes much longer, and the client's
+#: Seconds one SPARQL query may take. Small batches usually answer in a
+#: few seconds but WDQS sometimes takes much longer, and the client's
 #: default of 30 seconds failed a live run on 2026-11-30.
 SPARQL_TIMEOUT_S = 60.0
 

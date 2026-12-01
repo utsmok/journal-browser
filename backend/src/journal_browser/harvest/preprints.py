@@ -17,7 +17,9 @@ Nothing here edits works.doi_normalized: a title-based match stays a
 candidate for human review, per the work_identity conventions.
 """
 
+import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
 from sqlalchemy import exists, func, select
@@ -46,6 +48,46 @@ MATCHED_BY = f"trgm:{TITLE_GATE:.2f}"
 ARXIV_WORK_TYPES = ("article", "preprint")
 #: The DOI prefix both bioRxiv and medRxiv register with DataCite.
 RXIV_DOI_PREFIX = "10.1101/"
+#: Attempts one client call gets when a RateLimitError outlasts
+#: bibliofabric's own Retry-After retries; the last failure re-raises.
+RATE_LIMIT_ATTEMPTS = 3
+#: Upper bound on one rate-limit wait, with or without a Retry-After value.
+RATE_LIMIT_MAX_WAIT_S = 300.0
+
+
+async def _retry_rate_limited[T](
+    call: Callable[[], Awaitable[T]], *, stats: dict[str, Any], what: str
+) -> T:
+    """Await ``call()``, waiting out 429s the client's own retries did not clear.
+
+    bibliofabric honours Retry-After inside the client; this second layer
+    covers a rate limit that outlasts it (run 881: arXiv answered 429 on the
+    fourth request of a pass). Each wait uses the exception's Retry-After
+    when it carries one, else a minute per failed attempt, capped at
+    RATE_LIMIT_MAX_WAIT_S. After RATE_LIMIT_ATTEMPTS failures the error
+    propagates so the run still fails by name. Every wait is counted in
+    ``stats["rate_limit_waits"]``.
+    """
+    from bibliofabric.exceptions import RateLimitError
+
+    for attempt in range(1, RATE_LIMIT_ATTEMPTS + 1):
+        try:
+            return await call()
+        except RateLimitError as exc:
+            if attempt == RATE_LIMIT_ATTEMPTS:
+                raise
+            wait = exc.retry_after if exc.retry_after is not None else 60.0 * attempt
+            wait = min(wait, RATE_LIMIT_MAX_WAIT_S)
+            stats["rate_limit_waits"] = stats.get("rate_limit_waits", 0) + 1
+            logger.warning(
+                "%s: rate limited, attempt %d/%d, waiting %ds",
+                what,
+                attempt,
+                RATE_LIMIT_ATTEMPTS,
+                int(wait),
+            )
+            await asyncio.sleep(wait)
+    raise AssertionError("unreachable")  # pragma: no cover
 
 
 def _works_for_arxiv(session: AsyncSession, institution_id: int, limit: int | None):
@@ -169,13 +211,19 @@ async def _arxiv_pass(
             "with_published_doi": 0,
             "search_misses": 0,
             "already_linked": 0,
+            "rate_limit_waits": 0,
         }
         mailto = _contact_email()
         async with ArxivClient(mailto=mailto) as client:
             for n, work in enumerate(works, start=1):
                 try:
-                    entries = await client.query.search(
-                        query=_ti_query(work.title), page_size=ARXIV_PAGE_SIZE
+                    title_query = _ti_query(work.title)
+                    entries = await _retry_rate_limited(
+                        lambda title_query=title_query: client.query.search(
+                            query=title_query, page_size=ARXIV_PAGE_SIZE
+                        ),
+                        stats=stats,
+                        what=f"arxiv:{work.pure_uuid}",
                     )
                 except NotFoundError:
                     stats["search_misses"] += 1
@@ -253,24 +301,30 @@ async def _rxiv_pass(
             "confirmed": 0,
             "unpublished": 0,
             "already_linked": 0,
+            "rate_limit_waits": 0,
         }
         async with RxivClient() as client:
             for n, work in enumerate(works, start=1):
                 doi = work.doi_normalized or ""
-                links: list[Any] = []
+
+                async def fetch_links(doi: str = doi) -> list[Any]:
+                    try:
+                        return await client.published.by_doi(doi)
+                    except NotFoundError:
+                        try:
+                            return await client.published.by_doi(doi, server="medrxiv")
+                        except NotFoundError:
+                            return []
+
                 miss = "no published article yet"
                 try:
-                    links = await client.published.by_doi(doi)
-                except NotFoundError:
-                    try:
-                        links = await client.published.by_doi(doi, server="medrxiv")
-                    except NotFoundError:
-                        links = []
+                    links = await _retry_rate_limited(fetch_links, stats=stats, what=f"rxiv:{doi}")
                 except APIError as exc:
                     # The API answers 200 with "DOI ... not recognizable" for
                     # a DOI its database does not know: a miss, not an outage,
                     # so the work is stamped and never asked again. Any other
-                    # rejected request still fails the run.
+                    # rejected request still fails the run (a RateLimitError
+                    # that survived all retries carries no such text).
                     if "not recognizable" not in str(exc):
                         raise
                     links = []

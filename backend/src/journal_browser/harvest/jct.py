@@ -114,6 +114,39 @@ def row_issn(row: dict[str, str]) -> str | None:
     return normalize_issn(row.get("ISSN (Online)")) or normalize_issn(row.get("ISSN (Print)"))
 
 
+#: Columns an agreement sheet must carry.
+AGREEMENT_COLUMNS = {
+    "Journal Name",
+    "ISSN (Print)",
+    "ISSN (Online)",
+    "ROR ID",
+    "Institution Name",
+    "Institution First Seen",
+    "Institution Last Seen",
+    "Journal First Seen",
+    "Journal Last Seen",
+}
+
+# e.g. "Journal Name.0" -> ("Journal Name", "0"): a pandas-style suffix that
+# an export with a duplicated header column adds to the copy.
+_SUFFIXED_HEADER_RE = re.compile(r"(.+)\.(\d+)$")
+
+
+def _normalise_suffixed_headers(rows: list[dict[str, str]], required: set[str]) -> None:
+    """Fill in `<Required>.<digits>` row keys as the base required column.
+
+    Agreement sheets exported from a source with a duplicated header column
+    carry pandas-style suffixes (asme2025delft ships "Journal Name.0" where
+    "Journal Name" is expected). When the plain name is absent, the suffixed
+    value stands in for it; an exact key always wins.
+    """
+    for row in rows:
+        for key, value in list(row.items()):
+            match = _SUFFIXED_HEADER_RE.fullmatch(key)
+            if match and match.group(1) in required and match.group(1) not in row:
+                row[match.group(1)] = value
+
+
 def parse_agreement(
     rows: list[dict[str, str]],
 ) -> tuple[list[dict[str, str]], list[dict[str, str]], int]:
@@ -124,21 +157,8 @@ def parse_agreement(
     rows are unique by ROR; rows without a ROR are ignored.
     Rows are returned verbatim.
     """
-    require_headers(
-        rows,
-        {
-            "Journal Name",
-            "ISSN (Print)",
-            "ISSN (Online)",
-            "ROR ID",
-            "Institution Name",
-            "Institution First Seen",
-            "Institution Last Seen",
-            "Journal First Seen",
-            "Journal Last Seen",
-        },
-        "jct agreement",
-    )
+    _normalise_suffixed_headers(rows, AGREEMENT_COLUMNS)
+    require_headers(rows, AGREEMENT_COLUMNS, "jct agreement")
     journals: list[dict[str, str]] = []
     institutions: list[dict[str, str]] = []
     seen_journals: set[tuple[str, str, str]] = set()
