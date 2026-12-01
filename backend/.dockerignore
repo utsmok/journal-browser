@@ -6,8 +6,7 @@ __pycache__
 *.pyc
 .pytest_cache
 # Host data: bind-mounted or runtime-generated, never baked into the image.
-landing
-landing-test
-landing-groningen
+# landing* also covers a store renamed for a backup (landing.prev-...).
+landing*
 state
 logs
