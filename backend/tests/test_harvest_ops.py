@@ -7,6 +7,7 @@ test_bootstrap_auto.py."""
 import importlib.util
 import sys
 import types
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
@@ -21,7 +22,7 @@ from journal_browser.harvest.common import paced_single_gets
 from journal_browser.harvest.denorm import refresh_deal_flags, refresh_institution_stats
 from journal_browser.harvest.journal_citations import cited_by_institution
 from journal_browser.harvest.openalex_journals import prune_orphan_issn_map
-from journal_browser.models import HarvestState, Institution, IssnMap, Journal
+from journal_browser.models import HarvestRun, HarvestState, Institution, IssnMap, Journal
 from journal_browser.services import source_health
 
 
@@ -202,6 +203,25 @@ def test_bootstrap_plan_never_runs_two_journals_writers_at_once():
     for i, a in enumerate(writers):
         for b in writers[i + 1 :]:
             assert a in ancestors(b) or b in ancestors(a), f"{a} and {b} may overlap"
+
+
+@requires_db
+async def test_budget_stops_names_runs_cut_short_by_the_openalex_reserve(db):
+    since = datetime.now(UTC)
+    db.add_all(
+        [
+            HarvestRun(
+                source="openalex", entity_type="sources", status="completed",
+                config_fingerprint="x", stats={"openalex_reserve_stop": 1},
+            ),
+            HarvestRun(
+                source="pure", entity_type="work", status="completed",
+                config_fingerprint="x", stats={"records_stored": 5},
+            ),
+        ]
+    )  # fmt: skip
+    await db.commit()
+    assert await bootstrap_mod._budget_stops(db, since) == ["openalex/sources"]
 
 
 def _patch_auto_mode(monkeypatch, progress):

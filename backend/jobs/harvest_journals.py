@@ -50,10 +50,15 @@ async def main() -> None:
         await session.commit()
     await engine.dispose()
     print(json.dumps({"sweep": stats, "publishers_linked": linked, "corpus": counts}))
-    if sweep_all and counts["all"] == 0:
-        # A sweep that stored nothing (missing OPENALEX_API_KEY, spent budget)
-        # must fail the bootstrap instead of serving an empty universe.
-        raise SystemExit("harvest_journals: --sweep-all left the journals table empty")
+    if sweep_all and (counts["all"] == 0 or stats["delta"].get("openalex_reserve_stop")):
+        # A sweep that stored nothing (missing OPENALEX_API_KEY) or stopped at
+        # the OpenAlex budget reserve leaves a partial universe that no later
+        # wave completes, so it must fail the bootstrap. The sweep commits per
+        # page; rerun it after the 00:00 UTC budget reset.
+        raise SystemExit(
+            "harvest_journals: --sweep-all did not finish (no OpenAlex key or "
+            "daily budget spent); rerun it after the budget resets at 00:00 UTC"
+        )
 
 
 if __name__ == "__main__":

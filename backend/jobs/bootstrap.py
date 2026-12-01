@@ -22,15 +22,16 @@ Usage: uv run python jobs/bootstrap.py [--always] [--from STEP]
 import asyncio
 import sys
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from journal_browser.config import get_settings
-from journal_browser.harvest.common import ensure_home_institution
+from journal_browser.harvest.common import ensure_home_institution, openalex_credits_remaining
 from journal_browser.ingest import IngestSession
-from journal_browser.models import HarvestState, Journal
+from journal_browser.models import HarvestRun, HarvestState, Journal
 from journal_browser.queries import get_active_institutions
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
@@ -262,6 +263,36 @@ async def _record_plan_complete(mode: str, step_count: int) -> None:
     await engine.dispose()
 
 
+async def _budget_stops(session: AsyncSession, since: datetime) -> list[str]:
+    """Harvest runs since `since` that stopped at the OpenAlex budget reserve."""
+    rows = await session.execute(
+        select(HarvestRun.source, HarvestRun.entity_type)
+        .where(
+            HarvestRun.started_at >= since,
+            HarvestRun.stats.has_key("openalex_reserve_stop"),
+        )
+        .distinct()
+    )
+    return sorted(f"{source}/{entity}" for source, entity in rows.all())
+
+
+async def budget_stops(since: datetime) -> list[str]:
+    """Steps a spent OpenAlex budget cut short during this plan. Credit-priced
+    stages stop "cleanly" at the reserve, which suits a nightly wave but
+    leaves a first boot partial. Not every gate records the stop in its run
+    stats, so a remaining budget below the reserve counts too: it stays
+    there until the 00:00 UTC reset."""
+    engine = create_async_engine(get_settings().database_url)
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+    async with maker() as session:
+        stopped = await _budget_stops(session, since)
+    await engine.dispose()
+    remaining = await openalex_credits_remaining()
+    if remaining is not None and remaining < get_settings().openalex_reserve_usd:
+        stopped.append(f"budget below reserve at the end (${remaining:.4f} left)")
+    return stopped
+
+
 def _step_after(args: list[str]) -> str | None:
     """Parse --from STEP; resume runs this step and everything after it."""
     if "--from" not in args:
@@ -429,11 +460,22 @@ async def main() -> int:
             )
             return 1
     steps, deps = build_plan(codes, only_institution)
+    plan_started = datetime.now(UTC)
     # --from is repair mode: serial, in listed order
     if resume_from is not None:
         rc = await run_serial(steps, deps, normalize_from(resume_from, steps))
     else:
         rc = await run_parallel(steps, deps)
+    if rc == 0:
+        stopped = await budget_stops(plan_started)
+        if stopped:
+            print(
+                "bootstrap: the OpenAlex daily budget ran out during the plan, so "
+                f"these steps stored partial data: {', '.join(stopped)}. Rerun after "
+                "the 00:00 UTC reset with --always (or a key with more budget).",
+                flush=True,
+            )
+            rc = 1
     if rc == 0:
         mode_name = "repair" if resume_from else ("institution" if only_institution else "full")
         await _record_plan_complete(mode_name, len(steps))
