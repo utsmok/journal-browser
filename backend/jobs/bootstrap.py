@@ -68,6 +68,12 @@ GLOBAL_STEPS: list[tuple[str, list[str]]] = [
     ("ltwa-abbrevs", ["jobs/harvest_ltwa_abbrevs.py"]),
 ]
 
+# Every step after "journals" that writes the journals table runs one at a
+# time, in listed order: these jobs update journal rows in long
+# transactions, and two at once deadlock (a fresh bootstrap on 2026-12-01
+# lost scimagojr to a deadlock against its neighbours). The deal scrapes,
+# OpenAPC and the institutions' repository harvests still run beside the
+# journals sweep, which dominates the wall time.
 GLOBAL_DEPS: dict[str, list[str]] = {
     "journals": [],
     "publishers": ["journals"],  # lineage resolves source_records host orgs
@@ -75,19 +81,23 @@ GLOBAL_DEPS: dict[str, list[str]] = {
     "deals-jct": [],
     "deals-oaforward": [],
     "openapc": [],  # aggregates are ISSN-keyed, no journals needed
-    "deals-reconcile": ["journals", "deals-openaccess-nl", "deals-jct"],
+    "deals-reconcile": ["publishers", "deals-openaccess-nl", "deals-jct"],
     "deals-issn-l": ["deals-reconcile"],
     "deals-issn-portal": ["deals-issn-l"],
-    "publisher-ror": ["publishers"],  # OpenAlex publisher ids for the match
-    "scimagojr": ["journals"],  # resolves ISSNs against the journals universe
-    "flags": ["journals"],  # works_2020_plus / last_active_year recompute
-    "oa-colors": ["journals", "openapc"],
+    "publisher-ror": ["publishers"],  # writes publishers only
+    "scimagojr": ["deals-issn-portal"],  # resolves ISSNs against the universe
+    "flags": ["scimagojr"],  # works_2020_plus / last_active_year recompute
+    "oa-colors": ["flags", "openapc"],
     # the sweep stamps OA candidates, which journals ingest creates
-    "doaj": ["journals"],
-    "wikidata-journals": ["journals", "doaj"],
-    "crossref-journals": ["deals-issn-l", "journals"],
-    "ltwa-abbrevs": ["journals"],
+    "doaj": ["oa-colors"],
+    "wikidata-journals": ["doaj"],
+    "crossref-journals": ["wikidata-journals"],
+    "ltwa-abbrevs": ["crossref-journals"],
 }
+
+#: The last journals writer of the global layer; per-institution steps that
+#: update journal rows (stats and everything after it) wait for it.
+GLOBAL_JOURNALS_TAIL = "ltwa-abbrevs"
 
 #: Per-institution layer, in order. Every step takes --institution CODE.
 INST_STEPS: list[tuple[str, list[str]]] = [
@@ -146,7 +156,7 @@ INST_DEPS: dict[str, list[str]] = {
     # DOI-to-work matching reads the institution's works
     "openaire": ["pure", "deals-issn-l"],
     "openaire-facts": ["openaire"],
-    "stats": ["enrich", "openaire", "openaire-facts", "openapc", "scimagojr", "flags"],
+    "stats": ["enrich", "openaire", "openaire-facts", "openapc", GLOBAL_JOURNALS_TAIL],
     "reconcile": ["stats", "deals-reconcile"],
     "openalex-works": ["stats"],
     "pure-authors": ["pure-cerif", "openalex-works"],

@@ -179,6 +179,31 @@ async def test_hosted_codes_seeds_home_institution_on_fresh_db(db):
     assert await bootstrap_mod._hosted_codes(db) == [code]  # idempotent
 
 
+def test_bootstrap_plan_never_runs_two_journals_writers_at_once():
+    # Global steps that update journal rows deadlock when they overlap, so
+    # for every pair one must transitively wait for the other.
+    _steps, deps = bootstrap_mod.build_plan(["ut"], None)
+
+    def ancestors(step: str) -> set[str]:
+        seen: set[str] = set()
+        stack = list(deps[step])
+        while stack:
+            dep = stack.pop()
+            if dep not in seen:
+                seen.add(dep)
+                stack.extend(deps[dep])
+        return seen
+
+    writers = [
+        "journals", "publishers", "deals-reconcile", "deals-issn-l", "deals-issn-portal",
+        "scimagojr", "flags", "oa-colors", "doaj", "wikidata-journals", "crossref-journals",
+        "ltwa-abbrevs", "stats:ut", "reconcile:ut",
+    ]  # fmt: skip
+    for i, a in enumerate(writers):
+        for b in writers[i + 1 :]:
+            assert a in ancestors(b) or b in ancestors(a), f"{a} and {b} may overlap"
+
+
 def _patch_auto_mode(monkeypatch, progress):
     async def fake_progress():
         return progress

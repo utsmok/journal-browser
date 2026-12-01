@@ -1,7 +1,9 @@
 # AGENTS.md — Open Journal Browser
 
-Agent-facing guide. Human-facing docs: README.md (quick start) and
-DEPLOYMENT.md (configuration reference, harvest internals, operations).
+Agent-facing guide. Human-facing docs: README.md (quick start),
+INSTALL.md (tested step-by-step install on an Ubuntu VM; rerun it after
+changing the first-boot path) and DEPLOYMENT.md (configuration reference,
+harvest internals, operations).
 
 ## Layout
 

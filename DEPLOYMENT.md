@@ -842,15 +842,14 @@ Archives written before the switch (gzip) still restore with the same
 commands.
 
 Restore drill — prove an archive reads back, without touching the live
-database (the scheduler container has `pg_restore` and the `./backups`
-mount; the scratch database lives on the running db service):
+database. The scratch database lives on the running db service, and
+`pg_restore` runs inside the db container over its local socket, so it
+needs no password:
 
 ```bash
 docker compose exec db createdb -U journal restore_check
-docker compose run --rm scheduler \
-    pg_restore --no-password --exit-on-error \
-    -d postgresql://journal:journal@db:5432/restore_check \
-    /backups/journalbrowser-<timestamp>.dump
+docker compose exec -T db pg_restore -U journal -d restore_check --no-owner \
+    --exit-on-error < backups/journalbrowser-<timestamp>.dump
 docker compose exec db psql -U journal -d restore_check -c \
     "SELECT count(*) FROM journals;"
 docker compose exec db dropdb -U journal restore_check
@@ -862,9 +861,10 @@ whole restore. To keep the live database untouched, restore into a
 throwaway container of the same image instead:
 
 ```bash
+# The db image is named after the compose project (the checkout directory).
 docker run -d --name jb-restore-drill --memory 2g \
-    -e POSTGRES_USER=journal -e POSTGRES_PASSWORD=journal -e POSTGRES_DB=restore_check \
-    -v "$PWD/backups/journalbrowser-<timestamp>.dump:/dump/db.dump:ro" journal-browser-db
+    -e POSTGRES_USER=journal -e POSTGRES_PASSWORD=drill -e POSTGRES_DB=restore_check \
+    -v "$PWD/backups/journalbrowser-<timestamp>.dump:/dump/db.dump:ro" "$(basename "$PWD")-db"
 docker exec jb-restore-drill pg_restore -U journal -d restore_check --no-owner -j 2 /dump/db.dump
 docker exec jb-restore-drill psql -U journal -d restore_check -c "SELECT count(*) FROM journals;"
 docker rm -f jb-restore-drill
@@ -878,17 +878,15 @@ openalex_works, harvest_runs and authors. Most of the time goes to
 copying `source_records`; pruning it (see [source_records retention](#source-records-retention))
 shortens the restore accordingly.
 
-Disaster recovery: bring up only `db` on a fresh pgdata volume, recreate
-the database, and restore the same way before starting `backend`
-(schema is inside the custom-format archive; no migrations needed):
+Disaster recovery: bring up only `db` on a fresh pgdata volume and restore
+into the empty `journalbrowser` database that Postgres creates on first
+start, before starting `backend` (schema is inside the custom-format
+archive; no migrations needed):
 
 ```bash
 docker compose up -d db
-docker compose exec db createdb -U journal journalbrowser
-docker compose run --rm scheduler \
-    pg_restore --no-password --exit-on-error \
-    -d postgresql://journal:journal@db:5432/journalbrowser \
-    /backups/<newest archive>.dump
+docker compose exec -T db pg_restore -U journal -d journalbrowser --no-owner \
+    --exit-on-error < backups/<newest archive>.dump
 docker compose up -d
 ```
 

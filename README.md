@@ -15,11 +15,15 @@ label follows the configured institution.
 
 ## Quick start
 
+For a production server, follow [INSTALL.md](INSTALL.md): a tested,
+step-by-step install on an Ubuntu VM, including HTTPS, alerts and backups.
+The short version for a local instance:
+
 1. Install Docker (Compose v2.24+). For a full-scale instance, allocate at least
    12–16 GB RAM (`db` 6 GB, `scheduler`/`bootstrap` 3 GB, `backend` 2 GB,
    `frontend` 512 MB) and see disk notes in [DEPLOYMENT.md](DEPLOYMENT.md).
 2. `cp .env.example .env` and set the institution levers — at minimum:
-   `JB_INSTITUTION_CODE`, `JB_INSTITUTION_NAME`, `JB_INSTITUTION_SHORT`,
+   `JB_DB_PASSWORD`, `JB_INSTITUTION_CODE`, `JB_INSTITUTION_NAME`, `JB_INSTITUTION_SHORT`,
    `JB_INSTITUTION_ROR`, `JB_PURE_OAI_BASE_URL`, `JB_OPENAIRE_ORG_ID`,
    `OPENALEX_API_KEY`, and build-time `NEXT_PUBLIC_SITE_URL`. Set
    `JB_ADMIN_PASSWORD` too; it unlocks `/admin` (empty leaves it disabled).
