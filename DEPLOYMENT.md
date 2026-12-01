@@ -116,11 +116,13 @@ the core phase (`jobs/bootstrap.py --phase core`): the journal layer, the
 deal register and every institution's works through statistics and
 participation. `backend`, `frontend` and `scheduler` wait for it. The
 one-shot `enrich` service then runs the enrichment phase (`--phase
-enrich`: author roster, funder chain, work signals, the embeddings refresh,
-Wikidata and Crossref gap fills) while the site is up; nothing waits for
-it. A plain `docker compose up -d --build` therefore blocks for the core
-phase (about two hours on 4 CPUs). Start the database and the bootstrap
-explicitly, follow the bootstrap log, then bring up the rest:
+enrich`: author roster, funder chain, work signals, collaboration partners,
+the embeddings refresh, Wikidata and Crossref gap fills) while the site is
+up; nothing waits for it. It starts only when no harvest wave runs (see
+"Alerts and recovery"). A plain `docker compose up -d --build` therefore
+blocks for the core phase (about two hours on 4 CPUs). Start the database
+and the bootstrap explicitly, follow the bootstrap log, then bring up the
+rest:
 
 ```bash
 cp .env.example .env   # then edit
@@ -198,8 +200,9 @@ Useful variants (run inside the backend image, e.g.
 ## What the harvests build
 
 The table follows the bootstrap order (`jobs/bootstrap.py` GLOBAL_STEPS,
-then INST_STEPS, then the shared funder chain and embeddings); the daily
-wave (see "Daily refresh wave" below) repeats a subset of these stages.
+then INST_STEPS, then the shared funder, signal and collaboration chains
+and embeddings); the daily wave (see "Daily refresh wave" below) repeats a
+subset of these stages.
 
 | Job | Source | Produces |
 |---|---|---|
@@ -213,14 +216,14 @@ wave (see "Daily refresh wave" below) repeats a subset of these stages.
 | `harvest_issn_portal` | ISSN Portal (free, no key) | Resolves the deal journal ISSNs `backfill_issn_l` still flags, one JSON-LD request per ISSN at one request per second, and writes `issn_map` rows with source `issn_portal`. Cancelled ISSNs (the old identifiers of renamed journals) resolve through their successor. Rows whose ISSN-L now matches a journal lose the `needs_curation` flag; the rest stay flagged. Only flagged ISSNs are asked about, so a finished database makes no calls |
 | `harvest_publisher_ror` | OpenAlex publishers (cached responses, free route) and ROR API (free, no key) | For publishers without a ROR link: confirms the match from the registry ids on the OpenAlex record (ROR, Wikidata, GRID) and stores `ror_id`, `ror_match_method`, `ror_matched_at`, country, and types. A single exact name match is only logged as a review candidate; ambiguous names are never written. Only unmatched publishers are asked about, so a finished database makes no calls |
 | `ingest_openapc` | OpenAPC dataset | APC evidence and per-journal aggregates |
-| `ingest_scimagojr` | tracked seed CSVs, materialized into landing on first use | Quartiles (scimagojr.com is Cloudflare-hard; to update, drop `export_<year>.csv` into `backend/landing/scimagojr/` and rerun the job — `backend/data/` holds the tracked first-boot seeds only) |
+| `ingest_scimagojr` | tracked seed CSVs, materialized into landing on first use | Quartiles (scimagojr.com is Cloudflare-hard; to update, drop `export_<year>.csv` into `backend/landing/scimagojr/`, which the next weekly source wave ingests, or rerun the job by hand — `backend/data/` holds the tracked first-boot seeds only) |
 | `backfill_flags` | register + stats | Curation flags, browse visibility |
 | `harvest_oa_colors` | locally stored OpenAlex works | Observed OA status on journals. Fills NULLs only — it never refreshes a color already set, so rerunning is safe but never corrects old values |
 | `harvest_doaj` | DOAJ bulk CSV | DOAJ canon: `doaj_in_doaj`, APC flags per journal, plus the record's license list, preservation services, languages, subjects, OA start year, BOAI flag, and review process (`doaj_*` columns) |
 | `harvest_wikidata_journals` | Wikidata SPARQL (free) | Gap fill for `journals.homepage_url` and `journals.language`: batched SPARQL by ISSN (P236) over journals where either is NULL, with `homepage_url_source` / `language_source` set to `wikidata`. Never overwrites OpenAlex, DOAJ, or manually set values. One run asks about 15,000 journals (about 25 minutes) and stamps `journals.wikidata_checked_at`; never-asked journals go first, so the weekly runs cycle through the whole list in about twelve weeks |
 | `harvest_crossref_journals` | Crossref journals API (free, polite pool) | `journals.crossref_dois_by_year`, `crossref_coverage`, and `crossref_harvested_at` for the bounded deal-covered plus recommended pool. Crossref 404s for DOAJ-only journals; those keep their previous values or stay NULL, and the detail card hides when no record exists |
 | `harvest_ltwa_abbrevs` | ISSN LTWA table (free) | `journals.short_title`: ISO 4 abbreviations built from the LTWA word list, recomputed over all journals each run; only changed rows are written |
-| `harvest_jisc` + `normalize_jisc` | Jisc Open Policy Finder | Green-OA policies per journal (`jisc_*` columns). Skips cleanly when `JB_JISC_API_KEY` is unset; run `normalize_jisc` after the sweep to stamp the journal columns |
+| `harvest_jisc` + `normalize_jisc` | Jisc Open Policy Finder | Green-OA policies per journal (`jisc_*` columns). Skips cleanly when `JB_JISC_API_KEY` is unset; the weekly source wave runs `normalize_jisc` right after the sweep to stamp the journal columns |
 | `harvest_pure` | your repository OAI-PMH | The works corpus |
 | `harvest_pure_entities` | your repository OAI-PMH (CERIF sets) | Orgunits, persons, publication author lists (`pure_orgs`, `pure_persons`, `work_pure_authors` inputs) |
 | `enrich_works` | OpenAlex + Crossref | DOIs, types, citation counts per work (OpenAlex rung: $0 singleton GETs, runs ungated); the Crossref rung lands the payloads the author ORCID corroboration reads |
@@ -541,8 +544,10 @@ paused. The other stages, in order:
    the University of Twente's 156k works, inside the scheduler's 2 GB
    limit. Loading the same stores whole took 2.4 GB, and the scheduler
    killed the job before it resolved anyone.
-   `resolve_author_ids` also gates on the budget reserve like
-   `harvest_stats`. `ingest_authors` is a local projection right after
+   The nightly wave runs `resolve_author_ids` with `--no-sweeps`: it
+   resolves against stored data and makes no credit-priced call. Its
+   per-author works sweep runs in the weekly source wave instead (see
+   "Weekly source wave"). `ingest_authors` is a local projection right after
    identity resolution: it publishes confirmed author identities to the
    served roster and makes no API calls. `harvest_oa_colors` closes this
    block: a local read of `works.oa_status`, which the store rebuild
@@ -664,10 +669,11 @@ institution. On a multi-institution deployment, run the first pair with
 
 The nightly wave only derives from stored data plus $0 OpenAlex
 singletons. The sources that create works and coverage — Pure, the deal
-sources, OpenAPC, DOAJ, JISC — would otherwise run at bootstrap only, so a
-filled database freezes in steady state.
+sources, the journals universe, OpenAPC, DOAJ, JISC — would otherwise run
+at bootstrap only, so a filled database freezes in steady state.
 `backend/scripts/source_wave.sh` refreshes them once a week, per active
-institution, in bootstrap DAG order:
+institution, in bootstrap DAG order. It also runs the per-author works
+sweep that the nightly wave no longer runs:
 
 ```bash
 cd backend
@@ -682,14 +688,20 @@ with or without `.py` (`reconcile`, `harvest_doaj.py`); the script prints
 the full list when the name is unknown. The stages, in order:
 
 1. Global deal and reference sources, in bootstrap GLOBAL_STEPS order:
-   `scrape_openaccess_nl`, `ingest_jct`, `ingest_oaforward`, `reconcile` (publisher-pattern
+   `scrape_openaccess_nl`, `ingest_jct`, `ingest_oaforward`,
+   `harvest_journals` (the default credit-free route: the deal seed plus
+   $0 singleton GETs for journals that works cite but the table lacks, so
+   the universe keeps growing), `ingest_scimagojr` (matches every journal
+   against the tracked Scopus exports, so new journals get their quartile),
+   `reconcile` (publisher-pattern
    coverage re-derives here, so new journals join their deal; needs the two
    deal sources), `backfill_issn_l` (needs `reconcile`; the OpenAIRE match
    needs it), `deals-issn-portal` (needs `backfill_issn_l`; asks the ISSN
    Portal about the ISSNs `backfill_issn_l` still flags), `ingest_openapc`,
    `harvest_doaj`, `wikidata-journals` (fills only NULL homepages and
    languages), `crossref-journals` (needs the rebuilt deal ISSN pool),
-   `ltwa-abbrevs`, `harvest_jisc`.
+   `ltwa-abbrevs`, `harvest_jisc`, then `normalize_jisc` (rebuilds the
+   served `jisc_*` tables and stamps `journals.jisc_*`).
 2. Per institution, in bootstrap INST_STEPS order: `harvest_pure`
    (incremental current-year sweep), `harvest_pure --cerif`,
    `harvest_pure_entities`, `enrich_works` (all need `harvest_pure`),
@@ -698,6 +710,10 @@ the full list when the name is unknown. The stages, in order:
    arXiv title gate plus the bioRxiv/medRxiv published-article pass),
    `harvest_research_outputs` (needs the author roster: the DataCite and
    Zenodo creator-ORCID sweep for datasets and software),
+   `author-sweep` (`resolve_author_ids --sweep-budget 14000`: the rotating
+   per-author works sweep with seven nights' budget in one run, so every
+   resolved author comes round as often as before; the stage takes about
+   seven times the hour the nightly sweep took for Twente on live),
    `harvest_openaire`, `derive_openaire_facts` (needs the OpenAIRE match),
    `work-fulltext` (the Europe PMC free-copy sweep; stores a miss per
    non-PubMed DOI, so finished works leave the 90-day window).
@@ -706,16 +722,20 @@ the full list when the name is unknown. The stages, in order:
    (needs that institution's enrichment, OpenAIRE and facts stages, and
    `openapc` and `flags`).
 
-Only free routes run here by design. The Pure sweep reads the institution's
+The wave runs free routes by design. The Pure sweep reads the institution's
 OAI endpoint, the deal sources are two scrapes plus local ingests, DOAJ and
 OpenAPC are CSV downloads, and JISC skips cleanly without
-`JB_JISC_API_KEY`. The one OpenAlex consumer, `harvest_stats`, gates on
-`openalex_budget_ok()` and stops below the budget reserve. Enrichment
-and the OpenAIRE match use $0 single-entity GETs.
+`JB_JISC_API_KEY`. Two OpenAlex consumers cost credits: `harvest_stats`
+and the per-author works sweep. Both gate on `openalex_budget_ok()` and
+stop below the budget reserve. `harvest_journals`, the enrichment and the
+OpenAIRE match use $0 single-entity GETs.
 
 The `scheduler` service runs the wave Sunday 22:00 UTC (override with
-`JB_SOURCE_WAVE_CRON`), ahead of the Monday 01:30 nightly wave so both fit
-in one weekend night. A rerun of the wave is harmless any day.
+`JB_SOURCE_WAVE_CRON`). The author sweep runs the wave past the Monday
+01:30 nightly wave, so the nightly wave waits for it: each wave queues
+behind a wave that still runs, for up to `JB_WAVE_WAIT_SECONDS` (default
+12 hours), then alerts and starts anyway. A rerun of the wave is harmless
+any day.
 
 ### Data freshness
 
@@ -754,8 +774,8 @@ the two wave scripts point back to it:
 - The nightly wave runs some stages for the home institution only. For the
   other institutions those sources follow the schedule in `elsewhere`.
 - `public=False` keeps a source out of the public table. The admin card
-  still lists it. This covers the Jisc Open Policy Finder landing, whose
-  normalisation step is in neither wave.
+  still lists it. This covers the Jisc Open Policy Finder landing, which
+  only feeds the policies step that the table shows.
 
 ## Nightly scheduler
 
@@ -764,8 +784,8 @@ supercronic (v0.2.51, checksum-verified in `backend/Dockerfile`) executing
 `backend/scripts/crontab`:
 
 - `0 22 * * 0` — `backend/scripts/source_wave.sh`, the weekly source wave
-  (see above). All its stages are free routes or self-gating, so its time
-  only matters for staying ahead of the nightly wave.
+  (see above). It runs into Monday morning, and the nightly wave queues
+  behind it instead of overlapping it.
 - `30 1 * * *` — `backend/scripts/refresh_wave.sh`, the daily refresh wave
   (see above). Starts just after the 00:00 UTC OpenAlex credit reset so
   the credit-priced stages run on a fresh budget; they stop at the
@@ -820,8 +840,10 @@ that:
   leaves the file, and the next scheduler start or wave start reports it
   with the resume command: from the first stage that failed, or else from
   the stage that was running. A wave that still runs holds
-  `waves/<wave>.lock`; it is left alone, and a second copy of the same wave
-  refuses to start.
+  `waves/<wave>.lock`; a second copy of the same wave refuses to start.
+  The other wave, and the compose `enrich` phase, wait for that lock to
+  go: up to `JB_WAVE_WAIT_SECONDS` (default 12 hours), then they alert and
+  start anyway, so a hung wave cannot block the schedule for good.
 - **Heartbeat.** With per-job `JB_HEARTBEAT_REFRESH_URL`,
   `JB_HEARTBEAT_SOURCE_URL`, `JB_HEARTBEAT_BACKUP_URL`, or the fallback
   `JB_HEARTBEAT_URL` set, each wave and the backup send one GET after ending
@@ -981,9 +1003,10 @@ false);` clears every counter of every database.
   `jobs/reconcile.py`. It re-derives, re-merges, refreshes coverage flags,
   and rewrites the curation report.
 - **Updating Scimago quartiles:** drop `export_<year>.csv` into
-  `backend/landing/scimagojr/` (the compose bind mount) and rerun
-  `jobs/ingest_scimagojr.py`. `backend/data/` holds the tracked first-boot
-  seeds only; a CSV dropped there is never read.
+  `backend/landing/scimagojr/` (the compose bind mount). The next weekly
+  source wave ingests it, or rerun `jobs/ingest_scimagojr.py` by hand.
+  `backend/data/` holds the tracked first-boot seeds only; a CSV dropped
+  there is never read.
 - **Importing the ut-metadata corpus (Twente):** with `JB_UT_METADATA_DSN`
   set, `jobs/oneoff/import_utmetadata_works.py` copies every canonical work that
   maps to a Pure uuid into `works` — the full year range without a

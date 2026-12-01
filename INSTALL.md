@@ -108,6 +108,7 @@ Then open `.env` in an editor and set these lines:
 | `OPENALEX_API_KEY` | your key | <https://openalex.org>, account settings |
 | `JB_OPENAIRE_ORG_ID` | `openorgs____::604881198363fedbb5d5478f465305f2` | Open `https://api.openaire.eu/graph/v3/organizations?pid=<ROR URL>` and take the `openorgs____::` id |
 | `JB_CONTACT_EMAIL` | a monitored address | Sent to OpenAlex and ROR to identify the client |
+| `JB_ADMIN_CONTACT` | optional | Shown in the footer and on the About page; empty hides it |
 | `JB_DATA_WINDOW_START`, `JB_DATA_WINDOW_END` | `2020`, `0` | First and last publication year to harvest; `0` means up to now. A wider window makes the first boot longer |
 | `JB_JISC_API_KEY` | optional | Without it the Jisc Open Policy Finder harvest skips |
 | `JB_ALERT_WEBHOOK_URL`, `JB_HEARTBEAT_URL` | optional, recommended | See step 8 |
@@ -134,9 +135,9 @@ docker compose build
 ```
 
 The build downloads the base images and every dependency, then produces
-three images: the backend (about 1.9 GB, shared by the `backend`,
-`scheduler`, `bootstrap` and `enrich` services), the frontend (about 1.5 GB) and the
-database (about 0.4 GB). On the 16-core trial machine a first build took
+three images: the backend (about 2.5 GB, shared by the `backend`,
+`scheduler`, `bootstrap` and `enrich` services), the frontend (about 1.5 GB),
+the database (about 0.4 GB). On the 16-core trial machine a first build took
 about three minutes; a 4 vCPU server takes longer. The build ends with one
 `Built` line per image and exits with code 0.
 
@@ -144,9 +145,10 @@ about three minutes; a 4 vCPU server takes longer. The build ends with one
 
 The first boot fills an empty database in two phases. The core phase
 harvests what the site needs to open: the journal universe, the deal
-register, OpenAPC and Scimago, and the institution's works with their
-statistics. The enrichment phase adds the author roster, funders, citation
-and retraction signals, and journal gap fills, while the site already runs.
+register, OpenAPC, Scimago and the Jisc policies, and the institution's works
+with their statistics. The enrichment phase adds the author roster, funders,
+citation and retraction signals, the collaboration partners, and journal gap
+fills, while the site already runs.
 
 Start only the database and the one-shot `bootstrap` service, which runs
 the core phase, then follow its log:
@@ -219,8 +221,10 @@ an hour. Follow it, or check later that it shows `Exited (0)`:
 docker compose logs -f enrich | grep --line-buffered '^bootstrap'
 ```
 
-Until it finishes, author pages, funder pages and citation counts fill in
-as their steps complete. A failed enrichment step does not affect the
+Until it finishes, author pages, funder pages, the collaborations page and
+citation counts fill in as their steps complete. The `enrich` service waits
+for a running harvest wave before it starts, so the two never load the
+database at the same time. A failed enrichment step does not affect the
 site; rerun the phase with
 `docker compose run --rm enrich uv run --no-dev python jobs/bootstrap.py --phase enrich --always`.
 
@@ -280,6 +284,10 @@ The `scheduler` service runs three jobs, in UTC:
 | Weekly source wave | 22:00 on Sunday | `JB_SOURCE_WAVE_CRON` |
 | Database backup to `./backups` | 04:00 every day | `JB_BACKUP_CRON`, `JB_BACKUP_KEEP` |
 
+The two waves never run at the same time. When one starts while the other
+still runs, it waits up to `JB_WAVE_WAIT_SECONDS` (default 12 hours), then
+sends an alert and starts anyway.
+
 A failed wave does not show up anywhere unless you configure alerts. Set
 `JB_ALERT_WEBHOOK_URL` to a Slack or Mattermost incoming webhook (any
 endpoint that accepts a JSON body `{"text": "..."}`), and set `JB_HEARTBEAT_URL` to a
@@ -319,6 +327,42 @@ docker compose ps
 
 The `bootstrap` service applies new database migrations and exits; the
 other services restart on the new images. Avoid updating while a wave
-runs (Sunday 22:00 to about Monday 06:00, and every night from 01:30):
-recreating the `scheduler` container stops the wave, and the alert webhook
-reports it at the next start.
+runs (Sunday 22:00 into Monday afternoon, and every night from 01:30 for
+a few hours): recreating the `scheduler` container stops the wave, and the
+alert webhook reports it at the next start. A wave that still runs leaves
+a `.state` file in `backend/landing/waves/`.
+
+## 10. Data a fresh install lacks
+
+Everything the harvests can read from a public API arrives by itself. A
+few things on the University of Twente instance came from a person, and a
+new instance has to add them by hand once the site runs. Each item below
+names where the live data came from.
+
+Deals without a journal sheet in the registries. JCT, openaccess.nl and OA
+Forward carry most deals. The live instance added these through
+`/admin/deals`, which stores the journal rows with source `manual`:
+
+| Deal | Rows on live | Where the list came from |
+|---|---|---|
+| IOP Publishing 2025 to 2027 | 42 | An owner-curated deal, not in openaccess.nl or JCT; created in `/admin/deals` with its journal list |
+| Emerald 2025 to 2027 | 311 | The signed SURF-Emerald contract; JCT links this agreement to the Elsevier sheet. `jobs/oneoff/ingest_emerald_contract.py <xlsx>` matches a title list against OpenAlex sources and writes the rows |
+| Amsterdam University Press 2025 to 2027 | 42 | Journal list entered in `/admin/deals` |
+| ACM, ACS, IOS Press, AIP | 153, 112, 72, 2 | Publisher patterns now cover most of these at reconcile time; check the deal page and add what is missing |
+
+Deal caps. The live instance sets `cap_numbers` per year and a `cap_text`
+on four deals (Oxford University Press, AIP, Emerald 2021 to 2024, LWW) in
+`/admin/deals`. Without them the deal page shows no cap usage.
+
+Curation decisions. A fresh install flags about 60 deals for curation
+(ISSNs that do not resolve, agreements without a sheet). Resolve them on
+the deal page in the admin panel; the decisions are stored as overrides
+and survive every wave.
+
+Observed OA colours. Live carries an observed OA colour on 35,590 journals
+(23,909 diamond) from an OpenAlex works-sampling run of 7 November that
+commit `52c12a9` replaced. A fresh install only colours journals that have
+institution works (about 1,000 on the trial), so its "OA type" facet shows
+fewer diamonds than live (about 12,000 against 20,800). Reproducing the
+old run costs about $5 of OpenAlex credits for 50,000 journals; the
+retired code is in git at `52c12a9^`.
