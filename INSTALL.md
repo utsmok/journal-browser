@@ -11,27 +11,41 @@ the University of Twente values; another institution changes the values in
 step 3.
 
 The guide was last run end to end on 2026-12-01, from a fresh clone, with
-the data window 2025 to 2025.
+the data window 2025 to 2025, on a machine limited to 4 CPUs. That trial
+used Docker Desktop instead of Docker Engine (step 1) and a Caddy server on
+another host instead of one on the same machine (step 7); every other
+command ran as written.
 
 ## What you need
 
 | Item | Requirement |
 |---|---|
-| Server | Ubuntu 22.04 or 24.04, x86-64, no GPU needed. 4 vCPU and 16 GB RAM recommended; 2 vCPU and 12 GB work but the first boot takes longer |
-| Disk | TRIAL_DISK |
+| Server | Ubuntu 22.04 or 24.04, x86-64, no GPU needed. 4 vCPU and 16 GB RAM; the trial ran on 4 CPUs, where the database container peaked at 5.5 GB and the first-boot harvest at 1.7 GB |
+| Disk | A 150 GB data disk next to the OS disk. A Twente-only database with the data window 2025 to 2025 is 5.1 GB after its first boot; the live instance with Twente from 2010 is 33 GB. Each nightly backup is 3 to 4 GB, the images about 4 GB |
 | Software | Docker Engine with the Compose plugin, version 2.24 or later, and git |
 | Network in | A DNS name for the site (for example `journalbrowser.utwente.nl`) pointing at the server, and ports 80 and 443 open |
 | Network out | HTTPS to the harvest sources listed below, plus Docker Hub, ghcr.io, PyPI, npm, apt.postgresql.org and github.com for the image builds |
-| Keys | A free OpenAlex API key (required). A Jisc Open Policy Finder API key and an ORCID public API token are optional |
+| Keys | A free OpenAlex API key used by this server only (required, see below). A Jisc Open Policy Finder API key and an ORCID public API token are optional |
 
-The harvests call these hosts over HTTPS: api.openalex.org,
-api.crossref.org, doaj.org, api.openaire.eu, services.openaire.eu,
+Open outbound HTTPS is the simplest setup. If the firewall needs a list,
+these are the hosts that the harvest code calls in this version:
+api.openalex.org, api.crossref.org, api.datacite.org, doi.org, doaj.org,
+api.openaire.eu, services.openaire.eu, api.scholexplorer.openaire.eu,
 api.ror.org, pub.orcid.org, api.openpolicyfinder.jisc.ac.uk,
-portal.issn.org, journalcheckertool.org, www.openaccess.nl, zenodo.org,
-raw.githubusercontent.com, www.scimagojr.com, www.ebi.ac.uk (Europe PMC),
-opencitations.net, api.scholexplorer.openaire.eu, download.db-ip.com and the
-institution's own repository (for Twente: ris.utwente.nl,
-research.utwente.nl and people.utwente.nl).
+portal.issn.org, query.wikidata.org, www.ebi.ac.uk, api.opencitations.net,
+export.arxiv.org, api.biorxiv.org, api.semanticscholar.org, zenodo.org,
+www.openaccess.nl, docs.google.com (the JCT and OA Forward sheets),
+raw.githubusercontent.com (OpenAPC), download.dbip.com, and the
+institution's own sites (for Twente: ris.utwente.nl, research.utwente.nl,
+people.utwente.nl and www.utwente.nl).
+
+The OpenAlex key comes with a daily budget of $1, which resets at
+00:00 UTC. The first boot spends a large part of it: the journals sweep
+alone lists about 186,000 sources. Give each deployment its own key. If
+the budget runs out during the first boot, the steps that need OpenAlex
+keep what they harvested and pause, the rest of the first boot carries
+on, and the nightly refresh wave continues the paused steps after the
+reset (see step 5).
 
 ## 1. Install Docker and git
 
@@ -119,12 +133,23 @@ docker compose config --quiet && echo OK
 docker compose build
 ```
 
-TRIAL_BUILD
+The build downloads the base images and every dependency, then produces
+three images: the backend (about 1.9 GB, shared by the `backend`,
+`scheduler`, `bootstrap` and `enrich` services), the frontend (about 1.5 GB) and the
+database (about 0.4 GB). On the 16-core trial machine a first build took
+about three minutes; a 4 vCPU server takes longer. The build ends with one
+`Built` line per image and exits with code 0.
 
 ## 5. Run the first harvest
 
-The first boot fills an empty database. Start only the database and the
-one-shot `bootstrap` service, then follow its log:
+The first boot fills an empty database in two phases. The core phase
+harvests what the site needs to open: the journal universe, the deal
+register, OpenAPC and Scimago, and the institution's works with their
+statistics. The enrichment phase adds the author roster, funders, citation
+and retraction signals, and journal gap fills, while the site already runs.
+
+Start only the database and the one-shot `bootstrap` service, which runs
+the core phase, then follow its log:
 
 ```bash
 docker compose up -d db bootstrap
@@ -134,10 +159,19 @@ docker compose logs -f bootstrap | grep --line-buffered '^bootstrap'
 The `bootstrap` service applies the database migrations, then runs the
 harvest jobs as a dependency graph. Every step prints a start line
 (`bootstrap[journals]: jobs/harvest_journals.py --sweep-all`) and an end
-line (`bootstrap[journals]: done in 1534s`). TRIAL_TIMELINE
+line (`bootstrap[deals-jct]: done in 1521s`). Steps that derive data from
+journals, such as `doaj` and `embeddings`, run several times while the
+journals sweep is still going and end with a line like
+`bootstrap[doaj]: caught up after 10 runs in 5793s`.
 
-The run is finished when the log prints `bootstrap: complete in <N>m`, and
-the service then exits with code 0:
+On the 4-CPU trial with the data window 2025 to 2025, the core phase took
+about two hours: the journals sweep took 88 minutes, the steps that follow
+it finished two minutes after it, and the deal-register steps, the
+OpenAIRE harvest and the institution statistics took about 35 minutes more.
+A wider data window makes the repository and statistics steps longer.
+
+The core phase is finished when the log prints `bootstrap: complete in
+<N>m`, and the service then exits with code 0:
 
 ```bash
 docker compose ps -a bootstrap   # STATUS shows "Exited (0)"
@@ -149,11 +183,24 @@ failure, fix the cause (usually a missing key or an unreachable host), then
 rerun from that step:
 
 ```bash
-docker compose run --rm bootstrap uv run --no-dev python jobs/bootstrap.py --from <step>
+docker compose run --rm bootstrap uv run --no-dev python jobs/bootstrap.py --phase core --from <step>
 ```
 
-`--from` runs the named step and every step after it, one at a time.
-Institution steps carry the institution code, for example `--from pure-cerif:ut`.
+`--from` runs the named step and every later step of the phase, one at a
+time. Institution steps carry the institution code, for example
+`--from pure-cerif:ut`.
+
+If the OpenAlex budget runs out, the log ends with `bootstrap: the
+OpenAlex daily budget ran out; these steps stored what they had and are
+paused: <steps>`. The phase still counts as complete and the site starts on
+the data harvested so far. The admin status page lists the paused steps
+(step 8), and the scheduler's nightly wave continues them after the
+00:00 UTC reset, starting with its first stage, `resume_paused`. You can
+also continue them by hand once the budget has reset:
+
+```bash
+docker compose run --rm bootstrap uv run --no-dev python jobs/resume_paused.py
+```
 
 ## 6. Start the site
 
@@ -163,9 +210,19 @@ docker compose ps
 ```
 
 Wait until `backend` and `frontend` show `(healthy)`; that takes about a
-minute. `bootstrap` shows `Exited (0)`, because on a filled database it
-checks for a completed run and exits in seconds. `scheduler` and `db` show
-`Up`.
+minute. `bootstrap` shows `Exited (0)`, because once its phase is complete
+it exits in seconds. `scheduler` and `db` show `Up`. The `enrich` service
+now runs the enrichment phase beside the site; on the trial it took about
+an hour. Follow it, or check later that it shows `Exited (0)`:
+
+```bash
+docker compose logs -f enrich | grep --line-buffered '^bootstrap'
+```
+
+Until it finishes, author pages, funder pages and citation counts fill in
+as their steps complete. A failed enrichment step does not affect the
+site; rerun the phase with
+`docker compose run --rm enrich uv run --no-dev python jobs/bootstrap.py --phase enrich --always`.
 
 Check the API and the frontend from the server itself:
 
@@ -209,9 +266,11 @@ redirects to `/ut`.
 ## 8. Set up the admin panel, alerts and backups
 
 Log in at `https://journalbrowser.utwente.nl/admin` with the
-`JB_ADMIN_PASSWORD` from `.env`. The "Runs" page lists every harvest step
-from step 5, and the status card shows the next scheduled waves and the
-latest backup.
+`JB_ADMIN_PASSWORD` from `.env`. The dashboard lists the recent harvest
+runs and counts failed runs and deals flagged for curation; its Operations
+card shows the latest wave, the next scheduled jobs, the latest backup and
+any steps paused at the OpenAlex budget. A fresh install starts with flagged
+deals (61 on the trial): curation decisions are not part of the harvest.
 
 The `scheduler` service runs three jobs, in UTC:
 
@@ -222,8 +281,8 @@ The `scheduler` service runs three jobs, in UTC:
 | Database backup to `./backups` | 04:00 every day | `JB_BACKUP_CRON`, `JB_BACKUP_KEEP` |
 
 A failed wave does not show up anywhere unless you configure alerts. Set
-`JB_ALERT_WEBHOOK_URL` to a Slack, Mattermost or Teams incoming webhook
-that accepts `{"text": "..."}`, and set `JB_HEARTBEAT_URL` to a
+`JB_ALERT_WEBHOOK_URL` to a Slack or Mattermost incoming webhook (any
+endpoint that accepts a JSON body `{"text": "..."}`), and set `JB_HEARTBEAT_URL` to a
 healthchecks.io check (or similar) so that a job that never ran shows up
 as late. Apply the change:
 
@@ -243,9 +302,11 @@ docker compose exec db psql -U journal -d restore_check -c "SELECT count(*) FROM
 docker compose exec db dropdb -U journal restore_check
 ```
 
-The count matches the number of journals on the live database. The
-backups sit on the same disk as the database; make sure the VM backup (or
-another copy job) includes `/opt/journal-browser/backups`.
+The count matches the number of journals on the live database. On the
+trial the backup took 1.5 minutes and wrote an 870 MB archive, and the
+restore took 3.5 minutes. The backups sit on the same disk as the
+database; make sure the VM backup (or another copy job) includes
+`/opt/journal-browser/backups`.
 
 ## 9. Update to a new version
 

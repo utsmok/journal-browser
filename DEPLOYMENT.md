@@ -915,6 +915,14 @@ openalex_works, harvest_runs and authors. Most of the time goes to
 copying `source_records`; pruning it (see [source_records retention](#source-records-retention))
 shortens the restore accordingly.
 
+A restore rebuilds the HNSW embeddings index, which needs shared memory in
+the db container. The first in-service drill on 2026-12-01 (a fresh
+Twente 2025 instance, 870 MB archive) failed there with `could not resize
+shared memory segment ... to 533762336 bytes: No space left on device` at
+the compose default `shm_size: 512mb`; at `1gb` it restored in 3.5 minutes
+with matching journal counts. Keep `shm_size` above `maintenance_work_mem`
+plus the index graph.
+
 Disaster recovery: bring up only `db` on a fresh pgdata volume and restore
 into the empty `journalbrowser` database that Postgres creates on first
 start, before starting `backend` (schema is inside the custom-format

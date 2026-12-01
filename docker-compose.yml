@@ -110,8 +110,10 @@ services:
       POSTGRES_PASSWORD: ${JB_DB_PASSWORD:?set JB_DB_PASSWORD in .env}
       POSTGRES_DB: journalbrowser
     # HNSW index builds (pgvector) need shared memory beyond the 64 MB
-    # container default; the graph for ~134k vectors peaks around 100 MB.
-    shm_size: 512mb
+    # container default. A restore rebuilds the embeddings index for ~190k
+    # vectors with maintenance_work_mem below: the build asked for 534 MB
+    # and failed at 512mb in the 2026-12-01 restore drill.
+    shm_size: 1gb
     # Tuned for 6 GB mem_limit on SSD-backed storage: the HNSW index (~350 MB)
     # and hot journal rows fit in shared_buffers, with 4 GB page cache hint;
     # JIT only adds planning time to this workload's short queries.
