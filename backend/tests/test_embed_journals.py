@@ -36,7 +36,11 @@ def test_token_slices_bound_texts_times_longest_squared():
 
 class _FakeModel:
     """Stands in for fastembed's TextEmbedding: tokens count as characters,
-    and a text's raw vector is built from its characters."""
+    and a text's raw vector is built from its characters. Built like the
+    job's _load_model(follow)."""
+
+    def __init__(self, follow: bool = False) -> None:
+        self.follow = follow
 
     def token_count(self, text: str) -> int:
         return len(text)

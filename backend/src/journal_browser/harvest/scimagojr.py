@@ -154,6 +154,9 @@ async def store_matches(
         .where(Journal.issn_l.in_(flagged), Journal.in_scimago.is_not(True))
         .values(in_scimago=True)
     )
+    # The batch's quartiles now, under the lock it already holds; the full
+    # run's table-wide refresh also clears journals that left the exports.
+    await refresh_quartiles(session, flagged)
     return Counter(journals=len(issn_ls), metrics_upserted=len(rows), journals_matched=len(flagged))
 
 
@@ -214,7 +217,8 @@ async def ingest_exports(
             after = issn_ls[-1]
         if high > await watermark(session, FOLLOW_STEP):
             await set_watermark(session, FOLLOW_STEP, high)
-    await refresh_quartiles(session)
+    if not follow:
+        await refresh_quartiles(session)
     stats = await ingest.finish_run(
         "completed",
         {"rows": sum(len(r) for r in exports.values()), "parse_failures": len(failures), **totals},

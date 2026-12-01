@@ -107,9 +107,9 @@ WORKS_WINDOW_SQL = text(
 
 # Same guard pattern on the shared journals columns: the RIGHT JOIN keeps
 # journals that dropped out of the source table so their column clears,
-# and unchanged rows skip the write entirely.
-QUARTILES_SQL = text(
-    """
+# and unchanged rows skip the write entirely. {subset} narrows a statement
+# to the journals a follow run just touched (SUBSET), or stays empty.
+QUARTILES_TEMPLATE = """
     UPDATE journals j SET latest_quartile = q.best
     FROM (
         SELECT DISTINCT ON (issn_l) issn_l, best_quartile AS best
@@ -121,16 +121,18 @@ QUARTILES_SQL = text(
     RIGHT JOIN journals jj ON jj.issn_l = q.issn_l
     WHERE j.issn_l = jj.issn_l
       AND j.latest_quartile IS DISTINCT FROM q.best
-    """
-)
+      {subset}
+"""
+SUBSET = "AND jj.issn_l = ANY(:issn_ls)"
+QUARTILES_SQL = text(QUARTILES_TEMPLATE.format(subset=""))
+QUARTILES_SUBSET_SQL = text(QUARTILES_TEMPLATE.format(subset=SUBSET))
 
 # Observed paid amount: the mean paid amount of the journal's newest OpenAPC
 # period with at least one paid article. Articles paid under a deal reach
 # OpenAPC as €0 and rows without an amount as NULL, so only periods whose
 # highest amount is above zero qualify. A journal whose newest rows are all
 # €0 keeps its last period with real payments instead of reading as free.
-PAID_APC_SQL = text(
-    """
+PAID_APC_TEMPLATE = """
     UPDATE journals j
     SET latest_apc_euro = a.euro_mean, latest_apc_period = a.period
     FROM (
@@ -143,8 +145,10 @@ PAID_APC_SQL = text(
     WHERE j.issn_l = jj.issn_l
       AND (j.latest_apc_euro IS DISTINCT FROM a.euro_mean
            OR j.latest_apc_period IS DISTINCT FROM a.period)
-    """
-)
+      {subset}
+"""
+PAID_APC_SQL = text(PAID_APC_TEMPLATE.format(subset=""))
+PAID_APC_SUBSET_SQL = text(PAID_APC_TEMPLATE.format(subset=SUBSET))
 
 # The publisher's list price, separate from the paid amount above: journal
 # column -> bound parameter of the bulk update (a parameter may not carry
@@ -238,8 +242,9 @@ def select_list_price(
     return ListPrice(source, code, amount, year, euro if shown_in == "EUR" else None)
 
 
-def refresh_list_prices(conn: Connection | Session) -> int:
-    """Recompute the list-price columns on journals; returns rows updated.
+def refresh_list_prices(conn: Connection | Session, issn_ls: list[str] | None = None) -> int:
+    """Recompute the list-price columns on journals (or only `issn_ls`);
+    returns rows updated.
 
     Synchronous on purpose: the jobs call it through
     AsyncSession.run_sync (a Session) and the alembic backfill through
@@ -265,6 +270,8 @@ def refresh_list_prices(conn: Connection | Session) -> int:
         )
         .order_by(Journal.issn_l)
     )
+    if issn_ls is not None:
+        stored = stored.where(Journal.issn_l.in_(issn_ls))
     changed: list[dict[str, Any]] = []
     for row in conn.execute(stored).mappings():
         price = select_list_price(
@@ -458,22 +465,31 @@ async def refresh_institution_stats(session: AsyncSession, institution: Institut
     await bump_cache_epoch(session)
 
 
-async def refresh_quartiles(session: AsyncSession) -> None:
+async def refresh_quartiles(session: AsyncSession, issn_ls: list[str] | None = None) -> None:
+    """latest_quartile from scimagojr_metrics, on every journal or only on
+    `issn_ls` (a follow run's batch, so the lock stays short)."""
     # The guarded QUARTILES_SQL clears journals that dropped out of
     # scimagojr_metrics via its RIGHT JOIN; the old blanket reset would
     # rewrite all 144k journals every run.
     await journals_write_lock(session)
-    await session.execute(QUARTILES_SQL)
+    if issn_ls is None:
+        await session.execute(QUARTILES_SQL)
+    else:
+        await session.execute(QUARTILES_SUBSET_SQL, {"issn_ls": issn_ls})
     await bump_cache_epoch(session)
 
 
-async def refresh_apcs(session: AsyncSession) -> None:
-    """Recompute the paid amount and the list price on every journal."""
+async def refresh_apcs(session: AsyncSession, issn_ls: list[str] | None = None) -> None:
+    """Recompute the paid amount and the list price on every journal, or
+    only on `issn_ls` (a follow run's batch, so the lock stays short)."""
     # Callers (OpenAPC, DOAJ, the journals harvest) can run beside the
     # journals sweep and its followers (harvest/follow.py).
     await journals_write_lock(session)
-    await session.execute(PAID_APC_SQL)
-    await session.run_sync(refresh_list_prices)
+    if issn_ls is None:
+        await session.execute(PAID_APC_SQL)
+    else:
+        await session.execute(PAID_APC_SUBSET_SQL, {"issn_ls": issn_ls})
+    await session.run_sync(refresh_list_prices, issn_ls)
     await bump_cache_epoch(session)
 
 

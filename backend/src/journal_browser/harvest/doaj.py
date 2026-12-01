@@ -207,6 +207,10 @@ async def _apply_batch(
             .where(table.c.issn_l.in_(sorted(not_listed)), table.c.doaj_in_doaj.is_(None))
             .values(doaj_in_doaj=False)
         )
+    if matched:
+        # doaj_apc_max feeds the list price columns; refreshing only this
+        # batch keeps the journals write lock short beside the sweep.
+        await refresh_apcs(session, sorted(matched))
     return len(params), len(not_listed)
 
 
@@ -290,7 +294,5 @@ async def harvest_doaj(
 
     filter_set = "follow" if follow else "all"
     stats = await run_harvest(SOURCE, ENTITY_TYPE, filter_set, {"csv": CSV_URL}, body, session)
-    # doaj_apc_max feeds the list price columns.
-    await refresh_apcs(session)
     await session.commit()
     return stats

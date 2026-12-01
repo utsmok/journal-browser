@@ -38,6 +38,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import hashlib
+import os
 from collections.abc import AsyncIterator, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -220,7 +221,7 @@ async def embed(
 
         async def embed_texts() -> None:
             nonlocal model
-            model = model or _load_model()
+            model = model or _load_model(follow)
             embedded = embed_batch(model, [content for *_k, content in texts], batch)
             vectors.extend(
                 (key, digest, vector)
@@ -341,11 +342,17 @@ def main(limit: int | None, batch: int, follow: bool, upto: int | None) -> None:
     asyncio.run(run())
 
 
-def _load_model() -> TextEmbedding:
+def _load_model(follow: bool = False) -> TextEmbedding:
+    """The ONNX model, with one inference thread per CPU this process may
+    use (os.cpu_count() reports the host's cores inside a container with a
+    cpuset, and the oversubscribed threads starved the sweep beside it).
+    A follow run leaves one CPU to the journals sweep it runs next to."""
     from fastembed import TextEmbedding
 
-    model = TextEmbedding(model_name=MODEL_NAME)
-    print(f"model={MODEL_NAME} backend=fastembed", flush=True)
+    cpus = len(os.sched_getaffinity(0))
+    threads = max(1, cpus - 1) if follow else cpus
+    model = TextEmbedding(model_name=MODEL_NAME, threads=threads)
+    print(f"model={MODEL_NAME} backend=fastembed threads={threads}", flush=True)
     return model
 
 
