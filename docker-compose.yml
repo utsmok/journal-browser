@@ -213,9 +213,10 @@ services:
       bootstrap:
         condition: service_completed_successfully
 
-  # One-shot initial harvest on a fresh database (jobs/bootstrap.py). Auto
-  # mode exits in seconds once journals exist, so every `up` re-runs it
-  # harmlessly; a failure keeps the backend down where the logs point at it.
+  # One-shot core harvest on a fresh database (jobs/bootstrap.py --phase
+  # core): what the site needs to open. Auto mode exits in seconds once the
+  # phase completed, so every `up` re-runs it harmlessly; a failure keeps
+  # the backend down where the logs point at it.
   bootstrap:
     image: journal-browser-backend:latest
     restart: "no"
@@ -267,10 +268,30 @@ services:
       - ./backups:/backups
     command: >
       sh -c "uv run --no-dev alembic upgrade head &&
-             uv run --no-dev python jobs/bootstrap.py"
+             uv run --no-dev python jobs/bootstrap.py --phase core"
     depends_on:
       db:
         condition: service_healthy
+
+  # One-shot enrichment after the core phase (jobs/bootstrap.py --phase
+  # enrich): author roster, funders, work signals, the embeddings refresh
+  # and the Wikidata/Crossref gap fills. Runs while the site is already up;
+  # the backend does not wait for it. Exits in seconds once complete.
+  enrich:
+    image: journal-browser-backend:latest
+    restart: "no"
+    mem_limit: 3g
+    logging: *default-logging
+    environment: *backend-env
+    volumes:
+      - ./backend/landing:/app/landing
+      - ./backend/state:/app/state
+    command: ["uv", "run", "--no-dev", "python", "jobs/bootstrap.py", "--phase", "enrich"]
+    depends_on:
+      db:
+        condition: service_healthy
+      bootstrap:
+        condition: service_completed_successfully
 
   frontend:
     build:

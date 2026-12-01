@@ -260,7 +260,7 @@ async def test_follower_runs_in_batches_while_the_producer_lands_journals(
 
 
 def _patch_auto_mode(monkeypatch, progress):
-    async def fake_progress():
+    async def fake_progress(_phase="all"):
         return progress
 
     async def fake_codes():
@@ -284,3 +284,29 @@ async def test_auto_mode_skips_complete(monkeypatch, capsys):
     _patch_auto_mode(monkeypatch, (True, True))
     assert await bootstrap_mod.main() == 0
     assert "nothing to do" in capsys.readouterr().out
+
+
+async def test_enrich_phase_waits_for_the_core_phase(monkeypatch, capsys):
+    _patch_auto_mode(monkeypatch, (True, False))
+    monkeypatch.setattr(sys, "argv", ["bootstrap.py", "--phase", "enrich"])
+    assert await bootstrap_mod.main() == 1
+    assert "core phase has not completed" in capsys.readouterr().err
+
+
+def test_core_and_enrich_phases_split_the_plan():
+    # The site opens after the core phase; the enrichment phase holds the
+    # author, funder, signal and gap-fill steps, and each phase's
+    # dependencies stay inside it.
+    full, _ = bootstrap_mod.build_plan(["ut"], None)
+    core, core_deps = bootstrap_mod.build_plan(["ut"], None, "core")
+    enrich, enrich_deps = bootstrap_mod.build_plan(["ut"], None, "enrich")
+    core_names = {name for name, _ in core}
+    enrich_names = {name for name, _ in enrich}
+    assert core_names | enrich_names == {name for name, _ in full}
+    assert not core_names & enrich_names
+    assert {"journals", "stats:ut", "reconcile:ut", "openalex-works:ut"} <= core_names
+    assert {"author-ids:ut", "work-funders", "embeddings-refresh", "wikidata-journals"} <= (
+        enrich_names
+    )
+    for names, deps in ((core_names, core_deps), (enrich_names, enrich_deps)):
+        assert all(set(v) <= names for v in deps.values())

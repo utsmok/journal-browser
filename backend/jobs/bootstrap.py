@@ -258,14 +258,24 @@ async def hosted_codes() -> list[str]:
     return codes
 
 
-async def _bootstrap_progress(session: AsyncSession) -> tuple[bool, bool]:
-    """(journals_present, plan_completed) from persisted rows.
+#: Plan markers (harvest_state local / bootstrap_plan / <mode>) that count
+#: as a completed phase. "full" and "backfill" (seeded for deployments that
+#: predate the marker) cover both phases.
+PHASE_MARKERS = {
+    "core": ("core", "full", "backfill", "repair"),
+    "enrich": ("enrich", "full", "backfill"),
+    "all": ("full", "backfill"),
+}
+
+
+async def _bootstrap_progress(session: AsyncSession, phase: str = "all") -> tuple[bool, bool]:
+    """(journals_present, phase_completed) from persisted rows.
 
     A completed plan run writes its own marker (harvest_state: local/
-    bootstrap_plan), so the signal belongs to the plan runner, not to any
-    single step: a standalone embeddings run on a partial database cannot
-    mark the plan complete. Journals without the marker means a bootstrap
-    started and died partway.
+    bootstrap_plan, filter_set = its mode), so the signal belongs to the
+    plan runner, not to any single step: a standalone embeddings run on a
+    partial database cannot mark the plan complete. Journals without the
+    marker means a bootstrap started and died partway.
     """
     journals = await session.scalar(select(func.count()).select_from(Journal))
     plan_done = await session.scalar(
@@ -275,16 +285,17 @@ async def _bootstrap_progress(session: AsyncSession) -> tuple[bool, bool]:
             HarvestState.source == "local",
             HarvestState.entity_type == "bootstrap_plan",
             HarvestState.status == "completed",
+            HarvestState.filter_set.in_(PHASE_MARKERS[phase]),
         )
     )
     return bool(journals), bool(plan_done)
 
 
-async def bootstrap_progress() -> tuple[bool, bool]:
+async def bootstrap_progress(phase: str = "all") -> tuple[bool, bool]:
     engine = create_async_engine(get_settings().database_url)
     maker = async_sessionmaker(engine, expire_on_commit=False)
     async with maker() as session:
-        progress = await _bootstrap_progress(session)
+        progress = await _bootstrap_progress(session, phase)
     await engine.dispose()
     return progress
 
@@ -373,11 +384,36 @@ async def run_follower(
         await engine.dispose()
 
 
-def build_plan(codes: list[str], only_institution: str | None) -> tuple[list, dict]:
+#: Per-institution steps the site does not need to open: the author roster
+#: and its evidence, and datasets by author ORCID. With the shared tail
+#: below they form the enrichment phase, which runs once the site is up.
+ENRICH_INST_STEPS = frozenset(
+    {
+        "pure-authors",
+        "author-orcid",
+        "author-ids",
+        "authors",
+        "openaire-persons",
+        "research-outputs",
+    }
+)
+
+
+def is_enrichment(step: str) -> bool:
+    """True for a step of the enrichment phase (runs after the site opens)."""
+    name = step.split(":")[0]
+    shared_tail = {n for chain in (FUNDER_STEPS, SIGNAL_STEPS, ENRICH_STEPS) for n, _ in chain}
+    return name in ENRICH_INST_STEPS or name in shared_tail or name == EMBEDDINGS_REFRESH_STEP[0]
+
+
+def build_plan(
+    codes: list[str], only_institution: str | None, phase: str = "all"
+) -> tuple[list, dict]:
     """(steps, deps) for the run: global layer, per-institution layers,
     the funder chain, the work-signal fills, the embeddings refresh and the
     journal gap fills. only_institution drops the global layer and the
-    shared tail (they are shared and already built)."""
+    shared tail (they are shared and already built). phase "core" keeps
+    what the site needs to open, "enrich" the rest (is_enrichment)."""
     steps = list(GLOBAL_STEPS)
     deps = dict(GLOBAL_DEPS)
     stats_names: list[str] = []
@@ -409,13 +445,18 @@ def build_plan(codes: list[str], only_institution: str | None) -> tuple[list, di
             steps.append((name, job_args))
             deps[name] = [previous]
             previous = name
+        wanted = {
+            name
+            for name, _ in steps
+            if phase == "all" or (phase == "enrich") == is_enrichment(name)
+        }
     else:
         wanted = {f"{name}:{only_institution}" for name, _ in INST_STEPS}
-        steps = [s for s in steps if s[0] in wanted]
-        # Global-layer deps (deals-issn-l, openapc, ...) are not part of this
-        # plan; their outputs already exist in this database, so drop them or
-        # run_parallel would wait forever and silently skip the step.
-        deps = {k: [d for d in v if d in wanted] for k, v in deps.items() if k in wanted}
+    steps = [s for s in steps if s[0] in wanted]
+    # Deps outside this plan (the global layer for one institution, the core
+    # for the enrichment phase) already ran; drop them or run_parallel would
+    # wait forever and silently skip the step.
+    deps = {k: [d for d in v if d in wanted] for k, v in deps.items() if k in wanted}
     return steps, deps
 
 
@@ -497,6 +538,13 @@ async def main() -> int:
     args = sys.argv[1:]
     mode = "always" if "--always" in args else settings.bootstrap
     resume_from = _step_after(args) if "--from" in args else None
+    phase = "all"
+    if "--phase" in args:
+        i = args.index("--phase")
+        phase = args[i + 1] if i + 1 < len(args) else ""
+        if phase not in PHASE_MARKERS:
+            print("bootstrap: --phase takes core, enrich or all", file=sys.stderr)
+            return 2
     only_institution = None
     if "--institution" in args:
         i = args.index("--institution")
@@ -516,11 +564,22 @@ async def main() -> int:
         )
         return 2
     if "--from" not in args and "--institution" not in args and mode == "auto":
-        has_journals, plan_done = await bootstrap_progress()
+        if phase == "enrich":
+            has_journals, core_done = await bootstrap_progress("core")
+            if not (has_journals and core_done):
+                print(
+                    "bootstrap: the core phase has not completed; run it first "
+                    "(jobs/bootstrap.py --phase core).",
+                    file=sys.stderr,
+                )
+                return 1
+        has_journals, plan_done = await bootstrap_progress(phase)
         if has_journals and plan_done:
-            print("bootstrap: journals present, nothing to do (use --always to force)")
+            print(
+                f"bootstrap: {phase} phase already complete, nothing to do (use --always to force)"
+            )
             return 0
-        if has_journals:
+        if has_journals and phase != "enrich":
             print(
                 "bootstrap: partial bootstrap detected (journals present, "
                 "no plan ever completed); auto-skip refused. "
@@ -528,7 +587,7 @@ async def main() -> int:
                 file=sys.stderr,
             )
             return 1
-    steps, deps = build_plan(codes, only_institution)
+    steps, deps = build_plan(codes, only_institution, phase)
     # --from is repair mode: serial, in listed order
     if resume_from is not None:
         rc = await run_serial(steps, deps, normalize_from(resume_from, steps))
@@ -544,7 +603,12 @@ async def main() -> int:
                 "(jobs/resume_paused.py); the site serves the data harvested so far.",
                 flush=True,
             )
-        mode_name = "repair" if resume_from else ("institution" if only_institution else "full")
+        if resume_from:
+            mode_name = "repair"
+        elif only_institution:
+            mode_name = "institution"
+        else:
+            mode_name = {"all": "full"}.get(phase, phase)
         await _record_plan_complete(mode_name, len(steps), paused)
     return rc
 

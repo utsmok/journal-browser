@@ -15,13 +15,15 @@ root unless noted.
   `effective_cache_size=4GB`, `scheduler` 3g, `bootstrap` 3g, `backend` 2g,
   `frontend` 512m). The `db` cap came from two out-of-memory kills on the
   live instance in November 2026; do not lower it.
-- Disk, measured on the live instance on 2026-12-01 (Twente from 2010 plus
-  Groningen for 2025): a 33 GB database, of which `source_records` is 25 GB,
-  and nightly `pg_dump -Fc` zstd archives of 3 to 3.7 GB each (the default
-  retention keeps 7). The shared journal layer is most of the volume, so a
-  narrower data window shrinks the database less than you might expect.
-  Allow 150 GB on the data disk for one institution, including dumps,
-  images and growth.
+- Disk, measured on 2026-12-01. The live instance (Twente from 2010 plus
+  Groningen for 2025) has a 33 GB database, of which `source_records` is
+  25 GB, and nightly `pg_dump -Fc` zstd archives of 3 to 3.7 GB each (the
+  default retention keeps 7). A fresh Twente-only instance with the data
+  window 2025 to 2025 has a 5.1 GB database after its first boot, nearly
+  all of it the shared journal layer (`source_records` 2.9 GB, `journals`
+  1.8 GB); a wider window adds the institution's works on top. Allow
+  150 GB on the data disk for one institution, including dumps, images
+  (about 4 GB) and growth.
 - A free [OpenAlex API key](https://openalex.org) for the journals sweep.
 
 ## Configuration
@@ -109,18 +111,24 @@ in citation links on journal pages. Set it in `.env` before the first
 
 ## First boot
 
-`backend` waits for the one-shot `bootstrap` service, so a plain
-`docker compose up -d --build` blocks for the whole first harvest (1.5-2
-hours) before returning. Start the database and the bootstrap explicitly,
-follow the bootstrap log, then bring up the rest:
+The first boot runs in two phases. The one-shot `bootstrap` service runs
+the core phase (`jobs/bootstrap.py --phase core`): the journal layer, the
+deal register and every institution's works through statistics and
+participation. `backend`, `frontend` and `scheduler` wait for it. The
+one-shot `enrich` service then runs the enrichment phase (`--phase
+enrich`: author roster, funder chain, work signals, the embeddings refresh,
+Wikidata and Crossref gap fills) while the site is up; nothing waits for
+it. A plain `docker compose up -d --build` therefore blocks for the core
+phase (about two hours on 4 CPUs). Start the database and the bootstrap
+explicitly, follow the bootstrap log, then bring up the rest:
 
 ```bash
 cp .env.example .env   # then edit
-docker compose build backend        # builds the one image all three backend services share
+docker compose build                 # one backend image serves backend, scheduler, bootstrap and enrich
 docker compose up -d db bootstrap
 docker compose logs -f bootstrap    # Ctrl-C any time; the pipeline keeps running
 # once the log shows the bootstrap summary:
-docker compose up -d
+docker compose up -d                # site, scheduler and the enrich service
 ```
 
 Existing deployments that predate the `backend/state/` settings directory
@@ -160,19 +168,25 @@ site starts on the data harvested so far. `jobs/resume_paused.py`, the first
 stage of the nightly wave, continues them after the 00:00 UTC reset, and
 the admin status card lists them until then.
 
-Expect the first boot to take 1.5–2 hours, dominated by the OpenAlex journals
-sweep (~60 min for the ~177k journal universe) and journal embeddings (~45 min
-on CPU). Subsequent restarts are cheap: `auto` mode skips the pipeline only
-when a plan run completed and left its marker in `harvest_state` (source
-`local`, entity type `bootstrap_plan`; written by bootstrap itself on exit
-0 and seeded for pre-marker deployments by the baseline migration). When journals
-exist but that marker is missing (a bootstrap died partway), `auto` exits
-nonzero and names the repair path instead of quietly serving a
-half-filled database.
+On the 4-CPU trial of 2026-12-01 (Twente, data window 2025 to 2025) the
+core phase took about two hours: 88 minutes of journals sweep with the
+followers alongside, then about 35 minutes for the deal-register steps,
+OpenAIRE and the statistics. The enrichment phase took about an hour more,
+mostly OpenCitations (44 minutes) and the author resolution (32 minutes).
+Subsequent restarts are cheap: in `auto` mode each phase skips itself once
+a plan run of that phase completed and left its marker in `harvest_state`
+(source `local`, entity type `bootstrap_plan`, filter set `core`, `enrich`,
+or `full` for an unsplit run; written by bootstrap itself on exit 0 and
+seeded as `backfill` for pre-marker deployments by the baseline migration).
+When journals exist but no core marker does (a bootstrap died partway),
+`auto` exits nonzero and names the repair path instead of quietly serving a
+half-filled database. The enrichment phase refuses to start before the
+core phase completed.
 
 Useful variants (run inside the backend image, e.g.
 `docker compose run --rm bootstrap uv run python jobs/bootstrap.py --always`):
 
+- `--phase core|enrich` runs one phase; without it a run covers both.
 - `--always` re-runs the whole pipeline (every job is idempotent).
 - `--from <step>` re-runs one step and everything after it, serially, in the
   listed order — the repair path.
