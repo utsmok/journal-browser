@@ -306,15 +306,23 @@ def _select_author_sweep_slice(
 
 
 async def sweep_author_works(
-    client, session: AsyncSession, institution, a_ids: list[str]
+    client,
+    session: AsyncSession,
+    institution,
+    a_ids: list[str],
+    sweep_budget: int | None = None,
 ) -> dict[str, Any]:
     """Budget-capped per-author works enrichment: OpenAlex works of the
     resolved authors, 50 pipe-OR ids per keyed call (the ut-metadata
     gap-fetch pattern). Lands in the works_stats store (filter_set
     author-sweep) so the openalex_works projection folds them in — this
-    covers authors whose OpenAlex profile lacks the institution."""
+    covers authors whose OpenAlex profile lacks the institution. The
+    weekly wave raises the budget with its sweep_budget argument; the
+    default stays settings.openalex_author_sweep_max_authors."""
     settings = get_settings()
-    budget = settings.openalex_author_sweep_max_authors
+    budget = (
+        sweep_budget if sweep_budget is not None else settings.openalex_author_sweep_max_authors
+    )
     stats: dict[str, Any] = {
         "queried_authors": 0,
         "calls": 0,
@@ -995,9 +1003,11 @@ async def resolve_author_ids(
     *,
     run_sweeps: bool = True,
     listing_limit: int | None = None,
+    sweep_budget: int | None = None,
 ) -> dict[str, Any]:
     """Full resolution pass for one institution. run_sweeps=False (tests)
-    resolves against store contents only.
+    resolves against store contents only. sweep_budget caps the trailing
+    per-author works sweep (None = the settings default).
 
     What stays in memory for the whole pass is global by nature and kept
     compact: one record per matched (person, work), the persons' ORCIDs
@@ -1289,7 +1299,7 @@ async def resolve_author_ids(
                 ).all()
             ]
             sweep_stats["author_works"] = await sweep_author_works(
-                client, session, institution, confirmed_ids
+                client, session, institution, confirmed_ids, sweep_budget
             )
         from .openalex_works import rebuild_openalex_works
 

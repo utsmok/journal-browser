@@ -19,6 +19,8 @@
 # start reports the leftover (report_dead_waves). While it runs, the wave
 # holds an flock on landing/waves/<wave>.lock: that tells a wave that still
 # runs elsewhere from a dead one, and stops a second copy of the same wave.
+# wait_for_waves additionally keeps the two waves and the compose enrich
+# phase from running on top of each other.
 # Compose bind-mounts the landing directory into every service that runs
 # jobs, so all containers see the same files.
 
@@ -73,6 +75,57 @@ _wave_alive() {
     [ -e "$JB_WAVE_DIR/$1.lock" ] && ! flock -n "$JB_WAVE_DIR/$1.lock" true 2> /dev/null
 }
 
+wait_for_waves() {
+    # $1 this wave, $2..: the waves that must not overlap it. While one
+    # holds its lock, sleep JB_WAVE_POLL_SECONDS (default 60) and say so
+    # once per wave; after JB_WAVE_WAIT_SECONDS (default 43200) alert once
+    # and start anyway, so a wedged wave cannot stall the schedule for
+    # good. The bound covers a normal weekly wave, whose author sweep
+    # alone takes about eight hours on live, so the Monday 01:30 nightly
+    # wave queues up behind it instead of barging in. wave_begin calls
+    # this before taking its own lock, and the compose enrich phase calls
+    # it directly, so the nightly wave, the weekly wave and a fresh
+    # install's enrichment queue up instead of running on top of each
+    # other (2026-12-01: a hand-resumed weekly wave ran inside the
+    # nightly one for hours).
+    [ $# -ge 2 ] || return 0
+    self="$1"
+    shift
+    limit="${JB_WAVE_WAIT_SECONDS:-43200}"
+    since="$(date +%s)"
+    said=""
+    while :; do
+        other=""
+        for wave in "$@"; do
+            if _wave_alive "$wave"; then
+                other="$wave"
+                break
+            fi
+        done
+        if [ -z "$other" ]; then
+            return 0
+        fi
+        # The enrich phase records no state file; an empty stage is fine.
+        stage=""
+        if [ -e "$JB_WAVE_DIR/$other.state" ]; then
+            stage="$(_field "$JB_WAVE_DIR/$other.state" stage)"
+        fi
+        if [ "$(($(date +%s) - since))" -ge "$limit" ]; then
+            echo "$self: waited ${limit}s for $other (stage ${stage:-none}); starting anyway"
+            alert_post "[$host] $self waited ${limit}s for $other (stage ${stage:-none}); starting anyway" || :
+            return 0
+        fi
+        case " $said " in
+            *" $other "*) : ;;
+            *)
+                said="$said $other"
+                echo "$self: waiting for $other (stage ${stage:-none})"
+                ;;
+        esac
+        sleep "${JB_WAVE_POLL_SECONDS:-60}"
+    done
+}
+
 report_dead_waves() {
     # Report every wave killed before it could exit, once: the leftover
     # state file is the record, and goes away with the delivered report.
@@ -102,7 +155,8 @@ wave_begin() {
     # $1 wave name, $2 "resume" when the operator passed --from. Reports
     # waves killed earlier, refuses to start while another copy runs, then
     # arms the exit trap. A leftover of a resumed wave is not reported: the
-    # operator is already acting on it.
+    # operator is already acting on it. Before its own lock, it waits out
+    # the waves it must not overlap (wait_for_waves).
     WAVE="$1"
     WAVE_STAGE=""
     WAVE_SINCE=""
@@ -110,6 +164,10 @@ wave_begin() {
     WAVE_SKIPPED=""
     WAVE_REPORTED=""
     mkdir -p "$JB_WAVE_DIR" 2> /dev/null
+    case "$WAVE" in
+        refresh_wave) wait_for_waves "$WAVE" source_wave enrich ;;
+        source_wave) wait_for_waves "$WAVE" refresh_wave enrich ;;
+    esac
     if ! exec 9> "$JB_WAVE_DIR/$WAVE.lock"; then
         echo "$WAVE: cannot write $JB_WAVE_DIR" >&2
         alert_post "[$host] $WAVE could not start: $JB_WAVE_DIR is not writable" || :

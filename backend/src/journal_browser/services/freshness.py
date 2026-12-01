@@ -146,7 +146,9 @@ SOURCES: tuple[Source, ...] = (
         entities=("person",),
         scoped=True,
     ),
-    # refresh_wave.sh: resolve_author_ids, for every hosted institution.
+    # refresh_wave.sh runs resolve_author_ids --no-sweeps nightly for every
+    # hosted institution; the rotating per-author works sweep moved to
+    # source_wave.sh (author-sweep:<code>, weekly budget).
     Source(
         "openalex-authors",
         FreshnessSchedule.NIGHTLY,
@@ -216,10 +218,11 @@ SOURCES: tuple[Source, ...] = (
         scoped=True,
     ),
     # ── Shared by all institutions ─────────────────────────────────────
-    # harvest_journals.py is in neither wave.
+    # source_wave.sh: harvest_journals.py (the default credit-free route:
+    # deal seed plus the $0 singleton delta over the stored universe).
     Source(
         "openalex-journals",
-        FreshnessSchedule.MANUAL,
+        FreshnessSchedule.WEEKLY,
         harvest="openalex",
         entities=("sources",),
     ),
@@ -319,8 +322,8 @@ SOURCES: tuple[Source, ...] = (
         harvest="ror_publisher",
         entities=("publisher",),
     ),
-    # source_wave.sh: jisc lands the records. normalize_jisc.py, which
-    # writes the tables the browser serves, is in neither wave.
+    # source_wave.sh: jisc lands the records, then normalize_jisc.py
+    # refreshes the served jisc_* tables and the journals.jisc_* stamps.
     Source(
         "jisc-opf",
         FreshnessSchedule.WEEKLY,
@@ -335,13 +338,15 @@ SOURCES: tuple[Source, ...] = (
         ),
         public=False,
     ),
+    # The served tables: normalize_jisc.py runs right after that sweep.
     Source(
         "jisc-policies",
-        FreshnessSchedule.MANUAL,
+        FreshnessSchedule.WEEKLY,
         harvest="jisc_opf",
         entities=("normalized",),
     ),
-    Source("scimago", FreshnessSchedule.MANUAL, harvest="scimagojr", entities=("export",)),
+    # source_wave.sh: ingest_scimagojr.py over the latest Scopus export.
+    Source("scimago", FreshnessSchedule.WEEKLY, harvest="scimagojr", entities=("export",)),
     # refresh_wave.sh: harvest_ror. Records its run every night (even when 0
     # partners are due for 30-day refresh); falls back to PartnerInstitution
     # updated_at if no run row exists yet. The stage also bulk-refreshes

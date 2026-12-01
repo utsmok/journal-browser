@@ -9,7 +9,7 @@ remaining budget falls below the JB_OPENALEX_RESERVE_USD reserve)
 and re-projects the works store.
 
 uv run python jobs/resolve_author_ids.py [--institution rug]
-       [--listing-limit N] [--no-sweeps]
+       [--listing-limit N] [--no-sweeps] [--sweep-budget N]
 """
 
 import asyncio
@@ -24,7 +24,10 @@ from journal_browser.queries import get_active_institutions
 
 
 async def main(
-    code: str | None = None, listing_limit: int | None = None, no_sweeps: bool = False
+    code: str | None = None,
+    listing_limit: int | None = None,
+    no_sweeps: bool = False,
+    sweep_budget: int | None = None,
 ) -> None:
     engine = create_async_engine(get_settings().database_url)
     maker = async_sessionmaker(engine, expire_on_commit=False)
@@ -40,6 +43,7 @@ async def main(
                 institution,
                 run_sweeps=not no_sweeps,
                 listing_limit=listing_limit,
+                sweep_budget=sweep_budget,
             )
     await engine.dispose()
     print(json.dumps(stats))
@@ -56,5 +60,12 @@ if __name__ == "__main__":
         action="store_true",
         help="resolve against stored data only (no OpenAlex API calls)",
     )
+    parser.add_argument(
+        "--sweep-budget",
+        type=int,
+        default=None,
+        help="cap the per-author works sweep at N authors (default: "
+        "settings.openalex_author_sweep_max_authors)",
+    )
     args = parser.parse_args()
-    asyncio.run(main(args.institution, args.listing_limit, args.no_sweeps))
+    asyncio.run(main(args.institution, args.listing_limit, args.no_sweeps, args.sweep_budget))

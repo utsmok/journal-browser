@@ -12,12 +12,14 @@
 # via the exit gate. Live-verified 2026-11-26, singleton GETs (including
 # `works/doi%3A...`, the route bibliofabric.openalex uses for DOI lookups)
 # bill $0, while list pages cost $0.0001 and searches $0.001. Only
-# credit-priced list/search stages (harvest_stats, resolve_author_ids's
-# rotating author-works sweep, and fresh-install harvest_publishers) gate
-# on openalex_budget_ok() and stop cleanly once the remaining budget falls
-# below JB_OPENALEX_RESERVE_USD (default 0.25); $0 singleton stages
+# credit-priced list/search stages (harvest_stats and fresh-install
+# harvest_publishers) gate on openalex_budget_ok() and stop cleanly once
+# the remaining budget falls below JB_OPENALEX_RESERVE_USD (default 0.25);
+# $0 singleton stages
 # (backfill_parts, harvest_work_funders, harvest_openalex_funders) run
-# ungated unless upstream pricing drifts above $0.
+# ungated unless upstream pricing drifts above $0. resolve_author_ids runs
+# --no-sweeps here: its credit-priced per-author works sweep runs weekly
+# in source_wave.sh, budget-gated inside the job.
 #
 # A failing stage names itself and alerts (scripts/lib.sh). The stages that
 # depend on it are skipped, every other stage still runs, and the wave
@@ -55,7 +57,12 @@ STAGES=(
   # the profile-affiliation arm read author_orcid_works and
   # author_orcid_employments written here.
   "harvest_author_orcid||backfill_pure_authors"
-  "resolve_author_ids||build_openalex_works,backfill_pure_authors,harvest_author_orcid"
+  # --no-sweeps: resolution against stored data only, a few minutes. The
+  # rotating per-author works sweep costs ~45 list pages and ~90 minutes
+  # per night at the default budget; it runs weekly in source_wave.sh
+  # (author-sweep:<code>, --sweep-budget 14000) and the next night's
+  # resolution reads what it landed.
+  "resolve_author_ids||resolve_author_ids.py --no-sweeps||build_openalex_works,backfill_pure_authors,harvest_author_orcid"
   # Local projection right after identity resolution: publishes confirmed
   # author identities to the served roster; no API calls.
   "ingest_authors||resolve_author_ids"

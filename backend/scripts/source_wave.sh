@@ -5,17 +5,21 @@
 #
 # The nightly refresh_wave.sh only derives from stored data plus $0 OpenAlex
 # singletons (list pages and searches cost credits). The sources that create
-# works and coverage (Pure,
-# openaccess.nl, JCT, OA Forward, OpenAPC, DOAJ, JISC) would otherwise run at bootstrap
-# only, so new publications and coverage flags never enter a filled
-# database. Every job here is idempotent, so rerunning the wave or any
-# stage is safe.
+# works and coverage (Pure, openaccess.nl, JCT, OA Forward, OpenAPC, DOAJ,
+# JISC), the journals universe (the default credit-free route: deal seed
+# plus the $0 singleton delta) and the Scopus export would otherwise run at
+# bootstrap only, so new publications and coverage flags never enter a
+# filled database. Per institution, the rotating per-author works sweep
+# (resolve_author_ids --sweep-budget 14000) replaces the nightly
+# --no-sweeps resolution's capped sweep. Every job here is idempotent, so
+# rerunning the wave or any stage is safe.
 #
-# Only free/non-credit routes, by design: the Pure sweep reads the
+# Mostly free/non-credit routes, by design: the Pure sweep reads the
 # institution's OAI endpoint, the deal sources are three scrapes plus local
-# ingests, DOAJ and OpenAPC are CSV downloads, and JISC is a keyed API that
-# skips cleanly without JB_JISC_API_KEY. The one OpenAlex consumer,
-# harvest_stats, gates itself on openalex_budget_ok() and stops
+# ingests, DOAJ and OpenAPC are CSV downloads, harvest_journals uses the
+# $0 singleton route, and JISC is a keyed API that skips cleanly without
+# JB_JISC_API_KEY. The OpenAlex consumers, the per-author works sweep and
+# harvest_stats, gate themselves on openalex_budget_ok() and stop
 # cleanly once the remaining budget falls below the reserve.
 #
 # Scheduled Sunday 22:00 UTC (override with JB_SOURCE_WAVE_CRON in .env),
@@ -73,6 +77,11 @@ stage_parts() {
 # others still run. Every stage comes after the stages it reads.
 # Global deal + reference sources first, in bootstrap GLOBAL_STEPS order
 # (reconcile needs both deal sources; ISSN-L backfill needs reconcile).
+# journals harvests the default credit-free route (deal seed plus the $0
+# singleton delta over the stored universe), so the growing universe
+# keeps up; scimagojr reads its export. jisc-normalize stamps the
+# journals.jisc_* columns; it runs right after jisc, and the wave is
+# serial, which satisfies the journals write lock.
 # backend/src/journal_browser/services/freshness.py names these stages as
 # weekly sources for the data-freshness table; move a stage's entry there
 # when the stage moves to or from this wave.
@@ -80,6 +89,8 @@ STAGES=(
   "deals-openaccess-nl||scrape_openaccess_nl.py"
   "deals-jct||ingest_jct.py"
   "deals-oaforward||ingest_oaforward.py"
+  "journals||harvest_journals.py||deals-openaccess-nl,deals-jct,deals-oaforward"
+  "scimagojr||ingest_scimagojr.py||journals"
   "deals-reconcile||reconcile.py||deals-openaccess-nl,deals-jct"
   "deals-issn-l||backfill_issn_l.py||deals-reconcile"
   "deals-issn-portal||harvest_issn_portal.py||deals-issn-l"
@@ -89,6 +100,7 @@ STAGES=(
   "crossref-journals||harvest_crossref_journals.py"
   "ltwa-abbrevs||harvest_ltwa_abbrevs.py"
   "jisc||harvest_jisc.py"
+  "jisc-normalize||normalize_jisc.py||jisc"
   # Per-DOI Europe PMC free-full-text sweep (free route, client-paced;
   # the empty answers store a miss so the queue stays PubMed-sized).
   "work-fulltext||harvest_work_fulltext.py --limit 10000"
@@ -120,6 +132,10 @@ for code in $codes; do
     "enrich-datacite:$code||harvest_enrich_datacite.py --institution $code||enrich:$code"
     "preprints:$code||harvest_preprints.py --institution $code --limit 1000||pure:$code"
     "research-outputs:$code||harvest_research_outputs.py --institution $code||pure:$code"
+    # Weekly rotating per-author works sweep (credit-priced, budget-gated
+    # in the job); the nightly resolution runs --no-sweeps. Before
+    # openaire so this wave's stats folds the swept works in.
+    "author-sweep:$code||resolve_author_ids.py --institution $code --sweep-budget 14000||enrich:$code"
     "openaire:$code||harvest_openaire.py --institution $code||pure:$code,deals-issn-l"
     "openaire-facts:$code||derive_openaire_facts.py --institution $code||openaire:$code"
     "openaire-persons:$code||harvest_openaire_persons.py --institution $code||openaire:$code"

@@ -368,6 +368,78 @@ def test_backup_waits_for_refresh_wave_lock(sandbox):
     assert elapsed >= 0.35
 
 
+def _hold_wave_lock(wave_dir: Path, wave: str, seconds: float) -> subprocess.Popen:
+    """Hold the wave's lock in a background shell for `seconds`; the shell
+    exits (releasing the lock) on its own."""
+    holder = subprocess.Popen(
+        [
+            "sh",
+            "-c",
+            f'exec 9>"{wave_dir}/{wave}.lock"; flock -x 9; sleep {seconds}',
+        ]
+    )
+    # The wave must not start before the lock is held, or it would never
+    # see the other wave as alive.
+    for _ in range(200):
+        if wave_dir.joinpath(f"{wave}.lock").exists():
+            return holder
+        time.sleep(0.02)
+    holder.kill()
+    raise AssertionError("holder never acquired the lock")
+
+
+def test_refresh_wave_waits_for_a_running_source_wave(sandbox):
+    wave_dir = sandbox.root / "landing" / "waves"
+    wave_dir.mkdir(parents=True, exist_ok=True)
+    sandbox.env["JB_WAVE_POLL_SECONDS"] = "1"
+    sandbox.leave_state("source_wave", "enrich:ut")
+    holder = _hold_wave_lock(wave_dir, "source_wave", 0.5)
+    try:
+        r = sandbox.run("refresh_wave.sh")
+    finally:
+        holder.wait(timeout=5)
+    assert r.returncode == 0, r.stderr
+    assert "refresh_wave: waiting for source_wave (stage enrich:ut)" in r.stdout
+    # The leftover state of the (now dead) wave is still reported once.
+    assert len(sandbox.alerts()) == 1
+    assert "source_wave was stopped before it finished" in sandbox.alerts()[0]
+
+
+def test_source_wave_waits_for_a_running_refresh_wave(sandbox):
+    wave_dir = sandbox.root / "landing" / "waves"
+    wave_dir.mkdir(parents=True, exist_ok=True)
+    sandbox.env["JB_WAVE_POLL_SECONDS"] = "1"
+    holder = _hold_wave_lock(wave_dir, "refresh_wave", 0.5)
+    try:
+        r = sandbox.run("source_wave.sh")
+    finally:
+        holder.wait(timeout=5)
+    assert r.returncode == 0, r.stderr
+    assert "source_wave: waiting for refresh_wave (stage none)" in r.stdout
+    assert sandbox.alerts() == []
+
+
+def test_wave_alerts_and_starts_anyway_after_its_wait_budget_expires(sandbox):
+    wave_dir = sandbox.root / "landing" / "waves"
+    wave_dir.mkdir(parents=True, exist_ok=True)
+    sandbox.env["JB_WAVE_POLL_SECONDS"] = "1"
+    sandbox.env["JB_WAVE_WAIT_SECONDS"] = "1"
+    # The holder outlives the wait budget, so the wave must decide to go.
+    holder = _hold_wave_lock(wave_dir, "source_wave", 4)
+    try:
+        r = sandbox.run("refresh_wave.sh")
+    finally:
+        holder.wait(timeout=10)
+    assert r.returncode == 0, r.stderr
+    assert "refresh_wave: waited 1s for source_wave (stage none); starting anyway" in r.stdout
+    assert sandbox.alerts() == [
+        f"[{HOST}] refresh_wave waited 1s for source_wave (stage none); starting anyway"
+    ]
+    # The wave still ran end to end.
+    assert "jobs/embed_journals.py" in sandbox.jobs
+    assert sandbox.gets == ["/ping"]
+
+
 def test_refresh_wave_passes_stage_arguments_and_keeps_old_entries(sandbox):
     """The three-segment harvest_ror entry runs its job with --dump-latest,
     and the two-segment entries keep running their plain stage script."""
@@ -379,6 +451,39 @@ def test_refresh_wave_passes_stage_arguments_and_keeps_old_entries(sandbox):
     assert "jobs/harvest_scholix.py" in sandbox.jobs
     assert "jobs/harvest_publisher_ror.py" in sandbox.jobs
     assert "jobs/embed_journals.py" in sandbox.jobs
+    # The nightly resolution no longer sweeps author works: --no-sweeps,
+    # and no second resolve_author_ids stage.
+    assert "jobs/resolve_author_ids.py --no-sweeps" in sandbox.jobs
+    assert not any(
+        job.startswith("jobs/resolve_author_ids.py")
+        and job != "jobs/resolve_author_ids.py --no-sweeps"
+        for job in sandbox.jobs
+    )
+
+
+def test_source_wave_runs_the_new_weekly_stages(sandbox):
+    """The growing journal universe (credit-free default route), its
+    Scopus export, the JISC normalize and the weekly author sweep."""
+    r = sandbox.run("source_wave.sh")
+
+    assert r.returncode == 0, r.stderr
+    jobs = sandbox.jobs
+    for job in (
+        "jobs/harvest_journals.py",
+        "jobs/ingest_scimagojr.py",
+        "jobs/normalize_jisc.py",
+        "jobs/resolve_author_ids.py --institution ut --sweep-budget 14000",
+    ):
+        assert job in jobs
+    # Stage order: journals after the deal seeds it reads and before the
+    # reconcile; the sweep before the OpenAIRE match the stats read after;
+    # normalize right after the JISC landing.
+    assert jobs.index("jobs/harvest_journals.py") > jobs.index("jobs/ingest_oaforward.py")
+    assert jobs.index("jobs/harvest_journals.py") < jobs.index("jobs/reconcile.py")
+    assert jobs.index("jobs/normalize_jisc.py") > jobs.index("jobs/harvest_jisc.py")
+    assert jobs.index(
+        "jobs/resolve_author_ids.py --institution ut --sweep-budget 14000"
+    ) < jobs.index("jobs/harvest_openaire.py --institution ut")
 
 
 def test_refresh_wave_args_entry_enforces_its_requires(sandbox):

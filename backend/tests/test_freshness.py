@@ -175,15 +175,33 @@ def test_running_run_in_progress_is_judged_by_its_previous_success():
     assert stale.last_run_status is HarvestStatus.RUNNING
 
 
-def test_manual_source_is_never_overdue():
-    row = _row(
-        _rows(_runs("openalex-journals", sources=_done(NOW - 400 * DAY))), "openalex-journals"
+def test_source_that_only_the_home_institution_expects_is_never_overdue_elsewhere():
+    """ingest_authors runs nightly for the home institution only. At
+    another institution nothing is expected of it (schedule MANUAL), so a
+    400-day-old run there is still up to date."""
+    institutions = [
+        Institution(id=1, code="home", name="Home", ror=HOME_ROR),
+        Institution(id=2, code="rug", name="RUG", ror="https://ror.org/rug"),
+    ]
+    runs: dict[tuple[str, str, int | None], NewestRun] = {
+        ("local", "authors", 2): _done(NOW - 400 * DAY)
+    }
+    rows = rows_for(institutions, runs, {}, now=NOW, home_ror=HOME_ROR)
+    assert [
+        (row.institution_code, row.schedule, row.expected_interval_hours, row.status)
+        for row in rows
+    ] == [("rug", FreshnessSchedule.MANUAL, None, OK)]
+
+
+def test_journal_universe_sources_run_weekly_in_the_source_wave():
+    """harvest_journals (credit-free default route) and the Scimago export
+    run in source_wave.sh; the freshness table expects them weekly."""
+    journals = _row(
+        _rows(_runs("openalex-journals", sources=_done(NOW - DAY))), "openalex-journals"
     )
-    assert (row.schedule, row.expected_interval_hours, row.status) == (
-        FreshnessSchedule.MANUAL,
-        None,
-        OK,
-    )
+    scimago = _row(_rows(_runs("scimago", export=_done(NOW - DAY))), "scimago")
+    for row in (journals, scimago):
+        assert (row.schedule, row.status) == (FreshnessSchedule.WEEKLY, OK)
 
 
 def test_source_is_as_old_as_its_oldest_part():
@@ -232,8 +250,9 @@ def test_source_without_any_run_has_no_row():
 
 
 def test_public_rows_leave_out_steps_that_are_not_for_the_public_table():
-    """The raw Jisc landing step feeds a job that runs by hand; the public
-    table shows the policies it serves, the admin card shows both."""
+    """The raw Jisc landing step is not for the public table (normalize
+    is weekly now); the public table shows the policies it serves, the
+    admin card shows both."""
     runs = _runs("jisc-opf", publication=_done(NOW - DAY)) | _runs("jct", deal=_done(NOW - DAY))
     assert [row.source for row in _rows(runs)] == ["jct", "jisc-opf"]
     assert [row.source for row in _rows(runs, public_only=True)] == ["jct"]

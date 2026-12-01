@@ -9,6 +9,7 @@ import importlib.util
 import sys
 import types
 from pathlib import Path
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -201,7 +202,7 @@ def test_bootstrap_plan_orders_every_journals_writer_without_the_lock():
     _steps, deps = bootstrap_mod.build_plan(["ut"], None)
     locked = [
         "journals", "openapc", *bootstrap_mod.FOLLOWERS, "embeddings-refresh",
-        "wikidata-journals", "crossref-journals",
+        "jisc-normalize", "wikidata-journals", "crossref-journals",
     ]  # fmt: skip
     unlocked = [
         "publishers", "deals-reconcile", "deals-issn-l", "deals-issn-portal", "oa-colors",
@@ -310,3 +311,131 @@ def test_core_and_enrich_phases_split_the_plan():
     )
     for names, deps in ((core_names, core_deps), (enrich_names, enrich_deps)):
         assert all(set(v) <= names for v in deps.values())
+
+
+@pytest.mark.parametrize("code", ["ut", "rug"])
+def test_bootstrap_plan_moves_jisc_to_core_and_collabs_to_enrichment(code):
+    steps, deps = bootstrap_mod.build_plan([code], None)
+    names = [name for name, _ in steps]
+    core_steps, _core_deps = bootstrap_mod.build_plan([code], None, "core")
+    enrich_steps, _enrich_deps = bootstrap_mod.build_plan([code], None, "enrich")
+    core_names = {name for name, _ in core_steps}
+    enrich_names = {name for name, _ in enrich_steps}
+    # JISC lands raw records in the core phase; the journal-row writes are
+    # jisc-normalize, and stats waits on them via GLOBAL_JOURNALS_TAIL.
+    assert {"jisc", "jisc-normalize"} <= core_names
+    assert deps["stats:" + code][-1] == "jisc-normalize"
+    # The collaboration chain belongs to the enrichment phase.
+    assert {"work-partners", "ror", "scholix"} <= enrich_names
+    assert "work-partners" not in core_names
+    # The serial --from repair order follows the list: roster before its
+    # ORCID evidence, evidence before the OpenAIRE person match.
+    assert (
+        names.index("author-ids:" + code)
+        < names.index("authors:" + code)
+        < names.index("author-orcid:" + code)
+        < names.index("openaire-persons:" + code)
+    )
+    assert deps["author-orcid:" + code] == ["authors:" + code]
+    assert deps["openaire-persons:" + code] == ["authors:" + code, "author-orcid:" + code]
+    assert "author-orcid:" + code not in deps["author-ids:" + code]
+    # Each phase's dependencies resolve inside it after build_plan drops
+    # the deps that point at the other phase.
+    for phase_names, phase_deps in (
+        (core_names, bootstrap_mod.build_plan([code], None, "core")[1]),
+        (enrich_names, bootstrap_mod.build_plan([code], None, "enrich")[1]),
+    ):
+        assert all(set(v) <= phase_names for v in phase_deps.values())
+
+
+_spec = importlib.util.spec_from_file_location(
+    "resolve_author_ids_mod",
+    Path(__file__).resolve().parents[1] / "jobs" / "resolve_author_ids.py",
+)
+assert _spec is not None and _spec.loader is not None
+resolve_author_ids_mod = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(resolve_author_ids_mod)
+
+
+async def test_resolve_author_ids_job_passes_sweep_budget(monkeypatch):
+    seen: dict[str, object] = {}
+
+    async def fake_resolve(_session, institution, **kwargs):
+        seen.update(kwargs, code=institution.code)
+        return {}
+
+    class FakeSession:
+        async def __aenter__(self):
+            return object()
+
+        async def __aexit__(self, *_exc):
+            return False
+
+    class FakeEngine:
+        async def dispose(self):
+            return None
+
+    monkeypatch.setattr(resolve_author_ids_mod, "resolve_author_ids", fake_resolve)
+    monkeypatch.setattr(resolve_author_ids_mod, "create_async_engine", lambda _url: FakeEngine())
+    monkeypatch.setattr(
+        resolve_author_ids_mod,
+        "async_sessionmaker",
+        lambda _engine, expire_on_commit=False: FakeSession,
+    )
+    monkeypatch.setattr(
+        resolve_author_ids_mod,
+        "get_active_institutions",
+        _fake_active_institutions,
+    )
+
+    await resolve_author_ids_mod.main(sweep_budget=14000)
+    assert seen == {
+        "code": "ut",
+        "run_sweeps": True,
+        "listing_limit": None,
+        "sweep_budget": 14000,
+    }
+
+    seen.clear()
+    await resolve_author_ids_mod.main(no_sweeps=True)
+    assert seen["sweep_budget"] is None  # absent --sweep-budget stays None
+    assert seen["run_sweeps"] is False
+
+
+async def _fake_active_institutions(_session):
+    return [types.SimpleNamespace(code="ut")]
+
+
+async def test_sweep_author_works_budget_prefers_the_argument_over_the_setting(monkeypatch):
+    from journal_browser.harvest import author_ids as author_ids_mod
+
+    monkeypatch.setattr(
+        author_ids_mod,
+        "get_settings",
+        lambda: types.SimpleNamespace(openalex_author_sweep_max_authors=2000),
+    )
+
+    async def budget_ok(_label, _stats):
+        return True
+
+    def slice_of(_a_ids, budget, _day=None):
+        captured.append(budget)
+        return []
+
+    class FakeSession:
+        async def commit(self):
+            return None
+
+    captured: list[int] = []
+    monkeypatch.setattr(author_ids_mod, "openalex_budget_ok", budget_ok)
+    monkeypatch.setattr(author_ids_mod, "require_openalex_key", lambda *_a: None)
+    monkeypatch.setattr(author_ids_mod, "_select_author_sweep_slice", slice_of)
+    monkeypatch.setattr(author_ids_mod, "IngestSession", lambda _session: None)
+    institution = types.SimpleNamespace(data_window_start="2020", data_window_end=None, id=1)
+
+    session = cast(Any, FakeSession())
+    await author_ids_mod.sweep_author_works(
+        None, session, institution, ["a", "b"], sweep_budget=14000
+    )
+    await author_ids_mod.sweep_author_works(None, session, institution, ["a", "b"])
+    assert captured == [14000, 2000]

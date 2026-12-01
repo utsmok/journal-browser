@@ -81,6 +81,9 @@ GLOBAL_STEPS: list[tuple[str, list[str]]] = [
     ("deals-jct", ["jobs/ingest_jct.py"]),
     # hosted institutions' own agreements (OA Forward registry)
     ("deals-oaforward", ["jobs/ingest_oaforward.py"]),
+    # JISC policy feed raw records; needs JB_JISC_API_KEY, skips cleanly
+    # without it. jisc-normalize below does the journal-row writes.
+    ("jisc", ["jobs/harvest_jisc.py"]),
     ("openapc", ["jobs/ingest_openapc.py"]),
     # Followers of the journals sweep.
     ("scimagojr", ["jobs/ingest_scimagojr.py", "--follow"]),
@@ -101,6 +104,10 @@ GLOBAL_STEPS: list[tuple[str, list[str]]] = [
     ("deals-issn-portal", ["jobs/harvest_issn_portal.py"]),
     # needs is_oa/apc_prices (journals) + latest_apc_euro (openapc denorm)
     ("oa-colors", ["jobs/harvest_oa_colors.py"]),
+    # jisc_* tables + the journals.jisc_* stamps by ISSN; updates journal
+    # rows without the write lock, so it runs after every journals writer
+    # above (it is GLOBAL_JOURNALS_TAIL).
+    ("jisc-normalize", ["jobs/normalize_jisc.py"]),
 ]
 
 # The steps from "publishers" on update journal rows without the write
@@ -108,6 +115,8 @@ GLOBAL_STEPS: list[tuple[str, list[str]]] = [
 # sweep, its followers and OpenAPC's APC refresh) and run one at a time.
 # The deal-register ISSN steps need the whole universe anyway: run earlier,
 # they would ask the ISSN Portal for ISSNs the sweep still brings.
+# jisc-normalize stamps journal rows too; it runs last of the layer, so
+# the per-institution stats only needs to wait for GLOBAL_JOURNALS_TAIL.
 GLOBAL_DEPS: dict[str, list[str]] = {
     "journals": [],
     "deals-openaccess-nl": [],
@@ -121,11 +130,13 @@ GLOBAL_DEPS: dict[str, list[str]] = {
     "deals-issn-l": ["deals-reconcile"],
     "deals-issn-portal": ["deals-issn-l"],
     "oa-colors": ["deals-issn-portal"],
+    "jisc": [],
+    "jisc-normalize": ["jisc", "oa-colors"],
 }
 
 #: The last journals writer of the global layer; per-institution steps that
 #: update journal rows (stats and everything after it) wait for it.
-GLOBAL_JOURNALS_TAIL = "oa-colors"
+GLOBAL_JOURNALS_TAIL = "jisc-normalize"
 
 #: Per-institution layer, in order. Every step takes --institution CODE.
 INST_STEPS: list[tuple[str, list[str]]] = [
@@ -154,14 +165,15 @@ INST_STEPS: list[tuple[str, list[str]]] = [
     # works row or before author extraction existed. Must precede
     # author-ids, which iterates the edges.
     ("pure-authors", ["jobs/backfill_pure_authors.py"]),
-    # ORCID evidence for the identity cascade: orcid-works pairs and
-    # employment affiliations, before author-ids reads them.
-    ("author-orcid", ["jobs/harvest_author_orcid.py"]),
     # Author identity resolution (the ported cascade; runs with no DSN).
     ("author-ids", ["jobs/resolve_author_ids.py"]),
     # Author roster + edges from the source adapter (local tables by
     # default; the ut-metadata DSN is an opt-in accelerator).
     ("authors", ["jobs/ingest_authors.py"]),
+    # ORCID evidence over the roster authors: orcid-works pairs and
+    # employment affiliations. Openaire-persons reads it here; the next
+    # nightly wave re-runs identity resolution with it as accelerator.
+    ("author-orcid", ["jobs/harvest_author_orcid.py"]),
     # OpenAIRE person records by stored ORCID: author page evidence.
     ("openaire-persons", ["jobs/harvest_openaire_persons.py"]),
     # DataCite rung of the enrichment ladder: DOI registration agencies
@@ -188,10 +200,10 @@ INST_DEPS: dict[str, list[str]] = {
     "reconcile": ["stats", "deals-reconcile"],
     "openalex-works": ["stats"],
     "pure-authors": ["pure-cerif", "openalex-works"],
-    "author-orcid": ["pure-authors"],
-    "author-ids": ["openalex-works", "pure-entities", "pure-cerif", "pure-authors", "author-orcid"],
+    "author-orcid": ["authors"],
+    "author-ids": ["openalex-works", "pure-entities", "pure-cerif", "pure-authors"],
     "authors": ["author-ids", "reconcile"],
-    "openaire-persons": ["author-orcid", "reconcile"],
+    "openaire-persons": ["authors", "author-orcid"],
     # The agency split runs after the OpenAlex/Crossref rungs; preprints
     # only needs DOI-less works; the ORCID sweep needs the author roster.
     "enrich-datacite": ["enrich"],
@@ -228,6 +240,18 @@ SIGNAL_STEPS: list[tuple[str, list[str]]] = [
     ("work-citations", ["jobs/harvest_work_citations.py"]),
     ("work-retractions", ["jobs/harvest_work_retractions.py"]),
     ("work-fulltext", ["jobs/harvest_work_fulltext.py"]),
+]
+
+#: Institution-neutral collaboration chain, run once after the signal
+#: fills: partner links from the stored OpenAlex and OpenAIRE work
+#: payloads, the ROR records of new and stale partners (free, no key,
+#: --dump-latest refreshes every partner from the monthly Zenodo dump),
+#: then Scholexplorer dataset/software links for institutional work DOIs
+#: (paced backlog the nightly waves keep current afterwards).
+COLLAB_STEPS: list[tuple[str, list[str]]] = [
+    ("work-partners", ["jobs/derive_work_partners.py"]),
+    ("ror", ["jobs/harvest_ror.py", "--dump-latest"]),
+    ("scholix", ["jobs/harvest_scholix.py"]),
 ]
 
 #: Journal gap fills nothing else reads, last and off the critical path:
@@ -402,7 +426,9 @@ ENRICH_INST_STEPS = frozenset(
 def is_enrichment(step: str) -> bool:
     """True for a step of the enrichment phase (runs after the site opens)."""
     name = step.split(":")[0]
-    shared_tail = {n for chain in (FUNDER_STEPS, SIGNAL_STEPS, ENRICH_STEPS) for n, _ in chain}
+    shared_tail = {
+        n for chain in (FUNDER_STEPS, SIGNAL_STEPS, COLLAB_STEPS, ENRICH_STEPS) for n, _ in chain
+    }
     return name in ENRICH_INST_STEPS or name in shared_tail or name == EMBEDDINGS_REFRESH_STEP[0]
 
 
@@ -410,9 +436,9 @@ def build_plan(
     codes: list[str], only_institution: str | None, phase: str = "all"
 ) -> tuple[list, dict]:
     """(steps, deps) for the run: global layer, per-institution layers,
-    the funder chain, the work-signal fills, the embeddings refresh and the
-    journal gap fills. only_institution drops the global layer and the
-    shared tail (they are shared and already built). phase "core" keeps
+    the funder chain, the work-signal fills, the collaboration chain, the
+    embeddings refresh and the journal gap fills. only_institution drops
+    the global layer and the shared tail (they are shared and already built). phase "core" keeps
     what the site needs to open, "enrich" the rest (is_enrichment)."""
     steps = list(GLOBAL_STEPS)
     deps = dict(GLOBAL_DEPS)
@@ -428,11 +454,11 @@ def build_plan(
             if name == "reconcile":
                 reconcile_names.append(full)
     if only_institution is None:
-        # The funder chain and the signal fills read every institution's
-        # works (the stats step is the layer's tail gate); each later step
-        # of a chain waits on the previous one.
+        # The funder chain, the signal fills and the collaboration chain
+        # read every institution's works (the stats step is the layer's
+        # tail gate); each later step of a chain waits on the previous one.
         tail_gate = stats_names or [GLOBAL_JOURNALS_TAIL]
-        for chain in (FUNDER_STEPS, SIGNAL_STEPS):
+        for chain in (FUNDER_STEPS, SIGNAL_STEPS, COLLAB_STEPS):
             for i, (name, job_args) in enumerate(chain):
                 steps.append((name, job_args))
                 deps[name] = list(tail_gate) if i == 0 else [chain[i - 1][0]]

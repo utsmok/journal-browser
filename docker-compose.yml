@@ -67,6 +67,11 @@ x-backend-env: &backend-env
   JB_REFRESH_WAVE_CRON: ${JB_REFRESH_WAVE_CRON:-30 1 * * *}
   JB_BACKUP_CRON: ${JB_BACKUP_CRON:-0 4 * * *}
   JB_BACKUP_KEEP: ${JB_BACKUP_KEEP:-7}
+  # A wave (and the enrich phase) that starts while another wave still
+  # runs waits this long for it, checking every JB_WAVE_POLL_SECONDS, then
+  # alerts and starts anyway (backend/scripts/lib.sh, wait_for_waves).
+  JB_WAVE_WAIT_SECONDS: ${JB_WAVE_WAIT_SECONDS:-43200}
+  JB_WAVE_POLL_SECONDS: ${JB_WAVE_POLL_SECONDS:-60}
   # Job alerts and heartbeat (backend/scripts/lib.sh): a failed wave or
   # backup POSTs to the webhook, and each job that ends well pings the URL.
   # JB_ALERT_HOST names this deployment in the alerts (default: the
@@ -288,7 +293,14 @@ services:
     volumes:
       - ./backend/landing:/app/landing
       - ./backend/state:/app/state
-    command: ["uv", "run", "--no-dev", "python", "jobs/bootstrap.py", "--phase", "enrich"]
+    # Holds landing/waves/enrich.lock while it runs, so a second enrich run
+    # exits instead of duplicating work, and waits out any wave still
+    # running (scripts/lib.sh wait_for_waves), so a fresh install's
+    # enrichment never overlaps the nightly or weekly wave.
+    command:
+      - "/bin/sh"
+      - "-c"
+      - "export JB_LANDING_DIR=/app/landing && mkdir -p /app/landing/waves && . /app/scripts/lib.sh && wait_for_waves enrich refresh_wave source_wave && exec 9>>/app/landing/waves/enrich.lock && if flock -n 9; then exec uv run --no-dev python jobs/bootstrap.py --phase enrich; else echo \"enrich: another enrich run holds /app/landing/waves/enrich.lock; exiting\" >&2; exit 1; fi"
     depends_on:
       db:
         condition: service_healthy
