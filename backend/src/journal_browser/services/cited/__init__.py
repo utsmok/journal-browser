@@ -639,7 +639,9 @@ def _publisher_rows(pieces: dict[str, Any]) -> list[CitedPublisherRow]:
                 oa=_oa_split(row, 5),
                 in_deal=int(row[4] or 0),
                 in_deal_share=_ratio(row[4], refs),
-                deal=_best_deal_weighted(pieces["deals"].get(pid, [])),
+                deal=None
+                if pid == NO_PUBLISHER_ID
+                else _best_deal_weighted(pieces["deals"].get(pid, [])),
                 citing_authors=int(breadth[0] or 0),
                 faculties=int(breadth[1] or 0),
                 median_age=_as_float(pieces["medians"].get(pid)),

@@ -896,6 +896,9 @@ async def test_no_publisher_bundle(cited_api, client, db):
             host_org_id=S3,
             source_id=S3,
             oa_status="green",
+            # An institution-hosted journal can sit in a deal sheet; the
+            # bundle still names no deal.
+            journal_issn_l=ISSN_A,
             work_type="article",
             language="en",
         )
@@ -906,6 +909,7 @@ async def test_no_publisher_bundle(cited_api, client, db):
     bundle = next(r for r in rows if r["publisher_id"] == NO_PUBLISHER_ID)
     assert bundle["publisher_name"] is None
     assert bundle["references"] == 1 and bundle["citing_authors"] == 1
+    assert bundle["deal"] is None
     # Unknown metadata stays a separate row under id None.
     assert any(r["publisher_id"] is None for r in rows)
 
