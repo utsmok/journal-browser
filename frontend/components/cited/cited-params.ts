@@ -1,0 +1,167 @@
+import { CITED_MULTI_KEYS, type CitedSearchParams, type CitedUnit } from "@/lib/api";
+
+/** The six views of the cited literature page. */
+export type CitedTab = "publishers" | "trend" | "age" | "journals" | "works" | "scenario";
+
+/** Every page state kept in the URL: the tab, the API filters, the counting
+ * unit, and the per-tab view options. */
+export type CitedParams = {
+  tab: CitedTab;
+  filters: CitedSearchParams; // exactly the hooks' argument; `need` is one of its multi keys
+  unit: CitedUnit;
+  sort?: string;
+  dir?: "asc" | "desc";
+  series?: string;
+  measure?: string;
+  smooth?: 0 | 1 | 3;
+  threshold?: number;
+  pick: string[]; // scenario tab: publisher ids
+};
+
+export type UpdateCitedParams = (patch: Partial<CitedParams>) => void;
+
+export const CITED_DEFAULTS: CitedParams = {
+  tab: "publishers",
+  filters: {},
+  unit: "references",
+  pick: [],
+};
+
+const TABS: readonly CitedTab[] = ["publishers", "trend", "age", "journals", "works", "scenario"];
+const UNITS: readonly CitedUnit[] = ["references", "cited", "citing", "authors"];
+const LEVELS = ["faculty", "group", "institute"] as const;
+const MEASURES = ["references", "share", "per1000", "needs", "needs_share"] as const;
+const NEED_VALUES = ["closed", "bronze", "green"] as const;
+
+/** Sort values the API accepts, per tab; anything else falls back to the
+ * endpoint's own default. */
+const TAB_SORTS: Record<CitedTab, readonly string[]> = {
+  publishers: ["needs", "references", "share", "deal", "breadth", "age", "growth", "name"],
+  trend: [],
+  age: [],
+  journals: ["needs", "references", "share", "deal", "breadth", "age", "name"],
+  works: ["citing_works", "cited", "year", "cited_by"],
+  scenario: [],
+};
+
+/** `2021`, `2021-2023`, `2021-`, `-2024`; also age ranges like `0-10`. */
+const RANGE_RE = /^-?\d+(?:-\d*)?$/;
+
+/** `top:10` or a pipe-joined list of publisher ids; a broken `top:` form is
+ * malformed rather than an id. */
+function readSeries(raw: string | null): string | undefined {
+  if (!raw) return undefined;
+  if (raw.startsWith("top:")) return /^top:\d+$/.test(raw) ? raw : undefined;
+  const parts = raw.split("|");
+  return parts.length > 0 && parts.every(Boolean) ? raw : undefined;
+}
+
+export function readCitedParams(sp: URLSearchParams): CitedParams {
+  const tabRaw = sp.get("tab");
+  const tab: CitedTab =
+    tabRaw && TABS.includes(tabRaw as CitedTab) ? (tabRaw as CitedTab) : "publishers";
+
+  const filters: CitedSearchParams = {};
+  for (const key of CITED_MULTI_KEYS) {
+    const values = (sp.get(key) ?? "")
+      .split("|")
+      .filter((v) =>
+        key === "need" ? NEED_VALUES.includes(v as (typeof NEED_VALUES)[number]) : Boolean(v),
+      );
+    const isDefaultNeed = key === "need" && values.length === 1 && values[0] === "closed";
+    if (values.length && !isDefaultNeed) {
+      filters[key] = values;
+    }
+  }
+  const level = sp.get("level");
+  if (level && (LEVELS as readonly string[]).includes(level)) {
+    filters.level = level as CitedSearchParams["level"];
+  }
+  for (const rangeKey of ["cy", "py", "age"] as const) {
+    const raw = sp.get(rangeKey);
+    if (raw && RANGE_RE.test(raw)) filters[rangeKey] = raw;
+  }
+  const deal = sp.get("deal");
+  if (deal === "yes" || deal === "no") filters.deal = deal;
+  if (sp.get("clean") === "false") filters.clean = false;
+  if (sp.get("own") === "exclude") filters.own = "exclude";
+
+  const unitRaw = sp.get("unit");
+  const unit: CitedUnit =
+    unitRaw && UNITS.includes(unitRaw as CitedUnit) ? (unitRaw as CitedUnit) : "references";
+
+  const sortRaw = sp.get("sort");
+  const sort = sortRaw && TAB_SORTS[tab].includes(sortRaw) ? sortRaw : undefined;
+  const dirRaw = sp.get("dir");
+  const dir = sort && (dirRaw === "asc" || dirRaw === "desc") ? dirRaw : undefined;
+
+  const measureRaw = sp.get("measure");
+  const measure =
+    measureRaw && (MEASURES as readonly string[]).includes(measureRaw) ? measureRaw : undefined;
+  const smoothRaw = sp.get("smooth");
+  const smoothVal =
+    smoothRaw === "0" || smoothRaw === "1" || smoothRaw === "3"
+      ? (Number.parseInt(smoothRaw, 10) as 0 | 1 | 3)
+      : undefined;
+  const smooth = smoothVal === 0 ? undefined : smoothVal;
+  const thresholdRaw = sp.get("threshold");
+  let threshold: number | undefined;
+  if (thresholdRaw && /^\d+$/.test(thresholdRaw)) {
+    const parsed = Number.parseInt(thresholdRaw, 10);
+    // 10 is the API default; an explicit 10 reads as unset.
+    threshold = parsed >= 1 && parsed !== 10 ? parsed : undefined;
+  }
+
+  const pick = (sp.get("pick") ?? "").split("|").filter(Boolean);
+
+  return {
+    tab,
+    filters,
+    unit,
+    sort,
+    dir,
+    series: readSeries(sp.get("series")),
+    measure,
+    smooth,
+    threshold,
+    pick,
+  };
+}
+
+export function writeCitedParams(p: CitedParams): string {
+  const sp = new URLSearchParams();
+  if (p.tab !== "publishers") sp.set("tab", p.tab);
+  for (const key of CITED_MULTI_KEYS) {
+    if (p.filters[key]?.length) sp.set(key, p.filters[key]!.join("|"));
+  }
+  if (p.filters.level) sp.set("level", p.filters.level);
+  for (const rangeKey of ["cy", "py", "age"] as const) {
+    if (p.filters[rangeKey]) sp.set(rangeKey, p.filters[rangeKey]!);
+  }
+  if (p.filters.deal) sp.set("deal", p.filters.deal);
+  if (p.filters.clean === false) sp.set("clean", "false");
+  if (p.filters.own === "exclude") sp.set("own", "exclude");
+  if (p.unit !== "references") sp.set("unit", p.unit);
+  if (p.sort) sp.set("sort", p.sort);
+  if (p.dir) sp.set("dir", p.dir);
+  if (p.series && p.series !== "top:10") sp.set("series", p.series);
+  if (p.measure && p.measure !== "references") sp.set("measure", p.measure);
+  if (p.smooth) sp.set("smooth", String(p.smooth));
+  if (p.threshold && p.threshold !== 10) sp.set("threshold", String(p.threshold));
+  if (p.pick.length) sp.set("pick", p.pick.join("|"));
+  return sp.toString();
+}
+
+export function hasActiveCitedFilters(p: CitedParams): boolean {
+  const f = p.filters;
+  return Boolean(
+    f.cy ||
+      f.py ||
+      f.age ||
+      f.level ||
+      f.deal ||
+      f.clean === false ||
+      f.own === "exclude" ||
+      CITED_MULTI_KEYS.some((key) => f[key]?.length),
+  );
+}

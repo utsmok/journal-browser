@@ -1,0 +1,586 @@
+"use client";
+
+import { ChevronDown } from "lucide-react";
+import { useTranslations } from "next-intl";
+import * as React from "react";
+
+import type { components } from "@/lib/api-types";
+import { type CitedMultiKey, type CitedSearchParams } from "@/lib/api";
+
+import type { CitedParams, UpdateCitedParams } from "@/components/cited/cited-params";
+import { needGroups, selectClass, useCitedOaLabels } from "@/components/cited/shared";
+
+type CitedFacets = components["schemas"]["CitedFacets"];
+type FacetCount = components["schemas"]["FacetCount"];
+
+const INITIAL_VISIBLE = 10;
+
+type Option = {
+  value: string;
+  label: string;
+  count: number;
+  swatch?: string;
+};
+
+type GroupDef = {
+  key: CitedMultiKey;
+  label: string;
+  defaultOpen: boolean;
+  searchable?: boolean;
+  headerExtra?: React.ReactNode;
+  activeValues: string[];
+  values: Option[];
+};
+
+function toggleValue(current: string[] | undefined, value: string): string[] {
+  const next = new Set(current ?? []);
+  if (!next.delete(value)) next.add(value);
+  return [...next];
+}
+
+const languageNames =
+  typeof Intl !== "undefined" && typeof Intl.DisplayNames === "function"
+    ? new Intl.DisplayNames(["en"], { type: "language" })
+    : null;
+
+export function languageLabel(code: string): string {
+  // Facet codes come from the backend; an invalid language subtag must not
+  // take the page down, so fall back to the raw code.
+  try {
+    return languageNames?.of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+function FacetSection({
+  group,
+  onToggle,
+  loading,
+  updating,
+}: {
+  group: GroupDef;
+  onToggle: (key: CitedMultiKey, value: string) => void;
+  loading?: boolean;
+  updating?: boolean;
+}) {
+  const t = useTranslations("cited");
+  const tc = useTranslations("common");
+  const [filter, setFilter] = React.useState("");
+  const [expanded, setExpanded] = React.useState(false);
+
+  const needle = filter.trim().toLowerCase();
+  const filtered = needle
+    ? group.values.filter(
+        (v) => v.label.toLowerCase().includes(needle) || v.value.toLowerCase().includes(needle),
+      )
+    : group.values;
+
+  // Keep active options visible even when collapsed to top N.
+  const shown =
+    needle || expanded || filtered.length <= INITIAL_VISIBLE
+      ? filtered
+      : [
+          ...filtered.filter((v) => group.activeValues.includes(v.value)),
+          ...filtered
+            .filter((v) => !group.activeValues.includes(v.value))
+            .slice(0, Math.max(0, INITIAL_VISIBLE - group.activeValues.length)),
+        ];
+
+  const hiddenCount = filtered.length - shown.length;
+  const focus =
+    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2";
+  const layout =
+    "flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs transition-[colors,transform] duration-100 active:scale-[0.99]";
+
+  return (
+    <details open={group.defaultOpen} className="group" role="group" aria-label={group.label}>
+      <summary
+        className={`${focus} flex cursor-pointer select-none list-none items-center justify-between gap-2 rounded py-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] [&::-webkit-details-marker]:hidden`}
+      >
+        <span>{group.label}</span>
+        <span className="flex items-center gap-1.5">
+          {group.activeValues.length > 0 && (
+            <span className="rounded bg-[var(--brand-tint-bg)] px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--primary-text)]">
+              {group.activeValues.length}
+            </span>
+          )}
+          <ChevronDown
+            aria-hidden
+            className="size-3.5 shrink-0 transition-transform group-open:rotate-180"
+          />
+        </span>
+      </summary>
+
+      <div className="mt-1.5 space-y-1.5">
+        {group.headerExtra}
+        {group.searchable && group.values.length > INITIAL_VISIBLE && (
+          <input
+            type="search"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder={t("filters.search", { label: group.label.toLowerCase() })}
+            className="w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-2 py-1 text-xs text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+          />
+        )}
+        <div className="flex flex-col gap-1">
+          {shown.map((opt) => {
+            const active = group.activeValues.includes(opt.value);
+            const cls = active
+              ? `${layout} border border-[var(--brand-tint-border)] bg-[var(--brand-tint-bg)] font-medium text-[var(--primary-text)] ${focus}`
+              : `${layout} border border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:border-[var(--primary)] hover:text-[var(--foreground)] ${focus}`;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                disabled={loading}
+                aria-pressed={active}
+                title={opt.label}
+                onClick={() => onToggle(group.key, opt.value)}
+                className={cls}
+              >
+                <span className="flex min-w-0 items-center gap-1.5 text-left">
+                  {opt.swatch && (
+                    <span
+                      aria-hidden
+                      className="inline-block size-2.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: opt.swatch }}
+                    />
+                  )}
+                  <span className="min-w-0 block truncate">{opt.label}</span>
+                </span>
+                <span
+                  className={`shrink-0 tabular-nums transition-opacity duration-150 ${
+                    updating ? "opacity-45" : "opacity-85"
+                  }`}
+                >
+                  {opt.count.toLocaleString("en")}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        {!needle && (hiddenCount > 0 || (expanded && filtered.length > INITIAL_VISIBLE)) && (
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            className="text-xs font-medium text-[var(--primary-text)] underline-offset-2 hover:underline"
+          >
+            {expanded ? tc("list.showLess") : tc("list.showMore", { count: hiddenCount })}
+          </button>
+        )}
+      </div>
+    </details>
+  );
+}
+
+/** Open-ended year or age range as two number inputs ("2019-" means from
+ * 2019 on, "-2024" means up to 2024). */
+function RangeControl({
+  label,
+  value,
+  onCommit,
+}: {
+  label: string;
+  value: string | undefined;
+  onCommit: (next: string | undefined) => void;
+}) {
+  const t = useTranslations("cited");
+  const seed = (v: string | undefined): [string, string] => {
+    if (!v) return ["", ""];
+    const parts = v.split("-");
+    return [v.startsWith("-") ? "" : (parts[0] ?? ""), parts.length > 1 ? parts[1] : ""];
+  };
+  const [from, setFrom] = React.useState(() => seed(value)[0]);
+  const [to, setTo] = React.useState(() => seed(value)[1]);
+
+  // Re-seed when the URL value changes (Back nav, clear filters).
+  const last = React.useRef(value);
+  React.useEffect(() => {
+    if (value !== last.current) {
+      last.current = value;
+      const [nextFrom, nextTo] = seed(value);
+      setFrom(nextFrom);
+      setTo(nextTo);
+    }
+  }, [value]);
+
+  const commit = (nextFrom: string, nextTo: string) => {
+    const f = nextFrom ? Number.parseInt(nextFrom, 10) : undefined;
+    const to2 = nextTo ? Number.parseInt(nextTo, 10) : undefined;
+    const next =
+      f !== undefined && to2 !== undefined
+        ? `${f}-${to2}`
+        : f !== undefined
+          ? `${f}-`
+          : to2 !== undefined
+            ? `-${to2}`
+            : undefined;
+    onCommit(next);
+  };
+
+  const input =
+    "h-8 w-full min-w-0 rounded-[var(--radius)] border border-[var(--input)] bg-[var(--card)] px-2 text-xs tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]";
+  return (
+    <div className="space-y-1.5">
+      <label className="flex items-center justify-between gap-2 text-xs text-[var(--muted-foreground)]">
+        <span className="shrink-0">{t("filters.from")}</span>
+        <input
+          type="number"
+          aria-label={`${label}: ${t("filters.from")}`}
+          value={from}
+          onChange={(e) => {
+            setFrom(e.target.value);
+            commit(e.target.value, to);
+          }}
+          className={input}
+        />
+      </label>
+      <label className="flex items-center justify-between gap-2 text-xs text-[var(--muted-foreground)]">
+        <span className="shrink-0">{t("filters.to")}</span>
+        <input
+          type="number"
+          aria-label={`${label}: ${t("filters.to")}`}
+          value={to}
+          onChange={(e) => {
+            setTo(e.target.value);
+            commit(from, e.target.value);
+          }}
+          className={input}
+        />
+      </label>
+    </div>
+  );
+}
+
+/** The needs-access definition switch: closed only, plus bronze, plus
+ * green. Lives above the facet list so it stays reachable on phones. */
+export function NeedSwitch({
+  params,
+  onChange,
+}: {
+  params: CitedParams;
+  onChange: UpdateCitedParams;
+}) {
+  const t = useTranslations("cited");
+  const groups = needGroups(params.filters.need);
+  const value = groups.some((g) => g === "green")
+    ? "green"
+    : groups.some((g) => g === "bronze")
+      ? "bronze"
+      : "closed";
+  const options: { key: "closed" | "bronze" | "green"; values?: string[] }[] = [
+    { key: "closed" },
+    { key: "bronze", values: ["closed", "bronze"] },
+    { key: "green", values: ["closed", "bronze", "green"] },
+  ];
+  return (
+    <div
+      role="group"
+      aria-label={t("need.label")}
+      className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 px-1 min-[960px]:min-h-0"
+      title={t("need.hint")}
+    >
+      <span className="text-xs font-medium text-[var(--muted-foreground)]">{t("need.label")}</span>
+      <div className="flex max-w-full flex-wrap overflow-hidden rounded-[var(--radius)] border border-[var(--input)]">
+        {options.map((opt) => (
+          <button
+            key={opt.key}
+            type="button"
+            aria-pressed={value === opt.key}
+            title={t(`need.${opt.key}`)}
+            onClick={() =>
+              onChange({
+                filters: { ...params.filters, need: opt.values },
+              })
+            }
+            className={`min-h-11 px-2.5 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] min-[960px]:min-h-0 min-[960px]:py-1 min-[960px]:text-xs ${
+              value === opt.key
+                ? "bg-[var(--secondary)] font-medium text-[var(--secondary-foreground)]"
+                : "bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+            }`}
+          >
+            {t(`need.${opt.key}`)}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Facet sidebar for the cited page: the API's facet dimensions plus the
+ * year, age, corpus and licence controls that have no facet counts. */
+export function CitedFilters({
+  params,
+  facets,
+  onChange,
+  loading,
+  updating,
+}: {
+  params: CitedParams;
+  facets: CitedFacets | null | undefined;
+  onChange: UpdateCitedParams;
+  loading?: boolean;
+  updating?: boolean;
+}) {
+  const t = useTranslations("cited");
+  const oaLabels = useCitedOaLabels();
+  const filters = params.filters;
+  const level = filters.level ?? "faculty";
+
+  const setFilter = (patch: Partial<CitedSearchParams>) =>
+    onChange({ filters: { ...filters, ...patch } });
+  const toggleMulti = (key: CitedMultiKey, value: string) =>
+    setFilter({ [key]: toggleValue(filters[key], value) } as Partial<CitedSearchParams>);
+
+  const hasUnits = (facets?.units.length ?? 0) > 0;
+
+  const levelPicker = (
+    <div className="mb-1 flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
+      <label htmlFor="cited-level">{t("filters.level")}</label>
+      <select
+        id="cited-level"
+        value={level}
+        onChange={(event) => setFilter({ level: event.target.value as CitedSearchParams["level"] })}
+        className={selectClass}
+      >
+        {(["faculty", "group", "institute"] as const).map((value) => (
+          <option key={value} value={value}>
+            {t(`filters.level_${value}`)}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+
+  const facetOptions = (
+    list: FacetCount[] | undefined,
+    label?: (f: FacetCount) => string,
+  ): Option[] =>
+    (list ?? []).map((f) => ({
+      value: f.value,
+      count: f.count,
+      label: label ? label(f) : (f.label ?? f.value),
+    }));
+
+  const groups: GroupDef[] = [
+    ...(hasUnits
+      ? [
+          {
+            key: "units" as CitedMultiKey,
+            label: t(`filters.level_${level}`),
+            defaultOpen: true,
+            searchable: level === "group",
+            headerExtra: levelPicker,
+            activeValues: filters.units ?? [],
+            values: facetOptions(facets?.units),
+          },
+        ]
+      : []),
+    {
+      key: "pub",
+      label: t("filters.pub"),
+      defaultOpen: true,
+      searchable: true,
+      activeValues: filters.pub ?? [],
+      values: facetOptions(facets?.pub),
+    },
+    {
+      key: "imprint",
+      label: t("filters.imprint"),
+      defaultOpen: false,
+      searchable: true,
+      activeValues: filters.imprint ?? [],
+      values: facetOptions(facets?.imprint),
+    },
+    {
+      key: "src",
+      label: t("filters.src"),
+      defaultOpen: false,
+      searchable: true,
+      activeValues: filters.src ?? [],
+      values: facetOptions(facets?.src),
+    },
+    {
+      key: "stype",
+      label: t("filters.stype"),
+      defaultOpen: false,
+      activeValues: filters.stype ?? [],
+      values: facetOptions(facets?.stype),
+    },
+    {
+      key: "wtype",
+      label: t("filters.wtype"),
+      defaultOpen: false,
+      activeValues: filters.wtype ?? [],
+      values: facetOptions(facets?.wtype),
+    },
+    {
+      key: "oa",
+      label: t("filters.oa"),
+      defaultOpen: false,
+      activeValues: filters.oa ?? [],
+      values: facetOptions(
+        facets?.oa,
+        (f) => oaLabels[f.value as keyof typeof oaLabels] ?? f.label ?? f.value,
+      ),
+    },
+    {
+      key: "lic",
+      label: t("filters.lic"),
+      defaultOpen: false,
+      activeValues: filters.lic ?? [],
+      values: facetOptions(facets?.lic),
+    },
+    {
+      key: "field",
+      label: t("filters.field"),
+      defaultOpen: false,
+      searchable: true,
+      activeValues: filters.field ?? [],
+      values: facetOptions(facets?.field),
+    },
+    {
+      key: "lang",
+      label: t("filters.lang"),
+      defaultOpen: false,
+      activeValues: filters.lang ?? [],
+      values: facetOptions(facets?.lang, (f) => languageLabel(f.value)),
+    },
+    {
+      key: "ctype",
+      label: t("filters.ctype"),
+      defaultOpen: false,
+      activeValues: filters.ctype ?? [],
+      values: facetOptions(facets?.ctype),
+    },
+  ];
+
+  return (
+    <div className="space-y-1">
+      {groups.map((group) => (
+        <FacetSection
+          key={group.key}
+          group={group}
+          onToggle={toggleMulti}
+          loading={loading}
+          updating={updating}
+        />
+      ))}
+
+      <details className="group" role="group" aria-label={t("filters.deal")}>
+        <summary className="flex cursor-pointer select-none list-none items-center justify-between gap-2 rounded py-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] [&::-webkit-details-marker]:hidden">
+          <span>{t("filters.deal")}</span>
+          <span className="flex items-center gap-1.5">
+            {filters.deal && (
+              <span className="rounded bg-[var(--brand-tint-bg)] px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--primary-text)]">
+                1
+              </span>
+            )}
+            <ChevronDown
+              aria-hidden
+              className="size-3.5 shrink-0 transition-transform group-open:rotate-180"
+            />
+          </span>
+        </summary>
+        <div className="mt-1.5 flex flex-col gap-1">
+          {(
+            [
+              { value: "yes", label: t("filters.dealYes") },
+              { value: "no", label: t("filters.dealNo") },
+            ] as const
+          ).map((opt) => {
+            const active = filters.deal === opt.value;
+            const cls = active
+              ? "flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--brand-tint-border)] bg-[var(--brand-tint-bg)] px-2.5 py-1.5 text-xs font-medium text-[var(--primary-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2"
+              : "flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-xs text-[var(--muted-foreground)] hover:border-[var(--primary)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2";
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setFilter({ deal: active ? undefined : opt.value })}
+                className={cls}
+              >
+                <span>{opt.label}</span>
+                <span className="shrink-0 tabular-nums opacity-85">
+                  {(facets?.deal.find((f) => f.value === opt.value)?.count ?? 0).toLocaleString(
+                    "en",
+                  )}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </details>
+
+      <details className="group" role="group" aria-label={t("filters.py")}>
+        <summary className="flex cursor-pointer select-none list-none items-center justify-between gap-2 rounded py-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] [&::-webkit-details-marker]:hidden">
+          <span>{t("filters.py")}</span>
+          <ChevronDown
+            aria-hidden
+            className="size-3.5 shrink-0 transition-transform group-open:rotate-180"
+          />
+        </summary>
+        <div className="mt-1.5">
+          <RangeControl
+            label={t("filters.py")}
+            value={filters.py}
+            onCommit={(next) => setFilter({ py: next })}
+          />
+        </div>
+      </details>
+
+      <details className="group" role="group" aria-label={t("filters.age")}>
+        <summary className="flex cursor-pointer select-none list-none items-center justify-between gap-2 rounded py-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] [&::-webkit-details-marker]:hidden">
+          <span>{t("filters.age")}</span>
+          <ChevronDown
+            aria-hidden
+            className="size-3.5 shrink-0 transition-transform group-open:rotate-180"
+          />
+        </summary>
+        <div className="mt-1.5">
+          <RangeControl
+            label={t("filters.age")}
+            value={filters.age}
+            onCommit={(next) => setFilter({ age: next })}
+          />
+        </div>
+      </details>
+
+      <details open className="group" role="group" aria-label={t("filters.corpus")}>
+        <summary className="flex cursor-pointer select-none list-none items-center justify-between gap-2 rounded py-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] [&::-webkit-details-marker]:hidden">
+          <span>{t("filters.corpus")}</span>
+          <ChevronDown
+            aria-hidden
+            className="size-3.5 shrink-0 transition-transform group-open:rotate-180"
+          />
+        </summary>
+        <div className="mt-1.5 space-y-2">
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs min-[960px]:min-h-0">
+            <input
+              type="checkbox"
+              checked={filters.clean !== false}
+              onChange={(e) => setFilter({ clean: e.target.checked ? undefined : false })}
+              className="size-3.5 accent-[var(--primary)]"
+            />
+            <span>{t("filters.clean")}</span>
+          </label>
+          <label className="flex min-h-11 items-center justify-between gap-2 text-xs text-[var(--muted-foreground)] min-[960px]:min-h-0">
+            <span className="shrink-0">{t("filters.own")}</span>
+            <select
+              value={filters.own ?? "include"}
+              onChange={(e) =>
+                setFilter({ own: e.target.value === "exclude" ? "exclude" : undefined })
+              }
+              className={selectClass}
+            >
+              <option value="include">{t("filters.ownInclude")}</option>
+              <option value="exclude">{t("filters.ownExclude")}</option>
+            </select>
+          </label>
+        </div>
+      </details>
+    </div>
+  );
+}

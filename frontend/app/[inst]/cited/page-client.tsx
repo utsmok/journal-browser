@@ -1,0 +1,237 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import * as React from "react";
+
+import { ActiveFiltersBar, type ActiveFilterChip } from "@/components/active-filters-bar";
+import AgeTab from "@/components/cited/age-tab";
+import { type CitedParams, type UpdateCitedParams } from "@/components/cited/cited-params";
+import { CitedFilters, languageLabel, NeedSwitch } from "@/components/cited/filters";
+import JournalsTab from "@/components/cited/journals-tab";
+import { PublisherTable } from "@/components/cited/publisher-table";
+import ScenarioTab from "@/components/cited/scenario-tab";
+import { CitedSources } from "@/components/cited/sources";
+import { SummaryHeader } from "@/components/cited/summary-header";
+import TrendTab from "@/components/cited/trend-tab";
+import WorksTab from "@/components/cited/works-tab";
+import { useCitedParams } from "@/components/cited/use-cited-params";
+import { useCitedOaLabels } from "@/components/cited/shared";
+import { FilterLayout } from "@/components/filter-layout";
+import { GapCsvButton } from "@/components/gap-csv-button";
+import { PageTabs } from "@/components/page-tabs";
+import { useCitedSummary } from "@/hooks/use-api";
+import { useInstitution } from "@/hooks/use-institution";
+import { useYearRange } from "@/hooks/use-year-filter";
+import {
+  CITED_MULTI_KEYS,
+  citedCsvHref,
+  type CitedMultiKey,
+  type CitedSearchParams,
+} from "@/lib/api";
+import type { components } from "@/lib/api-types";
+
+type CitedFacets = components["schemas"]["CitedFacets"];
+
+const TABS = ["publishers", "trend", "age", "journals", "works", "scenario"] as const;
+
+/** The global year lens becomes the `cy` filter: an open side writes an
+ * open range, no lens sends no `cy` (the backend's default window). */
+function cyOf(yearFrom: number | undefined, yearTo: number | undefined): string | undefined {
+  if (yearFrom !== undefined && yearTo !== undefined) return `${yearFrom}-${yearTo}`;
+  if (yearFrom !== undefined) return `${yearFrom}-`;
+  if (yearTo !== undefined) return `-${yearTo}`;
+  return undefined;
+}
+
+type Translator = (key: string, values?: Record<string, string | number>) => string;
+
+function toggleOut(current: string[] | undefined, value: string): string[] | undefined {
+  const next = (current ?? []).filter((v) => v !== value);
+  return next.length > 0 ? next : undefined;
+}
+
+/** Dismissible chips for every active filter; removing one restores that
+ * dimension's default. */
+function buildChips(
+  t: Translator,
+  params: CitedParams,
+  facets: CitedFacets | undefined,
+  oaLabels: Record<string, string>,
+  onChange: UpdateCitedParams,
+): ActiveFilterChip[] {
+  const f = params.filters;
+  const setFilter = (patch: Partial<CitedSearchParams>) =>
+    onChange({ filters: { ...f, ...patch } });
+  const facetLabel = (key: CitedMultiKey, value: string): string => {
+    if (key === "oa" || key === "need") return oaLabels[value] ?? value;
+    if (key === "lang") return languageLabel(value);
+    if (facets && key in facets) {
+      return facets[key]?.find((entry) => entry.value === value)?.label ?? value;
+    }
+    return value;
+  };
+
+  const chips: ActiveFilterChip[] = [];
+  for (const key of CITED_MULTI_KEYS) {
+    for (const value of f[key] ?? []) {
+      chips.push({
+        id: `${key}:${value}`,
+        label: `${t(`filters.${key}`)}: ${facetLabel(key, value)}`,
+        onRemove: () =>
+          setFilter({ [key]: toggleOut(f[key], value) } as Partial<CitedSearchParams>),
+      });
+    }
+  }
+  if (f.py)
+    chips.push({
+      id: "py",
+      label: `${t("filters.py")}: ${f.py}`,
+      onRemove: () => setFilter({ py: undefined }),
+    });
+  if (f.age)
+    chips.push({
+      id: "age",
+      label: `${t("filters.age")}: ${f.age}`,
+      onRemove: () => setFilter({ age: undefined }),
+    });
+  if (f.level)
+    chips.push({
+      id: "level",
+      label: t(`filters.level_${f.level}`),
+      onRemove: () => setFilter({ level: undefined }),
+    });
+  if (f.deal)
+    chips.push({
+      id: "deal",
+      label: `${t("filters.deal")}: ${f.deal === "yes" ? t("filters.dealYes") : t("filters.dealNo")}`,
+      onRemove: () => setFilter({ deal: undefined }),
+    });
+  if (f.clean === false)
+    chips.push({
+      id: "clean",
+      label: t("filters.clean"),
+      onRemove: () => setFilter({ clean: undefined }),
+    });
+  if (f.own === "exclude")
+    chips.push({
+      id: "own",
+      label: `${t("filters.own")}: ${t("filters.ownExclude")}`,
+      onRemove: () => setFilter({ own: undefined }),
+    });
+  return chips;
+}
+
+function activeFilterCount(p: CitedParams): number {
+  const f = p.filters;
+  return (
+    CITED_MULTI_KEYS.reduce((n, key) => n + (f[key]?.length ?? 0), 0) +
+    (f.py ? 1 : 0) +
+    (f.age ? 1 : 0) +
+    (f.level ? 1 : 0) +
+    (f.deal ? 1 : 0) +
+    (f.clean === false ? 1 : 0) +
+    (f.own === "exclude" ? 1 : 0)
+  );
+}
+
+function CitedPageInner() {
+  const t = useTranslations("cited");
+  const tc = useTranslations("common");
+  const inst = useInstitution();
+  const { year_from, year_to } = useYearRange();
+  const [params, update] = useCitedParams();
+  const oaLabels = useCitedOaLabels();
+
+  const fetchFilters = React.useMemo(
+    () => ({ ...params.filters, cy: cyOf(year_from, year_to) }),
+    [params.filters, year_from, year_to],
+  );
+  const summary = useCitedSummary(fetchFilters, params.unit);
+  const updating = summary.isFetching && !summary.isPending;
+
+  const chips = React.useMemo(
+    () => buildChips(t, params, summary.data?.facets, oaLabels, update),
+    [t, params, summary.data?.facets, oaLabels, update],
+  );
+
+  return (
+    <div className="mx-auto max-w-screen-2xl px-4 py-10">
+      <header>
+        <h1 className="text-3xl font-bold text-balance">{t("title")}</h1>
+        <SummaryHeader params={params} update={update} summary={summary.data} updating={updating} />
+      </header>
+
+      <PageTabs
+        ariaLabel={t("tabs.aria")}
+        className="mt-6"
+        value={params.tab}
+        onChange={(tab) => update({ tab })}
+        items={TABS.map((tab) => ({ value: tab, label: t(`tabs.${tab}.title`) }))}
+      />
+
+      <FilterLayout
+        className="mt-5"
+        filters={
+          <CitedFilters
+            params={params}
+            facets={summary.data?.facets}
+            onChange={update}
+            loading={summary.isPending}
+            updating={updating}
+          />
+        }
+        aboveFilters={<NeedSwitch params={params} onChange={update} />}
+        activeCount={activeFilterCount(params)}
+        updating={updating}
+        onReset={() => update({ filters: {} })}
+      >
+        <ActiveFiltersBar
+          chips={chips}
+          onClearAll={() => update({ filters: {} })}
+          ariaLabel={tc("activeFilters.label")}
+          clearLabel={tc("activeFilters.clearAll")}
+        />
+
+        {params.tab === "publishers" ? (
+          <section aria-labelledby="cited-publishers-title">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 id="cited-publishers-title" className="text-base font-semibold">
+                {t("publishers.title")}
+              </h2>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <GapCsvButton href={citedCsvHref(inst, "publishers.csv", fetchFilters)} />
+                <p className="text-xs text-[var(--muted-foreground)]">{t("publishers.csvNote")}</p>
+              </div>
+            </div>
+            <div className="mt-3">
+              <PublisherTable inst={inst} params={params} update={update} />
+              <p className="mt-2 text-xs text-[var(--muted-foreground)]">{t("yearsPartial")}</p>
+            </div>
+          </section>
+        ) : params.tab === "trend" ? (
+          <TrendTab params={params} update={update} />
+        ) : params.tab === "age" ? (
+          <AgeTab params={params} update={update} />
+        ) : params.tab === "journals" ? (
+          <JournalsTab params={params} update={update} />
+        ) : params.tab === "works" ? (
+          <WorksTab params={params} update={update} />
+        ) : (
+          <ScenarioTab params={params} update={update} />
+        )}
+
+        <div className="mt-6">
+          <CitedSources />
+        </div>
+      </FilterLayout>
+    </div>
+  );
+}
+
+export default function CitedPageClient() {
+  return (
+    <React.Suspense fallback={null}>
+      <CitedPageInner />
+    </React.Suspense>
+  );
+}

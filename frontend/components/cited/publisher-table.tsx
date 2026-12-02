@@ -1,0 +1,419 @@
+"use client";
+
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { useTranslations } from "next-intl";
+import * as React from "react";
+
+import type { CitedParams, UpdateCitedParams } from "@/components/cited/cited-params";
+import { hasActiveCitedFilters } from "@/components/cited/cited-params";
+import { PublisherDrawer } from "@/components/cited/publisher-drawer";
+import {
+  CitedEmpty,
+  CitedError,
+  fmtOne,
+  needsDefKey,
+  OaBar,
+  pct,
+  useCitedOaLabels,
+  useCitedUnitLabels,
+} from "@/components/cited/shared";
+import { Card, CardContent } from "@/components/ui/card";
+import { CardPager } from "@/components/card-pager";
+import { LoadingBar } from "@/components/loading-bar";
+import { ListSkeletonRows } from "@/components/states";
+import { Sparkline } from "@/components/charts/sparkline";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { displayPublisherName } from "@/lib/deal-links";
+import { formatInt } from "@/lib/format";
+import { useCitedPublishers } from "@/hooks/use-api";
+
+const PAGE_SIZE = 50;
+
+type SortKey = "name" | "references" | "share" | "needs" | "deal" | "breadth" | "age" | "growth";
+
+const SORT_LABEL_KEYS: Record<SortKey, string> = {
+  name: "publishers.columns.publisher",
+  references: "",
+  share: "publishers.columns.share",
+  needs: "publishers.columns.needs",
+  deal: "publishers.columns.inDeal",
+  breadth: "publishers.columns.citingAuthors",
+  age: "publishers.columns.medianAge",
+  growth: "publishers.columns.growth",
+};
+
+function SortButton({
+  column,
+  params,
+  label,
+  onSort,
+}: {
+  column: SortKey;
+  params: CitedParams;
+  label: string;
+  onSort: (next: { sort: string; dir: "asc" | "desc" }) => void;
+}) {
+  const t = useTranslations("common");
+  const active = params.sort === column;
+  const nextDir: "asc" | "desc" = active
+    ? params.dir === "asc"
+      ? "desc"
+      : "asc"
+    : column === "name"
+      ? "asc"
+      : "desc";
+  return (
+    <button
+      type="button"
+      onClick={() => onSort({ sort: column, dir: nextDir })}
+      title={t("sortHead.sortBy", { label })}
+      className="inline-flex min-h-11 min-w-11 items-center gap-1 rounded-[var(--radius)] text-left hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] min-[1024px]:min-h-0 min-[1024px]:min-w-0"
+    >
+      {label}
+      {active && <span aria-hidden>{params.dir === "asc" ? "↑" : "↓"}</span>}
+    </button>
+  );
+}
+
+/** The publishers tab: one row per top publisher with its open access
+ * split and deal coverage. Expanding a row shows its imprints; expanding
+ * an imprint loads the publisher drawer. */
+export function PublisherTable({
+  inst,
+  params,
+  update,
+}: {
+  inst: string;
+  params: CitedParams;
+  update: UpdateCitedParams;
+}) {
+  const t = useTranslations("cited");
+  const oaLabels = useCitedOaLabels();
+  const unitLabels = useCitedUnitLabels();
+
+  const [offset, setOffset] = React.useState(0);
+  const [openPublisher, setOpenPublisher] = React.useState<string | null>(null);
+  const [openImprint, setOpenImprint] = React.useState<string | null>(null);
+
+  // The page state follows the URL state: any new filter or sort restarts paging.
+  React.useEffect(() => {
+    setOffset(0);
+  }, [params]);
+
+  const page = React.useMemo(
+    () => ({ sort: params.sort, dir: params.dir, offset, limit: PAGE_SIZE }),
+    [params.sort, params.dir, offset],
+  );
+  const list = useCitedPublishers(params.filters, params.unit, page);
+
+  const unitWord = unitLabels[params.unit];
+  const columnLabel = (key: SortKey): string =>
+    key === "references"
+      ? unitWord.charAt(0).toUpperCase() + unitWord.slice(1)
+      : t(SORT_LABEL_KEYS[key]);
+
+  const onSort = (next: { sort: string; dir: "asc" | "desc" }) => update(next);
+
+  const rows = list.data?.rows ?? [];
+  const total = list.data?.total ?? 0;
+  const colSpan = 11;
+
+  return (
+    <Card className="relative overflow-hidden">
+      <CardContent className="pt-6">
+        <LoadingBar active={list.isFetching && !list.isPending} />
+        <p className="text-xs text-[var(--muted-foreground)]">
+          {t("publishers.caption", {
+            unit: unitWord,
+            needDef: t(`shared.needDefs.${needsDefKey(params.filters.need)}`),
+          })}
+        </p>
+
+        {list.isPending && <ListSkeletonRows rows={8} />}
+        {list.isError && <CitedError error={list.error} retry={() => list.refetch()} />}
+        {list.data && rows.length === 0 && (
+          <CitedEmpty
+            message={t("publishers.empty")}
+            hasFilters={hasActiveCitedFilters(params)}
+            onClear={() => update({ filters: {} })}
+          />
+        )}
+
+        {list.data && rows.length > 0 && (
+          <>
+            <Table className="mt-3">
+              <TableHeader>
+                <TableRow>
+                  <TableHead
+                    aria-sort={
+                      params.sort === "name"
+                        ? params.dir === "asc"
+                          ? "ascending"
+                          : "descending"
+                        : "none"
+                    }
+                  >
+                    <SortButton
+                      column="name"
+                      params={params}
+                      label={columnLabel("name")}
+                      onSort={onSort}
+                    />
+                  </TableHead>
+                  <TableHead
+                    aria-sort={
+                      params.sort === "references"
+                        ? params.dir === "asc"
+                          ? "ascending"
+                          : "descending"
+                        : "none"
+                    }
+                    className="text-right"
+                  >
+                    <SortButton
+                      column="references"
+                      params={params}
+                      label={columnLabel("references")}
+                      onSort={onSort}
+                    />
+                  </TableHead>
+                  <TableHead className="text-right">
+                    <SortButton
+                      column="share"
+                      params={params}
+                      label={columnLabel("share")}
+                      onSort={onSort}
+                    />
+                  </TableHead>
+                  <TableHead className="text-right">
+                    <SortButton
+                      column="needs"
+                      params={params}
+                      label={columnLabel("needs")}
+                      onSort={onSort}
+                    />
+                  </TableHead>
+                  <TableHead className="text-right">
+                    <SortButton
+                      column="deal"
+                      params={params}
+                      label={columnLabel("deal")}
+                      onSort={onSort}
+                    />
+                  </TableHead>
+                  <TableHead>{t("publishers.columns.oaSplit")}</TableHead>
+                  <TableHead className="text-right">
+                    {t("publishers.columns.citingWorks")}
+                  </TableHead>
+                  <TableHead className="text-right">
+                    <SortButton
+                      column="breadth"
+                      params={params}
+                      label={columnLabel("breadth")}
+                      onSort={onSort}
+                    />
+                  </TableHead>
+                  <TableHead className="text-right">
+                    <SortButton
+                      column="age"
+                      params={params}
+                      label={columnLabel("age")}
+                      onSort={onSort}
+                    />
+                  </TableHead>
+                  <TableHead className="text-right">
+                    <SortButton
+                      column="growth"
+                      params={params}
+                      label={columnLabel("growth")}
+                      onSort={onSort}
+                    />
+                  </TableHead>
+                  <TableHead>{t("publishers.columns.trend")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((row) => {
+                  const publisherKey = row.publisher_id ?? "none";
+                  const name =
+                    displayPublisherName(row.publisher_name) || t("publishers.unknownPublisher");
+                  const open = openPublisher === publisherKey;
+                  return (
+                    <React.Fragment key={publisherKey}>
+                      <TableRow className={open ? "bg-[var(--muted)]/40" : undefined}>
+                        <TableCell>
+                          <button
+                            type="button"
+                            aria-expanded={open}
+                            onClick={() => {
+                              setOpenPublisher(open ? null : publisherKey);
+                              setOpenImprint(null);
+                            }}
+                            title={
+                              open ? t("publishers.collapse") : t("publishers.expand", { name })
+                            }
+                            className="mr-1.5 inline-flex size-6 items-center justify-center rounded-[var(--radius)] align-middle text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                          >
+                            {open ? (
+                              <ChevronDown aria-hidden className="size-4" />
+                            ) : (
+                              <ChevronRight aria-hidden className="size-4" />
+                            )}
+                            <span className="sr-only">
+                              {open ? t("publishers.collapse") : t("publishers.expand", { name })}
+                            </span>
+                          </button>
+                          <span className="font-medium">{name}</span>
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {formatInt(row.references)}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">{pct(row.share)}</TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {formatInt(row.needs_access)}
+                          <span className="ml-1 text-xs text-[var(--muted-foreground)]">
+                            {pct(row.needs_access_share)}
+                          </span>
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {formatInt(row.in_deal)}
+                          {row.deal?.name && (
+                            <span className="ml-1 text-xs text-[var(--muted-foreground)]">
+                              {row.deal.name}
+                            </span>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <OaBar split={row.oa} labels={oaLabels} className="h-2.5 w-28" />
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {formatInt(row.citing_works)}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {formatInt(row.citing_authors)}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {fmtOne(row.median_age)}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {row.growth == null
+                            ? "—"
+                            : `${row.growth >= 0 ? "+" : ""}${pct(row.growth)}`}
+                        </TableCell>
+                        <TableCell>
+                          <Sparkline
+                            values={row.trend.values}
+                            ariaLabel={t("publishers.trendAria", { name })}
+                          />
+                        </TableCell>
+                      </TableRow>
+                      {open && (
+                        <TableRow className="hover:bg-transparent">
+                          <TableCell colSpan={colSpan} className="bg-[var(--muted)]/20">
+                            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+                              {t("publishers.imprints")}
+                            </p>
+                            {(row.imprints.length ?? 0) === 0 ? (
+                              <p className="mt-1 text-sm text-[var(--muted-foreground)]">
+                                {t("publishers.imprintsEmpty")}
+                              </p>
+                            ) : (
+                              <ul className="mt-1.5 space-y-1.5">
+                                {row.imprints.map((imprint) => {
+                                  const imprintKey = `${publisherKey}/${imprint.id ?? imprint.name ?? ""}`;
+                                  const imprintOpen = openImprint === imprintKey;
+                                  return (
+                                    <li key={imprintKey}>
+                                      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-sm">
+                                        <button
+                                          type="button"
+                                          aria-expanded={imprintOpen}
+                                          onClick={() =>
+                                            setOpenImprint(imprintOpen ? null : imprintKey)
+                                          }
+                                          title={
+                                            imprintOpen
+                                              ? t("publishers.imprintClose")
+                                              : t("publishers.imprintOpen", {
+                                                  name: displayPublisherName(imprint.name) || "",
+                                                })
+                                          }
+                                          className="inline-flex min-h-11 min-w-0 items-center gap-1.5 text-left font-medium hover:text-[var(--primary-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] min-[1024px]:min-h-0"
+                                        >
+                                          {imprintOpen ? (
+                                            <ChevronDown
+                                              aria-hidden
+                                              className="size-3.5 shrink-0"
+                                            />
+                                          ) : (
+                                            <ChevronRight
+                                              aria-hidden
+                                              className="size-3.5 shrink-0"
+                                            />
+                                          )}
+                                          <span className="truncate">
+                                            {displayPublisherName(imprint.name) ||
+                                              imprint.id ||
+                                              "—"}
+                                          </span>
+                                        </button>
+                                        <span className="flex items-center gap-2 text-xs tabular-nums text-[var(--muted-foreground)]">
+                                          <span>{formatInt(imprint.needs_access)}</span>
+                                          <OaBar
+                                            split={imprint.oa}
+                                            labels={oaLabels}
+                                            className="h-2 w-20"
+                                          />
+                                          <span className="w-14 text-right">
+                                            {formatInt(imprint.references)}
+                                          </span>
+                                        </span>
+                                      </div>
+                                      {imprintOpen && (
+                                        <PublisherDrawer
+                                          inst={inst}
+                                          params={params}
+                                          publisherId={row.publisher_id ?? undefined}
+                                          publisherName={name}
+                                          imprintId={imprint.id}
+                                          imprintName={imprint.name}
+                                        />
+                                      )}
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </TableBody>
+            </Table>
+            {total > PAGE_SIZE && (
+              <div className="mt-3">
+                <CardPager
+                  page={Math.floor(offset / PAGE_SIZE) + 1}
+                  pages={Math.max(1, Math.ceil(total / PAGE_SIZE))}
+                  total={total}
+                  onPage={(p) => setOffset((p - 1) * PAGE_SIZE)}
+                  isFetching={list.isFetching}
+                  label={t("publishers.pagerLabel")}
+                />
+              </div>
+            )}
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

@@ -4,6 +4,7 @@ import about from "../messages/en/about.json";
 import admin from "../messages/en/admin.json";
 import authors from "../messages/en/authors.json";
 import charts from "../messages/en/charts.json";
+import cited from "../messages/en/cited.json";
 import collaborations from "../messages/en/collaborations.json";
 import common from "../messages/en/common.json";
 import dataPipeline from "../messages/en/dataPipeline.json";
@@ -30,6 +31,7 @@ export default getRequestConfig(async () => ({
   messages: {
     common,
     charts,
+    cited,
     home,
     journals,
     authors,

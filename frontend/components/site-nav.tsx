@@ -9,6 +9,7 @@ import * as React from "react";
 
 import { NavLink } from "@/components/nav-link";
 import { useInstitutionsDirectory } from "@/hooks/use-api";
+import { useInstitutionRow } from "@/hooks/use-institution";
 import { useSiteMeta } from "@/hooks/use-site-meta";
 import { instFromSegment } from "@/lib/global-segments";
 import { cn } from "@/lib/utils";
@@ -17,17 +18,21 @@ const menuItem =
   "block rounded-[calc(var(--radius)-2px)] px-3 text-left transition-colors hover:bg-[var(--muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]";
 
 /** Dropdown menu for broad bibliometric / research-intelligence views
- * (currently Collaboration partners, with room for future explorer modules).
- * Below the `lg` breakpoint it collapses into a plain drawer row: the menu has
- * one destination, so a second tap adds nothing. */
+ * (Collaboration partners, Cited literature). Below the `lg` breakpoint it
+ * collapses into plain drawer rows. */
 function DataExplorerMenu({ prefix }: { prefix: string }) {
   const t = useTranslations("common");
   const pathname = usePathname() ?? "/";
   const [open, setOpen] = React.useState(false);
   const containerRef = React.useRef<HTMLDivElement>(null);
 
+  const inst = prefix.slice(1);
+  const row = useInstitutionRow(inst);
+  const citedEnabled = row?.cited_works_enabled === true;
+
   const partnersHref = `${prefix}/collaborations`;
-  const active = pathname.startsWith(partnersHref);
+  const citedHref = `${prefix}/cited`;
+  const active = pathname.startsWith(partnersHref) || pathname.startsWith(citedHref);
 
   React.useEffect(() => {
     setOpen(false);
@@ -52,6 +57,9 @@ function DataExplorerMenu({ prefix }: { prefix: string }) {
   return (
     <div ref={containerRef} className="relative">
       <NavLink href={partnersHref} label={t("nav.dataExplorerPartners")} className="lg:hidden" />
+      {citedEnabled && (
+        <NavLink href={citedHref} label={t("nav.dataExplorerCited")} className="lg:hidden" />
+      )}
       <button
         type="button"
         aria-expanded={open}
@@ -79,7 +87,11 @@ function DataExplorerMenu({ prefix }: { prefix: string }) {
             role="menuitem"
             href={partnersHref}
             onClick={() => setOpen(false)}
-            className={cn(menuItem, "py-2", active && "bg-[var(--muted)]")}
+            className={cn(
+              menuItem,
+              "py-2",
+              pathname.startsWith(partnersHref) && "bg-[var(--muted)]",
+            )}
           >
             <span className="block text-sm font-medium text-[var(--foreground)]">
               {t("nav.dataExplorerPartners")}
@@ -88,6 +100,25 @@ function DataExplorerMenu({ prefix }: { prefix: string }) {
               {t("nav.dataExplorerPartnersDesc")}
             </span>
           </Link>
+          {citedEnabled && (
+            <Link
+              role="menuitem"
+              href={citedHref}
+              onClick={() => setOpen(false)}
+              className={cn(
+                menuItem,
+                "py-2",
+                pathname.startsWith(citedHref) && "bg-[var(--muted)]",
+              )}
+            >
+              <span className="block text-sm font-medium text-[var(--foreground)]">
+                {t("nav.dataExplorerCited")}
+              </span>
+              <span className="block whitespace-normal text-xs text-[var(--muted-foreground)]">
+                {t("nav.dataExplorerCitedDesc")}
+              </span>
+            </Link>
+          )}
         </div>
       )}
     </div>

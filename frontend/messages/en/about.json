@@ -47,6 +47,7 @@
       "authors": "The institution's author records, built on this server from the other sources.",
       "openalex-journals": "Journal records, open access status, and citation metrics.",
       "openalex-oa": "The open access colour of each journal, counted from its publications.",
+      "openalex-cited-works": "The works cited by the institution's publications, with publisher, journal and open access status, behind the cited literature page.",
       "openalex-funders": "The funders behind each publication.",
       "openaccess-nl": "Deal terms, conditions, and workflow descriptions.",
       "jct": "Journal lists for transformative agreements, one input to the deal register.",
