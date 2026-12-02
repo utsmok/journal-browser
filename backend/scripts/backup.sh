@@ -30,11 +30,19 @@ fail() {
 }
 
 echo "backup: dumping to $out"
-# Serialize after an overlapping nightly wave: take a shared lock on
-# refresh_wave.lock (waiting up to 2h) so pg_dump waits for active wave DDL /
-# rewrites instead of colliding with them.
+# Serialize after a running wave, within one wait budget
+# (JB_BACKUP_LOCK_WAIT, default 2h): first the weekly source wave and the
+# compose enrich phase, with the probe the waves use for each other, then
+# a shared lock on refresh_wave.lock, so pg_dump waits for wave DDL and
+# rewrites instead of colliding with them. A wave that starts during the
+# dump waits for that shared lock in turn (wave_begin probes it).
+budget="${JB_BACKUP_LOCK_WAIT:-7200}"
+deadline=$(( $(date +%s) + budget ))
+JB_WAVE_WAIT_SECONDS="$budget" wait_for_waves backup source_wave enrich
 if mkdir -p "$JB_WAVE_DIR" 2> /dev/null && exec 8>> "$JB_WAVE_DIR/refresh_wave.lock" 2> /dev/null; then
-    flock -s -w "${JB_BACKUP_LOCK_WAIT:-7200}" 8 ||
+    left=$(( deadline - $(date +%s) ))
+    [ "$left" -gt 0 ] || left=0
+    flock -s -w "$left" 8 ||
         echo "backup: refresh_wave still holds lock after timeout; proceeding anyway" >&2
 fi
 # --no-password: fail instead of prompting if the DSN lacks credentials.

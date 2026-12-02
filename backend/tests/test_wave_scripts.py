@@ -388,6 +388,45 @@ def _hold_wave_lock(wave_dir: Path, wave: str, seconds: float) -> subprocess.Pop
     raise AssertionError("holder never acquired the lock")
 
 
+@pytest.mark.parametrize("wave", ["source_wave", "enrich"])
+def test_backup_waits_for_the_source_wave_and_the_enrich_phase(sandbox, wave):
+    # Both hold a lock of their own, which the nightly wave's lock does
+    # not cover. The Monday 04:00 backup used to dump on top of a source
+    # wave that was still writing.
+    wave_dir = sandbox.root / "landing" / "waves"
+    wave_dir.mkdir(parents=True, exist_ok=True)
+    sandbox.env["JB_WAVE_POLL_SECONDS"] = "1"
+    holder = _hold_wave_lock(wave_dir, wave, 0.5)
+    try:
+        r = sandbox.run("backup.sh")
+    finally:
+        holder.wait(timeout=5)
+    assert r.returncode == 0, r.stderr
+    assert f"backup: waiting for {wave} (stage none)" in r.stdout
+    assert sandbox.alerts() == []
+    # The dump ran once the wave was over.
+    assert len(list((sandbox.root / "backups").glob("journalbrowser-*.dump"))) == 1
+
+
+def test_backup_alerts_and_dumps_anyway_after_its_wait_budget_expires(sandbox):
+    wave_dir = sandbox.root / "landing" / "waves"
+    wave_dir.mkdir(parents=True, exist_ok=True)
+    sandbox.env["JB_WAVE_POLL_SECONDS"] = "1"
+    sandbox.env["JB_BACKUP_LOCK_WAIT"] = "1"
+    # The holder outlives the wait budget, so the backup must decide to go.
+    holder = _hold_wave_lock(wave_dir, "source_wave", 4)
+    try:
+        r = sandbox.run("backup.sh")
+    finally:
+        holder.wait(timeout=10)
+    assert r.returncode == 0, r.stderr
+    assert "backup: waited 1s for source_wave (stage none); starting anyway" in r.stdout
+    assert sandbox.alerts() == [
+        f"[{HOST}] backup waited 1s for source_wave (stage none); starting anyway"
+    ]
+    assert len(list((sandbox.root / "backups").glob("journalbrowser-*.dump"))) == 1
+
+
 def test_refresh_wave_waits_for_a_running_source_wave(sandbox):
     wave_dir = sandbox.root / "landing" / "waves"
     wave_dir.mkdir(parents=True, exist_ok=True)
