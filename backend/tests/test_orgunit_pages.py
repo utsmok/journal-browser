@@ -218,26 +218,15 @@ async def test_orgunit_lists_facets_and_isolation(org_api):
     body = (await client.get("/api/v1/ut/orgunits")).json()
     assert body["level"] == "faculty"
     assert body["total"] == 3
-    # Works desc: Eve (60) before TNW (54), then the topic-less unit (2).
-    assert [i["name"] for i in body["items"]] == [BMS, TNW, "Faculty of Lost Topics"]
+    # Works desc over distinct works: TNW (w-1..w-4) first; the units
+    # without author-work edges follow at zero, alphabetically.
+    assert [i["name"] for i in body["items"]] == [TNW, BMS, "Faculty of Lost Topics"]
     assert body["items"][0] == {
-        "level": "faculty",
-        "name": BMS,
-        "faculty": None,
-        "n_authors": 1,
-        "n_works": 60,
-        "n_groups": 1,
-        "deal_works": 0,
-        "apc_euro_total": 0.0,
-        "apc_n": 0,
-        "topics": [{"name": "Governance", "n": 1}],
-    }
-    assert body["items"][1] == {
         "level": "faculty",
         "name": TNW,
         "faculty": None,
-        "n_authors": 4,  # Frank (unconfirmed) never aggregates in
-        "n_works": 54,  # 40 + 5 + 5 + 4, not Frank's 100
+        "n_authors": 3,  # members with a work; Carol has no author-work edge
+        "n_works": 4,  # w-1..w-4, each once: never the summed Author.n_works (54)
         "n_groups": 2,  # Quantum Matter + Nano Lab
         "deal_works": 2,  # w-1, w-2 in deal-covered J1
         "apc_euro_total": 320.0,  # 120 (latest period) + 200; rug's 999 out
@@ -248,26 +237,39 @@ async def test_orgunit_lists_facets_and_isolation(org_api):
             {"name": "Materials", "n": 1},
         ],
     }
+    assert body["items"][1] == {
+        "level": "faculty",
+        "name": BMS,
+        "faculty": None,
+        "n_authors": 0,  # Eve's stored n_works (60) is not an author-work edge
+        "n_works": 0,
+        "n_groups": 1,
+        "deal_works": 0,
+        "apc_euro_total": 0.0,
+        "apc_n": 0,
+        "topics": [{"name": "Governance", "n": 1}],
+    }
 
-    # Group level: Carol has no group, Frank is gated out. Equal works
-    # counts tie alphabetically (Nano Lab last at 4).
+    # Group level: Carol has no group, Frank is gated out. Works desc over
+    # distinct works: Quantum Matter (w-1..w-3), Nano Lab (w-4), then Policy
+    # Lab at zero (Eve has no author-work edge).
     groups = (await client.get("/api/v1/ut/orgunits", params={"level": "group"})).json()
-    assert [i["name"] for i in groups["items"]] == ["Policy Lab", "Quantum Matter", "Nano Lab"]
+    assert [i["name"] for i in groups["items"]] == ["Quantum Matter", "Nano Lab", "Policy Lab"]
     assert groups["items"][1] == {
         "level": "group",
-        "name": "Quantum Matter",
+        "name": "Nano Lab",
         "faculty": TNW,
-        "n_authors": 2,
-        "n_works": 45,
+        "n_authors": 1,
+        "n_works": 1,
         "n_groups": None,
-        "deal_works": 2,
-        "apc_euro_total": 320.0,
-        "apc_n": 2,
-        "topics": [{"name": "Chemistry", "n": 1}, {"name": "Physics", "n": 1}],
+        "deal_works": 0,
+        "apc_euro_total": 0.0,
+        "apc_n": 0,
+        "topics": [{"name": "Materials", "n": 1}],
     }
     assert groups["facets"] == {
         "faculty": {BMS: 1, TNW: 2},
-        "size": {"1-4": 1, "5-19": 0, "20-49": 1, "50+": 1},
+        "size": {"1-4": 2, "5-19": 0, "20-49": 0, "50+": 0},
         "uses_deals": {"yes": 1, "no": 2},
     }
     # The faculty filter (group level only), OR'd over pipe values.
@@ -276,56 +278,65 @@ async def test_orgunit_lists_facets_and_isolation(org_api):
     ).json()
     assert [i["name"] for i in filtered["items"]] == ["Quantum Matter", "Nano Lab"]
 
-    # Works strata: multi-select OR, unknown strata match nothing.
+    # Works strata: multi-select OR, unknown strata match nothing, and a
+    # unit without works lands in no stratum.
     works_names = (await client.get("/api/v1/ut/orgunits", params={"works": "1-4|50+"})).json()
-    assert [i["name"] for i in works_names["items"]] == [
-        BMS,
-        TNW,
-        "Faculty of Lost Topics",
-    ]
+    assert [i["name"] for i in works_names["items"]] == [TNW]
     assert [
         i["name"]
         for i in (
             await client.get("/api/v1/ut/orgunits", params={"level": "group", "works": "1-4|50+"})
         ).json()["items"]
-    ] == ["Policy Lab", "Nano Lab"]
+    ] == ["Quantum Matter", "Nano Lab"]
     assert (await client.get("/api/v1/ut/orgunits", params={"works": "9-12"})).json()["total"] == 0
     # The works filter drops its own dimension from the size facet only.
     wide = (
-        await client.get("/api/v1/ut/orgunits", params={"level": "group", "works": "50+"})
+        await client.get("/api/v1/ut/orgunits", params={"level": "group", "works": "1-4"})
     ).json()
-    assert wide["total"] == 1
-    assert wide["facets"]["size"] == {"1-4": 1, "5-19": 0, "20-49": 1, "50+": 1}
-    assert wide["facets"]["faculty"] == {BMS: 1}
-    assert wide["facets"]["uses_deals"] == {"yes": 0, "no": 1}
+    assert wide["total"] == 2
+    assert wide["facets"]["size"] == {"1-4": 2, "5-19": 0, "20-49": 0, "50+": 0}
+    assert wide["facets"]["faculty"] == {TNW: 2}
+    assert wide["facets"]["uses_deals"] == {"yes": 1, "no": 1}
     # The uses_deals filter likewise keeps its own dimension unfiltered.
     deals = (
         await client.get("/api/v1/ut/orgunits", params={"level": "group", "uses_deals": True})
     ).json()
     assert [i["name"] for i in deals["items"]] == ["Quantum Matter"]
     assert deals["facets"]["uses_deals"] == {"yes": 1, "no": 2}
-    assert deals["facets"]["size"] == {"1-4": 0, "5-19": 0, "20-49": 1, "50+": 0}
+    assert deals["facets"]["size"] == {"1-4": 1, "5-19": 0, "20-49": 0, "50+": 0}
     assert deals["facets"]["faculty"] == {TNW: 1}
 
-    # Institute level: MESA+ (Alice + Dan) and TechMed (Hank alone);
-    # no faculty facet there.
+    # Institute level: MESA+ (Alice: w-1, w-2; Dan: w-4) and TechMed (Hank,
+    # without edges, at zero); no faculty facet there.
     inst = (await client.get("/api/v1/ut/orgunits", params={"level": "institute"})).json()
     assert [i["name"] for i in inst["items"]] == ["MESA+ Institute", "TechMed Centre"]
     mesa = inst["items"][0]
-    assert (mesa["n_authors"], mesa["n_works"], mesa["deal_works"]) == (2, 44, 2)
+    assert (mesa["n_authors"], mesa["n_works"], mesa["deal_works"]) == (2, 3, 2)
     assert mesa["faculty"] is None and mesa["n_groups"] is None
-    assert inst["facets"]["size"] == {"1-4": 1, "5-19": 0, "20-49": 1, "50+": 0}
+    assert inst["facets"]["size"] == {"1-4": 1, "5-19": 0, "20-49": 0, "50+": 0}
     assert inst["facets"]["uses_deals"] == {"yes": 1, "no": 1}
     assert "faculty" not in inst["facets"]
 
-    # Institution isolation: rug aggregates only its own author; an
-    # unknown code is 404.
+    # Institution isolation: rug lists only its own author; an unknown code
+    # is 404.
     rug_body = (await client.get("/api/v1/rug/orgunits")).json()
     assert [i["name"] for i in rug_body["items"]] == ["Science"]
-    assert rug_body["items"][0]["n_works"] == 7
+    assert rug_body["items"][0]["n_works"] == 0  # Grace's stored 7 is not an edge
     rug_groups = (await client.get("/api/v1/rug/orgunits", params={"level": "group"})).json()
     assert [i["name"] for i in rug_groups["items"]] == ["RUG Lab"]
     assert (await client.get("/api/v1/nonsense/orgunits")).status_code == 404
+
+
+@requires_db
+async def test_unit_totals_count_a_shared_work_once(org_api, db):
+    """Without a year filter the unit totals are distinct works too: a work
+    authored by two members adds one work to the unit, not two."""
+    client, ids = org_api
+    db.add(AuthorWork(institution_id=ids["ut"], author_pure_uuid="bob-uuid", work_pure_uuid="w-2"))
+    await db.commit()
+    body = (await client.get("/api/v1/ut/orgunits", params={"level": "group"})).json()
+    quantum = next(i for i in body["items"] if i["name"] == "Quantum Matter")
+    assert (quantum["n_authors"], quantum["n_works"]) == (2, 3)  # w-1, w-2, w-3
 
 
 @requires_db
@@ -540,7 +551,7 @@ async def test_faculty_gap_card_survives_33000_bind_ids(client, db, institution_
     r = await client.get("/api/v1/ut/orgunits/faculty/Big%20Faculty")
     assert r.status_code == 200
     body = r.json()
-    assert body["unit"]["n_authors"] == 33000
+    assert body["unit"]["n_authors"] == 0  # no author-work edges: members with a work
     # The roster ids ride in as one bound array: the gap card resolves
     # the store row attributed to bulk author 1.
     assert body["openalex_only"]["available"] is True

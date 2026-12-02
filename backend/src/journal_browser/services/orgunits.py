@@ -103,15 +103,18 @@ def _author_base(iid: int, require_confirmed: bool) -> list[Any]:
 
 
 def _unit_rows(institution: Institution, level: str) -> Any:
-    """Unit aggregates with deal/APC rollups outer-joined on the name."""
+    """Unit attributes (faculty, group count) with the APC rollup
+    outer-joined on the name. The works-derived counts (n_authors,
+    n_works, deal_works) are not computed here: `_scoped_units` derives
+    them from the author-work edges for every page, with or without a
+    publication-year range, so a work shared by several members counts
+    once."""
     iid = institution.id
     require_confirmed = institution.require_confirmed_affiliation
     key = unit_key(level)
     agg_cols: list[Any] = [
         key.label("name"),
         func.max(Author.faculty).label("faculty"),
-        func.count().label("n_authors"),
-        func.coalesce(func.sum(Author.n_works), 0).label("n_works"),
     ]
     if level == "faculty":
         agg_cols.append(
@@ -126,15 +129,23 @@ def _unit_rows(institution: Institution, level: str) -> Any:
         .subquery()
     )
 
-    def _edges(*, dois_only: bool) -> Any:
-        """Unit authors' works (distinct per unit), window-bounded."""
-        cols: list[Any] = [
+    # DOI-bearing works of the unit's authors (distinct per unit),
+    # window-bounded: the APC rollup's population.
+    doi_edges = (
+        select(
             key.label("name"),
-            Work.pure_uuid.label("work_uuid"),
             Work.doi_normalized.label("doi"),
-            Work.journal_issn_l.label("issn_l"),
-        ]
-        conds = [
+        )
+        .select_from(Author)
+        .join(
+            AuthorWork,
+            unit_author_join(iid),
+        )
+        .join(
+            Work,
+            unit_work_join(iid),
+        )
+        .where(
             *_author_base(iid, require_confirmed),
             key.is_not(None),
             key != "",
@@ -142,37 +153,11 @@ def _unit_rows(institution: Institution, level: str) -> Any:
             Work.retired_at.is_(None),
             *work_window(institution),
             work_type_not_excluded(Work.work_type),
-        ]
-        if dois_only:
-            conds.append(Work.doi_normalized.is_not(None))
-        return (
-            select(*cols)
-            .select_from(Author)
-            .join(
-                AuthorWork,
-                unit_author_join(iid),
-            )
-            .join(
-                Work,
-                unit_work_join(iid),
-            )
-            .where(*conds)
-            .distinct()
-            .subquery()
+            Work.doi_normalized.is_not(None),
         )
-
-    edges = _edges(dois_only=False)
-    deal_agg = (
-        select(edges.c.name.label("name"), func.count().label("deal_works"))
-        .join(
-            JournalFlags,
-            (JournalFlags.institution_id == iid) & (JournalFlags.issn_l == edges.c.issn_l),
-        )
-        .where(JournalFlags.deal_covered.is_(True))
-        .group_by(edges.c.name)
+        .distinct()
         .subquery()
     )
-    doi_edges = _edges(dois_only=True)
     # Latest-period evidence per (unit, doi); euro null at that period
     # contributes nothing (contract: euro summed over latest period per doi).
     ranked = (
@@ -209,15 +194,10 @@ def _unit_rows(institution: Institution, level: str) -> Any:
     return (
         select(
             agg,
-            func.coalesce(deal_agg.c.deal_works, 0).label("deal_works"),
             func.coalesce(apc_agg.c.apc_euro_total, 0).label("apc_euro_total"),
             func.coalesce(apc_agg.c.apc_n, 0).label("apc_n"),
         )
-        .select_from(
-            agg.join(deal_agg, deal_agg.c.name == agg.c.name, isouter=True).join(
-                apc_agg, apc_agg.c.name == agg.c.name, isouter=True
-            )
-        )
+        .select_from(agg.join(apc_agg, apc_agg.c.name == agg.c.name, isouter=True))
         .subquery()
     )
 
@@ -285,8 +265,9 @@ def _snapshot_lock(key: tuple) -> asyncio.Lock:
 
 
 async def _snapshot(session: AsyncSession, institution: Institution) -> dict[str, dict[str, _Unit]]:
-    """Per-level unit aggregates for one institution, cached until the next
-    harvest bump or 24h (publishers-snapshot pattern)."""
+    """Per-level unit attributes (APC rollup included) for one institution,
+    cached until the next harvest bump or 24h (publishers-snapshot pattern).
+    The works-derived counts start at zero here: `_scoped_units` fills them."""
     cache_key = (
         "orgunits_snap",
         institution.id,
@@ -307,10 +288,10 @@ async def _snapshot(session: AsyncSession, institution: Institution) -> dict[str
                 r.name: _Unit(
                     name=r.name,
                     faculty=r.faculty,
-                    n_authors=int(r.n_authors),
-                    n_works=int(r.n_works or 0),
+                    n_authors=0,
+                    n_works=0,
                     n_groups=r.n_groups if level == "faculty" else None,
-                    deal_works=int(r.deal_works),
+                    deal_works=0,
                     apc_euro_total=float(r.apc_euro_total),
                     apc_n=int(r.apc_n),
                 )
@@ -320,13 +301,14 @@ async def _snapshot(session: AsyncSession, institution: Institution) -> dict[str
         return snap
 
 
-def _scoped_unit_rows(institution: Institution, level: str, year_range: tuple[int, int]) -> Any:
-    """Year-scoped works aggregates per unit: the snapshot's edge
-    population (`_unit_rows`' `_edges` — same joins, author gates, and
-    retired-at gate) with the data window replaced by the clamped
-    publication-year range. Counts stay distinct-per-unit like the
-    snapshot's deal rollup; the flags join is outer so journals without a
-    flags row still fill n_works/n_authors."""
+def _scoped_unit_rows(
+    institution: Institution, level: str, year_range: tuple[int, int] | None
+) -> Any:
+    """Distinct works aggregates per unit over the author-work edges (same
+    joins, author gates and retired-at gate as `_unit_rows`' APC rollup),
+    bounded by the clamped publication-year range or, without one, by the
+    data window. Works and authors count once per unit; the flags join is
+    outer so journals without a flags row still fill n_works/n_authors."""
     iid = institution.id
     require_confirmed = institution.require_confirmed_affiliation
     key = unit_key(level)
@@ -372,14 +354,16 @@ async def _scoped_units(
     session: AsyncSession,
     institution: Institution,
     level: str,
-    year_range: tuple[int, int],
+    year_range: tuple[int, int] | None,
     units: dict[str, _Unit],
 ) -> dict[str, _Unit]:
-    """The snapshot roster with the works-derived columns recomputed inside
-    the clamped range; attribute columns (faculty, group count, APC
-    rollups) keep the snapshot values and units without in-range works
-    stay listed at zero (the authors-list convention). Cached in
-    SNAPSHOT_CACHE keyed by institution, harvest epoch, level, and range."""
+    """The snapshot roster with the works-derived columns (n_authors,
+    n_works, deal_works) computed over the author-work edges inside the
+    clamped range, or the whole data window when `year_range` is None.
+    Attribute columns (faculty, group count, APC rollups) keep the snapshot
+    values and units without in-range works stay listed at zero (the
+    authors-list convention). Cached in SNAPSHOT_CACHE keyed by
+    institution, harvest epoch, level, and range."""
     cache_key = ("scoped_units", institution.id, await cache_epoch(session), level, year_range)
     scoped = cache_get(SNAPSHOT_CACHE, cache_key, 3600)
     if scoped is None:
@@ -496,20 +480,19 @@ async def search_orgunits(
     """Unit roster for one institution: total is the filter match count,
     items the offset/limit page of the sorted matches (default sort
     relevance-with-q, else works desc). Serves from the cached unit
-    snapshot; only the page's topic distributions hit the database.
+    snapshot plus the cached scoped counts; only the page's topic
+    distributions hit the database.
 
-    With an active publication-year range the works-derived columns
-    (n_works, deal_works, n_authors = members with >=1 in-range work)
-    come from `_scoped_units` instead of the snapshot, so the works
-    strata filter, size/uses_deals facets, authors|works|deal_works sorts
-    and total evaluate the scoped columns; the faculty facet and the
-    attribute columns stay snapshot. Without a range nothing changes:
-    byte-identical snapshot serving, cache untouched."""
+    The works-derived columns (n_works, deal_works, n_authors = members
+    with >=1 work) always come from `_scoped_units`, with or without a
+    publication-year range, so a work shared by several members counts
+    once. The works strata filter, size/uses_deals facets,
+    authors|works|deal_works sorts and total evaluate those columns; the
+    faculty facet and the attribute columns stay snapshot."""
     require_confirmed = institution.require_confirmed_affiliation
     snapshot = await _snapshot(session, institution)
     units = snapshot.get(level, {})
-    if year_range is not None:
-        units = await _scoped_units(session, institution, level, year_range, units)
+    units = await _scoped_units(session, institution, level, year_range, units)
     matches = list(units.values())
 
     wanted_faculty = {f.lower() for f in faculty} if faculty and level == "group" else None
@@ -627,11 +610,10 @@ async def _build_unit_bundle(
     unit = (await _snapshot(session, institution)).get(level, {}).get(name)
     if unit is None:
         return await cache_epoch(session), None
-    if year_range is not None:
-        # Works-derived header counts recomputed inside the range (the
-        # list's merge, applied to the one unit); attribute columns and
-        # the APC rollups stay snapshot.
-        unit = (await _scoped_units(session, institution, level, year_range, {name: unit}))[name]
+    # Works-derived header counts come from the author-work edges (the
+    # list's merge, applied to the one unit); attribute columns and the
+    # APC rollups stay snapshot.
+    unit = (await _scoped_units(session, institution, level, year_range, {name: unit}))[name]
 
     topics_by_unit = await _unit_topics(
         session, iid, level, require_confirmed, [name], TOPICS_PER_DETAIL
