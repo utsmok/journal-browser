@@ -1015,7 +1015,7 @@ async def _build_author_profile(
             .join(AuthorWork, work_join)
             .outerjoin(Journal, Journal.issn_l == Work.journal_issn_l)
             .where(*in_window)
-            .order_by(Work.year.desc(), func.lower(Work.title))
+            .order_by(Work.year.desc(), func.lower(Work.title).collate("C"))
             .limit(WORKS_CAP)
         )
     ).all()
@@ -1050,7 +1050,7 @@ async def _build_author_profile(
                 WorkPureAuthor.person_uuid == pure_uuid,
                 work_type_normalized(Work.work_type).in_(("book", "monograph")),
             )
-            .order_by(Work.year.desc(), func.lower(Work.title))
+            .order_by(Work.year.desc(), func.lower(Work.title).collate("C"))
         )
     ).all()
     known_uuids = {row.pure_uuid for row in work_rows}

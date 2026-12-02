@@ -15,6 +15,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from journal_browser.config import reset_settings_cache
 from journal_browser.db import get_session
 from journal_browser.models import Base, Journal
 
@@ -27,14 +28,21 @@ os.environ.setdefault("JB_SKIP_EMBEDDING_WARMUP", "1")
 # db, not `journalbrowser`: the CI service only creates journalbrowser_test.
 ADMIN_URL = "postgresql://journal:journal@localhost:5433/postgres"
 # Unique per process: two concurrent pytest runs must not fight over one DB.
-TEST_DB = (
-    os.environ.get("JB_TEST_DB") or f"journalbrowser_pytest_{os.getpid()}_{secrets.token_hex(2)}"
+# setdefault, not get: a second execution of this module under another
+# import name must reuse the same database instead of forcing a URL no
+# fixture will ever create.
+TEST_DB = os.environ.setdefault(
+    "JB_TEST_DB", f"journalbrowser_pytest_{os.getpid()}_{secrets.token_hex(2)}"
 )
 TEST_URL = f"postgresql+asyncpg://journal:journal@localhost:5433/{TEST_DB}"
 
 # Services that build their own engine from settings (flags_refresh) must
-# hit the throwaway DB too, never the shared dev DB.
-os.environ.setdefault("JB_DATABASE_URL", TEST_URL)
+# hit the throwaway DB too, never the shared dev DB. CI presets
+# JB_DATABASE_URL to the service database (migrated, but holding none of
+# the fixture rows), so force the throwaway URL and drop any Settings
+# object the journal_browser imports above cached from that preset value.
+os.environ["JB_DATABASE_URL"] = TEST_URL
+reset_settings_cache()
 
 # Keyless OpenAlex semantics for every test: no test may depend on a real
 # key or budget. pydantic skips empty env values and falls through the

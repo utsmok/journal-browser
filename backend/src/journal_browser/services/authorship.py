@@ -623,7 +623,9 @@ async def _store_gap_payload(
                 OpenalexWork.parent_works,
             )
             .where(*where)
-            .order_by(OpenalexWork.year.desc().nulls_last(), func.lower(OpenalexWork.title))
+            .order_by(
+                OpenalexWork.year.desc().nulls_last(), func.lower(OpenalexWork.title).collate("C")
+            )
         )
     ).all()
     top_stubs, entries_total = _gap_entry_stubs(list(stub_rows))
@@ -652,7 +654,9 @@ async def _store_gap_payload(
             .where(
                 OpenalexWork.institution_id == institution.id, OpenalexWork.w_id.in_(served_wids)
             )
-            .order_by(OpenalexWork.year.desc().nulls_last(), func.lower(OpenalexWork.title))
+            .order_by(
+                OpenalexWork.year.desc().nulls_last(), func.lower(OpenalexWork.title).collate("C")
+            )
         )
     ).all()
     publishers = await journal_publisher_map(session, [r.venue_issn_l for r in rows])
@@ -1064,7 +1068,7 @@ async def venue_authorship(
                 .group_by(
                     pairs.c.author_uuid, pairs.c.name, pairs.c.faculty, pairs.c.research_group
                 )
-                .order_by(works.desc(), func.lower(pairs.c.name))
+                .order_by(works.desc(), func.lower(pairs.c.name).collate("C"))
                 .limit(TOP_AUTHORS),
             )
         )

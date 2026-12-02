@@ -159,7 +159,9 @@ def _export_stmt(institution: Institution, predicate: list[Any]) -> Any:
         )
         .outerjoin(Journal, Journal.issn_l == OpenalexWork.venue_issn_l)
         .where(OpenalexWork.institution_id == institution.id, *predicate)
-        .order_by(OpenalexWork.year.desc().nulls_last(), func.lower(OpenalexWork.title))
+        .order_by(
+            OpenalexWork.year.desc().nulls_last(), func.lower(OpenalexWork.title).collate("C")
+        )
     )
 
 
@@ -624,7 +626,7 @@ async def _canon_csv(
         .join(AuthorWork, author_works_join(institution.id, author.pure_uuid))
         .outerjoin(Journal, Journal.issn_l == Work.journal_issn_l)
         .where(*where)
-        .order_by(Work.year.desc(), func.lower(Work.title))
+        .order_by(Work.year.desc(), func.lower(Work.title).collate("C"))
         .execution_options(yield_per=FLUSH_EVERY)
     )
     result = await session.stream(stmt)

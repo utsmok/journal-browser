@@ -28,8 +28,8 @@ from bibliofabric.orcid.models import (
 )
 from sqlalchemy import event, select
 from sqlalchemy.exc import IntegrityError
-from tests.conftest import requires_db
 
+from conftest import requires_db
 from journal_browser.harvest.author_ids import resolve_author_ids
 from journal_browser.harvest.author_names import bare_orcid
 from journal_browser.harvest.author_orcid import (
