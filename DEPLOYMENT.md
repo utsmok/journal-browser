@@ -1025,7 +1025,8 @@ false);` clears every counter of every database.
   lines. Set `JB_LOG_FORMAT=json` in `.env` for one JSON object per line
   when shipping logs to a collector. Credential-looking substrings
   (`password=`, `token=`, Bearer headers) are redacted from the output.
-- **Upgrading the stack:** `git pull && docker compose up -d --build`. The
+- **Upgrading the stack:** `git pull && ./deploy.sh` (wraps `docker compose
+  up -d --build` and prunes the build cache afterwards). The
   bootstrap service applies pending migrations. Databases created before the
   migration history was squashed (2026-11) sit at revision `0069` and must
   be re-stamped once — see "Migrations" below. Fresh databases get the

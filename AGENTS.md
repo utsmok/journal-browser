@@ -25,6 +25,9 @@ harvest internals, operations).
 - `db/` — the pgvector Postgres image (`db/Dockerfile`) that compose and
   the `jb-test-pg` test container both build from.
 - `dev/` — pre-commit hook scripts (`dev/hooks/`).
+- `deploy.sh` — deploy wrapper for the live host: `docker compose up -d
+  --build`, then a Docker build-cache prune (the image build repopulates
+  it every time).
 
 ## Commands
 
@@ -125,10 +128,11 @@ fails if the committed file drifted.
   — 3000/8000 are taken by linkwarden/portainer on this host). Query the
   live db as `docker exec journal-browser-db-1 psql -U journal -d
   journalbrowser`. Agents may redeploy the live stack after committing:
-  `docker compose up -d --build` from the repo root (the one-shot
-  `bootstrap` service applies pending migrations, then exits in seconds on
-  a populated DB), then check `docker compose ps` health and the public
-  site. Do not `down -v`, delete volumes, or run harvests against live
+  `./deploy.sh` from the repo root (wraps `docker compose up -d --build`;
+  the one-shot `bootstrap` service applies pending migrations, then exits
+  in seconds on a populated DB; afterwards the wrapper prunes the Docker
+  build cache and prints status), then check `docker compose ps` health
+  and the public site. Do not `down -v`, delete volumes, or run harvests against live
   without asking. Data writes to the live `journalbrowser` database need
   explicit user approval; SELECT is always fine, schema changes only via
   migrations shipped by a redeploy. Public ingress is Caddy on the Proxmox host `192.168.2.122`
