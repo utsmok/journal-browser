@@ -10,11 +10,12 @@ operations live in [DEPLOYMENT.md](DEPLOYMENT.md). The examples below use
 the University of Twente values; another institution changes the values in
 step 3.
 
-The guide was last run end to end on 2026-12-01, from a fresh clone, with
-the data window 2025 to 2025, on a server limited to 4 CPUs. That trial
-used Docker Desktop instead of Docker Engine (step 1) and ran Caddy on
-another server instead of the same one (step 7); every other command ran
-as written.
+The guide was last run end to end on 2026-12-01 and again on 2026-12-02,
+from a fresh clone, with the data window 2025 to 2025, first on a server
+limited to 4 CPUs and then on the same server with all 16 CPUs. That
+trial used Docker Desktop instead of Docker Engine (step 1) and ran Caddy
+on another server instead of the same one (step 7); every other command
+ran as written.
 
 ## What you need
 

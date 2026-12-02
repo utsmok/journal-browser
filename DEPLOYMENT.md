@@ -791,6 +791,12 @@ behind a wave that still runs, for up to `JB_WAVE_WAIT_SECONDS` (default
 12 hours), then alerts and starts anyway. A rerun of the wave is harmless
 any day.
 
+For a sense of scale: on the trial instance (Twente only, data window
+2025 to 2025, 16 CPUs) the stages from `deals-issn-l` to the end took
+3 h 20 min on 2026-12-02. Half of that was `wikidata-journals` (101
+minutes), the Pure stages took 40 minutes and `openaire:ut` 14 minutes.
+On live the author sweep alone takes about eight hours.
+
 ### Data freshness
 
 `GET /api/v1/{inst}/meta/freshness` reports, for one institution, when
