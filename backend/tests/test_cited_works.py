@@ -40,16 +40,22 @@ def _fixture(name: str) -> dict[str, Any]:
 
 
 class _FakeWorks:
-    """client.works stand-in with the real get() signature."""
+    """client.works stand-in with the real get() and batch_get() signatures.
+    batch_get() answers, keyed by id, the ids of `listed` that have a
+    payload, as the list endpoint answers the ids it knows; the rest look
+    missing to a caller."""
 
     def __init__(
         self,
         payloads: dict[str, Any],
         errors: dict[str, Exception] | None = None,
+        listed: set[str] | None = None,
     ) -> None:
         self.payloads = payloads
         self.errors = errors or {}
+        self.listed = set(payloads) if listed is None else listed
         self.calls: list[str] = []
+        self.batch_calls: list[list[str]] = []
 
     async def get(self, w_id: str, *, select: list[str] | None = None) -> Any:
         self.calls.append(w_id)
@@ -57,12 +63,32 @@ class _FakeWorks:
             raise self.errors[w_id]
         return self.payloads[w_id]
 
+    async def batch_get(
+        self,
+        ids: list[str],
+        *,
+        field: str = "id",
+        select=None,
+        batch_size: int | None = None,
+        concurrency: int | None = None,
+        on_error: str = "raise",
+        failures=None,
+        params=None,
+    ) -> dict[str, Any]:
+        size = min(batch_size or 100, 100)
+        chunks = [ids[i : i + size] for i in range(0, len(ids), size)]
+        self.batch_calls.extend(chunks)
+        return {i: self.payloads[i] for chunk in chunks for i in chunk if i in self.listed}
+
 
 class _FakeClient:
     def __init__(
-        self, payloads: dict[str, Any], errors: dict[str, Exception] | None = None
+        self,
+        payloads: dict[str, Any],
+        errors: dict[str, Exception] | None = None,
+        listed: set[str] | None = None,
     ) -> None:
-        self.works = _FakeWorks(payloads, errors)
+        self.works = _FakeWorks(payloads, errors, listed)
 
 
 # ── Projection (pure) ──────────────────────────────────────────────────
@@ -664,3 +690,84 @@ async def test_reproject_walks_pages_and_takes_the_newest_payload(
     # Queue columns stay: W1 was fetched, the others were never fetched.
     assert (rows["W1"].status, rows["W2"].status, rows["W3"].status) == ("ok", "failed", "failed")
     assert rows["W2"].attempts == 2 and rows["W2"].fetched_at is None
+
+
+@requires_db
+async def test_cited_bulk_lists_then_mops_up_the_missing_ids(db, institution_factory):
+    """--bulk fetches one list request per 100 ids; the ids the list does
+    not return get one singleton GET, so a merged work lands under its new
+    id and a true miss stays not_found."""
+    ut = await institution_factory(code="ut")
+    base = _fixture("journal_article.json")
+
+    def payload(w_id: str) -> dict[str, Any]:
+        return dict(base, id=f"https://openalex.org/{w_id}", display_name=f"Work {w_id}")
+
+    for w_id in ("W1", "W2", "W404", "W5"):
+        db.add(CitedWork(w_id=w_id, status="pending"))
+    await db.commit()
+    # The list knows W1 and W5; W2 was merged into W9 and answers a
+    # singleton GET under that id; W404 does not exist.
+    client = _FakeClient(
+        payloads={"W1": payload("W1"), "W2": payload("W9"), "W5": payload("W5")},
+        errors={"W404": NotFoundError("404")},
+        listed={"W1", "W5"},
+    )
+
+    run_stats = await cited_works.cited(db, cast(OpenAlexClient, client), {}, None, ut, bulk=True)
+    await db.commit()
+
+    assert client.works.batch_calls == [["W1", "W2", "W404", "W5"]]
+    assert client.works.calls == ["W2", "W404"]  # the mop-up skips what the list returned
+    assert (run_stats["bulk_requests"], run_stats["mop_up"]) == (1, 2)
+    assert (run_stats["ok"], run_stats["not_found"]) == (3, 1)
+    rows = {row.w_id: row for row in (await db.execute(select(CitedWork))).scalars().all()}
+    assert rows["W1"].title == "Work W1" and rows["W5"].title == "Work W5"
+    assert rows["W2"].status == "ok" and rows["W2"].resolved_w_id == "W9"
+    assert rows["W404"].status == "not_found" and rows["W404"].fetched_at is not None
+    stored = set((await db.execute(select(SourceRecord.source_pk))).scalars().all())
+    assert stored == {"W1", "W2", "W5"}
+
+
+@requires_db
+async def test_references_citing_year_narrows_the_due_works(db, institution_factory):
+    """--citing-year fetches the reference lists of that year only; the
+    other years stay pending for the next phase."""
+    ut = await institution_factory(code="ut")
+    await _make_work(db, ut, "w2024", year=2024)
+    await _make_work(db, ut, "w2025", year=2025)
+    await _identify(db, ut, "w2024", "https://openalex.org/W24")
+    await _identify(db, ut, "w2025", "https://openalex.org/W25")
+    await cited_works.seed(db, ut, 2020)
+    await db.commit()
+    refs = {
+        w_id: {
+            "id": f"https://openalex.org/{w_id}",
+            "referenced_works": [f"https://openalex.org/{c}"],
+        }
+        for w_id, c in (("W24", "W240"), ("W25", "W250"))
+    }
+    cited_payloads = {c: {"id": f"https://openalex.org/{c}"} for c in ("W240", "W250")}
+    client = _FakeClient(payloads={**refs, **cited_payloads})
+
+    stats = await cited_works.references(db, ut, cast(OpenAlexClient, client), citing_year=2025)
+    await db.commit()
+
+    assert stats["works_due"] == 1 and client.works.calls == ["W25"]
+    statuses = {row.w_id: row.status for row in await _citing_rows(db, ut.id)}
+    assert statuses == {"W24": "pending", "W25": "ok"}
+    queued = set((await db.execute(select(CitedWork.w_id))).scalars().all())
+    assert queued == {"W250"}
+
+    # The same flag narrows the cited step to the works that year cites:
+    # a queued cited work of another year stays pending.
+    db.add(WorkReference(institution_id=ut.id, pure_uuid="w2024", cited_w_id="W240"))
+    db.add(CitedWork(w_id="W240", status="pending"))
+    await db.commit()
+    run_stats = await cited_works.cited(
+        db, cast(OpenAlexClient, client), {}, None, ut, citing_year=2025
+    )
+    await db.commit()
+    assert client.works.calls == ["W25", "W250"] and run_stats["fetched"] == 1
+    cited_status = {row.w_id: row.status for row in (await db.execute(select(CitedWork))).scalars()}
+    assert cited_status == {"W240": "pending", "W250": "ok"}

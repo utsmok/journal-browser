@@ -90,8 +90,18 @@ _CITED_TABLE = str(CitedWork.__tablename__)
 # run already marked failed are excluded: without that, the next batch
 # would reclaim them (attempts < cap), fail them again, and eventually
 # drain the queue down to one all-failed batch that aborts the run.
-_CLAIM_SQL = text(
-    f"""
+# `{scope}` is empty, or the cited works of one citing year (a phased
+# backfill, --citing-year).
+_SCOPE_SQL = """
+      AND w_id IN (
+          SELECT wr.cited_w_id
+          FROM work_references wr
+          JOIN citing_work_refs cr
+            ON cr.institution_id = wr.institution_id AND cr.pure_uuid = wr.pure_uuid
+          WHERE wr.institution_id = :iid AND cr.citing_year = :year
+      )
+"""
+_CLAIM_SQL_TEMPLATE = f"""
     SELECT w_id, status, attempts
     FROM {_CITED_TABLE}
     WHERE w_id != ALL(:seen_failed)
@@ -100,12 +110,13 @@ _CLAIM_SQL = text(
            OR (status = 'ok' AND fetched_at < CASE WHEN oa_status = 'closed'
                                                    THEN CAST(:closed_cutoff AS timestamptz)
                                                    ELSE CAST(:normal_cutoff AS timestamptz) END)
-           OR (status = 'not_found' AND fetched_at < :normal_cutoff))
+           OR (status = 'not_found' AND fetched_at < :normal_cutoff)){{scope}}
     ORDER BY w_id
     LIMIT :batch_size
     FOR UPDATE SKIP LOCKED
     """
-)
+_CLAIM_SQL = text(_CLAIM_SQL_TEMPLATE.format(scope=""))
+_CLAIM_SCOPED_SQL = text(_CLAIM_SQL_TEMPLATE.format(scope=_SCOPE_SQL))
 
 _UPDATE_OK_SQL = text(
     f"""
@@ -367,10 +378,11 @@ _PROJECT_SQL = text(
         cr.citing_year,
         cr.citing_work_type,
         (cr.citing_year - cw.publication_year)::smallint,
-        EXISTS (
-            SELECT 1 FROM own_ids o
-            WHERE o.w_id = wr.cited_w_id OR o.w_id = cw.resolved_w_id
-        ),
+        -- Two equality probes, each a hashed subplan over own_ids. One
+        -- EXISTS with an OR over both ids ran an index scan of all
+        -- identities per row (20 minutes and counting on 348k rows).
+        EXISTS (SELECT 1 FROM own_ids o WHERE o.w_id = wr.cited_w_id)
+        OR EXISTS (SELECT 1 FROM own_ids o WHERE o.w_id = cw.resolved_w_id),
         deal.deal_id,
         cw.publication_year,
         cw.work_type,
@@ -579,15 +591,24 @@ async def references(
     client: OpenAlexClient,
     *,
     stop: Callable[[], bool] | None = None,
+    citing_year: int | None = None,
 ) -> dict[str, Any]:
     """Fetch the reference lists of every due Pure work of the
     institution. Due: any citing row pending/failed, or ok older than the
-    refs TTL. One Pure work is one unit of work: its W-ids' reference
-    lists merge into one edge set, replaced together with the row stamps.
-    A 404 marks that row not_found, other errors failed; when every W-id
-    of a work fails, its old edges stay. New cited ids queue as pending.
-    Commits every REFS_COMMIT_EVERY Pure works."""
+    refs TTL; ``citing_year`` narrows that to one citing year, for a
+    backfill in phases. One Pure work is one unit of work: its W-ids'
+    reference lists merge into one edge set, replaced together with the
+    row stamps. A 404 marks that row not_found, other errors failed; when
+    every W-id of a work fails, its old edges stay. New cited ids queue as
+    pending. The W-ids of REFS_COMMIT_EVERY works are fetched together
+    ($0 singleton GETs, paced by the client's limiter) and committed in
+    one transaction."""
     cutoff = datetime.now(UTC) - timedelta(days=get_settings().cited_works_refs_ttl_days)
+    params: dict[str, Any] = {"iid": institution.id, "cutoff": cutoff}
+    year_sql = ""
+    if citing_year is not None:
+        year_sql = " AND citing_year = :year"
+        params["year"] = citing_year
     due = [
         row[0]
         for row in (
@@ -595,9 +616,9 @@ async def references(
                 text(
                     "SELECT DISTINCT pure_uuid FROM citing_work_refs "
                     "WHERE institution_id = :iid AND (status IN ('pending', 'failed') "
-                    "OR (status = 'ok' AND fetched_at < :cutoff))"
+                    "OR (status = 'ok' AND fetched_at < :cutoff))" + year_sql
                 ),
-                {"iid": institution.id, "cutoff": cutoff},
+                params,
             )
         ).all()
     ]
@@ -625,8 +646,25 @@ async def references(
                 {"iid": institution.id, "uuids": list(chunk)},
             )
         ).all()
+        try:
+            payloads, failed = await paced_single_gets(get, [w_id for _uuid, w_id, _ in rows])
+        except RuntimeError:
+            # Every W-id of the chunk failed: stamp them all failed; the
+            # works keep their previous edges (the all-fail rule).
+            stats["works_failed"] += len(rows)
+            await session.execute(
+                _STAMP_REF_FAILED_SQL,
+                [
+                    {"iid": institution.id, "pure_uuid": pure_uuid, "w_id": w_id}
+                    for pure_uuid, w_id, _ in rows
+                ],
+            )
+            await session.commit()
+            continue
         for pure_uuid, group in _by_pure_uuid(rows):
-            await _reference_one_work(session, institution.id, pure_uuid, group, get, stats, now)
+            await _reference_one_work(
+                session, institution.id, pure_uuid, group, stats, now, payloads, failed
+            )
         await session.commit()
     return stats
 
@@ -651,16 +689,15 @@ async def _reference_one_work(
     institution_id: int,
     pure_uuid: str,
     work_rows: list[tuple[str, str]],
-    get: Callable[[str], Awaitable[Any]],
     stats: dict[str, Any],
     now: datetime,
+    payloads: dict[str, Any | None],
+    failed: dict[str, Exception],
 ) -> None:
-    """One Pure work: fetch its W-ids, stamp the citing rows, replace the
-    edges, queue unseen cited ids."""
+    """One Pure work, after `references` fetched its W-ids: stamp the
+    citing rows, replace the edges, queue unseen cited ids."""
     w_ids = [w_id for w_id, _ in work_rows]
-    try:
-        payloads, failed = await paced_single_gets(get, w_ids)
-    except RuntimeError:
+    if all(w_id in failed for w_id in w_ids):
         # Every W-id of this Pure work failed: stamp the rows failed and
         # leave the previous edges untouched (the contract's all-fail rule).
         stats["works_failed"] += len(w_ids)
@@ -737,6 +774,44 @@ async def _reference_one_work(
             stats["new_cited"] += _rowcount(queued)
 
 
+# Ids per list request in a bulk fetch. OpenAlex accepts at most 100 OR'd
+# values in one filter (bibliofabric's MAX_OR_VALUES), and each list request
+# bills $0.0001 against the key's $1 per day, so bulk is opt-in (--bulk),
+# never the nightly default.
+BULK_PAGE = 100
+
+_CLAIM_MISSING_SQL = text(
+    f"""
+    SELECT w_id, status, attempts
+    FROM {_CITED_TABLE}
+    WHERE w_id = ANY(:ids) AND status = 'not_found'
+    ORDER BY w_id
+    FOR UPDATE SKIP LOCKED
+    """
+)
+
+
+async def _bulk_fetch(
+    client: OpenAlexClient, w_ids: list[str]
+) -> tuple[dict[str, Any | None], int]:
+    """The ``bulk`` fetch of `cited`` through bibliofabric's ``batch_get``:
+    one list request per BULK_PAGE ids (``filter=openalex:W1|W2|...`` with
+    ``per_page`` equal to the chunk size, the chunks in flight together).
+    Returns ``w_id -> result`` for the ids OpenAlex returned (None for the
+    others) and the number of list requests. A request that fails raises
+    out of ``batch_get`` and fails the batch. A merged work answers under
+    its new id, which no requested id equals, so it comes back as None
+    here; the mop-up pass resolves it."""
+    found = await client.works.batch_get(
+        w_ids, select=CITED_SELECT, batch_size=BULK_PAGE, params={"corpus": "all"}
+    )
+    payloads: dict[str, Any | None] = dict.fromkeys(w_ids)
+    for w_id, result in found.items():
+        if w_id in payloads:
+            payloads[w_id] = result
+    return payloads, -(-len(w_ids) // BULK_PAGE)
+
+
 async def cited(
     session: AsyncSession,
     client: OpenAlexClient,
@@ -745,19 +820,25 @@ async def cited(
     institution: Institution | None = None,
     *,
     stop: Callable[[], bool] | None = None,
+    bulk: bool = False,
+    citing_year: int | None = None,
 ) -> dict[str, Any]:
     """Fetch every due cited_works row in batches of 500: claim with FOR
-    UPDATE SKIP LOCKED, one metadata GET per id, the selected payload into
-    source_records through one run of IngestSession, and the projection
-    into the row — one transaction per batch, so a kill loses at most one
-    batch. Stops cleanly on the budget gate (every 50 batches), the stop
-    flag, the limit, or an empty queue; rebuilds the facts table every
-    50,000 fetched rows when an institution is given. When every id of a
-    batch fails, raises with the first error."""
-    settings = get_settings()
+    UPDATE SKIP LOCKED, store the selected payload into source_records
+    through one run of IngestSession, and project it into the row, one
+    transaction per batch, so a kill loses at most one batch. The default
+    fetch is one $0 metadata GET per id; ``bulk`` asks for one list
+    request per 100 ids instead, and the ids no request returned get one
+    singleton GET in a mop-up pass at the end. Stops cleanly on the budget
+    gate (every 50 batches), the stop flag, the limit, or an empty queue;
+    rebuilds the facts table every 50,000 fetched rows when an institution
+    is given. When every id of a batch fails, raises with the first
+    error. ``citing_year`` narrows the queue to the cited works that the
+    institution's citing works of that year reference (a backfill in
+    phases); it needs ``institution``."""
     now = datetime.now(UTC)
-    normal_cutoff = now - timedelta(days=settings.cited_works_ttl_days)
-    closed_cutoff = now - timedelta(days=settings.cited_works_closed_ttl_days)
+    normal_cutoff = now - timedelta(days=get_settings().cited_works_ttl_days)
+    closed_cutoff = now - timedelta(days=get_settings().cited_works_closed_ttl_days)
     run_stats: dict[str, Any] = {
         "batches": 0,
         "fetched": 0,
@@ -765,15 +846,118 @@ async def cited(
         "not_found": 0,
         "failed": 0,
         "projected": 0,
+        "bulk_requests": 0,
+        "mop_up": 0,
     }
     started = time.monotonic()
     next_project = PROJECT_EVERY_FETCHED
     # Ids this run stamped failed; the claim skips them so a failed row
     # is not re-fetched within the same run.
     seen_failed: set[str] = set()
+    # Ids the bulk fetch did not get back: one singleton GET each at the end.
+    bulk_missing: set[str] = set()
+
+    async def apply(
+        ingest: IngestSession,
+        batch: Sequence[Any],
+        payloads: dict[str, Any | None],
+        failed: dict[str, Exception],
+        missing: set[str] | None,
+        mop_up: bool,
+    ) -> None:
+        """Write one fetched batch and commit: payloads into source_records,
+        the projections into the rows, the queue stamps."""
+        nonlocal next_project
+
+        def count(state: str) -> None:
+            """Count one row's outcome. The bulk pass already counted a
+            mop-up row as not_found, so only a change of state counts, and
+            the run sums say how many rows ended in each state."""
+            if mop_up:
+                if state == "not_found":
+                    return
+                stats["not_found"] = max(0, stats.get("not_found", 0) - 1)
+                run_stats["not_found"] -= 1
+            stats[state] = stats.get(state, 0) + 1
+            run_stats[state] += 1
+
+        ok_rows: list[dict[str, Any]] = []
+        not_found_rows: list[dict[str, Any]] = []
+        failed_rows: list[dict[str, Any]] = []
+        selected = {
+            w_id: _selected_payload(payloads[w_id])
+            for w_id, payload in payloads.items()
+            if payload is not None and w_id not in failed
+        }
+        issn_by_source = await _journal_issn_map(
+            session,
+            [
+                source_id
+                for payload in selected.values()
+                if (
+                    source_id := ((payload.get("primary_location") or {}).get("source") or {}).get(
+                        "id"
+                    )
+                )
+            ],
+        )
+        for w_id, row_status, row_attempts in batch:
+            if w_id in failed:
+                count("failed")
+                seen_failed.add(w_id)
+                if row_status in ("pending", "failed"):
+                    failed_rows.append({"w_id": w_id, "attempts": row_attempts + 1})
+                continue
+            if payloads.get(w_id) is None:
+                count("not_found")
+                not_found_rows.append({"w_id": w_id, "fetched_at": now})
+                if missing is not None:
+                    missing.add(w_id)
+                continue
+            payload = selected[w_id]
+            await ingest.ingest_record(w_id, payload)
+            row = cited_work_row(payload)
+            resolved = _bare(payload.get("id"))
+            row.update(
+                {
+                    "w_id": w_id,
+                    "fetched_at": now,
+                    "resolved_w_id": resolved if resolved and resolved != w_id else None,
+                    "journal_issn_l": issn_by_source.get(row["source_id"]) or row["source_issn_l"],
+                }
+            )
+            ok_rows.append(row)
+            count("ok")
+        if not_found_rows:
+            await session.execute(_UPDATE_NOT_FOUND_SQL, not_found_rows)
+        if failed_rows:
+            await session.execute(_UPDATE_FAILED_SQL, failed_rows)
+        if ok_rows:
+            await session.execute(_UPDATE_OK_SQL, ok_rows)
+        if not mop_up:
+            run_stats["fetched"] += len(batch)
+        run_stats["batches"] += 1
+        # One transaction per batch: flushes queued payloads and releases
+        # the row locks.
+        await ingest.commit()
+        elapsed = time.monotonic() - started
+        logger.info(
+            "cited_works cited: batch %d rows=%d ok=%d not_found=%d failed=%d "
+            "rate=%.1f rows/s elapsed=%.0fs",
+            run_stats["batches"],
+            len(batch),
+            len(ok_rows),
+            len(not_found_rows),
+            len(failed_rows),
+            run_stats["fetched"] / elapsed if elapsed else 0.0,
+            elapsed,
+        )
+        if institution is not None and run_stats["fetched"] >= next_project:
+            run_stats["projected"] += 1
+            await project(session, institution)
+            next_project += PROJECT_EVERY_FETCHED
 
     async def body(ingest: IngestSession) -> dict[str, Any]:
-        nonlocal next_project
         while True:
             if stop is not None and stop():
                 run_stats["stopped"] = 1
@@ -781,111 +965,61 @@ async def cited(
             remaining = None if limit is None else limit - run_stats["fetched"]
             if remaining is not None and remaining <= 0:
                 break
+            claim_params: dict[str, Any] = {
+                "max_attempts": MAX_ATTEMPTS,
+                "normal_cutoff": normal_cutoff,
+                "closed_cutoff": closed_cutoff,
+                "seen_failed": sorted(seen_failed),
+                "batch_size": (BATCH_SIZE if remaining is None else min(BATCH_SIZE, remaining)),
+            }
+            scoped = citing_year is not None and institution is not None
+            if scoped:
+                claim_params.update(iid=institution.id, year=citing_year)
             batch = (
-                await session.execute(
-                    _CLAIM_SQL,
-                    {
-                        "max_attempts": MAX_ATTEMPTS,
-                        "normal_cutoff": normal_cutoff,
-                        "closed_cutoff": closed_cutoff,
-                        "seen_failed": sorted(seen_failed),
-                        "batch_size": (
-                            BATCH_SIZE if remaining is None else min(BATCH_SIZE, remaining)
-                        ),
-                    },
-                )
+                await session.execute(_CLAIM_SCOPED_SQL if scoped else _CLAIM_SQL, claim_params)
             ).all()
             if not batch:
                 break
             try:
-                payloads, failed = await paced_single_gets(
-                    _fetcher(client, CITED_SELECT), [row[0] for row in batch]
-                )
+                if bulk:
+                    payloads, requests = await _bulk_fetch(client, [row[0] for row in batch])
+                    failed = {}
+                    run_stats["bulk_requests"] += requests
+                else:
+                    payloads, failed = await paced_single_gets(
+                        _fetcher(client, CITED_SELECT), [row[0] for row in batch]
+                    )
             except RuntimeError as exc:
                 # The whole batch failed: drop the claim transaction (locks
                 # and the failed stamps) and surface the first error.
                 await session.rollback()
                 raise RuntimeError(f"cited_works cited: {exc}") from exc
-            ok_rows: list[dict[str, Any]] = []
-            not_found_rows: list[dict[str, Any]] = []
-            failed_rows: list[dict[str, Any]] = []
-            selected = {
-                w_id: _selected_payload(payloads[w_id])
-                for w_id, payload in payloads.items()
-                if payload is not None and w_id not in failed
-            }
-            issn_by_source = await _journal_issn_map(
-                session,
-                [
-                    source_id
-                    for payload in selected.values()
-                    if (
-                        source_id := (
-                            (payload.get("primary_location") or {}).get("source") or {}
-                        ).get("id")
-                    )
-                ],
-            )
-            for w_id, row_status, row_attempts in batch:
-                if w_id in failed:
-                    stats["failed"] = stats.get("failed", 0) + 1
-                    run_stats["failed"] += 1
-                    seen_failed.add(w_id)
-                    if row_status in ("pending", "failed"):
-                        failed_rows.append({"w_id": w_id, "attempts": row_attempts + 1})
-                    continue
-                if payloads[w_id] is None:
-                    stats["not_found"] = stats.get("not_found", 0) + 1
-                    run_stats["not_found"] += 1
-                    not_found_rows.append({"w_id": w_id, "fetched_at": now})
-                    continue
-                payload = selected[w_id]
-                await ingest.ingest_record(w_id, payload)
-                row = cited_work_row(payload)
-                resolved = _bare(payload.get("id"))
-                row.update(
-                    {
-                        "w_id": w_id,
-                        "fetched_at": now,
-                        "resolved_w_id": resolved if resolved and resolved != w_id else None,
-                        "journal_issn_l": issn_by_source.get(row["source_id"])
-                        or row["source_issn_l"],
-                    }
-                )
-                ok_rows.append(row)
-                stats["ok"] = stats.get("ok", 0) + 1
-                run_stats["ok"] += 1
-            if not_found_rows:
-                await session.execute(_UPDATE_NOT_FOUND_SQL, not_found_rows)
-            if failed_rows:
-                await session.execute(_UPDATE_FAILED_SQL, failed_rows)
-            if ok_rows:
-                await session.execute(_UPDATE_OK_SQL, ok_rows)
-            run_stats["fetched"] += len(batch)
-            run_stats["batches"] += 1
-            # One transaction per batch: flushes queued payloads and
-            # releases the row locks.
-            await ingest.commit()
-            elapsed = time.monotonic() - started
-            logger.info(
-                "cited_works cited: batch %d rows=%d ok=%d not_found=%d failed=%d "
-                "rate=%.1f rows/s elapsed=%.0fs",
-                run_stats["batches"],
-                len(batch),
-                len(ok_rows),
-                len(not_found_rows),
-                len(failed_rows),
-                run_stats["fetched"] / elapsed if elapsed else 0.0,
-                elapsed,
-            )
+            await apply(ingest, batch, payloads, failed, bulk_missing if bulk else None, False)
             if run_stats["batches"] % BUDGET_EVERY_BATCHES == 0 and not await openalex_budget_ok(
                 "cited_works", stats
             ):
                 break
-            if institution is not None and run_stats["fetched"] >= next_project:
-                run_stats["projected"] += 1
-                await project(session, institution)
-                next_project += PROJECT_EVERY_FETCHED
+        if bulk and bulk_missing:
+            # Mop-up: one singleton GET ($0) per id the list requests did
+            # not return, so merged works land under their new id and true
+            # misses stay not_found.
+            logger.info("cited_works cited: mop-up over %d ids", len(bulk_missing))
+            for chunk in _chunks(sorted(bulk_missing), BATCH_SIZE):
+                if stop is not None and stop():
+                    run_stats["stopped"] = 1
+                    break
+                rows = (await session.execute(_CLAIM_MISSING_SQL, {"ids": chunk})).all()
+                if not rows:
+                    continue
+                try:
+                    payloads, failed = await paced_single_gets(
+                        _fetcher(client, CITED_SELECT), [row[0] for row in rows]
+                    )
+                except RuntimeError as exc:
+                    await session.rollback()
+                    raise RuntimeError(f"cited_works cited mop-up: {exc}") from exc
+                run_stats["mop_up"] += len(rows)
+                await apply(ingest, list(rows), payloads, failed, None, True)
         run_stats["seconds"] = round(time.monotonic() - started, 1)
         return run_stats
 
