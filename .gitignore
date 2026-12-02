@@ -7,6 +7,8 @@ __pycache__/
 dist/
 build/
 
+*.xlsx
+
 # docs/ = doc content volume at repo root (frontend code dirs named docs stay tracked)
 /docs/
 
