@@ -12,6 +12,9 @@ export type LineChartProps = {
   stacked?: boolean;
   /** The last x is an incomplete year: draw the segment into it dashed. */
   partialLastX?: boolean;
+  /** Draw a dot on the first series that has a value at this x index,
+   * e.g. the picked set on a Pareto curve. */
+  markerAt?: number;
   height?: number;
   yLabel: string;
   formatValue: (value: number) => string;
@@ -29,6 +32,7 @@ export function LineChart({
   series,
   stacked = false,
   partialLastX = false,
+  markerAt,
   height = 280,
   yLabel,
   formatValue,
@@ -125,6 +129,10 @@ export function LineChart({
     });
   };
   const activeX = active === null ? null : xs[active];
+  const markerValue =
+    markerAt !== undefined && markerAt >= 0 && markerAt < n
+      ? (seriesValues.map((vals) => vals[markerAt]).find((v) => v !== null) ?? null)
+      : null;
   return (
     <div>
       <div className="flex gap-2" style={{ height }}>
@@ -200,6 +208,13 @@ export function LineChart({
               />
             )}
           </svg>
+          {markerValue !== null && markerAt !== undefined && (
+            <span
+              aria-hidden
+              className="pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[var(--card)] bg-[var(--primary)]"
+              style={{ left: `${px(markerAt)}%`, top: `${py(markerValue)}%` }}
+            />
+          )}
           {activeX !== null && (
             <div
               aria-hidden

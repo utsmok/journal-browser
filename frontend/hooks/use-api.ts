@@ -635,11 +635,14 @@ export function useCitedTrend(
   series = "top:10",
   measure = "references",
   smooth: 0 | 3 = 0,
+  split?: string,
+  other?: boolean,
 ) {
   const inst = useInstitution();
   return useQuery({
-    queryKey: qk.citedTrend(inst, params, unit, series, measure, smooth),
-    queryFn: ({ signal }) => fetchCitedTrend(inst, params, unit, series, measure, smooth, signal),
+    queryKey: qk.citedTrend(inst, params, unit, series, measure, smooth, split, other),
+    queryFn: ({ signal }) =>
+      fetchCitedTrend(inst, params, unit, series, measure, smooth, split, other, signal),
     enabled: inst !== "",
     placeholderData: keepPreviousData,
   });

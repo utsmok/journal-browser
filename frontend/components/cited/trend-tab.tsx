@@ -18,6 +18,7 @@ import {
   useCitedUnitLabels,
 } from "@/components/cited/shared";
 import { LineChart, type LineSeries } from "@/components/charts/line-chart";
+import { Histogram, type HistogramBar } from "@/components/charts/histogram";
 import { GapCsvButton } from "@/components/gap-csv-button";
 import { LoadingBar } from "@/components/loading-bar";
 import { ListSkeletonRows } from "@/components/states";
@@ -66,7 +67,7 @@ function ChartLegend({ items }: { items: { label: string; color: string }[] }) {
 
 /** Trends tab: the selected measure per citing year, one line per
  * publisher, plus the OA share of all references per year. Controls live
- * in the URL (`series`, `measure`, `smooth`). */
+ * in the URL (`series`, `measure`, `smooth`, `split`, `other`). */
 export function TrendTab({ params, update }: { params: CitedParams; update: UpdateCitedParams }) {
   const t = useTranslations("cited");
   const inst = useInstitution();
@@ -85,7 +86,15 @@ export function TrendTab({ params, update }: { params: CitedParams; update: Upda
   // The generated client types `smooth` as 0 | 3; the backend accepts 0 to
   // 3 and a window of 1 is the identity, so 1 passes through unchanged.
   const smooth = smoothValue as 0 | 3;
-  const trend = useCitedTrend(params.filters, params.unit, seriesValue, measure, smooth);
+  const trend = useCitedTrend(
+    params.filters,
+    params.unit,
+    seriesValue,
+    measure,
+    smooth,
+    params.split,
+    params.other,
+  );
 
   const years = trend.data?.years ?? [];
   const lines: LineSeries[] = (trend.data?.series ?? []).map((s, i) => ({
@@ -94,6 +103,16 @@ export function TrendTab({ params, update }: { params: CitedParams; update: Upda
     color: SERIES_COLORS[i % SERIES_COLORS.length],
     points: years.map((year, k) => ({ x: year, y: s.values[k] ?? null })),
   }));
+  const other = trend.data?.other;
+  if (other) {
+    lines.push({
+      id: "other",
+      label: t("tabs.trend.otherSeries"),
+      // Muted grey keeps the extra line apart from the publisher palette.
+      color: "var(--muted-foreground)",
+      points: years.map((year, k) => ({ x: year, y: other.values[k] ?? null })),
+    });
+  }
   // UT works of the current year are still arriving in Pure, so the last
   // point of a line into this year is incomplete.
   const partialLastX = years.at(-1) === new Date().getFullYear();
@@ -112,14 +131,40 @@ export function TrendTab({ params, update }: { params: CitedParams; update: Upda
 
   // trend.csv takes the same series, measure and smoothing as the chart,
   // appended to the filter query the CSV builder makes.
-  const base = citedCsvHref(inst, "trend", params.filters);
+  const base = citedCsvHref(inst, "trend.csv", params.filters, params.unit);
   const joiner = base.includes("?") ? "&" : "?";
   const trendCsvHref =
     base +
     joiner +
     `series=${encodeURIComponent(seriesValue)}` +
     `&measure=${measure}` +
-    (smoothValue ? `&smooth=${smoothValue}` : "");
+    (smoothValue ? `&smooth=${smoothValue}` : "") +
+    (params.split ? `&split=${encodeURIComponent(params.split)}` : "") +
+    (params.other ? "&other=1" : "");
+
+  // With a split publisher picked, the backend answers with its per-year
+  // OA counts in `split`; one stacked bar per year, drawer style.
+  const splitData = trend.data?.split;
+  const splitBars: HistogramBar[] = splitData
+    ? splitData.years.map((year, k) => ({
+        label: String(year),
+        parts: CITED_OA_GROUPS.map((group) => ({
+          id: group,
+          label: oaLabels[group],
+          color: citedOaColor(group),
+          value: splitData.parts[group]?.[k] ?? 0,
+        })),
+      }))
+    : [];
+  const splitName =
+    trend.data?.series.find((s) => s.id === params.split)?.name ??
+    params.split ??
+    t("shared.unknownPublisher");
+  const splitLegend = splitData
+    ? CITED_OA_GROUPS.filter((group) => (splitData.parts[group] ?? []).some((v) => v > 0)).map(
+        (group) => ({ label: oaLabels[group], color: citedOaColor(group) }),
+      )
+    : [];
 
   const needsInMeasure = measure === "needs" || measure === "needs_share";
 
@@ -204,6 +249,44 @@ export function TrendTab({ params, update }: { params: CitedParams; update: Upda
               <option value="3">{t("tabs.trend.smoothThree")}</option>
             </select>
           </div>
+
+          <div className="flex min-w-0 items-center gap-1.5">
+            <label htmlFor="cited-trend-split" className="text-[var(--muted-foreground)]">
+              {t("tabs.trend.splitLabel")}
+            </label>
+            <select
+              id="cited-trend-split"
+              className={selectClass}
+              value={params.split ?? "off"}
+              onChange={(e) =>
+                update({ split: e.target.value === "off" ? undefined : e.target.value })
+              }
+            >
+              <option value="off">{t("tabs.trend.splitNone")}</option>
+              {(trend.data?.series ?? []).map((s) => (
+                <option key={s.id ?? s.name} value={s.id ?? "none"}>
+                  {s.name ?? s.id ?? t("shared.unknownPublisher")}
+                </option>
+              ))}
+              {params.split && !trend.data?.series.some((s) => s.id === params.split) && (
+                <option value={params.split}>{params.split}</option>
+              )}
+            </select>
+          </div>
+
+          <label
+            htmlFor="cited-trend-other"
+            className="flex cursor-pointer items-center gap-1.5 text-[var(--foreground)]"
+          >
+            <input
+              id="cited-trend-other"
+              type="checkbox"
+              checked={params.other ?? false}
+              onChange={(e) => update({ other: e.target.checked || undefined })}
+              className="size-3.5 accent-[var(--primary)]"
+            />
+            {t("tabs.trend.otherLabel")}
+          </label>
         </div>
 
         <Card className="relative mt-3 overflow-hidden">
@@ -211,12 +294,26 @@ export function TrendTab({ params, update }: { params: CitedParams; update: Upda
           <CardContent className="pt-6">
             {trend.isPending && <ListSkeletonRows rows={6} />}
             {trend.isError && <CitedError error={trend.error} retry={() => trend.refetch()} />}
-            {trend.data && lines.length === 0 && (
+            {trend.data && lines.length === 0 && !splitData && (
               <CitedEmpty
                 message={t("tabs.trend.empty")}
                 hasFilters={hasActiveCitedFilters(params)}
                 onClear={() => update({ filters: {} })}
               />
+            )}
+            {trend.data && splitData && (
+              <div className="border-b border-[var(--border)] pb-4">
+                <h3 className="text-sm font-semibold">
+                  {t("tabs.trend.splitTitle", { name: splitName })}
+                </h3>
+                <Histogram
+                  bars={splitBars}
+                  xName={t("tabs.trend.citingYear")}
+                  formatValue={formatInt}
+                  ariaLabel={t("tabs.trend.splitAria", { name: splitName })}
+                />
+                <ChartLegend items={splitLegend} />
+              </div>
             )}
             {trend.data && lines.length > 0 && (
               <>

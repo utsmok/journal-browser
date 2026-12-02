@@ -283,10 +283,15 @@ export function PublisherTable({
                           </span>
                         </TableCell>
                         <TableCell className="text-right tabular-nums">
-                          {formatInt(row.in_deal)}
+                          {pct(row.in_deal_share)}
                           {row.deal?.name && (
                             <span className="ml-1 text-xs text-[var(--muted-foreground)]">
-                              {row.deal.name}
+                              {row.deal.end_year != null
+                                ? t("publishers.dealUntil", {
+                                    name: row.deal.name,
+                                    year: row.deal.end_year,
+                                  })
+                                : row.deal.name}
                             </span>
                           )}
                         </TableCell>
@@ -297,7 +302,10 @@ export function PublisherTable({
                           {formatInt(row.citing_works)}
                         </TableCell>
                         <TableCell className="text-right tabular-nums">
-                          {formatInt(row.citing_authors)}
+                          {t("publishers.breadth", {
+                            authors: row.citing_authors,
+                            faculties: row.faculties,
+                          })}
                         </TableCell>
                         <TableCell className="text-right tabular-nums">
                           {fmtOne(row.median_age)}
@@ -380,7 +388,7 @@ export function PublisherTable({
                                         <PublisherDrawer
                                           inst={inst}
                                           params={params}
-                                          publisherId={row.publisher_id ?? undefined}
+                                          publisherId={row.publisher_id ?? "none"}
                                           publisherName={name}
                                           imprintId={imprint.id}
                                           imprintName={imprint.name}

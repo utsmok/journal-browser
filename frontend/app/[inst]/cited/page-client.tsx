@@ -15,7 +15,7 @@ import { SummaryHeader } from "@/components/cited/summary-header";
 import TrendTab from "@/components/cited/trend-tab";
 import WorksTab from "@/components/cited/works-tab";
 import { useCitedParams } from "@/components/cited/use-cited-params";
-import { useCitedOaLabels } from "@/components/cited/shared";
+import { CitedError, useCitedOaLabels } from "@/components/cited/shared";
 import { FilterLayout } from "@/components/filter-layout";
 import { GapCsvButton } from "@/components/gap-csv-button";
 import { PageTabs } from "@/components/page-tabs";
@@ -35,7 +35,8 @@ type CitedFacets = components["schemas"]["CitedFacets"];
 const TABS = ["publishers", "trend", "age", "journals", "works", "scenario"] as const;
 
 /** The global year lens becomes the `cy` filter: an open side writes an
- * open range, no lens sends no `cy` (the backend's default window). */
+ * open range, no lens leaves the URL's `cy` alone (the backend's default
+ * window when the URL has none). */
 function cyOf(yearFrom: number | undefined, yearTo: number | undefined): string | undefined {
   if (yearFrom !== undefined && yearTo !== undefined) return `${yearFrom}-${yearTo}`;
   if (yearFrom !== undefined) return `${yearFrom}-`;
@@ -143,8 +144,14 @@ function CitedPageInner() {
   const oaLabels = useCitedOaLabels();
 
   const fetchFilters = React.useMemo(
-    () => ({ ...params.filters, cy: cyOf(year_from, year_to) }),
+    () => ({ ...params.filters, cy: cyOf(year_from, year_to) ?? params.filters.cy }),
     [params.filters, year_from, year_to],
+  );
+  // The header year lens sets the citing year for every request on the
+  // page: the header, the tabs and the CSV files all read `scoped`.
+  const scoped = React.useMemo(
+    () => ({ ...params, filters: fetchFilters }),
+    [params, fetchFilters],
   );
   const summary = useCitedSummary(fetchFilters, params.unit);
   const updating = summary.isFetching && !summary.isPending;
@@ -158,72 +165,82 @@ function CitedPageInner() {
     <div className="mx-auto max-w-screen-2xl px-4 py-10">
       <header>
         <h1 className="text-3xl font-bold text-balance">{t("title")}</h1>
-        <SummaryHeader params={params} update={update} summary={summary.data} updating={updating} />
+        <SummaryHeader params={scoped} update={update} summary={summary.data} updating={updating} />
       </header>
 
-      <PageTabs
-        ariaLabel={t("tabs.aria")}
-        className="mt-6"
-        value={params.tab}
-        onChange={(tab) => update({ tab })}
-        items={TABS.map((tab) => ({ value: tab, label: t(`tabs.${tab}.title`) }))}
-      />
-
-      <FilterLayout
-        className="mt-5"
-        filters={
-          <CitedFilters
-            params={params}
-            facets={summary.data?.facets}
-            onChange={update}
-            loading={summary.isPending}
-            updating={updating}
+      {summary.isError ? (
+        <CitedError error={summary.error} retry={() => void summary.refetch()} />
+      ) : (
+        <>
+          <PageTabs
+            ariaLabel={t("tabs.aria")}
+            className="mt-6"
+            value={params.tab}
+            onChange={(tab) => update({ tab })}
+            items={TABS.map((tab) => ({ value: tab, label: t(`tabs.${tab}.title`) }))}
           />
-        }
-        aboveFilters={<NeedSwitch params={params} onChange={update} />}
-        activeCount={activeFilterCount(params)}
-        updating={updating}
-        onReset={() => update({ filters: {} })}
-      >
-        <ActiveFiltersBar
-          chips={chips}
-          onClearAll={() => update({ filters: {} })}
-          ariaLabel={tc("activeFilters.label")}
-          clearLabel={tc("activeFilters.clearAll")}
-        />
 
-        {params.tab === "publishers" ? (
-          <section aria-labelledby="cited-publishers-title">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 id="cited-publishers-title" className="text-base font-semibold">
-                {t("publishers.title")}
-              </h2>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <GapCsvButton href={citedCsvHref(inst, "publishers.csv", fetchFilters)} />
-                <p className="text-xs text-[var(--muted-foreground)]">{t("publishers.csvNote")}</p>
-              </div>
-            </div>
-            <div className="mt-3">
-              <PublisherTable inst={inst} params={params} update={update} />
-              <p className="mt-2 text-xs text-[var(--muted-foreground)]">{t("yearsPartial")}</p>
-            </div>
-          </section>
-        ) : params.tab === "trend" ? (
-          <TrendTab params={params} update={update} />
-        ) : params.tab === "age" ? (
-          <AgeTab params={params} update={update} />
-        ) : params.tab === "journals" ? (
-          <JournalsTab params={params} update={update} />
-        ) : params.tab === "works" ? (
-          <WorksTab params={params} update={update} />
-        ) : (
-          <ScenarioTab params={params} update={update} />
-        )}
+          <FilterLayout
+            className="mt-5"
+            filters={
+              <CitedFilters
+                params={params}
+                facets={summary.data?.facets}
+                onChange={update}
+                loading={summary.isPending}
+                updating={updating}
+              />
+            }
+            aboveFilters={<NeedSwitch params={params} onChange={update} />}
+            activeCount={activeFilterCount(params)}
+            updating={updating}
+            onReset={() => update({ filters: {} })}
+          >
+            <ActiveFiltersBar
+              chips={chips}
+              onClearAll={() => update({ filters: {} })}
+              ariaLabel={tc("activeFilters.label")}
+              clearLabel={tc("activeFilters.clearAll")}
+            />
 
-        <div className="mt-6">
-          <CitedSources />
-        </div>
-      </FilterLayout>
+            {params.tab === "publishers" ? (
+              <section aria-labelledby="cited-publishers-title">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 id="cited-publishers-title" className="text-base font-semibold">
+                    {t("publishers.title")}
+                  </h2>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <GapCsvButton
+                      href={citedCsvHref(inst, "publishers.csv", fetchFilters, params.unit)}
+                    />
+                    <p className="text-xs text-[var(--muted-foreground)]">
+                      {t("publishers.csvNote")}
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-3">
+                  <PublisherTable inst={inst} params={scoped} update={update} />
+                  <p className="mt-2 text-xs text-[var(--muted-foreground)]">{t("yearsPartial")}</p>
+                </div>
+              </section>
+            ) : params.tab === "trend" ? (
+              <TrendTab params={scoped} update={update} />
+            ) : params.tab === "age" ? (
+              <AgeTab params={scoped} update={update} />
+            ) : params.tab === "journals" ? (
+              <JournalsTab params={scoped} update={update} />
+            ) : params.tab === "works" ? (
+              <WorksTab params={scoped} update={update} />
+            ) : (
+              <ScenarioTab params={scoped} update={update} />
+            )}
+
+            <div className="mt-6">
+              <CitedSources />
+            </div>
+          </FilterLayout>
+        </>
+      )}
     </div>
   );
 }

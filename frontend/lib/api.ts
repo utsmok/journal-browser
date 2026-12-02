@@ -1024,10 +1024,18 @@ function citedSearch(p: CitedSearchParams): string {
   return search.toString();
 }
 
-/** Download URL for a cited CSV export; an <a href> can point at it. */
-export function citedCsvHref(inst: string, name: string, p: CitedSearchParams): string {
+/** Download URL for a cited CSV export (`name` ends in `.csv`); an <a
+ * href> can point at it. The file counts in the page's unit, like the
+ * table it sits under. */
+export function citedCsvHref(
+  inst: string,
+  name: string,
+  p: CitedSearchParams,
+  unit: CitedUnit,
+): string {
   const qs = citedSearch(p);
-  return `/api/v1/${inst}/cited/${name}${qs ? `?${qs}` : ""}`;
+  const unitQs = `unit=${encodeURIComponent(unit)}`;
+  return `/api/v1/${inst}/cited/${name}${qs ? `?${qs}&${unitQs}` : `?${unitQs}`}`;
 }
 
 export function citedSummaryRequest(
@@ -1106,10 +1114,20 @@ export function citedTrendRequest(
   series = "top:10",
   measure = "references",
   smooth: 0 | 3 = 0,
+  split?: string,
+  other?: boolean,
 ): ApiRequest {
   return {
     path: `/${inst}/cited/trend`,
-    query: { ...citedParams(p), unit, series, measure, smooth: smooth || undefined },
+    query: {
+      ...citedParams(p),
+      unit,
+      series,
+      measure,
+      smooth: smooth || undefined,
+      split: split && split !== "none" ? split : undefined,
+      other: other ? 1 : undefined,
+    },
   };
 }
 
@@ -1120,10 +1138,12 @@ export function fetchCitedTrend(
   series?: string,
   measure?: string,
   smooth?: 0 | 3,
+  split?: string,
+  other?: boolean,
   signal?: AbortSignal,
 ): Promise<CitedTrendResponse> {
   return getRequest<CitedTrendResponse>(
-    citedTrendRequest(inst, p, unit, series, measure, smooth),
+    citedTrendRequest(inst, p, unit, series, measure, smooth, split, other),
     signal,
   );
 }

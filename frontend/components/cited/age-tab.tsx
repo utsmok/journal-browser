@@ -84,7 +84,7 @@ export function AgeTab({ params, update }: { params: CitedParams; update: Update
 
   // age.csv takes the threshold the slider sets, appended to the filter
   // query the CSV builder makes.
-  const base = citedCsvHref(inst, "age", params.filters);
+  const base = citedCsvHref(inst, "age.csv", params.filters, params.unit);
   const ageCsvHref = `${base}${base.includes("?") ? "&" : "?"}threshold=${threshold}`;
 
   const states = (

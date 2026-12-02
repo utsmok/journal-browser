@@ -14,6 +14,11 @@ export type CitedParams = {
   series?: string;
   measure?: string;
   smooth?: 0 | 1 | 3;
+  /** Trend tab: stack one publisher's years by OA group; `none` is the
+   * unknown publisher, as in the `pub` filter. */
+  split?: string;
+  /** Trend tab: add the "all other publishers" line. */
+  other?: boolean;
   threshold?: number;
   pick: string[]; // scenario tab: publisher ids
 };
@@ -104,12 +109,16 @@ export function readCitedParams(sp: URLSearchParams): CitedParams {
       ? (Number.parseInt(smoothRaw, 10) as 0 | 1 | 3)
       : undefined;
   const smooth = smoothVal === 0 ? undefined : smoothVal;
+  const splitRaw = sp.get("split");
+  const split = splitRaw || undefined;
+  const otherRaw = sp.get("other");
+  const other = otherRaw === "1" || otherRaw === "true" ? true : undefined;
   const thresholdRaw = sp.get("threshold");
   let threshold: number | undefined;
   if (thresholdRaw && /^\d+$/.test(thresholdRaw)) {
     const parsed = Number.parseInt(thresholdRaw, 10);
     // 10 is the API default; an explicit 10 reads as unset.
-    threshold = parsed >= 1 && parsed !== 10 ? parsed : undefined;
+    threshold = parsed >= 0 && parsed !== 10 ? parsed : undefined;
   }
 
   const pick = (sp.get("pick") ?? "").split("|").filter(Boolean);
@@ -123,6 +132,8 @@ export function readCitedParams(sp: URLSearchParams): CitedParams {
     series: readSeries(sp.get("series")),
     measure,
     smooth,
+    split,
+    other,
     threshold,
     pick,
   };
@@ -147,7 +158,9 @@ export function writeCitedParams(p: CitedParams): string {
   if (p.series && p.series !== "top:10") sp.set("series", p.series);
   if (p.measure && p.measure !== "references") sp.set("measure", p.measure);
   if (p.smooth) sp.set("smooth", String(p.smooth));
-  if (p.threshold && p.threshold !== 10) sp.set("threshold", String(p.threshold));
+  if (p.split) sp.set("split", p.split);
+  if (p.other) sp.set("other", "1");
+  if (p.threshold !== undefined && p.threshold !== 10) sp.set("threshold", String(p.threshold));
   if (p.pick.length) sp.set("pick", p.pick.join("|"));
   return sp.toString();
 }

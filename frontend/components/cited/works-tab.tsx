@@ -169,7 +169,7 @@ export function WorksTab({ params, update }: { params: CitedParams; update: Upda
     { key: "year", label: t("tabs.works.yearHead"), numeric: true },
   ];
 
-  const worksCsvHref = citedCsvHref(inst, "works", params.filters);
+  const worksCsvHref = citedCsvHref(inst, "works.csv", params.filters, params.unit);
   const num = "text-right tabular-nums";
 
   return (

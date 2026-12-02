@@ -169,7 +169,7 @@ export function JournalsTab({
     { key: "age", label: t("tabs.journals.ageHead"), numeric: true },
   ];
 
-  const journalsCsvHref = citedCsvHref(inst, "journals", params.filters);
+  const journalsCsvHref = citedCsvHref(inst, "journals.csv", params.filters, params.unit);
   const num = "text-right tabular-nums";
 
   return (

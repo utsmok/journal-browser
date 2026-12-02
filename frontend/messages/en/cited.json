@@ -43,6 +43,13 @@
       "smoothNone": "None",
       "smoothOne": "Single year",
       "smoothThree": "Three-year mean",
+      "splitLabel": "Split",
+      "splitNone": "None",
+      "citingYear": "Citing year",
+      "splitTitle": "Open access split for {name}",
+      "splitAria": "Stacked open access split per citing year for {name}",
+      "otherLabel": "All other publishers",
+      "otherSeries": "Other publishers",
       "chartAria": "Line chart of {unit} per citing year",
       "unknownPublisher": "Unknown publisher",
       "empty": "No references match these filters.",
@@ -137,6 +144,7 @@
       "withDealNote": "{count, plural, one {# picked publisher sits} other {# picked publishers sit}} under a current deal; the after figure counts only publishers without one.",
       "paretoSeries": "Cumulative share",
       "paretoAria": "Pareto curve of the cumulative needs-access share against the number of publishers",
+      "paretoMarker": "{count, plural, one {# publisher covers} other {# publishers cover}} {share} of needs-access references",
       "paretoCaption": "Cumulative share of needs-access {unit} over the {max} largest of {publishers} publishers, sorted by size."
     }
   },
@@ -195,6 +203,7 @@
     "deal": "Deal coverage",
     "dealYes": "In a current deal",
     "dealNo": "Not in a deal",
+    "need": "Needs access",
     "lang": "Language",
     "py": "Cited works published",
     "age": "Citation age (years)",
@@ -219,6 +228,8 @@
     "unknownPublisher": "Unknown publisher",
     "empty": "No publishers match these filters.",
     "retry": "Retry",
+    "dealUntil": "{name}, until {year}",
+    "breadth": "{authors, plural, one {# author} other {# authors}}, {faculties, plural, one {# faculty} other {# faculties}}",
     "columns": {
       "publisher": "Publisher",
       "share": "Share",

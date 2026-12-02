@@ -38,6 +38,8 @@ describe("cited URL params", () => {
       series: "top:5",
       measure: "per1000",
       smooth: 3 as const,
+      split: "P4310319900",
+      other: true,
       threshold: 7,
       pick: ["P4310319900", "P4310311975"],
     };
@@ -47,8 +49,22 @@ describe("cited URL params", () => {
     expect(round.get("units")).toBe("FWT|ET");
     expect(round.get("pick")).toBe("P4310319900|P4310311975");
     expect(round.get("cy")).toBe("2021-2023");
+    expect(round.get("split")).toBe("P4310319900");
+    expect(round.get("other")).toBe("1");
     expect(readCitedParams(new URLSearchParams(qs))).toEqual(original);
     expect(hasActiveCitedFilters(original)).toBe(true);
+  });
+
+  it("keeps split=none (the unknown publisher) and omits other when off", () => {
+    expect(readCitedParams(new URLSearchParams("split=none&other=1")).split).toBe("none");
+    expect(readCitedParams(new URLSearchParams("split=P1")).other).toBeUndefined();
+    const off = { ...CITED_DEFAULTS, tab: "trend" as const, other: false };
+    expect(writeCitedParams(off)).toBe("tab=trend");
+    expect(readCitedParams(new URLSearchParams("other=true&split=P2"))).toEqual({
+      ...CITED_DEFAULTS,
+      split: "P2",
+      other: true,
+    });
   });
 
   it("omits defaults: the empty URL reads as the unfiltered publishers view", () => {

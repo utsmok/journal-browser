@@ -341,7 +341,9 @@ export function CitedFilters({
       <select
         id="cited-level"
         value={level}
-        onChange={(event) => setFilter({ level: event.target.value as CitedSearchParams["level"] })}
+        onChange={(event) =>
+          setFilter({ level: event.target.value as CitedSearchParams["level"], units: undefined })
+        }
         className={selectClass}
       >
         {(["faculty", "group", "institute"] as const).map((value) => (

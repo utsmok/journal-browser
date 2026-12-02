@@ -231,6 +231,13 @@ export function ScenarioTab({
         ]
       : [];
 
+  // The marker sits on the curve at the picked publisher count; picks
+  // outside the drawn curve clamp to its last point.
+  const markerPoint =
+    params.pick.length > 0
+      ? scenario.pareto[Math.min(params.pick.length, scenario.pareto.length, PARETO_MAX) - 1]
+      : undefined;
+
   return (
     <div>
       <section aria-labelledby="cited-scenario-title">
@@ -365,10 +372,19 @@ export function ScenarioTab({
                 <CardContent className="pt-6">
                   <LineChart
                     series={paretoLines}
+                    markerAt={markerPoint ? markerPoint.n - 1 : undefined}
                     yLabel="%"
                     formatValue={(value) => `${value.toFixed(1).replace(/\.0$/, "")}%`}
                     ariaLabel={t("tabs.scenario.paretoAria")}
                   />
+                  {markerPoint && (
+                    <p className="mt-2 text-xs font-medium text-[var(--foreground)]">
+                      {t("tabs.scenario.paretoMarker", {
+                        count: markerPoint.n,
+                        share: pct(markerPoint.share),
+                      })}
+                    </p>
+                  )}
                   <p className="mt-2 text-xs text-[var(--muted-foreground)]">
                     {t("tabs.scenario.paretoCaption", {
                       unit: unitLabels[params.unit],
