@@ -1,17 +1,18 @@
 # Deploying the Open Journal Browser
 
-Everything beyond the README quick start: configuration reference, what the
-first boot does, how the deal register is built, admin panel, second-institute
-deployment, the daily refresh wave, and maintenance.
+This document covers what the README quick start leaves out: the
+configuration reference, what the first boot does, how the deal register is
+built, the admin panel, second-institution deployment, the daily refresh
+wave, and maintenance.
 
-Written for the operator of an instance. All commands run from the repository
+It is written for the operator of an instance. All commands run from the repository
 root unless noted.
 
 ## Prerequisites
 
-- Docker with Compose v2.24+ (the test and per-institute overrides use the
+- Docker with Compose v2.24+ (the test and per-institution overrides use the
   `!override` merging feature).
-- Memory: 12–16 GB RAM (`db` 6g with `shared_buffers=1GB` and
+- Memory: 12 to 16 GB RAM (`db` 6g with `shared_buffers=1GB` and
   `effective_cache_size=4GB`, `scheduler` 3g, `bootstrap` 3g, `backend` 2g,
   `frontend` 512m). The `db` cap came from two out-of-memory kills on the
   live instance in November 2026; do not lower it.
@@ -28,9 +29,11 @@ root unless noted.
 
 ## Configuration
 
-Copy `.env.example` to `.env` and set the institution levers. These values
-configure the **default institution** — the one the first boot harvests and
-serves at its `/{code}` path. Additional universities are configured as
+Copy `.env.example` to `.env` and set the institution variables and
+`JB_DB_PASSWORD`. Compose builds the database DSN from that password and
+refuses to start without it. The institution values configure the default
+institution, the one the first boot harvests and serves at its `/{code}`
+path. Additional universities are configured as
 `institutions` rows in the database (see "Adding a second institution");
 their display values, sources, and data windows come from their row, not
 from `.env`. The admin panel's settings overlay
@@ -45,6 +48,7 @@ live (see "Admin panel").
 | `JB_INSTITUTION_NAME` | English name as openaccess.nl deal pages write it; drives deal matching and all long UI labels | `University of Twente` | openaccess.nl deal pages |
 | `JB_INSTITUTION_SHORT` | Short name for compact labels ("Twente works", "Groningen works") | `Twente` | your choice |
 | `JB_INSTITUTION_ROR` | ROR id; resolves the OpenAlex institution filter | `https://ror.org/006hf6230` | <https://ror.org> search |
+| `JB_INSTITUTION_OPENALEX_ID` | OpenAlex institution id (`I...`). Leave it empty to resolve it from the ROR on the first harvest; the result is stored in the `institutions` row | empty | resolved from the ROR |
 | `JB_LIBRARY_URL` | Library homepage shown in footer and About | UT library | your library site |
 | `JB_OA_GUIDE_URL` | Open access publishing guide link | UT service-portal page | your library's OA page |
 | `JB_SUPPORT_EMAIL` | Support email shown in footer and About | `open-access@utwente.nl` | your OA support address |
@@ -55,7 +59,7 @@ The backend serves these from `GET /api/v1/meta/freshness`, and the frontend
 server seeds its first render from the same variables, so a change needs
 `docker compose up -d` (recreating the containers), not an image rebuild.
 
-One display value is baked at build time instead: `NEXT_PUBLIC_SITE_URL`
+One display value is baked at build time instead. `NEXT_PUBLIC_SITE_URL`
 (default `https://journalbrowser.samuelmok.cc`) is the public hostname used
 in citation links on journal pages. Set it in `.env` before the first
 `docker compose up -d --build` of a new instance.
@@ -65,8 +69,9 @@ in citation links on journal pages. Set it in `.env` before the first
 | Variable | What it is | Default |
 |---|---|---|
 | `JB_PURE_OAI_BASE_URL` | Your repository's anonymous OAI-PMH endpoint (works data) | `https://ris.utwente.nl/ws/oai` |
-| `JB_OPENAIRE_ORG_ID` | OpenAIRE organization id (`openorgs____::...`). **Required**; unset = the OpenAIRE harvest is off. Not derivable from the ROR — look it up at `https://api.openaire.eu/graph/v3/organizations?pid=<ROR URL>` and take the `openorgs____::` id (a `legalName` search also returns `pending_org_::` duplicates) | unset |
-| `OPENALEX_API_KEY` | Free OpenAlex key. Listing/cursor sweeps (institution stats, the author sweep, `--sweep-all`) refuse to start without it — keyless requests serve only the first cursor page | unset |
+| `JB_PURE_OAI_MIN_SPACING` | Seconds between two requests to the repository OAI-PMH endpoint | `1.0` |
+| `JB_OPENAIRE_ORG_ID` | OpenAIRE organization id (`openorgs____::...`). **Required**; unset = the OpenAIRE harvest is off. Not derivable from the ROR; look it up at `https://api.openaire.eu/graph/v3/organizations?pid=<ROR URL>` and take the `openorgs____::` id (a `legalName` search also returns `pending_org_::` duplicates) | unset |
+| `OPENALEX_API_KEY` | Free OpenAlex key. Listing/cursor sweeps (institution stats, the author sweep, `--sweep-all`) refuse to start without it; keyless requests serve only the first cursor page | unset |
 | `JB_OPENALEX_RESERVE_USD` | Daily-budget floor in USD: credit-priced list/search OpenAlex stages stop cleanly, with a stats note, once the remaining budget falls below it (see `harvest.common.openalex_budget_ok`; `$0` singleton GET stages run ungated unless upstream pricing drift is detected) | `0.25` |
 | `JB_JISC_API_KEY` | Jisc Open Policy Finder API key; without it the JISC sweep skips cleanly | unset |
 | `JB_CONTACT_EMAIL` | Polite-pool identification sent to OpenAlex, and the contact in the ROR harvest's User-Agent. Set it in `.env`; an empty value sends anonymous requests | empty (the live deployment sets `s.f.abma@utwente.nl`) |
@@ -87,23 +92,33 @@ in citation links on journal pages. Set it in `.env` before the first
 | `JB_ADMIN_PASSWORD` | Admin panel password (`/admin`); empty disables the panel | empty |
 | `JB_BOOTSTRAP` | `auto` (skips only a completed pipeline; refuses a partial one), `always`, or `off` | `auto` |
 | `JB_LANDING_DIR` | Raw landing zone for downloaded files. Compose pins the bind mount to `./backend/landing`; the variable applies to non-compose runs | `landing` |
-| `JB_UT_METADATA_DSN` | Twente-only: read-only ut-metadata Postgres for canonical works + the author roster (`authors` bootstrap step; skips cleanly when empty). Leave empty elsewhere; the works endpoints degrade to stats-only and `/authors` reports `enabled: false`. Currently off on the live demo — the works-merge features run on stats data only | empty |
+| `JB_UT_METADATA_DSN` | Twente-only: read-only ut-metadata Postgres for canonical works + the author roster (`authors` bootstrap step; skips cleanly when empty). Leave empty elsewhere; the works endpoints degrade to stats-only and `/authors` reports `enabled: false`. Currently off on the live demo; the works-merge features run on stats data only | empty |
+| `JB_AUTHOR_SOURCE` | Author identity source. `local` uses the browser's own harvests; `utmd` reads the ut-metadata store as an accelerator and needs `JB_UT_METADATA_DSN` | `local` |
 | `JB_ENABLE_USAGE_TRACKING` | Anonymous usage events (page paths, searches, coarse audience info; no cookies). `false` accepts and drops event batches instead of storing | `true` |
-| `JB_USAGE_RETENTION_DAYS` | Days usage events are kept before being nulled; `0` disables expiry | `90` |
+| `JB_ENABLE_JOURNAL_CITATIONS` | Scaffold for per-journal "cited by your staff" counts; `false` keeps the harvest off | `false` |
+| `JB_ENABLE_CITED_WORKS` | Cited-literature page: the reference lists of the institution's works. `false` returns 404 for the whole surface | `false` |
+| `JB_USAGE_RETENTION_DAYS` | Days before the nightly job nulls a usage event's raw IP; the row and its country stay. `0` disables the job | `90` |
 | `JB_RATE_LIMIT_PER_MINUTE` | Requests per minute each client IP may make to `/api`; `0` turns the limit off. See [Public API](#public-api) | `600` |
-| `JB_RATE_LIMIT_HEAVY_PER_MINUTE` | Separate per-IP limit for CSV exports and the semantic search, recommendation and similar-journal routes | `60` |
+| `JB_RATE_LIMIT_HEAVY_PER_MINUTE` | Separate per-IP limit for CSV exports and the semantic search, recommendation, similar-journal, batch and collaboration-map routes | `60` |
 | `JB_RATE_LIMIT_FEEDBACK_PER_MINUTE` | Separate per-IP limit for feedback submissions | `10` |
+| `JB_CORS_ORIGINS` | JSON list of the origins the API accepts cross-origin requests from (CORS) | `["http://localhost:3000"]` |
 | `JB_STATEMENT_TIMEOUT_MS` | Longest API statement, in ms, before it fails instead of holding a pool connection | `60000` |
 | `JB_CACHE_MAX_MB` | RAM the three in-process caches (search facets, list snapshots, stale detail bundles) may hold together, estimated from the cached objects. Above it the least recently used entry goes first, whichever cache holds it. One orgunit snapshot holds about 100 MB, so leave room for it inside the backend's 2 GB container limit | `256` |
-| `JB_WORK_FUNDERS_TTL_DAYS` | Days before `harvest_work_funders` re-fetches a work's funder records | `30` |
+| `JB_WORK_FUNDERS_TTL_DAYS` | Days before `harvest_work_funders` re-fetches a work's funder records. The job reads it from the environment; it is not part of the admin settings schema | `30` |
+| `JB_WORK_CITATIONS_TTL_DAYS` | Days before `harvest_work_citations` asks a DOI's citation count again | `30` |
+| `JB_WORK_FULLTEXT_TTL_DAYS` | Days before `harvest_work_fulltext` asks Europe PMC about a DOI again; an empty answer also counts | `90` |
+| `JB_FUNDER_AWARDS_TTL_DAYS` | Days before `harvest_funder_awards` matches a funder-and-award pair again | `90` |
 | `JB_ORCID_API_TOKEN` | Optional ORCID public API token for the author ORCID harvest. Without it the harvest shares the keyless public quota (25k requests a day); with it, requests go to the member pool. Get a public token at orcid.org (sign in, then developer tools) | empty |
 | `JB_ORCID_REFRESH_DAYS` | Days before the ORCID harvest re-reads an author's record | `30` |
 | `JB_ORCID_MAX_AUTHORS_PER_RUN` | Authors with an ORCID that one run of the ORCID harvest reads per institution (two reads each). The first fill reads every author, and the nightly job covers every hosted institution, so with two institutions the cap holds a night near 17,000 reads, inside the keyless 25,000 a day; an author whose read failed is retried after a day, not after the refresh window | `4000` |
 | `JB_ORCID_DISCOVERY_MAX_AUTHORS` | Authors without an ORCID that one nightly pass may run the name search for; `0` disables the search | `300` |
+| `JB_ORCID_MAX_CANDIDATES_PER_AUTHOR` | Expanded-search hits stored per searched author; the review queue shows them as candidates | `5` |
+| `JB_OPENALEX_AUTHOR_SWEEP_MAX_AUTHORS` | Authors per run of the per-author OpenAlex works sweep, 50 batched ids per keyed call; `0` disables the sweep | `2000` |
+| `JB_CURATION_REPORT_PATH` | Where `reconcile` writes the curation report, relative to the working directory | `landing/reports/curation_report.html` |
 | `JB_LOG_FORMAT` | `text` (human-readable with `[request-id]`) or `json` (one JSON object per line) | `text` |
 | `JB_SETTINGS_YAML` | Path to admin-editable runtime settings overlay (mounted at `./backend/state/settings.yaml` in compose) | `settings.yaml` |
 | `TZ` | Container timezone for scheduler cron logs | `UTC` |
-| Country lookups | `jobs/enrich_usage_geo.py` resolves visitor IPs locally against DB-IP's free Country Lite database (downloaded monthly into `landing/dbip/`). Country data by DB-IP.com, CC BY 4.0 (https://db-ip.com) | — |
+| Country lookups | `jobs/enrich_usage_geo.py` resolves visitor IPs locally against DB-IP's free Country Lite database (downloaded monthly into `landing/dbip/`). Country data by DB-IP.com, CC BY 4.0 (https://db-ip.com) | none |
 | `JB_IGNORED_ISSNS` | JSON list of ISSNs the browser treats as nonexistent on every journal surface | empty |
 | `JB_SOURCE_WAVE_CRON` | Cron schedule (UTC) for the weekly source wave, run by the `scheduler` service | `0 22 * * 0` (Sunday 22:00) |
 | `JB_REFRESH_WAVE_CRON` | Cron schedule (UTC) for the nightly harvest wave, run by the `scheduler` service | `30 1 * * *` |
@@ -117,9 +132,9 @@ in citation links on journal pages. Set it in `.env` before the first
 ## First boot
 
 The first boot runs in two phases. The one-shot `bootstrap` service runs
-the core phase (`jobs/bootstrap.py --phase core`): the journal layer, the
-deal register and every institution's works through statistics and
-participation. `backend`, `frontend` and `scheduler` wait for it. The
+the core phase (`jobs/bootstrap.py --phase core`), which covers the
+journal layer, the deal register and every institution's works through
+statistics and participation. `backend`, `frontend` and `scheduler` wait for it. The
 one-shot `enrich` service then runs the enrichment phase (`--phase
 enrich`: author roster, funder chain, work signals, collaboration partners,
 the embeddings refresh, Wikidata and Crossref gap fills) while the site is
@@ -148,7 +163,7 @@ mkdir backend/state && mv backend/settings.yaml backend/state/
 ```
 
 The one-shot `bootstrap` service runs `backend/jobs/bootstrap.py`, which
-executes the harvest jobs as a dependency DAG: independent steps (OpenAlex
+executes the harvest jobs as a dependency DAG. Independent steps (OpenAlex
 journals, the deal harvests, OpenAPC, your repository) run concurrently,
 and everything else starts as soon as its inputs are in. A failed step stops
 new steps from launching and is named in the summary; the backend service
@@ -164,7 +179,7 @@ reruns with `--follow` as soon as 10,000 or 20,000 new journals are past
 its watermark, and once more after the sweep ends. Writers that can overlap
 take one Postgres advisory lock per write transaction
 (`harvest/follow.py`), so they cannot deadlock. The deal-register ISSN
-steps still wait for the whole universe: run earlier, they would ask the
+steps still wait for the whole universe; if they ran earlier, they would ask the
 ISSN Portal for ISSNs that the sweep still brings.
 
 A spent OpenAlex budget does not fail the first boot. A credit-priced step
@@ -180,11 +195,11 @@ core phase took about two hours: 88 minutes of journals sweep with the
 followers alongside, then about 35 minutes for the deal-register steps,
 OpenAIRE and the statistics. The enrichment phase took about an hour more,
 mostly OpenCitations (44 minutes) and the author resolution (32 minutes).
-Subsequent restarts are cheap: in `auto` mode each phase skips itself once
+Subsequent restarts are cheap. In `auto` mode each phase skips itself once
 a plan run of that phase completed and left its marker in `harvest_state`
 (source `local`, entity type `bootstrap_plan`, filter set `core`, `enrich`,
-or `full` for an unsplit run; written by bootstrap itself on exit 0 and
-seeded as `backfill` for pre-marker deployments by the baseline migration).
+or `full` for an unsplit run; bootstrap writes the marker itself on exit
+0, and the value `backfill` also counts for both phases).
 When journals exist but no core marker does (a bootstrap died partway),
 `auto` exits nonzero and names the repair path instead of quietly serving a
 half-filled database. The enrichment phase refuses to start before the
@@ -196,22 +211,24 @@ Useful variants (run inside the backend image, e.g.
 - `--phase core|enrich` runs one phase; without it a run covers both.
 - `--always` re-runs the whole pipeline (every job is idempotent).
 - `--from <step>` re-runs one step and everything after it, serially, in the
-  listed order — the repair path.
-- `--institution <code>` re-runs only that institution's layer (repository
-  harvest, CERIF enrichment, enrichment, OpenAIRE, stats, participation,
-  flags, author-edge backfill, authors).
-  Global steps are skipped — the shared layer is already in place.
+  listed order; this is the repair path.
+- `--institution <code>` re-runs every per-institution step of the plan for
+  that code (the `INST_STEPS` list in `jobs/bootstrap.py`: repository
+  harvest, CERIF enrichment and entities, work enrichment, OpenAIRE and its
+  per-work facts, stats, participation, the OpenAlex works store, the author
+  chain, DataCite enrichment, preprints, research outputs).
+  Global steps are skipped; the shared layer is already in place.
 
 ## What the harvests build
 
-The table follows the bootstrap order (`jobs/bootstrap.py` GLOBAL_STEPS,
-then INST_STEPS, then the shared funder, signal and collaboration chains
-and embeddings); the daily wave (see "Daily refresh wave" below) repeats a
-subset of these stages.
+The table lists the jobs in roughly the bootstrap order (`jobs/bootstrap.py`
+GLOBAL_STEPS, then INST_STEPS, then the shared funder, signal and
+collaboration chains, and embeddings); the daily wave (see "Daily refresh
+wave" below) repeats a subset of these stages.
 
 | Job | Source | Produces |
 |---|---|---|
-| `harvest_journals` | OpenAlex | The journal universe (~186k rows), ISSNs, topics, OA status. Default route is credit-free (deal seed + singleton delta for missing journals; singleton GETs bill $0); `--refresh` re-fetches every stored journal via $0 singleton GETs to pick up upstream corrections (counts fields). `--sweep-all` lists every source (credit-priced, $0.0001 per 100-source page, about $0.19 in all; needs an API key): the first boot runs it, every page commits with its cursor, and a rerun after a stop continues from that cursor |
+| `harvest_journals` | OpenAlex | The journal universe (~186k rows), ISSNs, topics, OA status. Default route is credit-free (deal seed + singleton delta for missing journals; singleton GETs bill $0); `--refresh` re-fetches every stored journal via $0 singleton GETs to pick up upstream corrections (counts fields). `--sweep-all` lists every source (credit-priced, $0.0001 per 100-source page, about $0.19 in all; needs an API key). The first boot runs it, every page commits with its cursor, and a rerun after a stop continues from that cursor |
 | `harvest_publishers` | OpenAlex | Publisher lineage: `journals.publisher_canonical` groups sub-brands (e.g. IEEE Communications Society) under their root publisher. Ids absent from a response cache as NULL-lineage rows and are retried after a week. Credit-priced only on a fresh install |
 | `scrape_openaccess_nl` | openaccess.nl | Deal pages: narrative, conditions, participation text |
 | `ingest_jct` | cOAlition S JCT public dump | ESAC agreements + journal lists |
@@ -221,16 +238,17 @@ subset of these stages.
 | `harvest_issn_portal` | ISSN Portal (free, no key) | Resolves the deal journal ISSNs `backfill_issn_l` still flags, one JSON-LD request per ISSN at one request per second, and writes `issn_map` rows with source `issn_portal`. Cancelled ISSNs (the old identifiers of renamed journals) resolve through their successor. Rows whose ISSN-L now matches a journal lose the `needs_curation` flag; the rest stay flagged. Only flagged ISSNs are asked about, so a finished database makes no calls |
 | `harvest_publisher_ror` | OpenAlex publishers (cached responses, free route) and ROR API (free, no key) | For publishers without a ROR link: confirms the match from the registry ids on the OpenAlex record (ROR, Wikidata, GRID) and stores `ror_id`, `ror_match_method`, `ror_matched_at`, country, and types. A single exact name match is only logged as a review candidate; ambiguous names are never written. Only unmatched publishers are asked about, so a finished database makes no calls |
 | `ingest_openapc` | OpenAPC dataset | APC evidence and per-journal aggregates |
-| `ingest_scimagojr` | tracked seed CSVs, materialized into landing on first use | Quartiles (scimagojr.com is Cloudflare-hard; to update, drop `export_<year>.csv` into `backend/landing/scimagojr/`, which the next weekly source wave ingests, or rerun the job by hand — `backend/data/` holds the tracked first-boot seeds only) |
+| `ingest_scimagojr` | tracked seed CSVs, materialized into landing on first use | Quartiles (scimagojr.com is behind Cloudflare protection; to update, drop `export_<year>.csv` into `backend/landing/scimagojr/`, which the next weekly source wave ingests, or rerun the job by hand; `backend/data/` holds the tracked first-boot seeds only) |
 | `backfill_flags` | register + stats | Curation flags, browse visibility |
-| `harvest_oa_colors` | locally stored OpenAlex works | Observed OA status on journals. Fills NULLs only — it never refreshes a color already set, so rerunning is safe but never corrects old values |
+| `harvest_oa_colors` | locally stored OpenAlex works | Observed OA status on journals. Fills NULLs only; it never refreshes a color already set, so rerunning is safe but never corrects old values |
 | `harvest_doaj` | DOAJ bulk CSV | DOAJ canon: `doaj_in_doaj`, APC flags per journal, plus the record's license list, preservation services, languages, subjects, OA start year, BOAI flag, and review process (`doaj_*` columns) |
 | `harvest_wikidata_journals` | Wikidata SPARQL (free) | Gap fill for `journals.homepage_url` and `journals.language`: batched SPARQL by ISSN (P236) over journals where either is NULL, with `homepage_url_source` / `language_source` set to `wikidata`. Never overwrites OpenAlex, DOAJ, or manually set values. One run asks about 15,000 journals (about 25 minutes) and stamps `journals.wikidata_checked_at`; never-asked journals go first, so the weekly runs cycle through the whole list in about twelve weeks |
-| `harvest_crossref_journals` | Crossref journals API (free, polite pool) | `journals.crossref_dois_by_year`, `crossref_coverage`, and `crossref_harvested_at` for the bounded deal-covered plus recommended pool. Crossref 404s for DOAJ-only journals; those keep their previous values or stay NULL, and the detail card hides when no record exists |
+| `harvest_crossref_journals` | Crossref journals API (free, polite pool) | `journals.crossref_dois_by_year`, `crossref_coverage`, and `crossref_harvested_at` for the bounded deal-covered plus recommended pool. Crossref returns 404 for DOAJ-only journals; those keep their previous values or stay NULL, and the detail card hides when no record exists |
 | `harvest_ltwa_abbrevs` | ISSN LTWA table (free) | `journals.short_title`: ISO 4 abbreviations built from the LTWA word list, recomputed over all journals each run; only changed rows are written |
 | `harvest_jisc` + `normalize_jisc` | Jisc Open Policy Finder | Green-OA policies per journal (`jisc_*` columns). Skips cleanly when `JB_JISC_API_KEY` is unset; the weekly source wave runs `normalize_jisc` right after the sweep to stamp the journal columns |
 | `harvest_pure` | your repository OAI-PMH | The works corpus |
-| `harvest_pure_entities` | your repository OAI-PMH (CERIF sets) | Orgunits, persons, publication author lists (`pure_orgs`, `pure_persons`, `work_pure_authors` inputs) |
+| `harvest_pure` with `--cerif` | your repository OAI-PMH (CERIF sets) | The CERIF publication records with their author lists, the input of `work_pure_authors` |
+| `harvest_pure_entities` | your repository OAI-PMH (CERIF entity sets) | Orgunits and persons (`pure_orgs`, `pure_persons`): the org tree and the author roster |
 | `enrich_works` | OpenAlex + Crossref | DOIs, types, citation counts per work (OpenAlex rung: $0 singleton GETs, runs ungated); the Crossref rung lands the payloads the author ORCID corroboration reads |
 | `harvest_openaire` | OpenAIRE Graph | Institution works matched by DOI |
 | `harvest_openaire_persons` | OpenAIRE Graph (`persons.batch_get_by_orcid`) | `openaire_persons`: one person record per stored author ORCID, stored verbatim in `source_records` and derived into the author page's ORCID block. Evidence only; rows older than 30 days are re-read. Weekly via `source_wave.sh` after the institution's OpenAIRE works stage |
@@ -239,9 +257,9 @@ subset of these stages.
 | `build_openalex_works` | stored works-stats payloads | The normalized OpenAlex works store behind the works tab and the standalone author path |
 | `backfill_parts` | OpenAlex ($0 single-entity GETs) | Part-of chips for Graph v12 payloads; resumable and idempotent |
 | `backfill_pure_authors` | stored CERIF publication records | The `pure-authors` step: full-replaces each work's pure authorship edges (`work_pure_authors`) from the latest stored record; runs after `openalex-works`, before author-id resolution, so it also covers works whose CERIF record predated author extraction |
-| `harvest_author_orcid` | ORCID public API (optional `JB_ORCID_API_TOKEN` for the member pool; keyless requests share the 25k/day public quota, and the client paces itself either way) | Per-author ORCID evidence (`author_orcid_records`, `author_orcid_works`, `author_orcid_employments`): works the researcher's own ORCID record claims, matched to institution works by DOI, and employment affiliations with ROR ids. Runs TTL-incrementally (`JB_ORCID_REFRESH_DAYS`) in rotating slices so a nightly pass never exceeds the keyless quota. For authors without an ORCID, a bounded `expanded_search` by name lands candidates only (`author_orcid_candidates` and `author_identities` rows with source `orcid`); a name match never confirms an identity, the admin review decides. Nightly via `refresh_wave.sh`, before `resolve_author_ids` so the orcid-works rung reads fresh evidence |
+| `harvest_author_orcid` | ORCID public API (optional `JB_ORCID_API_TOKEN` for the member pool; keyless requests share the 25k/day public quota, and the client paces itself either way) | Per-author ORCID evidence (`author_orcid_records`, `author_orcid_works`, `author_orcid_employments`): works the researcher's own ORCID record claims, matched to institution works by DOI, and employment affiliations with ROR ids. Runs TTL-incrementally (`JB_ORCID_REFRESH_DAYS`) in rotating slices so a nightly pass never exceeds the keyless quota. For authors without an ORCID, a bounded `expanded_search` by name lands candidates only (`author_orcid_candidates` and `author_identities` rows with source `orcid`); a name match never confirms an identity, and the admin review decides. Nightly via `refresh_wave.sh`, before `resolve_author_ids` so the orcid-works rung reads fresh evidence |
 | `resolve_author_ids` | OpenAlex works listings + $0 singleton GETs | Author identity resolution (the cascade); the ORCID evidence above feeds two rungs: `orcid-works` confirms a name candidate whose own ORCID record claims exactly its matched works, and an ORCID employment naming the institution's ROR feeds the affiliation arm; budget-capped: stops below the reserve, needs an API key for the works listings |
-| `ingest_authors` | local stores by default (`author_source=local`; the `JB_UT_METADATA_DSN` canonical-works DB is an opt-in accelerator) | Per-institution author roster: identity, faculty/research group/org derivation, work edges; also fills `crossref_orcid` from the stored Crossref payloads — run `enrich_works` first for maximum coverage |
+| `ingest_authors` | local stores by default (`author_source=local`; the `JB_UT_METADATA_DSN` canonical-works DB is an opt-in accelerator) | Per-institution author roster: identity, faculty/research group/org derivation, work edges; also fills `crossref_orcid` from the stored Crossref payloads; run `enrich_works` first for maximum coverage |
 | `harvest_work_funders` | OpenAlex ($0 single-entity GETs per DOI, staleness-gated: only works whose last fetch is older than 30 days) | `work_funders`: grant lines per work |
 | `harvest_funder_awards` | OpenAlex awards. Matching pairs unknown to the table costs one list request per 100 award numbers ($0.0001 each) and gates on `openalex_budget_ok()`; known award ids refresh through $0 singleton GETs. Pairs OpenAlex does not answer keep a row with a NULL award id and leave the sweep for 90 days (`--ttl-days`) | `funder_awards`: one grant row per distinct `work_funders` award line, keyed on the same (funder id, award string); titles, amounts, currencies, dates, and lead investigators behind the funder pages' grants section. Raw payloads land in `source_records` |
 | `harvest_openalex_funders` | OpenAlex ($0 singleton GETs) | `openalex_funders` gap-filled from works-linked funder ids |
@@ -252,16 +270,17 @@ subset of these stages.
 | `harvest_ror` | ROR API (free, no key) and the monthly Zenodo data dump | `partner_institutions`: name, type, place and coordinates per partner; refreshes records older than 30 days, and bulk-refreshes every partner from the newest dump release (`--dump-latest`, skipped when that release is already stored) |
 | `harvest_work_citations` | OpenCitations REST API v2 (free, no key; one count request per DOI at 3 requests per second) | `work_citation_counts`: a citation count for each DOI of a hosted work that OpenAlex has no record for (those rows would otherwise show 0 citations; works OpenAlex knows keep its count). An unknown DOI stores a zero and leaves the sweep until the 30-day window (`--ttl-days`) closes |
 | `harvest_work_retractions` | Crossref `/works` (polite pool, one request per flagged DOI) | `work_retractions`: a Crossref-confirmed retraction flag, the retraction notice DOI, and an agreement stamp (`confirmed`, `openalex_only`, `crossref_missing`) for each DOI OpenAlex flags as retracted. Reruns only re-ask DOIs older than 30 days |
-| `harvest_work_fulltext` | Europe PMC search API (free, no key; one core search per 50 DOIs) | `work_fulltext_links`: the PMCID and free full-text availability of PubMed-indexed works; an empty search stores a miss so non-PubMed works leave the sweep until the 90-day window closes. Weekly via `source_wave.sh`, which passes `--limit 10000`. One search asks for 50 DOIs at once, because Europe PMC takes 0.2 to 6 seconds per answer whatever its size: with one request per DOI the live sweep moved about 1,200 DOIs an hour, and it now moves 25,000 to 65,000 an hour. About one record in eight prints no DOI, so a few extra searches by PMCID find which asked DOI it answers; a chunk whose answer cannot be mapped falls back to one search per DOI. A run of 10,000 takes 10 to 25 minutes, more when many records print no DOI; the first fill of the 87,000 DOIs of both institutions takes about nine weeks at the weekly cap, and the 90-day refresh after that stays under the cap |
+| `harvest_work_fulltext` | Europe PMC search API (free, no key; one core search per 50 DOIs) | `work_fulltext_links`: the PMCID and free full-text availability of PubMed-indexed works; an empty search stores a miss so non-PubMed works leave the sweep until the 90-day window closes. Weekly via `source_wave.sh`, which passes `--limit 10000`. One search asks for 50 DOIs at once, because Europe PMC takes 0.2 to 6 seconds per answer whatever its size. With one request per DOI the live sweep moved about 1,200 DOIs an hour, and it now moves 25,000 to 65,000 an hour. About one record in eight prints no DOI, so a few extra searches by PMCID find which asked DOI it answers; a chunk whose answer cannot be mapped falls back to one search per DOI. A run of 10,000 takes 10 to 25 minutes, more when many records print no DOI; the first fill of the 87,000 DOIs of both institutions takes about nine weeks at the weekly cap, and the 90-day refresh after that stays under the cap |
 | `harvest_enrich_datacite` | doi.org registration-agency route (free, `mailto` contact pool) and the DataCite API for DataCite-registered DOIs | The DataCite rung of the work-enrichment ladder: every DOI the OpenAlex and Crossref rungs missed gets one batched agency lookup; DataCite DOIs store their record in `source_records`, confirm a `work_identity` row (source `datacite`, matched_by `doi`), and fill `works.work_type` / `works.publisher` only where Pure left them NULL. DOIs other agencies register get a `missing` identity stamp, so re-runs never ask doi.org about them again |
 | `harvest_preprints` | arXiv Atom API (title search) and the bioRxiv/medRxiv published-article API | arXiv pass: DOI-less article and preprint works are title-searched, newest first, and a DOI is accepted only as a `candidate` identity row when pg_trgm title similarity reaches 0.80 (score and `published_doi` recorded in the row). rxiv pass: `10.1101/` DOIs get the published-article link; a hit confirms the identity row and records the journal article DOI. Near misses and unpublished preprints get `missing` rows, so re-runs skip them; so does a DOI the bioRxiv API answers with "not recognizable" (the client raises that as `APIError`, any other rejected request fails the run). Two Pure records of one paper share a title and search to the same preprint; the first work keeps the link and the later one is counted in `already_linked` and searched again next run. arXiv answers about one search every three seconds, so the weekly wave passes `--limit 1000` (about 50 minutes per institution); the University of Twente backlog of about 14,000 DOI-less works clears in roughly 14 weeks |
 | `harvest_research_outputs` | DataCite and Zenodo search APIs, queried per institution name | `research_outputs` + `research_output_authors`: records whose creators carry an author's exact ORCID (normalized, dashed form) become the datasets-and-software canon; the first source to create a row keeps it and `item_type` only moves away from `other`. Upserts by DOI, so re-runs refresh display fields without duplicating |
 | `harvest_scholix` | Scholexplorer link API (`source_pid` = bare work DOI; resolver URLs or `doi:` prefixes return 0 links) | `research_outputs` rows with source `scholix` plus `work_research_links`: dataset and software targets of institutional work DOIs, relation name included. A target whose creators carry a confirmed ORCID of an institution author also gets its `research_output_authors` rows, which puts it on that author's page next to the linked work; identifiers OpenAIRE inferred from co-authorship (`orcid_pending`) are ignored. Each checked work gets a `works.scholix_checked_at` stamp. A run asks at most `JB_SCHOLIX_LIMIT` works per institution (default 1500), never-checked works first and then the oldest check, so the nightly run works through the corpus as a resumable backlog (the host paces itself to about one request per second) |
-| `harvest_people_utwente` | people.utwente.nl directory (its own JSON-RPC search endpoint) | Per-author people profile: portrait, canonical name, email, org list, org edges resolved onto `pure_orgs` (`people_utwente_person_orgs`, gap-fill evidence like `pure_person_orgs`), and the profile's research.utwente.nl portal link as the match oracle. Runs 20 author pipelines in flight (`--concurrency`), so the confirmed roster takes roughly 30-45 minutes; external — keep it out of the daily wave. Outcomes are stamped in batches of 50, so re-runs only see new authors (`--retry-missed` / `--refresh` re-open old ones) |
+| `harvest_people_utwente` | people.utwente.nl directory (its own JSON-RPC search endpoint) | Per-author people profile: portrait, canonical name, email, org list, org edges resolved onto `pure_orgs` (`people_utwente_person_orgs`, gap-fill evidence like `pure_person_orgs`), and the profile's research.utwente.nl portal link as the match oracle. Runs 20 author pipelines in flight (`--concurrency`), so the confirmed roster takes roughly 30-45 minutes; external, so keep it out of the daily wave. Outcomes are stamped in batches of 50, so re-runs only see new authors (`--retry-missed` / `--refresh` re-open old ones) |
 | `embed_journals` | stats-built text | Journal embeddings for similar-journals. Each vector stores the sha256 of its text, so a rerun only embeds new or changed texts; `--follow` embeds the journals stamped since the last run |
 
-Recommendation surfaces (journal similar lists, author similar lists and
-alternatives, the journal finder) only offer journals with OpenAlex works in
+The recommendation features (journal similar lists, author similar lists
+and alternatives, the journal finder) offer only journals with OpenAlex
+works in
 the current or previous year that Scimago, DOAJ, an institutional deal, or an
 OpenAlex `listed_in` entry vouches for (`services/search/recommendable.py`).
 `harvest_journals` refreshes `journals.listed_in` and `last_active_year`, so
@@ -296,7 +315,7 @@ figures until `uv run python jobs/ingest_openapc.py` rebuilds the table.
 
 ### Manual and repair jobs
 
-Not in bootstrap or the daily wave. All run from `backend/` as
+These jobs are not in bootstrap or the daily wave. All run from `backend/` as
 `uv run python jobs/...`:
 
 | Job | When to use it |
@@ -311,7 +330,7 @@ Not in bootstrap or the daily wave. All run from `backend/` as
 | `jobs/enrich_usage_geo.py` | Backfills `usage_events.country` from the local DB-IP Lite database (downloads the monthly file on first use) |
 | `jobs/backfill_parts.py` | Also safe standalone: re-runs until no works lack a part-of check |
 | `jobs/harvest_portal_persons.py` | research.utwente.nl portal persons + the ORCID disambiguation file |
-| `jobs/harvest_pure_portal.py` | research.utwente.nl organisation tree scrape |
+| `jobs/harvest_pure_portal.py` | research.utwente.nl organization tree scrape |
 | `prune_source_records.py` | Deletes superseded `source_records` payload versions. Dry run by default, `--apply` deletes. See [source_records retention](#source-records-retention) |
 | `strip_source_records.py` | Removes the payload keys that the ingest projection no longer stores from rows written before it existed. Dry run by default, `--apply` rewrites. See [source_records retention](#source-records-retention) |
 
@@ -326,7 +345,7 @@ the JCT/ESAC dump. Rules:
 - Deals that exist only on openaccess.nl (ACM, ACS, AUP, IOS Press, ...) are
   derived: participation is parsed from the page's conditions text, coverage
   is the publisher's journal corpus. A page whose list omits your institution
-  leaves the deal unlinked — that is correct
+  leaves the deal unlinked. That is correct
   behavior, not a bug (live case: Twente is not in the LWW 2024-2026
   agreement; Groningen is).
 - An agreement your institution signed itself, outside the national deals,
@@ -346,7 +365,7 @@ the JCT/ESAC dump. Rules:
   keeps its frozen list, and `ManualOverride` rows still win over any
   re-harvest. Duplicate narrative rows (a scrape that resolved to a
   differently named publisher row than the canonical agreement, live case
-  2026-11-20) fold back into the canonical row: the keeper keeps its period,
+  2026-11-20) fold back into the canonical row. The keeper keeps its period,
   esac identity, and JCT journal list, and adopts the fork's page URL when
   it differed.
 - **openaccess.nl is the primary source.** It owns which deals exist for
@@ -366,7 +385,7 @@ the JCT/ESAC dump. Rules:
   sheet, so 2,572 Elsevier titles counted as Emerald coverage). Before it
   stores a sheet, the ingest resolves the sheet's ISSNs against the
   journal universe and takes the publisher of the majority (at least 50
-  journals, more than half of the resolved ones). That publisher must be
+  journals, half or more of the resolved ones). That publisher must be
   the deal's own family by name (company words such as "BV" or
   "Publishing" are ignored), or the publisher of another stored sheet of
   the same family. When another family's sheets own that publisher, the
@@ -386,7 +405,7 @@ the JCT/ESAC dump. Rules:
   another publisher's (reason starts with `Journal list is mostly another
   publisher's`). A flag with a `sheet_rejected` marker behind it stays
   until the marker is gone, even when the deal carries a correct list from
-  another source. Dismissing one of these two reasons in the admin panel
+  another source. A dismissal of one of these two reasons in the admin panel
   holds until the cause is gone; the openaccess.nl scrape leaves such a
   dismissal alone.
 - `ManualOverride` rows keep hand fixes winning over re-harvests. The
@@ -397,10 +416,10 @@ the JCT/ESAC dump. Rules:
 
 Set `JB_ADMIN_PASSWORD` and restart the backend. `http://<host>/admin` then
 shows the harvest run history with stats and deals flagged for curation,
-edits the settings (`backend/state/settings.yaml`, reloaded live — no restart;
+edits the settings (`backend/state/settings.yaml`, reloaded live without a restart;
 YAML values override `.env`), and edits per-institution configuration rows
 (institution fields, sources, data windows; secrets stay masked). Runs carry
-an institution column — shared/global steps are labeled "shared", and a
+an institution column; shared/global steps are labeled "shared", and a
 dropdown filters the list to one institution. Login exchanges the password
 for a 12-hour signed token; changing the password in the panel invalidates
 old tokens immediately.
@@ -410,18 +429,18 @@ old tokens immediately.
 Anyone can read the data routes at `/api/v1/institutions` and
 `/api/v1/{code}/...` without a key. The reference lives at
 `/api/v1/api-docs` (Swagger UI), and its schema at `/api/v1/openapi.json`.
-On the live site that is
+On the live site it is at
 https://journalbrowser.samuelmok.cc/api/v1/api-docs. The site does not link
 to it. The public schema leaves out the admin, feedback, usage, health and
 in-app docs routes. The repo-root `openapi.json` is the full schema that the
 frontend types come from.
 
 `backend/src/journal_browser/ratelimit.py` limits each client IP per
-60-second window, using the three `JB_RATE_LIMIT_*` settings above. An
+60-second window with the three `JB_RATE_LIMIT_*` settings above. An
 over-limit request gets `429` with `Retry-After`. Request bodies over 2 MB get
 `413`. The client IP is `CF-Connecting-IP` when present, else the first
 `X-Forwarded-For` hop, because the live site runs behind Cloudflare. Requests
-without either header from a private address are internal (Next.js server
+from a private address without either header are internal (Next.js server
 fetches, healthchecks) and skip the limits. The counters live in the single
 uvicorn process, so a backend restart resets them.
 
@@ -437,7 +456,7 @@ One deployment serves any number of universities at `/{code}/...` paths
 (for example `/ut` and `/rug`). The journal universe, deal register,
 OpenAPC, Scimago, and embeddings are shared; each institution only adds
 its own works corpus, stats, and participation. Onboarding is one SQL
-statement plus one harvest run — no second stack, no extra ports:
+statement plus one harvest run, with no second stack and no extra ports:
 
 ```sql
 -- Precondition: the first boot has completed. The `institutions` table
@@ -471,8 +490,8 @@ WHERE NOT EXISTS (
 ```
 
 ```bash
-# Runs only the per-institution layers (pure, enrich, openaire, stats,
-# participation, flags); the global layer is already in place.
+# Re-runs every per-institution step of the bootstrap plan for one code; the
+# global layer is already in place.
 docker compose run --rm bootstrap sh -c "uv run --no-dev python jobs/bootstrap.py --institution rug"
 ```
 
@@ -481,10 +500,11 @@ when only one exists. `JB_*` env vars still configure the default
 institution; every other institution reads its config from its row.
 
 Institution-row config (`openaire_org_id`, `data_window_start`, ...) is
-seeded from the env only when the baseline migration inserts the row; an existing
-row never picks up later env changes. If a step skips with
+seeded from the env the first time the bootstrap runs and no row with that
+ROR exists yet (`ensure_home_institution` in `harvest/common.py`); an
+existing row never picks up later env changes. If a step skips with
 "has no openaire_org_id" (the OpenAIRE job finishes in seconds), set the
-column on the row — the env var will not propagate on its own:
+column on the row; the env var will not propagate on its own:
 
 ```sql
 UPDATE institutions SET openaire_org_id = 'openorgs____::...'
@@ -514,17 +534,17 @@ $0, a list or filter page bills $0.0001, a search bills $0.001. Only list and
 search stages draw the budget. Each credit-priced OpenAlex stage checks
 `openalex_budget_ok()` before each chunk and stops cleanly, with a stats note,
 once the remaining budget falls below `JB_OPENALEX_RESERVE_USD` (default
-0.25). Singleton-only stages such as `enrich_works` run ungated: every
-request there bills $0. Request pacing for every OpenAlex client is the
-bibliofabric client's own limiter: 10 requests per second by default.
+0.25). Singleton-only stages such as `enrich_works` run ungated because every
+request there bills $0. The bibliofabric client's own limiter paces every
+OpenAlex client, at 10 requests per second by default.
 `JB_OPENALEX_MIN_INTERVAL_S` maps onto it as `1 / interval` requests per
 second (for example 0.08 means 12.5 requests per second), and an explicit
 `OPENALEX_MAX_REQUESTS_PER_SECOND` wins over the mapping. On
 2026-11-07 a manually ordered wave spent about seven hours of the fresh
 budget on the then credit-priced oa colors step. The funder harvest after it
 crashed five seconds in, and the wave's exit gate stopped the remaining
-stages. The wave encodes both lessons. Credit-priced stages run at the top,
-while the budget is fresh. A failing stage no longer stops the wave: the
+stages. The wave applies both lessons. Credit-priced stages run at the top,
+while the budget is fresh. A failing stage no longer stops the wave. The
 stages that need its output are skipped, every other stage still runs, and
 the wave exits with code 1 (details follow the stage list).
 
@@ -534,29 +554,29 @@ paused. The other stages, in order:
 
 1. `harvest_stats`. It touches credit-priced OpenAlex works filters
    ($0.0001 per page), runs at the top while the budget is fresh, and
-   checks `openalex_budget_ok()` before each page: below the
+   checks `openalex_budget_ok()` before each page. Below the
    `JB_OPENALEX_RESERVE_USD` reserve (default 0.25) it stops cleanly and
    notes the stop in its stats output.
 2. `build_openalex_works` and `backfill_parts`. The store rebuild derives
    from locally stored data, and `backfill_parts` follows it in the same
    slot: $0 single-entity GETs that fill the part-of chips for OpenAlex
    Graph v12 payloads, resumable and idempotent.
-3. `backfill_pure_authors`, then author resolution:
-   `resolve_author_ids` + `ingest_authors`. The resolver reads
+3. `backfill_pure_authors`, then `harvest_author_orcid`, then author
+   resolution: `resolve_author_ids` + `ingest_authors`. The resolver reads
    `openalex_work_authors` and `work_pure_authors`, which the store
-   rebuild and the pure-authors backfill rewrite — running resolution
+   rebuild and the pure-authors backfill rewrite. Running resolution
    after them follows the bootstrap DAG instead of lagging one wave.
    The resolver reads its stores in DOI slices and holds about 0.7 GB on
-   the University of Twente's 156k works, inside the scheduler's 2 GB
+   the University of Twente's 156k works, inside the scheduler's 3 GB
    limit. Loading the same stores whole took 2.4 GB, and the scheduler
    killed the job before it resolved anyone.
-   The nightly wave runs `resolve_author_ids` with `--no-sweeps`: it
+   The nightly wave runs `resolve_author_ids` with `--no-sweeps`, so it
    resolves against stored data and makes no credit-priced call. Its
    per-author works sweep runs in the weekly source wave instead (see
    "Weekly source wave"). `ingest_authors` is a local projection right after
-   identity resolution: it publishes confirmed author identities to the
+   identity resolution. It publishes confirmed author identities to the
    served roster and makes no API calls. `harvest_oa_colors` closes this
-   block: a local read of `works.oa_status`, which the store rebuild
+   block with a local read of `works.oa_status`, which the store rebuild
    re-synced in stage 2.
 4. `harvest_cited_works`. One job, five steps: it seeds the citing works
    confirmed since the last run, fetches the reference lists and cited
@@ -580,10 +600,10 @@ paused. The other stages, in order:
 5. The funder backfills. `harvest_work_funders` fetches works by DOI as
    $0 single-entity GETs and commits per chunk, so an interrupted run
    resumes as a rerun. It only re-fetches a work whose last funders fetch
-   is older than 30 days (`--ttl-days` / `JB_WORK_FUNDERS_TTL_DAYS`):
-   `work_funders.harvested_at` re-stamps on every fetch, so fresh works
-   skip the nightly sweep. Works OpenAlex reports without awards carry no
-   rows and stay in the sweep. `harvest_funder_awards` then matches the
+   is older than 30 days (`--ttl-days` / `JB_WORK_FUNDERS_TTL_DAYS`).
+   The job stamps `works.funders_checked_at` for every fetched work, works
+   without awards included, so both leave the nightly sweep until the TTL
+   passes. `harvest_funder_awards` then matches the
    distinct award numbers in `work_funders` against the OpenAlex awards
    endpoint: pairs the table has never checked go out as one list request
    per 100 award numbers of a funder (budget-gated), pairs with a stored
@@ -596,12 +616,12 @@ paused. The other stages, in order:
    pulls the curated funder canon from the OpenAIRE graph.
    OpenAlex funder ids are stored bare (`F4320321800`, never with the
    `https://openalex.org/` prefix). `refresh_funder_links` writes bare
-   ids, and migration 0005 renamed the rows that kept the prefix. It
-   links each Jisc funder record to the OpenAlex funders that share its
-   ROR or its Funder Registry id. Jisc keeps one record per funding
-   programme for some funders, all with the same ROR (the European
-   Research Council has FP7, Horizon 2020 and Horizon Europe records), so
-   a record for one programme gets only the OpenAlex funder of that
+   ids, and migration `0006_bare_openalex_funder_ids` renamed the rows
+   that kept the prefix. It links each Jisc funder record to the OpenAlex
+   funders that share its ROR or its Funder Registry id. Jisc keeps one
+   record per funding programme for some funders, all with the same ROR
+   (the European Research Council has FP7, Horizon 2020 and Horizon Europe
+   records), so
    programme, and the record for the funder as a whole keeps them all.
    When OpenAlex has no funder for a programme (it has none for Horizon
    Europe), the programme record keeps only the links of its own Funder
@@ -614,8 +634,8 @@ paused. The other stages, in order:
    calls. `harvest_ror` then fetches the ROR records of new partners and
    refreshes records older than 30 days (`--ttl-days`), paced at 5
    requests per second, under ROR's limit of 2000 requests per 5 minutes.
-   The same stage bulk-refreshes every partner from ROR's monthly data
-   dump first (`--dump-latest`): it reads the newest release from Zenodo,
+   The same stage first bulk-refreshes every partner from ROR's monthly
+   data dump (`--dump-latest`). It reads the newest release from Zenodo,
    skips the 100 MB+ download when that release is already stored under
    `landing/ror/dump/`, and otherwise loads every partner the dump holds
    before the API pass asks only about the partners the dump lacks. A
@@ -626,7 +646,7 @@ paused. The other stages, in order:
    stub gives the row a value it lacked, so the 30-day clock counts from
    the last real change and not from last night's derive.
    `harvest_scholix` follows in the same nightly wave as a resumable
-   backlog: it asks Scholexplorer for the datasets and software linked to
+   backlog. It asks Scholexplorer for the datasets and software linked to
    each institutional work DOI (bare DOIs only; resolver URLs and `doi:`
    prefixes return 0 links), writes `research_outputs` rows with source
    `scholix` and the `work_research_links` edges, and stamps
@@ -638,7 +658,7 @@ paused. The other stages, in order:
    work is asked again once its check is older than `JB_SCHOLIX_TTL_DAYS`
    (default 365), because datasets are often deposited long after the paper.
    A new check adds links and never removes one.
-   Two per-DOI signal sweeps ride after the partner stage: `harvest_work_citations`
+   Two per-DOI signal sweeps follow the partner stage: `harvest_work_citations`
    fills the citation counts OpenAlex misses (OpenCitations, 3 requests per second,
    an unknown DOI stores a zero and rests for 30 days), and `harvest_work_retractions`
    confirms OpenAlex's retracted flags against Crossref, one polite-pool request per
@@ -648,21 +668,24 @@ paused. The other stages, in order:
    the budget reserve. Results cache in
    `openalex_publishers`, so only a fresh install pays for the full
    ~16k-host sweep once. Right after it, `harvest_publisher_ror` links the
-   publishers that still lack a ROR id: it confirms matches from the
+   publishers that still lack a ROR id. It confirms matches from the
    registry ids on the cached OpenAlex records (free) and asks the ROR API
    (free, no key) only about those, so a finished database makes no calls.
 8. `embed_journals` last. It re-embeds journals from the stats-built text,
    and on CPU it is the slow step of the wave, at about 45 minutes for a
-   full run. It streams the journal rows through a server-side cursor and
-   caps each model call at 256 times the square of the call's longest
-   text in tokens (attention cells), because ONNX Runtime's memory arena
-   only grows: uncapped 256-journal calls took the old job past 3 GB and
-   the scheduler's 2 GB limit killed it before it stored a row. The capped
-   calls keep a full run near 650 MB and produce the same vectors.
+   full run. It reads the journal rows in keyset-paginated chunks and
+   bounds each model call to 256 times 32 tokens squared (attention cells),
+   splitting any call that would pass that budget, because ONNX Runtime
+   keeps the memory arena of its largest call for the life of the process.
+   The one-shot run held every journal row, text and vector at once, 2.6 GB
+   for 40k journals, and the scheduler killed it at 2 GB. One unbounded
+   call of 256 texts of 194 tokens took 1.8 GB on its own. The bounded run
+   peaks under 1 GB and produces the same vectors.
 
-A failed stage prints `wave: <stage> failed` and does not stop the wave: the
+A failed stage prints `<wave>: <stage> failed` (for example
+`refresh_wave: harvest_stats failed`) and does not stop the wave. The
 stages that read its output are skipped, and with them every stage that
-reads theirs (the log names each one); all other stages still run, and
+reads theirs (the log names each one). All other stages still run, and
 the wave exits with code 1 after printing its failed stages and the
 command that resumes it. Both waves work this way; see "Nightly
 scheduler" for the alert. `--from STAGE` starts at the named stage and
@@ -675,11 +698,10 @@ bash scripts/refresh_wave.sh --from harvest_openalex_funders
 ```
 
 Each stage prints a stats summary as JSON to stdout when it finishes, and
-tracebacks go to stderr. Six stages also record runs in the `harvest_runs`
-table, which the admin panel's run history lists: `harvest_stats`,
-`resolve_author_ids`, `harvest_oa_colors`, `harvest_cited_works`,
-`harvest_work_funders`, and `embed_journals`. The wave keeps no log file of
-its own, so pipe the output through `tee` when you want a record:
+tracebacks go to stderr. Most stages also record a run in the
+`harvest_runs` table, which the admin panel's run history lists. The wave
+keeps no log file of its own, so pipe the output through `tee` when you
+want a record:
 
 ```bash
 bash scripts/refresh_wave.sh 2>&1 | tee wave.log
@@ -688,13 +710,14 @@ bash scripts/refresh_wave.sh 2>&1 | tee wave.log
 `harvest_stats` and `backfill_pure_authors` cover the default institution
 only. `resolve_author_ids` and `build_openalex_works` cover every active
 institution. On a multi-institution deployment, run the first pair with
-`--institution <code>` for each additional institute after the wave.
+`--institution <code>` for each additional institution after the wave.
 
 ## Weekly source wave
 
-The nightly wave only derives from stored data plus $0 OpenAlex
-singletons. The sources that create works and coverage — Pure, the deal
-sources, the journals universe, OpenAPC, DOAJ, JISC — would otherwise run
+The nightly wave adds no works. It derives from stored data and $0
+OpenAlex singletons, apart from the credit-priced `harvest_stats` refresh.
+The sources that create works and coverage (Pure, the deal
+sources, the journals universe, OpenAPC, DOAJ, JISC) would otherwise run
 at bootstrap only, so a filled database freezes in steady state.
 `backend/scripts/source_wave.sh` refreshes them once a week, per active
 institution, in bootstrap DAG order. It also runs the per-author works
@@ -712,7 +735,7 @@ failing stage does not stop the wave (the nightly wave's rule, above), and
 with or without `.py` (`reconcile`, `harvest_doaj.py`); the script prints
 the full list when the name is unknown. The stages, in order:
 
-1. Global deal and reference sources, in bootstrap GLOBAL_STEPS order:
+1. Global deal and reference sources, each after the stages it reads:
    `scrape_openaccess_nl`, `ingest_jct`, `ingest_oaforward`,
    `harvest_journals` (the default credit-free route: the deal seed plus
    $0 singleton GETs for journals that works cite but the table lacks, so
@@ -724,10 +747,13 @@ the full list when the name is unknown. The stages, in order:
    needs it), `deals-issn-portal` (needs `backfill_issn_l`; asks the ISSN
    Portal about the ISSNs `backfill_issn_l` still flags), `ingest_openapc`,
    `harvest_doaj`, `wikidata-journals` (fills only NULL homepages and
-   languages), `crossref-journals` (needs the rebuilt deal ISSN pool),
-   `ltwa-abbrevs`, `harvest_jisc`, then `normalize_jisc` (rebuilds the
-   served `jisc_*` tables and stamps `journals.jisc_*`).
-2. Per institution, in bootstrap INST_STEPS order: `harvest_pure`
+   languages), `crossref-journals` (runs after the ISSN pool rebuild,
+   though the wave encodes no dependency for it),
+   `ltwa-abbrevs`, `harvest_jisc`, `normalize_jisc` (rebuilds the served
+   `jisc_*` tables and stamps `journals.jisc_*`), then `work-fulltext` (the
+   Europe PMC free-copy sweep, limited to 10,000 DOIs per run; stores a miss
+   per non-PubMed DOI, so finished works leave the 90-day window).
+2. Per institution, in the same dependency order: `harvest_pure`
    (incremental current-year sweep), `harvest_pure --cerif`,
    `harvest_pure_entities`, `enrich_works` (all need `harvest_pure`),
    `harvest_enrich_datacite` (needs `enrich_works`: the DataCite rung of
@@ -737,15 +763,18 @@ the full list when the name is unknown. The stages, in order:
    Zenodo creator-ORCID sweep for datasets and software),
    `author-sweep` (`resolve_author_ids --sweep-budget 14000`: the rotating
    per-author works sweep with seven nights' budget in one run, so every
-   resolved author comes round as often as before; the stage takes about
-   seven times the hour the nightly sweep took for Twente on live),
+   resolved author is still swept as often as before; the stage takes
+   about seven times the hour the nightly sweep took for the live Twente
+   deployment),
    `harvest_openaire`, `derive_openaire_facts` (needs the OpenAIRE match),
-   `work-fulltext` (the Europe PMC free-copy sweep; stores a miss per
-   non-PubMed DOI, so finished works leave the 90-day window).
+   `harvest_openaire_persons` (one person record per stored author ORCID).
 3. `backfill_flags` once (works_2020_plus / last_active_year recompute over
    the fresh corpus), then `harvest_stats --institution` per institution
    (needs that institution's enrichment, OpenAIRE and facts stages, and
    `openapc` and `flags`).
+4. `prune-source-records` (`prune_source_records.py --apply`) deletes the
+   stored source-record versions that no table points at any more, so
+   `source_records` does not grow back (see "source_records retention").
 
 The wave runs free routes by design. The Pure sweep reads the institution's
 OAI endpoint, the deal sources are two scrapes plus local ingests, DOAJ and
@@ -757,7 +786,7 @@ OpenAIRE match use $0 single-entity GETs.
 
 The `scheduler` service runs the wave Sunday 22:00 UTC (override with
 `JB_SOURCE_WAVE_CRON`). The author sweep runs the wave past the Monday
-01:30 nightly wave, so the nightly wave waits for it: each wave queues
+01:30 nightly wave, so the nightly wave waits for it. Each wave queues
 behind a wave that still runs, for up to `JB_WAVE_WAIT_SECONDS` (default
 12 hours), then alerts and starts anyway. A rerun of the wave is harmless
 any day.
@@ -772,9 +801,9 @@ schedule. Three places show it:
   what it provides, the last successful refresh with its age, the schedule
   it is expected on, and a status (up to date, overdue, or refresh failed).
   From the `md` breakpoint up it is a table; on phones each source is a card.
-- The footer of every institution page says "Data updated {date}". That is
-  the older of the two core sources, Pure and the OpenAlex publication
-  counts, and it links to the table.
+- The footer of every institution page says "Data updated {date}". The
+  date comes from the older of the two core sources, Pure and the OpenAlex
+  publication counts, and the footer links to the table.
 - The admin Operations card lists the failed and overdue sources first,
   then the full table for every active institution.
 
@@ -787,19 +816,21 @@ the two wave scripts point back to it:
 - `EXPECTED` gives each schedule its interval and slack. A source is
   **overdue** when its last success is older than 1 day plus 12 hours
   (nightly) or 7 days plus 1 day (weekly). A job that is in neither wave
-  runs by hand and is never overdue. One source overrides the default: ROR
-  records no run and refreshes only records older than 30 days, so its
-  newest `updated_at` stands in for a success and a week is expected.
+   runs by hand and is never overdue. One source overrides the default.
+   ROR records a run every night and refetches only records older than 30
+   days. Until the first run row exists, the newest
+   `partner_institutions.updated_at` stands in for a success; the expected
+   interval stays a week.
 - A source is **failed** when the newest run of any of its parts failed.
   A run still marked `running` 24 hours after it started (`ORPHAN_AFTER`)
   counts as failed, because a killed process cannot close its row. Failed
   outranks overdue.
 - A source with several parts is as old as its oldest part. It counts as
   loaded only once every part has succeeded.
-- The nightly wave runs some stages for the home institution only. For the
-  other institutions those sources follow the schedule in `elsewhere`.
+- The nightly wave runs some stages for the default institution only. For
+  the other institutions those sources follow the schedule in `elsewhere`.
 - `public=False` keeps a source out of the public table. The admin card
-  still lists it. This covers the Jisc Open Policy Finder landing, which
+  still lists it. It covers the Jisc Open Policy Finder landing, which
   only feeds the policies step that the table shows.
 
 ## Nightly scheduler
@@ -808,15 +839,15 @@ The `scheduler` service runs the same backend image as the API, with
 supercronic (v0.2.51, checksum-verified in `backend/Dockerfile`) executing
 `backend/scripts/crontab`:
 
-- `0 22 * * 0` — `backend/scripts/source_wave.sh`, the weekly source wave
-  (see above). It runs into Monday morning, and the nightly wave queues
-  behind it instead of overlapping it.
-- `30 1 * * *` — `backend/scripts/refresh_wave.sh`, the daily refresh wave
-  (see above). Starts just after the 00:00 UTC OpenAlex credit reset so
-  the credit-priced stages run on a fresh budget; they stop at the
-  reserve, so nothing breaks when the wave runs at another time.
-- `0 4 * * *` — `backend/scripts/backup.sh`, the nightly database backup
-  (see below).
+- `0 22 * * 0` runs `backend/scripts/source_wave.sh`, the weekly source
+  wave (see above). It runs into Monday morning, and the nightly wave
+  queues behind it instead of overlapping it.
+- `30 1 * * *` runs `backend/scripts/refresh_wave.sh`, the daily refresh
+  wave (see above). It starts just after the 00:00 UTC OpenAlex credit
+  reset so the credit-priced stages run on a fresh budget; they stop at
+  the reserve, so nothing breaks when the wave runs at another time.
+- `0 4 * * *` runs `backend/scripts/backup.sh`, the nightly database
+  backup (see below).
 
 All schedules are UTC and overridable from `.env` (`JB_SOURCE_WAVE_CRON`,
 `JB_REFRESH_WAVE_CRON`, `JB_BACKUP_CRON`); changing them needs a scheduler
@@ -837,8 +868,8 @@ docker compose run --rm --entrypoint /bin/sh scheduler /app/scripts/backup.sh
 ```
 
 Both waves end by running `backend/scripts/prewarm.py`, which requests the
-first pages a visitor reaches for every active institution, so cold
-Postgres pages and in-process caches are filled before anyone visits. Run
+first pages a visitor reaches for every active institution and fills the
+cold Postgres pages and in-process caches before anyone visits. Run
 it by hand after a redeploy or before a demo:
 
 ```bash
@@ -849,7 +880,7 @@ docker compose exec scheduler uv run --no-dev python scripts/prewarm.py
 ### Alerts and recovery
 
 A wave must not die unnoticed. On 2026-11-22 a redeploy recreated the
-scheduler in the middle of the source wave: the rest of the wave never ran
+scheduler in the middle of the source wave. The rest of the wave never ran
 and nothing reported it. Three mechanisms in `backend/scripts/lib.sh` cover
 that:
 
@@ -863,20 +894,20 @@ that:
   `backend/landing/waves/<wave>.state` and removes the file when it exits.
   A wave killed before that (SIGKILL, the OOM killer, a container recreate)
   leaves the file, and the next scheduler start or wave start reports it
-  with the resume command: from the first stage that failed, or else from
-  the stage that was running. A wave that still runs holds
+  with the resume command, which starts from the first stage that failed,
+  or else from the stage that was running. A wave that still runs holds
   `waves/<wave>.lock`; a second copy of the same wave refuses to start.
-  The other wave, and the compose `enrich` phase, wait for that lock to
-  go: up to `JB_WAVE_WAIT_SECONDS` (default 12 hours), then they alert and
-  start anyway, so a hung wave cannot block the schedule for good.
+  The other wave and the compose `enrich` phase wait up to
+  `JB_WAVE_WAIT_SECONDS` (default 12 hours) for that lock to go, then
+  alert and start anyway, so a hung wave cannot block the schedule for good.
 - **Heartbeat.** With per-job `JB_HEARTBEAT_REFRESH_URL`,
   `JB_HEARTBEAT_SOURCE_URL`, `JB_HEARTBEAT_BACKUP_URL`, or the fallback
-  `JB_HEARTBEAT_URL` set, each wave and the backup send one GET after ending
-  well, as a healthchecks.io check expects. Nothing pings while the scheduler
+  `JB_HEARTBEAT_URL` set, each wave and the backup send one GET after they
+  finish successfully, as a healthchecks.io check expects. Nothing pings while the scheduler
   is down or a job never starts, so the check goes late there.
 
 The scheduler start and the start of each wave also run
-`jobs/reap_orphaned_runs.py`: harvest runs that a killed process left
+`jobs/reap_orphaned_runs.py`. Harvest runs that a killed process left
 `running` become `failed`, with `{"error": "orphaned: process gone at
 <timestamp>"}` in their stats. A run whose process still holds its lock
 (`backend/landing/run-locks/<run id>.lock`) is left alone.
@@ -885,7 +916,7 @@ The scheduler start and the start of each wave also run
 
 `backend/scripts/backup.sh` takes a shared lock (`flock -s -w 7200`,
 overridable via `JB_BACKUP_LOCK_WAIT`) on `refresh_wave.lock` so an
-overlapping nightly wave finishes before `pg_dump` starts, then runs
+overlapping nightly wave finishes before `pg_dump` starts. It then runs
 `pg_dump --format=custom --compress=zstd:9` into
 `./backups/journalbrowser-<UTC timestamp>.dump`
 (an estimated 6.5 GB on a full instance; with pg_dump's default gzip the
@@ -893,9 +924,9 @@ live archives were about 10 GB), followed by a `pg_restore --list` sanity
 check on the archive and pruning to the newest `JB_BACKUP_KEEP` (default 7)
 dumps. The backend image installs `postgresql-client-17` from the PGDG apt
 repo, so the dump client always matches the db service's Postgres major,
-and its `pg_dump` and `pg_restore` read and write zstd. The first
-`mkdir backend/state`-style fresh-host cases are handled by the bootstrap
-service, which hands the root-owned `./backups` bind mount to uid 1000.
+and its `pg_dump` and `pg_restore` read and write zstd. The bootstrap
+service handles the first `mkdir backend/state`-style fresh-host cases and
+hands the root-owned `./backups` bind mount to uid 1000.
 
 Run a backup on demand:
 
@@ -915,17 +946,18 @@ rows), dumped into the test Postgres with the scheduler image's `pg_dump`
 | zstd:6 | 113 MB | 72% | 15.1 s | 0.64 s |
 | zstd:9 | 104 MB | 66% | 15.4 s | 0.59 s |
 
-The dump time barely moved: Postgres produced the JSONB text at about
+The dump time barely moved. Postgres produced the JSONB text at about
 75 MB/s, and pg_dump compresses while it waits for the server, so only
 gzip:6 cost extra time (2.6 s per 1.16 GB here). The live nightly dump
 takes about 18 minutes; expect the same duration and an archive near
-6.5 GB. That size is an extrapolation: the sample is `source_records`
-only. Decompression is 4.5 times faster than gzip's, but a real restore
-spends its time building tables and indexes, so it saves little there.
+6.5 GB. The archive estimate is an extrapolation. The sample covers
+`source_records` only. Decompression is 4.5 times faster than gzip's, but
+a real restore spends its time building tables and indexes, so the faster
+decompression saves little there.
 Archives written before the switch (gzip) still restore with the same
 commands.
 
-Restore drill — prove an archive reads back, without touching the live
+The restore drill proves an archive reads back without touching the live
 database. The scratch database lives on the running db service, and
 `pg_restore` runs inside the db container over its local socket, so it
 needs no password:
@@ -966,8 +998,9 @@ A restore rebuilds the HNSW embeddings index, which needs shared memory in
 the db container. The first in-service drill on 2026-12-01 (a fresh
 Twente 2025 instance, 870 MB archive) failed there with `could not resize
 shared memory segment ... to 533762336 bytes: No space left on device` at
-the compose default `shm_size: 512mb`; at `1gb` it restored in 3.5 minutes
-with matching journal counts. Keep `shm_size` above `maintenance_work_mem`
+the `shm_size` of `512mb` that compose set then; at `1gb`, which compose
+sets now, it restored in 3.5 minutes with matching journal counts. Keep
+`shm_size` above `maintenance_work_mem`
 plus the index graph.
 
 Disaster recovery: bring up only `db` on a fresh pgdata volume and restore
@@ -983,16 +1016,16 @@ docker compose up -d
 ```
 
 The nightly dump stays on the same disk as the database. Copy at least one
-archive off-machine; an off-host target is a known open decision.
+archive off-host; an off-host target is a known open decision.
 
 ## Query statistics
 
-The `db` service preloads `pg_stat_statements`: compose starts Postgres with
-`shared_preload_libraries=pg_stat_statements` and
+The `db` service preloads `pg_stat_statements`. Compose starts Postgres
+with `shared_preload_libraries=pg_stat_statements` and
 `pg_stat_statements.track=top`, so only the statements clients send are
-counted, not those inside functions. Migration `0005_pg_stat_statements`
+counted, not those inside functions. Migration `0007_pg_stat_statements`
 creates the extension; it skips that step on a server that does not preload
-the library (CI). On an instance that predates the setting, check the
+the library (CI). On an instance that predates the setting, check that the
 library is loaded, then create the extension by hand:
 
 ```sql
@@ -1033,33 +1066,34 @@ false);` clears every counter of every database.
   `backend/data/` holds the tracked first-boot seeds only; a CSV dropped
   there is never read.
 - **Importing the ut-metadata corpus (Twente):** with `JB_UT_METADATA_DSN`
-  set, `jobs/oneoff/import_utmetadata_works.py` copies every canonical work that
-  maps to a Pure uuid into `works` — the full year range without a
-  re-harvest — refreshes the stats and journal flags, and widens the
-  institution's data window to the oldest stored work. Idempotent; canonical
-  works without a Pure uuid stay out (they still surface on journal pages
-  through the live merge). `jobs/oneoff/import_utmetadata_raw.py` then copies the
+  set, `jobs/oneoff/import_utmetadata_works.py` copies every canonical work
+  that maps to a Pure uuid into `works` (the full year range without a
+  re-harvest), refreshes the stats and journal flags, and widens the
+  institution's data window to the oldest stored work. The script is
+  idempotent; canonical works without a Pure uuid stay out (they still
+  surface on journal pages through the live merge).
+  `jobs/oneoff/import_utmetadata_raw.py` then copies the
   verbatim OpenAlex / OpenAIRE / Pure / Crossref work records behind that
   corpus into `source_records`, reconfirms OpenAIRE DOI identities, and
-  rebuilds the OpenAlex per-journal/year OA stats window-bounded — so
-  year charts and FWCI/citation metrics cover the whole data window, not
-  just the years the live harvests ran.
-- **Logs and request tracing:** every API request carries an id — send an
-  `X-Request-ID` header (or read the one echoed back on each response) and
-  grep `docker compose logs` for it to follow a single request across log
-  lines. Set `JB_LOG_FORMAT=json` in `.env` for one JSON object per line
-  when shipping logs to a collector. Credential-looking substrings
-  (`password=`, `token=`, Bearer headers) are redacted from the output.
+  rebuilds the OpenAlex per-journal/year OA stats window-bounded, so
+  year charts and FWCI/citation metrics cover the whole data window rather
+  than only the years the live harvests ran.
+- **Logs and request tracing:** every API request carries an id. To
+  follow one request across log lines, send an `X-Request-ID` header (or
+  read the one echoed back on each response) and grep `docker compose logs`
+  for it. Set `JB_LOG_FORMAT=json` in `.env` for one JSON object per line
+  when shipping logs to a collector. The API redacts credential-looking
+  substrings (`password=`, `token=`, Bearer headers) from its output.
 - **Upgrading the stack:** `git pull && ./deploy.sh` (wraps `docker compose
   up -d --build` and prunes the build cache afterwards). The
   bootstrap service applies pending migrations. Databases created before the
   migration history was squashed (2026-11) sit at revision `0069` and must
-  be re-stamped once — see "Migrations" below. Fresh databases get the
+  be re-stamped once (see "Migrations" below). Fresh databases get the
   single `0001_baseline` migration, whose semantic-search index builds an
   HNSW graph and needs a few minutes plus about 100 MB of Postgres shared
-  memory (compose sets `db.shm_size: 512mb`; raise it for external
-  databases). Check this file's
-  changelog-worthy notes before major version bumps; new settings always
+  memory (compose sets `db.shm_size: 1gb`; raise it for external
+  databases). Check the changelog-worthy notes in this
+  file before major version bumps; new settings always
   default to the Twente values, so existing deployments keep working.
 
 ### source_records retention
@@ -1082,7 +1116,7 @@ jobs shrink the table:
 2. `jobs/strip_source_records.py` removes the keys that the ingest
    projection no longer stores (`ingest.PAYLOAD_DROP_KEYS`) from rows
    written before the projection existed.
-   OpenAlex `referenced_works` is an exception: the ingest stopped
+   OpenAlex `referenced_works` is an exception. The ingest stopped
    dropping it on 2026-12-02, and `works_stats` rows written before that
    date carry no reference list.
 
@@ -1109,7 +1143,7 @@ settles with the `VACUUM` that follows. Plain `VACUUM` blocks neither reads
 nor writes. After these steps the table files keep their size on disk, and
 about half of each file is free space that new versions reuse.
 
-To return that space to the operating system, run `VACUUM FULL
+To return the free space to the operating system, run `VACUUM FULL
 source_records` in a quiet window. It holds an ACCESS EXCLUSIVE lock for
 the whole rewrite, so API requests that read payloads wait (estimate 10 to
 20 minutes for the live table), and it needs free disk space of about the
@@ -1128,15 +1162,17 @@ the rewrite.
 ## Migrations
 
 The history of the original 70-migration chain is squashed into
-`0001_baseline`, followed by incremental reversible revisions (`0002` through
-`0009_indexes_and_scimago_clean`, which adds `lz4` TOAST compression on
-`source_records.payload`, operational indexes, rebuilt author-name trigram
-index, and Scimago `"-"` cleanup).
+`0001_baseline`, followed by incremental reversible revisions from
+`0002_collaborations` on (`backend/alembic/versions/` holds the current head).
+Seven `0010_*` revisions branch after `0009_indexes_and_scimago_clean` and
+merge again in `0011_merge_bibliofabric_sources`. `0009` adds `lz4` TOAST
+compression on `source_records.payload`, operational indexes, a rebuilt
+author-name trigram index, and Scimago `"-"` cleanup.
 
 - **Ongoing deploys:** `bootstrap` and `backend` run `uv run --no-dev alembic upgrade head` on start; every revision remains reversible via `alembic downgrade`.
 - **Fresh installs:** `alembic upgrade head` applies `0001_baseline` through head.
 - **Existing databases** (at `0069` from before the squash): do NOT run
-  `alembic upgrade head` — the old revisions no longer exist in the repo,
+  `alembic upgrade head`. The old revisions no longer exist in the repo,
   and alembic refuses to work against a version row it cannot resolve.
   Re-stamp once, with no schema change:
 
@@ -1146,9 +1182,9 @@ index, and Scimago `"-"` cleanup).
 
   `--purge` is required because the stored version (`0069...`) no longer
   resolves; it clears the version row, then writes `0001_baseline`. The
-  schema is untouched: verified on a test database upgraded through the old
-  chain to `0069`, where `stamp --purge` flipped the version to
-  `0001_baseline` with all 53 public tables intact.
+  schema is untouched. A test database upgraded through the old chain to
+  `0069` kept all 53 public tables when `stamp --purge` flipped its version
+  to `0001_baseline`.
 
 
 ## Backbone export
@@ -1161,17 +1197,25 @@ restoring them before its first boot):
 | Table | Contents |
 |---|---|
 | `journals` | OpenAlex journal universe (ISSN-L keyed) |
-| `issn_l_map` | ISSN to ISSN-L resolution |
+| `issn_map` | ISSN to ISSN-L resolution |
 | `publishers`, `deals`, `deal_journals` (shared rows: `institution_id IS NULL`) | NL deal register and journal lists |
-| `apc_evidence`, `openapc` | APC evidence and OpenAPC prices |
-| `scimagojr_metrics` | Scimago quartiles |
-| `jct` | Journal Checker Tool data |
+| `apc_evidence`, `journal_apc_aggregates` | APC evidence and OpenAPC prices |
 | `journals.embedding` (column) | Semantic-search vectors (institution-neutral; HNSW-indexed) |
-| `works_metadata_cache` | OpenAlex per-work enrichment cache |
 
-Export with `pg_dump -Fc -t journals -t issn_l_map ...` and restore into the
-fresh database before `docker compose up`; `auto` bootstrap then only runs
-the institution-specific layers. Institution-scoped tables (`works`,
-`institution_works_stats`, `journal_flags`, `harvest_runs`,
-`harvest_state`, `deal_institutions`, plus per-institution `deal_journals`
-rows) stay behind — they are per-deployment data.
+Export with `pg_dump -Fc -t journals -t issn_map ...`. Restore the archive
+into the empty database before the first `docker compose up` (the restore
+commands are in "Backups and restore"). A plain `auto` bootstrap then
+refuses to start, because journals are present and no bootstrap plan ever
+completed. Run the plan from the repository harvest on by hand instead.
+That run skips the global layer the archive provides and writes the plan
+marker:
+
+```bash
+docker compose run --rm bootstrap uv run python jobs/bootstrap.py --from pure
+docker compose up -d
+```
+
+Institution-scoped tables (`works`, `institution_works_stats`,
+`journal_flags`, `harvest_runs`, `harvest_state`, `deal_institutions`, plus
+per-institution `deal_journals` rows) stay behind. They are
+per-deployment data.
