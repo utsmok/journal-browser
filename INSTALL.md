@@ -366,3 +366,16 @@ institution works (about 1,000 on the trial), so its "OA type" facet shows
 fewer diamonds than live (about 12,000 against 20,800). Reproducing the
 old run costs about $5 of OpenAlex credits for 50,000 journals; the
 retired code is in git at `52c12a9^`.
+
+Full author lists for Pure works. The public OAI-PMH stream of Pure
+truncates author identity, and on most works only a few author entries
+carry a person id. A fresh install therefore attributes far fewer authors
+to each research group, faculty and institute than live. For the works
+from 2025, live stores 6.4 author rows per work on average and a fresh
+install 1.8, and 196 of those works have no author at all. Live filled the
+gap once on 5 November 2026 with a Pure backend export (`/tmp/export.xml`,
+21,936 records, imported with `jobs/import_pure_export.py` and the
+`pure-authors` backfill). The export is a one-off. It is not scheduled and
+the file is not kept, so a future Twente deployment needs a new export
+from the Pure administrators to reach live's author counts. Works
+harvested after an export keep the truncated lists.
