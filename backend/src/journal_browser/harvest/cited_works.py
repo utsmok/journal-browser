@@ -1182,6 +1182,10 @@ async def acquire_run_lock(engine: AsyncEngine) -> AsyncConnection | None:
     got = (
         await conn.execute(text("SELECT pg_try_advisory_lock(:key)"), {"key": RUN_LOCK_KEY})
     ).scalar()
+    # End the implicit transaction: the session-level lock outlives it, and
+    # an open transaction would pin the database's xmin (vacuum stalls) for
+    # the whole multi-hour run.
+    await conn.commit()
     if not got:
         await conn.close()
         return None
@@ -1191,4 +1195,5 @@ async def acquire_run_lock(engine: AsyncEngine) -> AsyncConnection | None:
 async def release_run_lock(conn: AsyncConnection) -> None:
     """Drop the run lock and return the connection to the pool."""
     await conn.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": RUN_LOCK_KEY})
+    await conn.commit()
     await conn.close()

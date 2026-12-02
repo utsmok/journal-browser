@@ -1035,6 +1035,28 @@ async def test_second_run_exits_naming_the_run_lock(db, db_engine, institution_f
 
 
 @requires_db
+async def test_run_lock_holds_no_open_transaction(db_engine):
+    """The lock connection must not sit idle in a transaction for the whole
+    run: that pins the database xmin and stalls vacuum for hours."""
+    conn = await cited_works.acquire_run_lock(db_engine)
+    assert conn is not None
+    try:
+        assert not conn.in_transaction()
+        other = await db_engine.connect()
+        try:
+            got = (
+                await other.execute(
+                    text("SELECT pg_try_advisory_lock(:key)"), {"key": cited_works.RUN_LOCK_KEY}
+                )
+            ).scalar()
+            assert got is False
+        finally:
+            await other.close()
+    finally:
+        await cited_works.release_run_lock(conn)
+
+
+@requires_db
 async def test_step_publishers_also_projects(db, institution_factory, monkeypatch):
     """--step publishers ends with the facts projection, like the plan
     says, instead of leaving cited_reference_facts stale."""
