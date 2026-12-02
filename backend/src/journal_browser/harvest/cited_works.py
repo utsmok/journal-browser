@@ -416,6 +416,10 @@ _PROJECT_SQL = text(
           ON di.deal_id = d.id AND di.institution_id = wr.institution_id
         WHERE dj.issn_l = cw.journal_issn_l
           AND dj.excluded = false
+          AND (
+            (di.journal_override IS TRUE AND dj.institution_id = di.institution_id)
+            OR (di.journal_override IS NOT TRUE AND dj.institution_id IS NULL)
+          )
         ORDER BY d.end_year DESC NULLS LAST
         LIMIT 1
     ) deal ON true

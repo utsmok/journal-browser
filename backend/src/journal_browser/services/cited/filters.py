@@ -70,10 +70,8 @@ def _parse_range(raw: str | None, pattern: re.Pattern[str]) -> Range | None:
         return (int(single), int(single))
     lo = int(lo_s) if lo_s else None
     hi = int(hi_s) if hi_s else None
-    if lo is None and hi is None:
-        return None
     if lo is None:
-        return (-(10**6), hi)
+        return None if hi is None else (-(10**6), hi)
     if hi is None:
         return (lo, 10**6)
     if lo > hi:

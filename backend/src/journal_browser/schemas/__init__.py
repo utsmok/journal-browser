@@ -68,9 +68,11 @@ from .cited import (
     CitedTrendParts,
     CitedTrendResponse,
     CitedTrendSeries,
+    CitedUnit,
     CitedWorkRow,
     CitedWorksResponse,
     CitedYearRange,
+    OaGroups,
 )
 from .collaborations import (
     CollaborationAuthorCount,
@@ -267,6 +269,7 @@ __all__ = [
     "CitedTrendParts",
     "CitedTrendResponse",
     "CitedTrendSeries",
+    "CitedUnit",
     "CitedWorkRow",
     "CitedWorksResponse",
     "CitedYearRange",
@@ -325,6 +328,7 @@ __all__ = [
     "JournalListItem",
     "JournalSearchResponse",
     "LimitationOut",
+    "OaGroups",
     "OpenaireFactsOut",
     "OpenaireInfo",
     "OpenaireProjectOut",

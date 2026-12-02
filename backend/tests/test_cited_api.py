@@ -499,6 +499,53 @@ async def test_publishers_unit_cited(cited_api, client):
 
 
 @requires_db
+async def test_authorless_citing_work_counts_in_every_table(cited_api, client, db):
+    """w0 has no author_works row. Its references still count in the
+    publishers, journals and works tables, which join the authors for
+    their breadth columns: an inner join there dropped them while the
+    header totals kept them (review 2026-12-02)."""
+    ut = cited_api
+    db.add(_cited("W5"))
+    await db.flush()
+    db.add_all(
+        [
+            _fact(
+                ut.id,
+                "w0",
+                C1,
+                2021,
+                2015,
+                top_publisher_id=P1,
+                journal_issn_l=ISSN_A,
+                source_id=S1,
+                work_type="article",
+                language="en",
+            ),
+            _fact(ut.id, "w0", "W5", 2021, 2015, work_type="article", language="en"),
+        ]
+    )
+    await db.commit()
+
+    totals = (await client.get("/api/v1/ut/cited")).json()["totals"]
+    assert (totals["count"], totals["citing_authors"]) == (8, 3)
+
+    publishers = (await client.get("/api/v1/ut/cited/publishers")).json()
+    alpha = next(r for r in publishers["rows"] if r["publisher_id"] == P1)
+    assert (alpha["references"], alpha["citing_works"], alpha["citing_authors"]) == (4, 3, 2)
+    assert sum(r["references"] for r in publishers["rows"]) == totals["count"]
+
+    journals = (await client.get("/api/v1/ut/cited/journals")).json()["rows"]
+    assert next(r for r in journals if r["issn_l"] == ISSN_A)["references"] == 4
+    assert sum(r["references"] for r in journals) == totals["count"]
+
+    works = (await client.get("/api/v1/ut/cited/works")).json()
+    assert works["total"] == 5  # W5 is cited by w0 alone
+    rows = {r["w_id"]: r for r in works["rows"]}
+    assert (rows[C1]["citing_works"], rows[C1]["citing_authors"]) == (3, 2)
+    assert (rows["W5"]["citing_works"], rows["W5"]["citing_authors"]) == (1, 0)
+
+
+@requires_db
 async def test_publisher_detail(cited_api, client):
     data = (await client.get(f"/api/v1/ut/cited/publishers/{P1}")).json()
     assert data["publisher_name"] == "Alpha Publishers"
@@ -566,6 +613,29 @@ async def test_trend_top_and_measures(cited_api, client):
 
     smooth = (await client.get("/api/v1/ut/cited/trend?series=top:1&smooth=3")).json()
     assert smooth["series"][0]["values"] == [1.0, 2.0]  # fewer than 3 years
+
+
+@requires_db
+async def test_trend_other_line_and_split(cited_api, client):
+    """`other` adds one series for every publisher outside the selection
+    and `split` the per-year OA groups of one publisher (plan §4.3)."""
+    data = (await client.get("/api/v1/ut/cited/trend?series=top:1&other=1")).json()
+    assert [s["id"] for s in data["series"]] == [P1]
+    assert data["other"]["id"] == "other" and data["other"]["values"] == [3.0, 0.0]
+    assert data["split"] is None
+    needs = (await client.get("/api/v1/ut/cited/trend?series=top:1&other=1&measure=needs")).json()
+    assert needs["other"]["values"] == [3.0, 0.0]
+
+    split = (await client.get(f"/api/v1/ut/cited/trend?series=top:1&split={P1}")).json()
+    assert split["split"]["years"] == [2021, 2022]
+    assert split["split"]["parts"]["gold"] == [1, 1]
+    assert split["split"]["parts"]["green"] == [0, 1]
+    assert split["other"] is None
+    unknown = (await client.get("/api/v1/ut/cited/trend?series=top:1&split=none")).json()
+    assert unknown["split"]["years"] == [2021] and unknown["split"]["parts"]["closed"] == [1]
+
+    export = await client.get(f"/api/v1/ut/cited/trend.csv?series=top:1&other=1&split={P1}")
+    assert "other" in export.text and "split:gold" in export.text
 
 
 @requires_db

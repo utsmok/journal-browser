@@ -2962,6 +2962,8 @@ export interface components {
             /** Series */
             series: components["schemas"]["CitedTrendSeries"][];
             oa_share: components["schemas"]["CitedOaShare"];
+            other?: components["schemas"]["CitedTrendSeries"] | null;
+            split?: components["schemas"]["CitedTrendParts"] | null;
         };
         /** CitedTrendSeries */
         CitedTrendSeries: {
@@ -9487,6 +9489,10 @@ export interface operations {
                 smooth?: number;
                 /** @description Counting unit for every number in the answer */
                 unit?: "references" | "cited" | "citing" | "authors";
+                /** @description Publisher ID for a per-year OA split, or `none` */
+                split?: string | null;
+                /** @description Add one series for every other publisher */
+                other?: boolean;
                 /** @description Citing-work publication years or range, e.g. 2021 or 2021-2023 */
                 cy?: string | null;
                 level?: "faculty" | "group" | "institute";
@@ -9561,6 +9567,8 @@ export interface operations {
                 smooth?: number;
                 /** @description Counting unit for every number in the answer */
                 unit?: "references" | "cited" | "citing" | "authors";
+                split?: string | null;
+                other?: boolean;
                 /** @description Citing-work publication years or range, e.g. 2021 or 2021-2023 */
                 cy?: string | null;
                 level?: "faculty" | "group" | "institute";

@@ -248,6 +248,11 @@ async def cited_trend(
     measure: TrendMeasure = "references",
     smooth: Annotated[int, Query(ge=0, le=3)] = 0,
     unit: UnitDep = "references",
+    split: Annotated[
+        str | None,
+        Query(description="Publisher ID for a per-year OA split, or `none`", max_length=100),
+    ] = None,
+    other: Annotated[bool, Query(description="Add one series for every other publisher")] = False,
 ) -> CitedTrendResponse:
     """Yearly series per publisher in the chosen measure."""
     return await cited_service.trend(
@@ -258,6 +263,8 @@ async def cited_trend(
         measure=measure,
         smooth=smooth,
         unit=unit,
+        split=split,
+        other=other,
     )
 
 
@@ -270,6 +277,8 @@ async def cited_trend_csv(
     measure: TrendMeasure = "references",
     smooth: Annotated[int, Query(ge=0, le=3)] = 0,
     unit: UnitDep = "references",
+    split: Annotated[str | None, Query(max_length=100)] = None,
+    other: Annotated[bool, Query()] = False,
 ) -> StreamingResponse:
     """The trend series as CSV, without paging."""
     return await cited_service.trend_csv(
@@ -280,6 +289,8 @@ async def cited_trend_csv(
         measure=measure,
         smooth=smooth,
         unit=unit,
+        split=split,
+        other=other,
     )
 
 

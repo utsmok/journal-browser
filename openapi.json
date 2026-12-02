@@ -10126,6 +10126,37 @@
             "description": "Counting unit for every number in the answer"
           },
           {
+            "name": "split",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Publisher ID for a per-year OA split, or `none`",
+              "title": "Split"
+            },
+            "description": "Publisher ID for a per-year OA split, or `none`"
+          },
+          {
+            "name": "other",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Add one series for every other publisher",
+              "default": false,
+              "title": "Other"
+            },
+            "description": "Add one series for every other publisher"
+          },
+          {
             "name": "cy",
             "in": "query",
             "required": false,
@@ -10601,6 +10632,33 @@
               "title": "Unit"
             },
             "description": "Counting unit for every number in the answer"
+          },
+          {
+            "name": "split",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Split"
+            }
+          },
+          {
+            "name": "other",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Other"
+            }
           },
           {
             "name": "cy",
@@ -18419,6 +18477,26 @@
           },
           "oa_share": {
             "$ref": "#/components/schemas/CitedOaShare"
+          },
+          "other": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CitedTrendSeries"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "split": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CitedTrendParts"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",

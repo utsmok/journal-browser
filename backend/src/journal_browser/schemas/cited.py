@@ -15,6 +15,9 @@ from .common import FacetCount
 #: oa_status (not fetched yet, or a 404).
 OaGroups = Literal["gold", "hybrid", "diamond", "bronze", "green", "closed", "unknown"]
 
+#: What one row of a cited table counts.
+CitedUnit = Literal["references", "cited", "citing", "authors"]
+
 
 class CitedOaSplit(BaseModel):
     gold: int = 0
@@ -57,7 +60,7 @@ class CitedCoverage(BaseModel):
 
 
 class CitedTotals(BaseModel):
-    unit: Literal["references", "cited", "citing", "authors"]
+    unit: CitedUnit
     count: int
     cited_works: int
     publishers: int
@@ -204,6 +207,10 @@ class CitedTrendResponse(BaseModel):
     years: list[int]
     series: list[CitedTrendSeries]
     oa_share: CitedOaShare
+    #: Every publisher outside `series` (id "other"), when `other` was on.
+    other: CitedTrendSeries | None = None
+    #: Per-year OA group counts of the `split` publisher.
+    split: CitedTrendParts | None = None
 
 
 class CitedAgeBucket(BaseModel):
