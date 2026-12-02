@@ -17,10 +17,6 @@ dsn="${JB_DATABASE_URL:-}"
 # libpq speaks postgresql://; the app uses postgresql+asyncpg://.
 pgdsn="$(printf '%s' "$dsn" | sed 's|^postgresql+asyncpg://|postgresql://|')"
 
-mkdir -p "$JB_BACKUP_DIR"
-stamp="$(date -u +%Y%m%d-%H%M%S)"
-out="$JB_BACKUP_DIR/journalbrowser-$stamp.dump"
-
 fail() {
     # $1: what failed. The archive is incomplete or unreadable, so it goes;
     # rerunning the backup is the whole repair.
@@ -29,7 +25,6 @@ fail() {
     exit 1
 }
 
-echo "backup: dumping to $out"
 # Serialize after a running wave, within one wait budget
 # (JB_BACKUP_LOCK_WAIT, default 2h): first the weekly source wave and the
 # compose enrich phase, with the probe the waves use for each other, then
@@ -45,6 +40,11 @@ if mkdir -p "$JB_WAVE_DIR" 2> /dev/null && exec 8>> "$JB_WAVE_DIR/refresh_wave.l
     flock -s -w "$left" 8 ||
         echo "backup: refresh_wave still holds lock after timeout; proceeding anyway" >&2
 fi
+# Named after the wait, so the file name carries the time of the dump.
+mkdir -p "$JB_BACKUP_DIR"
+stamp="$(date -u +%Y%m%d-%H%M%S)"
+out="$JB_BACKUP_DIR/journalbrowser-$stamp.dump"
+echo "backup: dumping to $out"
 # --no-password: fail instead of prompting if the DSN lacks credentials.
 # zstd in place of pg_dump's default gzip: measured on a sample of the
 # live data, a third smaller archive and decompression 4.5 times faster,
