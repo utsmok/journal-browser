@@ -2,6 +2,8 @@ import type {
   AuthorFetchOptions,
   AuthorSearchFilters,
   CollaborationSearchParams,
+  CitedSearchParams,
+  CitedUnit,
   FunderSearchParams,
   JournalSearchParams,
   OrgUnitAuthorSort,
@@ -90,6 +92,38 @@ export const qk = {
     ["collaboration", i, ror, p] as const,
   collaborationWorks: (i: string, ror: string, p: CollaborationSearchParams, offset: number) =>
     ["collaboration-works", i, ror, p, offset] as const,
+  citedSummary: (i: string, p: CitedSearchParams, unit: CitedUnit) =>
+    ["cited-summary", i, p, unit] as const,
+  citedPublishers: (
+    i: string,
+    p: CitedSearchParams,
+    unit: CitedUnit,
+    page: { sort?: string; dir?: "asc" | "desc"; offset?: number; limit?: number } = {},
+  ) => ["cited-publishers", i, p, unit, page] as const,
+  citedPublisher: (i: string, p: CitedSearchParams, publisherId: string, unit: CitedUnit) =>
+    ["cited-publisher", i, p, publisherId, unit] as const,
+  citedTrend: (
+    i: string,
+    p: CitedSearchParams,
+    unit: CitedUnit,
+    series: string,
+    measure: string,
+    smooth: number,
+  ) => ["cited-trend", i, p, unit, series, measure, smooth] as const,
+  citedAge: (i: string, p: CitedSearchParams, unit: CitedUnit, threshold: number) =>
+    ["cited-age", i, p, unit, threshold] as const,
+  citedJournals: (
+    i: string,
+    p: CitedSearchParams,
+    unit: CitedUnit,
+    page: { sort?: string; dir?: "asc" | "desc"; offset?: number; limit?: number } = {},
+  ) => ["cited-journals", i, p, unit, page] as const,
+  citedWorks: (
+    i: string,
+    p: CitedSearchParams,
+    unit: CitedUnit,
+    page: { sort?: string; dir?: "asc" | "desc"; offset?: number; limit?: number } = {},
+  ) => ["cited-works", i, p, unit, page] as const,
   /** Docs reference (markdown served by the backend; the documents are
    * global, the institution code only scopes the cache slot). */
   docs: (i: string) => ["docs", i] as const,

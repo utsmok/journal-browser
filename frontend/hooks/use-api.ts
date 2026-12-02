@@ -23,6 +23,13 @@ import {
   fetchOrgUnitCrisGaps,
   fetchPublisher,
   fetchPublisherCrisGaps,
+  fetchCitedAge,
+  fetchCitedJournals,
+  fetchCitedPublisher,
+  fetchCitedPublishers,
+  fetchCitedSummary,
+  fetchCitedTrend,
+  fetchCitedWorks,
   freshnessRequest,
   funderDirectoryRequest,
   getRequest,
@@ -38,6 +45,8 @@ import {
   type AuthorSearchFilters,
   type AuthorSearchResponse,
   type CollaborationSearchParams,
+  type CitedSearchParams,
+  type CitedUnit,
   type CrisGapsResponse,
   type DealOut,
   type FreshnessResponse,
@@ -572,6 +581,95 @@ export function useCollaborationWorks(
   return useQuery({
     queryKey: [...qk.collaborationWorks(inst, ror, params, offset), limit ?? null] as const,
     queryFn: ({ signal }) => fetchCollaborationWorks(inst, ror, params, offset, limit, signal),
+    enabled: inst !== "",
+    placeholderData: keepPreviousData,
+  });
+}
+
+// --- Cited literature ---
+
+export type CitedPage = {
+  sort?: string;
+  dir?: "asc" | "desc";
+  offset?: number;
+  limit?: number;
+};
+
+export function useCitedSummary(params: CitedSearchParams, unit: CitedUnit) {
+  const inst = useInstitution();
+  return useQuery({
+    queryKey: qk.citedSummary(inst, params, unit),
+    queryFn: ({ signal }) => fetchCitedSummary(inst, params, unit, signal),
+    enabled: inst !== "",
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useCitedPublishers(params: CitedSearchParams, unit: CitedUnit, page?: CitedPage) {
+  const inst = useInstitution();
+  return useQuery({
+    queryKey: qk.citedPublishers(inst, params, unit, page),
+    queryFn: ({ signal }) => fetchCitedPublishers(inst, params, unit, page, signal),
+    enabled: inst !== "",
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useCitedPublisher(
+  publisherId: string | undefined,
+  params: CitedSearchParams,
+  unit: CitedUnit,
+) {
+  const inst = useInstitution();
+  return useQuery({
+    queryKey: qk.citedPublisher(inst, params, publisherId ?? "", unit),
+    queryFn: ({ signal }) => fetchCitedPublisher(inst, params, publisherId ?? "", unit, signal),
+    enabled: Boolean(publisherId) && inst !== "",
+    placeholderData: keepDataForSameEntity(["cited-publisher", inst, publisherId ?? ""]),
+  });
+}
+
+export function useCitedTrend(
+  params: CitedSearchParams,
+  unit: CitedUnit,
+  series = "top:10",
+  measure = "references",
+  smooth: 0 | 3 = 0,
+) {
+  const inst = useInstitution();
+  return useQuery({
+    queryKey: qk.citedTrend(inst, params, unit, series, measure, smooth),
+    queryFn: ({ signal }) => fetchCitedTrend(inst, params, unit, series, measure, smooth, signal),
+    enabled: inst !== "",
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useCitedAge(params: CitedSearchParams, unit: CitedUnit, threshold = 10) {
+  const inst = useInstitution();
+  return useQuery({
+    queryKey: qk.citedAge(inst, params, unit, threshold),
+    queryFn: ({ signal }) => fetchCitedAge(inst, params, unit, threshold, signal),
+    enabled: inst !== "",
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useCitedJournals(params: CitedSearchParams, unit: CitedUnit, page?: CitedPage) {
+  const inst = useInstitution();
+  return useQuery({
+    queryKey: qk.citedJournals(inst, params, unit, page),
+    queryFn: ({ signal }) => fetchCitedJournals(inst, params, unit, page, signal),
+    enabled: inst !== "",
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useCitedWorks(params: CitedSearchParams, unit: CitedUnit, page?: CitedPage) {
+  const inst = useInstitution();
+  return useQuery({
+    queryKey: qk.citedWorks(inst, params, unit, page),
+    queryFn: ({ signal }) => fetchCitedWorks(inst, params, unit, page, signal),
     enabled: inst !== "",
     placeholderData: keepPreviousData,
   });

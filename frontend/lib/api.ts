@@ -952,3 +952,254 @@ export async function fetchJournalBatch(
     missing: parts.flatMap((part) => part.missing),
   };
 }
+
+// --- Cited literature (what UT researchers cite) ---
+
+export type CitedSummaryResponse = Schemas["CitedSummaryResponse"];
+export type CitedPublishersResponse = Schemas["CitedPublishersResponse"];
+export type CitedPublisherRow = Schemas["CitedPublisherRow"];
+export type CitedPublisherDetail = Schemas["CitedPublisherDetail"];
+export type CitedTrendResponse = Schemas["CitedTrendResponse"];
+export type CitedAgeResponse = Schemas["CitedAgeResponse"];
+export type CitedJournalsResponse = Schemas["CitedJournalsResponse"];
+export type CitedJournalRow = Schemas["CitedJournalRow"];
+export type CitedWorksResponse = Schemas["CitedWorksResponse"];
+export type CitedWorkRow = Schemas["CitedWorkRow"];
+
+/** Multi-select filters; the API splits each of them on "|". */
+export const CITED_MULTI_KEYS = [
+  "units",
+  "ctype",
+  "oa",
+  "field",
+  "lang",
+  "stype",
+  "wtype",
+  "pub",
+  "imprint",
+  "src",
+  "lic",
+  "need",
+] as const;
+export type CitedMultiKey = (typeof CITED_MULTI_KEYS)[number];
+
+export type CitedUnit = "references" | "cited" | "citing" | "authors";
+
+/** Filters shared by every cited endpoint. */
+export type CitedSearchParams = {
+  /** Citing-work years or range, e.g. "2021" or "2021-2023". */
+  cy?: string;
+  level?: "faculty" | "group" | "institute";
+  /** Cited-work publication years or range. */
+  py?: string;
+  /** Citation age in years or range. */
+  age?: string;
+  deal?: "yes" | "no";
+  clean?: boolean;
+  own?: "include" | "exclude";
+} & Partial<Record<CitedMultiKey, string[]>>;
+
+function citedParams(p: CitedSearchParams): ApiQuery {
+  const out: ApiQuery = {
+    cy: p.cy,
+    level: p.level && p.level !== "faculty" ? p.level : undefined,
+    py: p.py,
+    age: p.age,
+    deal: p.deal,
+    clean: p.clean === false ? "false" : undefined,
+    own: p.own && p.own !== "include" ? p.own : undefined,
+  };
+  for (const key of CITED_MULTI_KEYS) {
+    out[key] = p[key]?.join("|");
+  }
+  return out;
+}
+
+function citedSearch(p: CitedSearchParams): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(citedParams(p))) {
+    if (value === undefined || value === null || value === "") continue;
+    search.set(key, String(value));
+  }
+  return search.toString();
+}
+
+/** Download URL for a cited CSV export; an <a href> can point at it. */
+export function citedCsvHref(inst: string, name: string, p: CitedSearchParams): string {
+  const qs = citedSearch(p);
+  return `/api/v1/${inst}/cited/${name}${qs ? `?${qs}` : ""}`;
+}
+
+export function citedSummaryRequest(
+  inst: string,
+  p: CitedSearchParams,
+  unit: CitedUnit = "references",
+): ApiRequest {
+  return { path: `/${inst}/cited`, query: { ...citedParams(p), unit } };
+}
+
+export function fetchCitedSummary(
+  inst: string,
+  p: CitedSearchParams,
+  unit: CitedUnit,
+  signal?: AbortSignal,
+): Promise<CitedSummaryResponse> {
+  return getRequest<CitedSummaryResponse>(citedSummaryRequest(inst, p, unit), signal);
+}
+
+export function citedPublishersRequest(
+  inst: string,
+  p: CitedSearchParams,
+  unit: CitedUnit,
+  page: {
+    sort?: string;
+    dir?: "asc" | "desc";
+    offset?: number;
+    limit?: number;
+  } = {},
+): ApiRequest {
+  return {
+    path: `/${inst}/cited/publishers`,
+    query: { ...citedParams(p), unit, ...page },
+  };
+}
+
+export function fetchCitedPublishers(
+  inst: string,
+  p: CitedSearchParams,
+  unit: CitedUnit,
+  page?: { sort?: string; dir?: "asc" | "desc"; offset?: number; limit?: number },
+  signal?: AbortSignal,
+): Promise<CitedPublishersResponse> {
+  return getRequest<CitedPublishersResponse>(citedPublishersRequest(inst, p, unit, page), signal);
+}
+
+export function citedPublisherRequest(
+  inst: string,
+  p: CitedSearchParams,
+  publisherId: string,
+  unit: CitedUnit = "references",
+): ApiRequest {
+  return {
+    path: `/${inst}/cited/publishers/${encodeURIComponent(publisherId)}`,
+    query: { ...citedParams(p), unit },
+  };
+}
+
+export function fetchCitedPublisher(
+  inst: string,
+  p: CitedSearchParams,
+  publisherId: string,
+  unit: CitedUnit,
+  signal?: AbortSignal,
+): Promise<CitedPublisherDetail> {
+  return getRequest<CitedPublisherDetail>(
+    citedPublisherRequest(inst, p, publisherId, unit),
+    signal,
+  );
+}
+
+export function citedTrendRequest(
+  inst: string,
+  p: CitedSearchParams,
+  unit: CitedUnit,
+  series = "top:10",
+  measure = "references",
+  smooth: 0 | 3 = 0,
+): ApiRequest {
+  return {
+    path: `/${inst}/cited/trend`,
+    query: { ...citedParams(p), unit, series, measure, smooth: smooth || undefined },
+  };
+}
+
+export function fetchCitedTrend(
+  inst: string,
+  p: CitedSearchParams,
+  unit: CitedUnit,
+  series?: string,
+  measure?: string,
+  smooth?: 0 | 3,
+  signal?: AbortSignal,
+): Promise<CitedTrendResponse> {
+  return getRequest<CitedTrendResponse>(
+    citedTrendRequest(inst, p, unit, series, measure, smooth),
+    signal,
+  );
+}
+
+export function citedAgeRequest(
+  inst: string,
+  p: CitedSearchParams,
+  unit: CitedUnit,
+  threshold = 10,
+): ApiRequest {
+  return {
+    path: `/${inst}/cited/age`,
+    query: { ...citedParams(p), unit, threshold: threshold === 10 ? undefined : threshold },
+  };
+}
+
+export function fetchCitedAge(
+  inst: string,
+  p: CitedSearchParams,
+  unit: CitedUnit,
+  threshold?: number,
+  signal?: AbortSignal,
+): Promise<CitedAgeResponse> {
+  return getRequest<CitedAgeResponse>(citedAgeRequest(inst, p, unit, threshold), signal);
+}
+
+export function citedJournalsRequest(
+  inst: string,
+  p: CitedSearchParams,
+  unit: CitedUnit,
+  page: {
+    sort?: string;
+    dir?: "asc" | "desc";
+    offset?: number;
+    limit?: number;
+  } = {},
+): ApiRequest {
+  return {
+    path: `/${inst}/cited/journals`,
+    query: { ...citedParams(p), unit, ...page },
+  };
+}
+
+export function fetchCitedJournals(
+  inst: string,
+  p: CitedSearchParams,
+  unit: CitedUnit,
+  page?: { sort?: string; dir?: "asc" | "desc"; offset?: number; limit?: number },
+  signal?: AbortSignal,
+): Promise<CitedJournalsResponse> {
+  return getRequest<CitedJournalsResponse>(citedJournalsRequest(inst, p, unit, page), signal);
+}
+
+export function citedWorksRequest(
+  inst: string,
+  p: CitedSearchParams,
+  unit: CitedUnit,
+  page: {
+    sort?: string;
+    dir?: "asc" | "desc";
+    offset?: number;
+    limit?: number;
+  } = {},
+): ApiRequest {
+  return {
+    path: `/${inst}/cited/works`,
+    query: { ...citedParams(p), unit, ...page },
+  };
+}
+
+export function fetchCitedWorks(
+  inst: string,
+  p: CitedSearchParams,
+  unit: CitedUnit,
+  page?: { sort?: string; dir?: "asc" | "desc"; offset?: number; limit?: number },
+  signal?: AbortSignal,
+): Promise<CitedWorksResponse> {
+  return getRequest<CitedWorksResponse>(citedWorksRequest(inst, p, unit, page), signal);
+}

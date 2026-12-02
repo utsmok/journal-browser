@@ -181,6 +181,14 @@ SETTINGS_REGISTRY: list[FieldDef] = [
         "Anonymous usage-event intake (paths, searches, dwell, client errors); "
         "off = batches are accepted and dropped.",
     ),
+    _f(
+        "enable_cited_works",
+        "global",
+        "bool",
+        "Cited works",
+        "Cited-works dashboard over the reference lists of the institution's "
+        "works; off = the /cited endpoints answer 404.",
+    ),
     # ── Institution-backed (institutions table, PUT /admin/institutions/{code})
     _f(
         "institution_code",

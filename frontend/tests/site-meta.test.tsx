@@ -42,6 +42,7 @@ describe("useSiteMeta", () => {
           research_portal_url: null,
           data_window_start: 2025,
           data_window_end: 2025,
+          cited_works_enabled: false,
         }}
       >
         <Probe />

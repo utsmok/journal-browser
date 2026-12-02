@@ -22,6 +22,7 @@ from .routers import (
     api_docs,
     authors,
     citations,
+    cited,
     collaborations,
     deals,
     docs,
@@ -60,6 +61,7 @@ scoped_router.include_router(citations.router)
 scoped_router.include_router(publishers.router)
 scoped_router.include_router(orgunits.router)
 scoped_router.include_router(collaborations.router)
+scoped_router.include_router(cited.router)
 scoped_router.include_router(deals.router)
 scoped_router.include_router(meta.router)
 api_router.include_router(scoped_router)

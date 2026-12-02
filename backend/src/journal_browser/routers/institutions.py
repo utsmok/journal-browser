@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 from pydantic import BaseModel
 
+from ..config import get_settings
 from ..deps import SessionDep
 from ..queries import get_active_institutions
 
@@ -20,6 +21,7 @@ class InstitutionOut(BaseModel):
     support_email: str | None = None
     admin_contact: str | None = None
     research_portal_url: str | None = None
+    cited_works_enabled: bool = False
 
 
 @router.get("", response_model=list[InstitutionOut])
@@ -36,6 +38,7 @@ async def list_institutions(session: SessionDep) -> list[InstitutionOut]:
             support_email=inst.support_email,
             admin_contact=inst.admin_contact,
             research_portal_url=inst.research_portal_url,
+            cited_works_enabled=get_settings().enable_cited_works,
         )
         for inst in await get_active_institutions(session)
     ]

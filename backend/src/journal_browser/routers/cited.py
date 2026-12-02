@@ -1,0 +1,385 @@
+"""/api/v1/{code}/cited: what UT researchers cite, per publisher,
+imprint and journal, for reading-deal negotiations.
+
+Every route answers 404 while `enable_cited_works` is off, through one
+shared dependency on the router.
+"""
+
+from datetime import date
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import StreamingResponse
+from pydantic import BeforeValidator
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..config import get_settings
+from ..db import get_session
+from ..deps import InstitutionDep
+from ..schemas import (
+    CitedAgeResponse,
+    CitedJournalsResponse,
+    CitedPublisherDetail,
+    CitedPublishersResponse,
+    CitedSummaryResponse,
+    CitedTrendResponse,
+    CitedWorksResponse,
+)
+from ..services import cited as cited_service
+from ..services.cited.filters import CitedFilters, parse_int_range, parse_year_range
+from .params import split_pipe
+
+SessionDep = Annotated[AsyncSession, Depends(get_session)]
+
+UnitDep = Annotated[
+    Literal["references", "cited", "citing", "authors"],
+    Query(description="Counting unit for every number in the answer"),
+]
+
+TrendMeasure = Literal["references", "share", "per1000", "needs", "needs_share"]
+
+
+async def _cited_enabled() -> None:
+    if not get_settings().enable_cited_works:
+        raise HTTPException(status_code=404)
+
+
+router = APIRouter(
+    prefix="/cited",
+    tags=["cited"],
+    dependencies=[Depends(_cited_enabled)],
+)
+
+
+def cited_filters(
+    institution: InstitutionDep,
+    cy: Annotated[
+        str | None,
+        Query(description="Citing-work publication years or range, e.g. 2021 or 2021-2023"),
+    ] = None,
+    level: Literal["faculty", "group", "institute"] = "faculty",
+    units: Annotated[
+        list[str] | None,
+        BeforeValidator(split_pipe),
+        Query(description="Org unit names at `level` (pipe-joined multi-select)"),
+    ] = None,
+    ctype: Annotated[
+        list[str] | None,
+        BeforeValidator(split_pipe),
+        Query(description="Citing work types (pipe-joined multi-select)"),
+    ] = None,
+    oa: Annotated[
+        list[str] | None,
+        BeforeValidator(split_pipe),
+        Query(description="Cited work OA statuses (pipe-joined multi-select)"),
+    ] = None,
+    field: Annotated[
+        list[str] | None,
+        BeforeValidator(split_pipe),
+        Query(description="Cited work fields of science (pipe-joined multi-select)"),
+    ] = None,
+    lang: Annotated[
+        list[str] | None,
+        BeforeValidator(split_pipe),
+        Query(description="Cited work languages (pipe-joined multi-select)"),
+    ] = None,
+    stype: Annotated[
+        list[str] | None,
+        BeforeValidator(split_pipe),
+        Query(description="Cited work source types (pipe-joined multi-select)"),
+    ] = None,
+    wtype: Annotated[
+        list[str] | None,
+        BeforeValidator(split_pipe),
+        Query(description="Cited work types (pipe-joined multi-select)"),
+    ] = None,
+    pub: Annotated[
+        list[str] | None,
+        BeforeValidator(split_pipe),
+        Query(description="Cited-work publisher IDs (pipe-joined multi-select)"),
+    ] = None,
+    imprint: Annotated[
+        list[str] | None,
+        BeforeValidator(split_pipe),
+        Query(description="Cited-work imprint IDs (pipe-joined multi-select)"),
+    ] = None,
+    src: Annotated[
+        list[str] | None,
+        BeforeValidator(split_pipe),
+        Query(description="Cited-work source IDs (pipe-joined multi-select)"),
+    ] = None,
+    lic: Annotated[
+        list[str] | None,
+        BeforeValidator(split_pipe),
+        Query(description="Best OA licences (pipe-joined multi-select)"),
+    ] = None,
+    py: Annotated[
+        str | None,
+        Query(description="Cited-work publication years or range"),
+    ] = None,
+    age: Annotated[
+        str | None,
+        Query(description="Citation age in years, e.g. 2 or 0-5"),
+    ] = None,
+    deal: Annotated[
+        Literal["yes", "no"] | None,
+        Query(description="Cited works inside an applicable deal: yes or no"),
+    ] = None,
+    clean: Annotated[bool, Query(description="Only metadata-complete cited works")] = True,
+    own: Annotated[
+        Literal["include", "exclude"],
+        Query(description="Self-citations: include or exclude"),
+    ] = "include",
+    need: Annotated[
+        list[Literal["closed", "bronze", "green"]] | None,
+        BeforeValidator(split_pipe),
+        Query(description="Access-needed categories (pipe-joined multi-select)"),
+    ] = None,
+) -> CitedFilters:
+    settings = get_settings()
+    year_range = parse_year_range(cy)
+    if year_range is None:
+        year_range = (settings.cited_works_from_year, date.today().year)
+    return CitedFilters(
+        year_range=year_range,
+        level=level,
+        units=tuple(units or ()),
+        ctypes=tuple(ctype or ()),
+        pubs=tuple(pub or ()),
+        imprints=tuple(imprint or ()),
+        sources=tuple(src or ()),
+        stypes=tuple(stype or ()),
+        wtypes=tuple(wtype or ()),
+        pub_years=parse_year_range(py),
+        ages=parse_int_range(age),
+        oa=tuple(oa or ()),
+        lics=tuple(lic or ()),
+        fields=tuple(field or ()),
+        deal=deal,
+        langs=tuple(lang or ()),
+        clean=clean,
+        own=own,
+        need=tuple(need) if need else ("closed",),
+    )
+
+
+FiltersDep = Annotated[CitedFilters, Depends(cited_filters)]
+
+
+@router.get("", response_model=CitedSummaryResponse)
+async def cited_summary(
+    session: SessionDep,
+    institution: InstitutionDep,
+    filters: FiltersDep,
+    unit: UnitDep = "references",
+) -> CitedSummaryResponse:
+    """Totals, OA split, facets and coverage for the filtered citations."""
+    return await cited_service.summary(session, institution, filters, unit=unit)
+
+
+@router.get("/publishers", response_model=CitedPublishersResponse)
+async def cited_publishers(
+    session: SessionDep,
+    institution: InstitutionDep,
+    filters: FiltersDep,
+    unit: UnitDep = "references",
+    sort: Annotated[
+        Literal["needs", "references", "share", "deal", "breadth", "age", "growth", "name"],
+        Query(description="Result sort key"),
+    ] = "needs",
+    dir: Annotated[
+        Literal["asc", "desc"] | None,
+        Query(description="Sort direction; default desc for counts, asc for name"),
+    ] = None,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> CitedPublishersResponse:
+    """Cited publishers and imprints with OA and deal coverage."""
+    return await cited_service.publishers(
+        session,
+        institution,
+        filters,
+        unit=unit,
+        sort=sort,
+        direction=dir,
+        offset=offset,
+        limit=limit,
+    )
+
+
+@router.get("/publishers.csv")
+async def cited_publishers_csv(
+    session: SessionDep,
+    institution: InstitutionDep,
+    filters: FiltersDep,
+    unit: UnitDep = "references",
+) -> StreamingResponse:
+    """The filtered publisher list as CSV, without paging."""
+    return await cited_service.publishers_csv(session, institution, filters, unit=unit)
+
+
+@router.get("/publishers/{p_id}", response_model=CitedPublisherDetail)
+async def cited_publisher_detail(
+    session: SessionDep,
+    institution: InstitutionDep,
+    filters: FiltersDep,
+    p_id: str,
+    unit: UnitDep = "references",
+) -> CitedPublisherDetail:
+    """Publisher drawer: trend, imprints, journals, age and deals."""
+    detail = await cited_service.publisher_detail(session, institution, filters, p_id, unit=unit)
+    if detail is None:
+        raise HTTPException(status_code=404)
+    return detail
+
+
+@router.get("/trend", response_model=CitedTrendResponse)
+async def cited_trend(
+    session: SessionDep,
+    institution: InstitutionDep,
+    filters: FiltersDep,
+    series: Annotated[
+        str,
+        Query(
+            description="top:N largest publishers, or pipe-joined publisher IDs",
+            max_length=400,
+        ),
+    ] = "top:10",
+    measure: TrendMeasure = "references",
+    smooth: Annotated[int, Query(ge=0, le=3)] = 0,
+    unit: UnitDep = "references",
+) -> CitedTrendResponse:
+    """Yearly series per publisher in the chosen measure."""
+    return await cited_service.trend(
+        session,
+        institution,
+        filters,
+        series=series,
+        measure=measure,
+        smooth=smooth,
+        unit=unit,
+    )
+
+
+@router.get("/trend.csv")
+async def cited_trend_csv(
+    session: SessionDep,
+    institution: InstitutionDep,
+    filters: FiltersDep,
+    series: Annotated[str, Query(max_length=400)] = "top:10",
+    measure: TrendMeasure = "references",
+    smooth: Annotated[int, Query(ge=0, le=3)] = 0,
+    unit: UnitDep = "references",
+) -> StreamingResponse:
+    """The trend series as CSV, without paging."""
+    return await cited_service.trend_csv(
+        session,
+        institution,
+        filters,
+        series=series,
+        measure=measure,
+        smooth=smooth,
+        unit=unit,
+    )
+
+
+@router.get("/age", response_model=CitedAgeResponse)
+async def cited_age(
+    session: SessionDep,
+    institution: InstitutionDep,
+    filters: FiltersDep,
+    threshold: Annotated[int, Query(ge=0, description="Age cutoff in years")] = 10,
+    unit: UnitDep = "references",
+) -> CitedAgeResponse:
+    """How old cited works are: percentiles, histogram, heatmap, publishers."""
+    return await cited_service.age(session, institution, filters, threshold=threshold, unit=unit)
+
+
+@router.get("/age.csv")
+async def cited_age_csv(
+    session: SessionDep,
+    institution: InstitutionDep,
+    filters: FiltersDep,
+    threshold: Annotated[int, Query(ge=0)] = 10,
+    unit: UnitDep = "references",
+) -> StreamingResponse:
+    """The age histogram as CSV."""
+    return await cited_service.age_csv(
+        session, institution, filters, threshold=threshold, unit=unit
+    )
+
+
+@router.get("/journals", response_model=CitedJournalsResponse)
+async def cited_journals(
+    session: SessionDep,
+    institution: InstitutionDep,
+    filters: FiltersDep,
+    unit: UnitDep = "references",
+    sort: Literal["needs", "references", "share", "deal", "breadth", "age", "name"] = "needs",
+    dir: Annotated[
+        Literal["asc", "desc"] | None,
+        Query(description="Sort direction; default desc for counts, asc for name"),
+    ] = None,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> CitedJournalsResponse:
+    """Cited journals with OA, deal coverage and trend."""
+    return await cited_service.journals(
+        session,
+        institution,
+        filters,
+        unit=unit,
+        sort=sort,
+        direction=dir,
+        offset=offset,
+        limit=limit,
+    )
+
+
+@router.get("/journals.csv")
+async def cited_journals_csv(
+    session: SessionDep,
+    institution: InstitutionDep,
+    filters: FiltersDep,
+    unit: UnitDep = "references",
+) -> StreamingResponse:
+    """The filtered journal list as CSV, without paging."""
+    return await cited_service.journals_csv(session, institution, filters, unit=unit)
+
+
+@router.get("/works", response_model=CitedWorksResponse)
+async def cited_works(
+    session: SessionDep,
+    institution: InstitutionDep,
+    filters: FiltersDep,
+    unit: UnitDep = "references",
+    sort: Literal["citing_works", "cited", "year", "cited_by"] = "citing_works",
+    dir: Annotated[
+        Literal["asc", "desc"] | None,
+        Query(description="Sort direction; default desc for counts, asc for name"),
+    ] = None,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> CitedWorksResponse:
+    """Individual cited works with how often and by whom they are cited."""
+    return await cited_service.works(
+        session,
+        institution,
+        filters,
+        unit=unit,
+        sort=sort,
+        direction=dir,
+        offset=offset,
+        limit=limit,
+    )
+
+
+@router.get("/works.csv")
+async def cited_works_csv(
+    session: SessionDep,
+    institution: InstitutionDep,
+    filters: FiltersDep,
+    unit: UnitDep = "references",
+) -> StreamingResponse:
+    """Every filtered cited work as CSV, streamed without paging."""
+    return await cited_service.works_csv(session, institution, filters, unit=unit)

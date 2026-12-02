@@ -1,0 +1,293 @@
+"""Cited-works filters: the frozen filter object, range parsing, and the
+SQL predicate builders every cited endpoint aggregates over.
+
+All numbers come from `cited_reference_facts` rows that pass the
+filters. Multi-value filters OR within the parameter and AND across
+parameters; a facet (or a per-1000 denominator) rebuilds the predicate
+with `drop=<dimension>` to leave its own filter out. `none` inside
+`pub`, `imprint`, `src` and `lic` selects rows where the column is null.
+"""
+
+import re
+from dataclasses import dataclass
+from typing import Any
+
+from sqlalchemy import and_, case, distinct, func, or_
+from sqlalchemy.sql import tuple_
+
+from ...models import Author, AuthorWork, CitedReferenceFact
+from ...queries import work_type_normalized
+from ...services.works_query import unit_key
+
+#: OA groups every split names; "unknown" covers a null oa_status.
+OA_GROUPS = ("gold", "hybrid", "diamond", "bronze", "green", "closed", "unknown")
+
+#: OA groups the `need` parameter accepts.
+NEED_GROUPS = ("closed", "bronze", "green")
+
+#: Facet dimensions; each leaves its own filter out.
+FACET_DIMS = (
+    "pub",
+    "imprint",
+    "src",
+    "stype",
+    "wtype",
+    "oa",
+    "lic",
+    "field",
+    "deal",
+    "lang",
+    "ctype",
+    "units",
+)
+
+UNITS = ("references", "cited", "citing", "authors")
+
+Range = tuple[int, int]
+
+_YEAR_RANGE = re.compile(r"^(?:(\d{4})?-(\d{4})?|(\d{4}))$")
+_INT_RANGE = re.compile(r"^(?:(-?\d+)?-(-?\d+)?|(-?\d+))$")
+
+
+def parse_year_range(raw: str | None) -> Range | None:
+    """`2020-2026`, `2020-`, `-2024` or a single year, else None."""
+    return _parse_range(raw, _YEAR_RANGE)
+
+
+def parse_int_range(raw: str | None) -> Range | None:
+    """`0-10`, `5-`, `-3` or a single value (ages may be negative)."""
+    return _parse_range(raw, _INT_RANGE)
+
+
+def _parse_range(raw: str | None, pattern: re.Pattern[str]) -> Range | None:
+    if raw is None:
+        return None
+    m = pattern.match(raw.strip())
+    if not m:
+        raise ValueError(f"invalid range: {raw!r}")
+    lo_s, hi_s, single = m.groups()
+    if single:
+        return (int(single), int(single))
+    lo = int(lo_s) if lo_s else None
+    hi = int(hi_s) if hi_s else None
+    if lo is None and hi is None:
+        return None
+    if lo is None:
+        return (-(10**6), hi)
+    if hi is None:
+        return (lo, 10**6)
+    if lo > hi:
+        raise ValueError(f"range start after end: {raw!r}")
+    return (lo, hi)
+
+
+def id_values(raw: list[str] | None) -> tuple[str | None, ...] | None:
+    """Multi-value ids where the literal `none` means "the column is
+    null"; carried as a tuple so the filter stays hashable for keys."""
+    if not raw:
+        return None
+    return tuple(None if v == "none" else v for v in raw)
+
+
+def str_values(raw: list[str] | None) -> tuple[str, ...] | None:
+    return tuple(raw) if raw else None
+
+
+@dataclass(frozen=True, slots=True)
+class CitedFilters:
+    """Every cited-works filter in one object; tuples keep it hashable so
+    it can ride in cache keys directly."""
+
+    year_range: Range
+    level: str = "faculty"
+    units: tuple[str, ...] | None = None
+    ctypes: tuple[str, ...] | None = None
+    pubs: tuple[str | None, ...] | None = None
+    imprints: tuple[str | None, ...] | None = None
+    sources: tuple[str | None, ...] | None = None
+    stypes: tuple[str, ...] | None = None
+    wtypes: tuple[str, ...] | None = None
+    pub_years: Range | None = None
+    ages: Range | None = None
+    oa: tuple[str, ...] | None = None
+    lics: tuple[str | None, ...] | None = None
+    fields: tuple[str, ...] | None = None
+    deal: str | None = None
+    langs: tuple[str, ...] | None = None
+    clean: bool = True
+    own: str = "include"
+    need: tuple[str, ...] = ("closed",)
+
+
+def _null_or(values: tuple[str | None, ...] | None, column: Any) -> Any | None:
+    """OR within one multi-value filter; a None entry selects nulls."""
+    if values is None:
+        return None
+    ids = [v for v in values if v is not None]
+    parts = [column.in_(ids)] if ids else []
+    if None in values:
+        parts.append(column.is_(None))
+    return or_(*parts) if parts else None
+
+
+def _oa_condition(column: Any, values: tuple[str, ...] | None) -> Any | None:
+    """OA group values; `unknown` matches the null status."""
+    if not values:
+        return None
+    groups = [v for v in values if v != "unknown"]
+    parts = [column.in_(groups)] if groups else []
+    if "unknown" in values:
+        parts.append(column.is_(None))
+    return or_(*parts) if parts else None
+
+
+def needs_author_join(filters: CitedFilters, *, drop: str | None = None) -> bool:
+    """True when the query must join author_works + authors: the units
+    filter needs it, unless that is the dimension being dropped. The
+    authors unit needs it too (checked by unit_count)."""
+    return bool(filters.units) and drop != "units"
+
+
+def author_joins(institution: Any) -> list[Any]:
+    """author_works + authors join conditions for one institution; the
+    author gate follows the institution's require_confirmed_affiliation,
+    as unit_work_conditions does for works queries."""
+    return [
+        and_(
+            AuthorWork.institution_id == CitedReferenceFact.institution_id,
+            AuthorWork.work_pure_uuid == CitedReferenceFact.pure_uuid,
+        ),
+        and_(
+            Author.institution_id == AuthorWork.institution_id,
+            Author.pure_uuid == AuthorWork.author_pure_uuid,
+            *([Author.confirmed.is_(True)] if institution.require_confirmed_affiliation else []),
+        ),
+    ]
+
+
+def conditions(institution: Any, filters: CitedFilters, *, drop: str | None = None) -> list[Any]:
+    """The WHERE list for `cited_reference_facts` rows of one
+    institution; any facet dimension can be dropped by name."""
+    lo, hi = filters.year_range
+    conds: list[Any] = [
+        CitedReferenceFact.institution_id == institution.id,
+        CitedReferenceFact.citing_year >= lo,
+        CitedReferenceFact.citing_year <= hi,
+    ]
+    if filters.clean:
+        conds += [
+            CitedReferenceFact.is_retracted.is_(False),
+            CitedReferenceFact.is_paratext.is_(False),
+        ]
+    if filters.own == "exclude":
+        conds.append(CitedReferenceFact.cited_is_own.is_(False))
+    if filters.units and drop != "units":
+        conds.append(unit_key(filters.level).in_(list(filters.units)))
+    if filters.ctypes and drop != "ctype":
+        conds.append(
+            work_type_normalized(CitedReferenceFact.citing_work_type).in_(list(filters.ctypes))
+        )
+    for values, column, name in (
+        (filters.pubs, CitedReferenceFact.top_publisher_id, "pub"),
+        (filters.imprints, CitedReferenceFact.host_org_id, "imprint"),
+        (filters.sources, CitedReferenceFact.source_id, "src"),
+    ):
+        if values and drop != name:
+            cond = _null_or(values, column)
+            if cond is not None:
+                conds.append(cond)
+    if filters.stypes and drop != "stype":
+        conds.append(CitedReferenceFact.source_type.in_(list(filters.stypes)))
+    if filters.wtypes and drop != "wtype":
+        conds.append(CitedReferenceFact.work_type.in_(list(filters.wtypes)))
+    if filters.pub_years and drop != "py":
+        py_lo, py_hi = filters.pub_years
+        conds += [
+            CitedReferenceFact.publication_year >= py_lo,
+            CitedReferenceFact.publication_year <= py_hi,
+        ]
+    if filters.ages and drop != "age":
+        age_lo, age_hi = filters.ages
+        conds += [
+            CitedReferenceFact.age_years >= age_lo,
+            CitedReferenceFact.age_years <= age_hi,
+        ]
+    if filters.oa and drop != "oa":
+        cond = _oa_condition(CitedReferenceFact.oa_status, filters.oa)
+        if cond is not None:
+            conds.append(cond)
+    if filters.lics and drop != "lic":
+        cond = _null_or(filters.lics, CitedReferenceFact.best_oa_license)
+        if cond is not None:
+            conds.append(cond)
+    if filters.fields and drop != "field":
+        conds.append(CitedReferenceFact.field.in_(list(filters.fields)))
+    if filters.deal and drop != "deal":
+        if filters.deal == "yes":
+            conds.append(CitedReferenceFact.deal_id.is_not(None))
+        else:
+            conds.append(CitedReferenceFact.deal_id.is_(None))
+    if filters.langs and drop != "lang":
+        conds.append(CitedReferenceFact.language.in_(list(filters.langs)))
+    return conds
+
+
+def need_condition(filters: CitedFilters) -> Any:
+    """Rows counted as needing access: oa_status in the `need` set."""
+    return _oa_condition(CitedReferenceFact.oa_status, filters.need)
+
+
+def unit_count(unit: str, cond: Any | None = None, *, author_joined: bool = False) -> Any:
+    """Aggregate counting the selected unit, optionally restricted with a
+    FILTER condition. The author join multiplies rows, so `references`
+    deduplicates the row identity there; every other unit is already
+    distinct-based and immune."""
+    if unit == "references":
+        base = (
+            func.count()
+            if not author_joined
+            else func.count(
+                distinct(tuple_(CitedReferenceFact.pure_uuid, CitedReferenceFact.cited_w_id))
+            )
+        )
+    elif unit == "cited":
+        base = func.count(distinct(CitedReferenceFact.cited_w_id))
+    elif unit == "citing":
+        base = func.count(distinct(CitedReferenceFact.pure_uuid))
+    elif unit == "authors":
+        if not author_joined:
+            raise ValueError("unit=authors requires the author join")
+        base = func.count(distinct(AuthorWork.author_pure_uuid))
+    else:
+        raise ValueError(f"unknown unit: {unit}")
+    return base.filter(cond) if cond is not None else base
+
+
+def oa_split_counts(unit: str, *, author_joined: bool = False) -> list[Any]:
+    """One FILTER count per OA group, in OA_GROUPS order."""
+    return [
+        unit_count(
+            unit,
+            _oa_condition(CitedReferenceFact.oa_status, (group,)),
+            author_joined=author_joined,
+        )
+        for group in OA_GROUPS
+    ]
+
+
+def oa_case_expr(column: Any) -> Any:
+    """A row's OA group with nulls named: the facet value vocabulary."""
+    return func.coalesce(column, "unknown")
+
+
+def lic_value_expr(column: Any) -> Any:
+    """A row's license with nulls named `none`: the lic facet value."""
+    return func.coalesce(column, "none")
+
+
+def deal_value_expr() -> Any:
+    """The deal facet value: yes/no, never null."""
+    return case(
+        (CitedReferenceFact.deal_id.is_not(None), "yes"),
+        else_="no",
+    )
