@@ -79,8 +79,8 @@ in citation links on journal pages. Set it in `.env` before the first
 | `JB_CITED_WORKS_FROM_YEAR` | Publication year from which the cited-works harvest (`harvest_cited_works`) seeds the institution's citing works. Raising it later only adds citing works | `2020` |
 | `JB_CITED_WORKS_REFS_TTL_DAYS` | Days before the harvest fetches a stored reference list again | `180` |
 | `JB_CITED_WORKS_TTL_DAYS` / `JB_CITED_WORKS_CLOSED_TTL_DAYS` | Days before a fetched cited work is fetched again; closed works use the shorter window, because a green copy can appear in a repository after the work was cited | `180` / `90` |
-| `JB_CITED_WORKS_RPS` | Requests per second of the cited-works client. The OpenAlex key's ceiling is 30 requests per second, so the default leaves room for the nightly waves | `20` |
-| `JB_CITED_WORKS_NIGHTLY_LIMIT` | Cited works one nightly run fetches at most; a `--limit` on the job overrides it | `50000` |
+| `JB_CITED_WORKS_RPS` | Requests per second of the cited-works client. The OpenAlex key's ceiling is 30 requests per second, so the default leaves room for the other jobs on the key | `20` |
+| `JB_CITED_WORKS_NIGHTLY_LIMIT` | Cited works one run fetches at most when no `--limit` is passed; `--limit 0` or `--no-limit` lifts the cap | `50000` |
 
 ### Operations
 
@@ -264,7 +264,7 @@ wave" below) repeats a subset of these stages.
 | `harvest_funder_awards` | OpenAlex awards. Matching pairs unknown to the table costs one list request per 100 award numbers ($0.0001 each) and gates on `openalex_budget_ok()`; known award ids refresh through $0 singleton GETs. Pairs OpenAlex does not answer keep a row with a NULL award id and leave the sweep for 90 days (`--ttl-days`) | `funder_awards`: one grant row per distinct `work_funders` award line, keyed on the same (funder id, award string); titles, amounts, currencies, dates, and lead investigators behind the funder pages' grants section. Raw payloads land in `source_records` |
 | `harvest_openalex_funders` | OpenAlex ($0 singleton GETs) | `openalex_funders` gap-filled from works-linked funder ids |
 | `harvest_openaire_funders` | OpenAIRE Graph | Curated funder canon pull |
-| `harvest_cited_works` | OpenAlex ($0 singleton GETs, paced at `JB_CITED_WORKS_RPS`; `--bulk` takes list requests of 100 ids at $0.0001 each) | The cited-works chain: the reference lists of the institution's confirmed works (`citing_work_refs`, `work_references`), the cited works and their payloads (`cited_works`, `source_records` entity `cited_work`), and the flat `cited_reference_facts` the cited-literature page reads. One job with five steps (`seed`, `references`, `cited`, `publishers`, `project`); details in [docs/data-pipeline/cited-works.md](docs/data-pipeline/cited-works.md). The first backfill runs by hand (about a day for the University of Twente's works from 2020 on at the default pace, with singleton GETs billing $0; `--bulk` does it in about an hour for about $0.30 and `--citing-year` phases it across days, because the key has $1 per day); afterwards the nightly wave runs it, where the TTL rules and `JB_CITED_WORKS_NIGHTLY_LIMIT` keep each run small |
+| `harvest_cited_works` | OpenAlex ($0 singleton GETs, paced at `JB_CITED_WORKS_RPS`; `--bulk` takes list requests of 100 ids at $0.0001 each) | The cited-works chain: the reference lists of the institution's confirmed works (`citing_work_refs`, `work_references`), the cited works and their payloads (`cited_works`, `source_records` entity `cited_work`), and the flat `cited_reference_facts` the cited-literature page reads. One job with five steps (`seed`, `references`, `cited`, `publishers`, `project`); details in [docs/data-pipeline/cited-works.md](docs/data-pipeline/cited-works.md). The job is out of the nightly and weekly waves for now, so the first backfill and later refreshes run by hand. The first backfill takes 10 to 13 hours of $0 singleton GETs for the University of Twente's works from 2020 on; `--bulk` does it in about an hour for about $0.80 in list requests, and `--citing-year` phases it across days. A run holds a Postgres advisory lock, so two runs cannot overlap |
 | `derive_work_partners` | stored OpenAlex and OpenAIRE work payloads | `work_partners` (one row per work and partner ROR id) and stub `partner_institutions` rows for the Partners page |
 | `derive_funder_aliases` | stored `work_funders` and OpenAIRE projects | `funder_aliases`: OpenAIRE funder names resolved to OpenAlex funders, by display name or by shared grant numbers |
 | `harvest_ror` | ROR API (free, no key) and the monthly Zenodo data dump | `partner_institutions`: name, type, place and coordinates per partner; refreshes records older than 30 days, and bulk-refreshes every partner from the newest dump release (`--dump-latest`, skipped when that release is already stored) |
@@ -578,25 +578,24 @@ paused. The other stages, in order:
    served roster and makes no API calls. `harvest_oa_colors` closes this
    block with a local read of `works.oa_status`, which the store rebuild
    re-synced in stage 2.
-4. `harvest_cited_works`. One job, five steps: it seeds the citing works
-   confirmed since the last run, fetches the reference lists and cited
-   works past their TTL, caches new publisher ids, and rebuilds
-   `cited_reference_facts`. Every request is a $0 singleton GET, so the
-   stage runs ungated, like the funder backfills that follow. The job
-   caps itself at `JB_CITED_WORKS_NIGHTLY_LIMIT` fetched cited works per
-   run (default 50,000, about 42 minutes at the default
-   `JB_CITED_WORKS_RPS` of 20 requests per second), which spreads the
-   refresh of closed works over nights. The first backfill is not a wave
-   job: start it by hand once and let the wave keep the data fresh
-   afterwards. From `backend/`:
-   `uv run python jobs/harvest_cited_works.py`. On a compose deployment:
-   `docker compose run --rm bootstrap uv run python jobs/harvest_cited_works.py`.
-   It fills about 1.2 million reference edges for the University of
-   Twente's works from 2020 on and takes 10 to 13 hours at the default
-   pace; [docs/data-pipeline/cited-works.md](docs/data-pipeline/cited-works.md)
-   documents the job in detail. Resume a stopped backfill by rerunning
-   the command: finished work stays done, and SIGINT/SIGTERM stop the job
-   after the current batch of 500.
+4. `harvest_cited_works` runs by hand for now: the wave leaves it out,
+   so this entry describes the job, not a stage of the wave. One job,
+   five steps: it seeds the citing works confirmed since the last run,
+   fetches the reference lists and cited works past their TTL, caches
+   new publisher ids, and rebuilds `cited_reference_facts`. Every
+   request is a $0 singleton GET, and `--bulk` trades them for list
+   requests of 100 ids at $0.0001 each. The first backfill fills about
+   1.2 million reference edges for the University of Twente's works from
+   2020 on and takes 10 to 13 hours at the default `JB_CITED_WORKS_RPS`
+   of 20 requests per second;
+   [docs/data-pipeline/cited-works.md](docs/data-pipeline/cited-works.md)
+   documents the job in detail. From `backend/`:
+   `uv run python jobs/harvest_cited_works.py --no-limit`. On a compose
+   deployment: `docker compose run --rm bootstrap uv run python
+   jobs/harvest_cited_works.py --no-limit`. Resume a stopped backfill by
+   rerunning the command: finished work stays done, and SIGINT/SIGTERM
+   stop the job after the current batch of 500. A run holds a Postgres
+   advisory lock for the whole run, so two runs cannot overlap.
 5. The funder backfills. `harvest_work_funders` fetches works by DOI as
    $0 single-entity GETs and commits per chunk, so an interrupted run
    resumes as a rerun. It only re-fetches a work whose last funders fetch
@@ -681,6 +680,8 @@ paused. The other stages, in order:
    for 40k journals, and the scheduler killed it at 2 GB. One unbounded
    call of 256 texts of 194 tokens took 1.8 GB on its own. The bounded run
    peaks under 1 GB and produces the same vectors.
+
+A feature that needs a long backfill ships behind its feature flag: the code deploys with the flag off, the backfill runs first, and the flag goes on only after the backfill has finished and a cold-cache timing check shows that the pages meet their response targets. The cited-literature page followed this order with `JB_ENABLE_CITED_WORKS`.
 
 A failed stage prints `<wave>: <stage> failed` (for example
 `refresh_wave: harvest_stats failed`) and does not stop the wave. The
@@ -1096,9 +1097,18 @@ false);` clears every counter of every database.
   for it. Set `JB_LOG_FORMAT=json` in `.env` for one JSON object per line
   when shipping logs to a collector. The API redacts credential-looking
   substrings (`password=`, `token=`, Bearer headers) from its output.
-- **Upgrading the stack:** `git pull && ./deploy.sh` (wraps `docker compose
-  up -d --build` and prunes the build cache afterwards). The
-  bootstrap service applies pending migrations. Databases created before the
+- **Upgrading the stack:** `git pull && ./deploy.sh`. By default the
+  wrapper rebuilds and restarts only the app services: it builds the
+  `backend` and `frontend` images, runs the one-shot `bootstrap` service
+  first (that applies pending migrations), then recreates `backend`,
+  `scheduler` and `frontend`. It never touches the `db` container: a
+  rebuild of the db image can change its image id, and a plain
+  `docker compose up -d --build` would recreate Postgres and drop every
+  open connection. Pass `--with-db` after changing `db/Dockerfile` or the
+  `db` service in `docker-compose.yml`. When `db` is not running (first
+  boot), the script takes the full path instead, so the first-boot
+  instructions above stay correct. The wrapper prunes the build cache
+  afterwards. Databases created before the
   migration history was squashed (2026-11) sit at revision `0069` and must
   be re-stamped once (see "Migrations" below). Fresh databases get the
   single `0001_baseline` migration, whose semantic-search index builds an

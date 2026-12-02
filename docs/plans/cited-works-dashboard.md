@@ -2,6 +2,17 @@
 
 Status: implemented on 2026-12-02 (the `feat(cited-works)` commits on `main`, from `ceedf26`); this document is the approved plan. It was written on 2026-12-02 against `main` at `0738210`. The data it reads is planned in [cited-works.md](cited-works.md). Numbers marked as measured come from the live database or from the OpenAlex probes described there. The page also carries a provenance section and a CSV download per tab, which the library asked for during the build.
 
+What changed during the build:
+
+- Header: the subtitle became "by publisher, imprint and journal". The coverage line reads the harvest window from the summary (`coverage.from_year`) and does not follow the year filter. While the backfill runs, the page shows a notice that trend, growth and share figures are provisional.
+- Publishers tab: the deal label on a row names the deal with the most references, with the latest end year only as tiebreaker. Cited works whose primary source is a repository, or whose lineage roots at an institution, share one "No publisher" row with its open access split, while "Unknown publisher" stays for missing metadata. Scenario picks exclude both special rows.
+- Trends: smoothing offers None, Single year and Three-year mean. Breadth is references per 1,000 citing works.
+- Journals tab: it carries no quartile or DOAJ column.
+- Works tab: a `fetched` filter drops cited works whose metadata is not fetched yet.
+- Counting: the Unknown OA group is permanent, because a 404 work never gets metadata. The 89% author-link share is not shown under the filter.
+
+Open questions 3 and 4 of [cited-works.md](cited-works.md) were resolved during the build: own works stay in by default behind the exclude filter, and the page is public like Collaborations, gated by `JB_ENABLE_CITED_WORKS`.
+
 ## Summary of decisions
 
 | Topic | Decision |
@@ -51,7 +62,7 @@ Open access groups, used in every split:
 | Free to read | bronze | No deal needed today, but the publisher can close it |
 | Repository copy | green | Readable as a repository version, usually the accepted manuscript |
 | Closed | closed | Needs a deal or another access route |
-| Unknown | no fetched record yet, or 404 | Shown during the backfill only |
+| Unknown | no fetched record yet, or 404 | Appears while metadata is missing; a 404 work stays unknown permanently |
 
 The "needs access" measure is closed references. A switch adds bronze and a second switch adds green, so the reader decides whether a repository copy counts as access. Both switches are in the URL (`need=closed|bronze|green`).
 
@@ -117,7 +128,7 @@ A line chart of the selected measure per citing year, one line per publisher. Th
 | Control | Options |
 |---|---|
 | Series | Top 5, 10 or 20 publishers by the current sort, or a hand-picked list from a search box |
-| Measure | References, share of all references, references per 1,000 references (normalises for growth in UT output), needs access, share that needs access |
+| Measure | References, share of all references, references per 1,000 citing works (normalises for growth in UT output), needs access, share that needs access |
 | Split | None, or stacked by OA group for one publisher |
 | Smoothing | None or a three-year rolling mean |
 | Other | A toggle that adds an "All other publishers" line |

@@ -1,6 +1,6 @@
 # Design plan for the cited works pipeline
 
-Status: implemented on 2026-12-02 (the `feat(cited-works)` commits on `main`, from `ceedf26`); this document is the approved plan. It was written on 2026-12-02 against `main` at `0738210`. Numbers marked as measured come from read-only queries on the live database and from probe scripts against the OpenAlex API on 2026-12-02. Numbers marked as estimates were not measured. What changed during the build: the reference lists are fetched concurrently, `--bulk` goes through bibliofabric's `batch_get` with 100 ids per request and is opt-in, the nightly run applies `JB_CITED_WORKS_NIGHTLY_LIMIT` by default, and `--citing-year` phases the backfill.
+Status: implemented on 2026-12-02 (the `feat(cited-works)` commits on `main`, from `ceedf26`); this document is the approved plan. It was written on 2026-12-02 against `main` at `0738210`. Numbers marked as measured come from read-only queries on the live database and from probe scripts against the OpenAlex API on 2026-12-02. Numbers marked as estimates were not measured. What changed during the build: the reference lists are fetched concurrently, `--bulk` goes through bibliofabric's `batch_get` with 100 ids per request and is opt-in, the nightly run applies `JB_CITED_WORKS_NIGHTLY_LIMIT` by default, and `--citing-year` phases the backfill. The ingest change of 2026-12-02 removes `referenced_works` from the OpenAlex drop list, so works-stats payloads carry it again (section 1 describes both states). The `publishers` step skips lineage ids that are not publisher ids and fetches the rest through `publishers.batch_get`, budget-gated. Repository-primary cited works land under a "No publisher" bundle row instead of "Unknown publisher". The job holds a Postgres advisory lock for the whole run; it is out of the nightly and weekly waves for now and runs only by hand, and `--reproject` rebuilds the facts table too.
 
 The dashboard that reads this data is planned in [cited-works-dashboard.md](cited-works-dashboard.md).
 
@@ -24,11 +24,11 @@ The dashboard that reads this data is planned in [cited-works-dashboard.md](cite
 
 ## 1. Why a new harvest is needed
 
-The plan first assumed that the stored OpenAlex payloads already hold `referenced_works`. They don't. `ingest.py` lists `referenced_works` in `_OPENALEX_WORK_DROP_KEYS` and removes it before any OpenAlex work payload reaches `source_records`, and `jobs/strip_source_records.py` removed it from older rows. A query on 2026-12-02 found no `works_stats` payload with the key (0 of 1,408,664 rows).
+The plan first assumed that the stored OpenAlex payloads already hold `referenced_works`. At the time they did not: `ingest.py` stripped the key from every OpenAlex work payload before it reached `source_records`, and `jobs/strip_source_records.py` had removed it from older rows. A query on 2026-12-02 found no `works_stats` payload with the key (0 of 1,408,664 rows).
 
 The references must therefore be fetched again. A singleton GET of one work costs $0 on OpenAlex (header `x-ratelimit-cost-usd: 0`, measured on 2026-12-02 for 3,000 citing and 1,000 cited works), so the harvest does not touch the $1 daily key budget that the list sweeps use. The rate-limit endpoint reports a ceiling of 30 requests per second for all requests of the key.
 
-The harvest does not change the drop list. The other OpenAlex sweeps keep stripping `referenced_works`, because their payloads are large and nothing else reads the field.
+The build then removed `referenced_works` from the OpenAlex drop list, so ingest no longer strips it from any work payload and new works-stats payloads carry the lists. Rows written before the change carry none, so this harvest still fetches the lists itself, and the edge table in `work_references` remains the only complete copy.
 
 ## 2. The citing set
 
@@ -182,7 +182,7 @@ Refresh rule: an `ok` row is due again after `JB_CITED_WORKS_TTL_DAYS` (default 
 
 ### Step 4: `publishers`
 
-The step collects every publisher id in `cited_works.publisher_lineage` that is missing from `openalex_publishers` and fetches each with a free singleton GET (`client.publishers.get`). It stores the rows with the existing `_rows_for` and `_store` helpers from `harvest/publishers.py`, so `openalex_publishers` keeps one lineage cache for journals and cited works. The step then runs the projection from section 4.5.
+The step collects every publisher id in `cited_works.publisher_lineage` that is missing from `openalex_publishers` and fetches the missing ones with `client.publishers.batch_get` in chunks of 50 ids, stopping when `openalex_budget_ok` reports the daily budget spent. Ids that are not publisher ids (repository `S` ids and institution `I` ids) are skipped: the publishers endpoint would answer 404 for them. It stores the rows with the existing `_rows_for` and `_store` helpers from `harvest/publishers.py`, so `openalex_publishers` keeps one lineage cache for journals and cited works. The step then runs the projection from section 4.5.
 
 The sample of 400 cited works showed why the lineage needs storing. 81 had a lineage of two levels and 2 had three, for example Springer Science+Business Media under Springer Nature, Nature Portfolio under Springer Nature, Taylor & Francis under Informa, and Oxford University Press under University of Oxford. The existing cache gives the same roots for the same host ids, so the publisher names on the dashboard match the publisher pages.
 
@@ -193,10 +193,10 @@ The sample of 400 cited works showed why the lineage needs storing. 81 had a lin
 | `--institution CODE` | Run for one institution; default is every active institution |
 | `--step NAME` | Run one step only |
 | `--limit N` | Fetch at most N cited works in this run |
-| `--reproject` | Rebuild the projected columns of `cited_works` from the newest `cited_work` payloads, without API calls |
+| `--reproject` | Rebuild the projected columns of `cited_works` and the `cited_reference_facts` table from the newest `cited_work` payloads, without API calls |
 | `--project-only` | Rebuild `cited_reference_facts` only |
 
-The job takes a run lock (`runlocks.acquire_run_lock`) and stops cleanly on SIGTERM after the current batch. The first backfill is started by hand. After that, the job joins `SIGNAL_STEPS` in `jobs/bootstrap.py` and the nightly wave, where the TTL rules keep each run small. A cap per nightly run (`JB_CITED_WORKS_NIGHTLY_LIMIT`, default 50,000 cited works, about 42 minutes) spreads the refresh of closed works over many nights.
+The job holds a Postgres advisory lock for the whole run, so two runs cannot overlap, and it stops cleanly on SIGTERM after the current batch. The first backfill is started by hand, and for now every later run is too: the job is out of the nightly and weekly waves. If it returns to a wave, the TTL rules keep each run small, and a cap per run (`JB_CITED_WORKS_NIGHTLY_LIMIT`, default 50,000 cited works, about 42 minutes) spreads the refresh of closed works over many nights.
 
 The singleton GETs cost nothing, but the job still checks `openalex_budget_ok` once per 50 batches when a response reports a non-zero cost, as `jobs/backfill_parts.py` does, so a pricing change stops the job instead of draining the key.
 
@@ -210,7 +210,7 @@ OpenAlex reference lists are incomplete. 9% of the citing works in the first all
 
 `bronze` means free to read on the publisher site without a licence. The publisher can close it again, so the dashboard counts bronze as open but shows it as its own band, and the "needs access" filter can include it.
 
-Works without a source (4.3% of the sample) or without a host organisation (28 of 396 fetched works had an empty lineage) appear under "Unknown publisher". They stay in all totals so that shares add up to 100%.
+Works without a source (4.3% of the sample) or without a host organisation (28 of 396 fetched works had an empty lineage) appear under "Unknown publisher", for metadata that is missing. A work whose primary source is a repository, or whose lineage roots at an institution instead of a publisher, shares one "No publisher" row when results are grouped per publisher; the row's imprint level lists the repositories, and its open access split shows that most of them are free to read. Both groups stay in all totals so that shares add up to 100%.
 
 In the sample, 50% of all references and 143 of 254 closed references pointed to journals in a current UT deal. Those deals are mostly read-and-publish deals, so a large part of the closed reading is already covered. The deal column makes that visible instead of overstating the need for new deals.
 

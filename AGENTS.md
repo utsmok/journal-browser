@@ -14,21 +14,25 @@ harvest internals, operations).
   `lib/api-types.ts` is generated from `openapi.json` — never hand-edit.
 - `openapi.json` — committed API schema (repo root); CI verifies it has not
   drifted from the routes.
-- `docs/` — Markdown documentation served at `/{inst}/docs` (read-only mount
-  at `/app/docs` in compose; database edits persist independently). Six files
-  are tracked in git: `docs/multi-institute.md` (multi-institution design),
+- `docs/` — Markdown documentation. The docs page at `/{inst}/docs` serves
+  the files under `docs/data-pipeline/` (read-only mount at `/app/docs` in
+  compose; database edits persist independently). Eight files are tracked in
+  git: `docs/multi-institute.md` (multi-institution design),
   `docs/data-pipeline/jisc-opf.md` (JISC Open Policy Finder),
   `docs/data-pipeline/collaborations.md` (collaborations pipeline & RORs),
   `docs/data-pipeline/cited-works.md` (cited-works pipeline & reference lists),
-  `docs/data-pipeline/source-issues.md` (upstream source quirks), and
-  `docs/plans/compare-journals.md` (compare-journals design plan). The harvest
-  architecture is documented in DEPLOYMENT.md ("What the harvests build").
+  `docs/data-pipeline/source-issues.md` (upstream source quirks),
+  `docs/plans/compare-journals.md`, `docs/plans/cited-works.md`, and
+  `docs/plans/cited-works-dashboard.md`. The plan documents are kept in git
+  but not served. The harvest architecture is documented in DEPLOYMENT.md
+  ("What the harvests build").
 - `db/` — the pgvector Postgres image (`db/Dockerfile`) that compose and
   the `jb-test-pg` test container both build from.
 - `dev/` — pre-commit hook scripts (`dev/hooks/`).
-- `deploy.sh` — deploy wrapper for the live host: `docker compose up -d
-  --build`, then a Docker build-cache prune (the image build repopulates
-  it every time).
+- `deploy.sh` — deploy wrapper for the live host: rebuilds and restarts
+  only the app services (bootstrap first, for migrations), leaves the db
+  container alone unless `--with-db` is passed, then a Docker build-cache
+  prune (the image build repopulates it every time).
 
 ## Commands
 
@@ -140,10 +144,12 @@ fails if the committed file drifted.
   — 3000/8000 are taken by linkwarden/portainer on this host). Query the
   live db as `docker exec journal-browser-db-1 psql -U journal -d
   journalbrowser`. Agents may redeploy the live stack after committing:
-  `./deploy.sh` from the repo root (wraps `docker compose up -d --build`;
-  the one-shot `bootstrap` service applies pending migrations, then exits
-  in seconds on a populated DB; afterwards the wrapper prunes the Docker
-  build cache and prints status), then check `docker compose ps` health
+  `./deploy.sh` from the repo root (rebuilds and restarts only `backend`,
+  `scheduler` and `frontend`; the one-shot `bootstrap` service applies
+  pending migrations first, then exits in seconds on a populated DB; the
+  db container is never recreated unless you pass `--with-db`; afterwards
+  the wrapper prunes the Docker build cache and prints status), then
+  check `docker compose ps` health
   and the public site. Do not `down -v`, delete volumes, or run harvests against live
   without asking. Data writes to the live `journalbrowser` database need
   explicit user approval; SELECT is always fine, schema changes only via
