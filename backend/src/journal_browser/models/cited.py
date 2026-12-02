@@ -32,6 +32,15 @@ from .base import Base, _tstamp
 #: The fetch-status vocabulary every cited-works table shares.
 REF_STATUSES = ("pending", "ok", "not_found", "failed")
 
+#: Shared row id for cited works with no publisher: the primary location's
+#: source is a repository, or the lineage root is not a publisher (an
+#: institution id). These works keep every total and analysis; grouped per
+#: publisher they form one "No publisher" bundle row whose imprint level
+#: (host_org_id) carries the primary source id, so the expanded row lists
+#: the repositories. top_publisher_name stays NULL. This is distinct from
+#: the unknown publisher (top_publisher_id NULL): metadata missing.
+NO_PUBLISHER_ID = "no-publisher"
+
 
 class CitingWorkRef(Base):
     """One citing W-id of one Pure work: whether its reference list was
@@ -208,6 +217,9 @@ class CitedReferenceFact(Base):
     language: Mapped[str | None] = mapped_column(Text, nullable=True)
     source_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     source_type: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The cited work's merged id when it differs from cited_w_id; the
+    # unit=cited counts probe both.
+    resolved_w_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     journal_issn_l: Mapped[str | None] = mapped_column(Text, nullable=True)
     host_org_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     host_org_name: Mapped[str | None] = mapped_column(Text, nullable=True)

@@ -29,6 +29,12 @@ logger = logging.getLogger(__name__)
 
 BATCH = 50  # OpenAlex pipe-filter maximum
 
+#: Cached lineage rows older than this re-fetch on the next run, so an
+#: upstream lineage change (a new parent publisher, a renamed root) lands
+#: within a month instead of never: harvest_publishers otherwise fetches
+#: only ids without a cache row.
+CACHE_TTL_DAYS = 30
+
 #: Latest source payload per journal -> cached lineage root -> canonical
 #: name; journals without a resolvable host keep their own name (the
 #: service's COALESCE fallback). IS DISTINCT FROM avoids rewriting rows
@@ -149,22 +155,34 @@ async def cache_publishers(
 ) -> dict[str, int]:
     """Fetch + cache the lineage rows for publisher ids without one.
 
-    Ids already cached are skipped, so re-runs fetch only new ids. Ids
-    absent from a pipe-filter response land as NULL-lineage rows
+    Non-publisher ids (institution I-ids) never fetch: they only 404.
+    Ids already cached are skipped unless their row is older than
+    CACHE_TTL_DAYS, so re-runs fetch new ids and stale rows, and the
+    main fetch is budget-gated like the root fetch. Ids absent from a
+    pipe-filter response land as NULL-lineage rows
     (harvest_publishers drops those after a week so they are retried).
     Root publishers referenced by a fetched lineage but never seen
     themselves are fetched too, so every lineage row carries a name.
     Returns {"fetched": n, "failed": m}; a caller's stats dict (when
     given) receives the budget-gate marker."""
-    cache: dict[str, str | None] = {}
-    todo = sorted(set(p_ids))
-    if todo:
-        cache = {
-            row.openalex_id: row.display_name
-            for row in (await session.execute(select(OpenalexPublisher))).scalars()
-        }
-        todo = [p for p in todo if p not in cache]
+    cache_names: dict[str, str | None] = {}
+    cache_at: dict[str, datetime | None] = {}
+    todo = sorted(p for p in set(p_ids) if str(p).startswith("P"))
     if not todo:
+        # Institution ids (I...) and other non-publishers only 404 here.
+        return {"fetched": 0, "failed": 0}
+    for row in (await session.execute(select(OpenalexPublisher))).scalars():
+        cache_names[row.openalex_id] = row.display_name
+        cache_at[row.openalex_id] = row.fetched_at
+    ttl_cutoff = datetime.now(UTC) - timedelta(days=CACHE_TTL_DAYS)
+    todo = [
+        p
+        for p in todo
+        if p not in cache_names or (cached_at := cache_at.get(p)) is None or cached_at < ttl_cutoff
+    ]
+    if not todo:
+        return {"fetched": 0, "failed": 0}
+    if not await openalex_budget_ok("publishers", stats):
         return {"fetched": 0, "failed": 0}
     payloads = await _fetch(client, todo)
     roots = {
@@ -172,10 +190,10 @@ async def cache_publishers(
         for p in payloads.values()
         if p and (pid := canonical_from_lineage(p.get("lineage"))) is not None
     }
-    need = sorted(roots - payloads.keys() - cache.keys())
+    need = sorted(roots - payloads.keys() - cache_names.keys())
     if need and await openalex_budget_ok("publishers roots", stats):
         payloads.update(await _fetch(client, need))
-    names: dict[str, str | None] = dict(cache)
+    names: dict[str, str | None] = dict(cache_names)
     names.update({pid: (p or {}).get("display_name") for pid, p in payloads.items()})
     await _store(session, _rows_for(payloads, names))
     return {
@@ -186,11 +204,12 @@ async def cache_publishers(
 
 async def harvest_publishers(session: AsyncSession) -> dict[str, int]:
     """Resolve + cache every distinct source host organization's lineage,
-    then backfill journals.publisher_canonical. Idempotent: only ids
-    without a cache row are fetched. Ids absent from a pipe-filter
-    response land as NULL-lineage rows; those are retried once they are
-    older than a week, so an upstream response that silently dropped ids
-    cannot poison the cache forever."""
+    then backfill journals.publisher_canonical. Idempotent: ids without a
+    cache row are fetched, and cached rows older than CACHE_TTL_DAYS
+    re-fetch so upstream lineage changes land. Ids absent from a
+    pipe-filter response land as NULL-lineage rows; those are retried
+    once they are older than a week, so an upstream response that
+    silently dropped ids cannot poison the cache forever."""
     # NULL-lineage rows past a week: drop them so they re-enter todo.
     stale = cast(
         CursorResult[Any],
@@ -204,8 +223,12 @@ async def harvest_publishers(session: AsyncSession) -> dict[str, int]:
     retried = stale.rowcount or 0
     hosts = await distinct_host_orgs(session)
     p_ids = sorted({hpk for h in hosts if (hpk := host_pk(h)).startswith("P")})
-    cached_ids = set((await session.execute(select(OpenalexPublisher.openalex_id))).scalars())
-    todo = [p for p in p_ids if p not in cached_ids]
+    cached = {
+        row.openalex_id: row.fetched_at
+        for row in (await session.execute(select(OpenalexPublisher))).scalars()
+    }
+    ttl_cutoff = datetime.now(UTC) - timedelta(days=CACHE_TTL_DAYS)
+    todo = [p for p in p_ids if p not in cached or cached[p] is None or cached[p] < ttl_cutoff]
     stats = {
         "host_orgs": len(hosts),
         "publisher_ids": len(p_ids),

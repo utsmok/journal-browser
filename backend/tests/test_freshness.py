@@ -106,12 +106,6 @@ def _harvest_run(source: str, entity: str, status: str, institution_id=None, *, 
             timedelta(days=1, hours=12),
             timedelta(days=1, hours=12, seconds=1),
         ),
-        (
-            "openalex-cited-works",
-            "cited_work",
-            timedelta(days=1, hours=12),
-            timedelta(days=1, hours=12, seconds=1),
-        ),
         # Weekly: seven days plus one.
         ("crossref", "work", timedelta(days=8), timedelta(days=8, seconds=1)),
     ],
@@ -265,17 +259,25 @@ def test_cited_works_runs_are_shared_beside_the_institution_rows():
     """harvest_cited_works covers the home institution's citing works, but
     its cited step records the run without an institution. The source is
     shared: it reads the run keyed with institution NULL and lands in the
-    shared group, even though only the home institution expects it."""
+    shared group, even though only the home institution expects it. It is
+    out of the nightly wave for now, so nothing is overdue between the
+    runs it gets by hand."""
     runs = _runs("openalex-cited-works", cited_work=_done(NOW - DAY))
     rows = _rows(runs)
     mine = [row for row in rows if row.source == "openalex-cited-works"]
     assert [(row.source, row.institution_code) for row in mine] == [("openalex-cited-works", None)]
     row = _row(rows, "openalex-cited-works")
     assert (row.schedule, row.status, row.last_success_at) == (
-        FreshnessSchedule.NIGHTLY,
+        FreshnessSchedule.MANUAL,
         OK,
         NOW - DAY,
     )
+    # A manual schedule never ages out: a year-old run is still OK.
+    old = _row(
+        _rows(_runs("openalex-cited-works", cited_work=_done(NOW - 365 * DAY))),
+        "openalex-cited-works",
+    )
+    assert (old.schedule, old.status) == (FreshnessSchedule.MANUAL, OK)
 
 
 def test_source_without_any_run_has_no_row():

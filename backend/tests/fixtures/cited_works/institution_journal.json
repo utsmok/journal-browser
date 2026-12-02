@@ -1,0 +1,40 @@
+{
+	"id": "https://openalex.org/W999001",
+	"doi": "https://doi.org/10.9999/inst.journal",
+	"display_name": "An article in an institution-hosted journal",
+	"type": "article",
+	"publication_date": "2019-03-01",
+	"publication_year": 2019,
+	"language": "en",
+	"primary_location": {
+		"source": {
+			"id": "https://openalex.org/S999001",
+			"display_name": "University Press Journal",
+			"issn_l": "9999-9991",
+			"is_oa": false,
+			"is_in_doaj": false,
+			"type": "journal",
+			"host_organization": "https://openalex.org/I999000001",
+			"host_organization_name": "A University",
+			"host_organization_lineage": ["https://openalex.org/I999000001"],
+			"host_organization_lineage_names": ["A University"]
+		},
+		"license": null,
+		"version": "publishedVersion"
+	},
+	"best_oa_location": null,
+	"open_access": {
+		"is_oa": false,
+		"oa_status": "closed",
+		"oa_url": null,
+		"any_repository_has_fulltext": false
+	},
+	"locations": [],
+	"apc_list": null,
+	"is_retracted": false,
+	"is_paratext": false,
+	"cited_by_count": 3,
+	"primary_topic": null,
+	"parent_works": [],
+	"indexed_in": ["openalex"]
+}

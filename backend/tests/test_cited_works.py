@@ -2,6 +2,7 @@
 payloads, and the five harvest steps against a fake OpenAlex client.
 Everything asserts on rows read back from the database."""
 
+import importlib.util
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -14,6 +15,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from conftest import requires_db
+from journal_browser.config import get_settings
 from journal_browser.harvest import cited_works
 from journal_browser.ingest import content_hash
 from journal_browser.models import (
@@ -31,8 +33,18 @@ from journal_browser.models import (
     WorkIdentity,
     WorkReference,
 )
+from journal_browser.models.cited import NO_PUBLISHER_ID
 
 FIXTURES = Path(__file__).parent / "fixtures" / "cited_works"
+
+# The job module (jobs/ is no package): its flag wiring is under test.
+_job_spec = importlib.util.spec_from_file_location(
+    "harvest_cited_works_job",
+    Path(__file__).resolve().parents[1] / "jobs" / "harvest_cited_works.py",
+)
+assert _job_spec is not None and _job_spec.loader is not None
+job_mod = importlib.util.module_from_spec(_job_spec)
+_job_spec.loader.exec_module(job_mod)
 
 
 def _fixture(name: str) -> dict[str, Any]:
@@ -184,6 +196,49 @@ def test_cited_work_row_host_without_lineage_becomes_its_own_root():
     assert row["publisher_lineage_names"] == ["Lone Publisher"]
     assert row["top_publisher_id"] == "P9"
     assert row["top_publisher_name"] == "Lone Publisher"
+
+
+def test_cited_work_row_repository_preprint_is_no_publisher():
+    """A repository as the primary source means no publisher: the work
+    joins the shared no-publisher bundle, its imprint level holds the
+    repository, and the raw lineage stays stored."""
+    row = cited_works.cited_work_row(_fixture("arxiv_preprint.json"))
+
+    assert row["top_publisher_id"] == NO_PUBLISHER_ID
+    assert row["top_publisher_name"] is None
+    assert row["host_org_id"] == "S4306400194"
+    # The bundle row's display name comes from the kept source columns.
+    assert row["source_id"] == "S4306400194"
+    assert row["source_name"] == "arXiv (Cornell University)"
+    assert row["source_type"] == "repository"
+    assert row["publisher_lineage"] == ["I4402554005"]
+    assert row["publisher_lineage_names"] == ["Cornell University"]
+    # Free to read: the OA columns stay projected for the bundle's split.
+    assert (row["is_oa"], row["oa_status"]) == (True, "green")
+
+
+def test_cited_work_row_institution_root_journal_is_no_publisher():
+    """A journal whose lineage root is an institution id (a university
+    press channel) is no publisher either, but an unknown row (no lineage
+    at all) stays unknown."""
+    row = cited_works.cited_work_row(_fixture("institution_journal.json"))
+
+    assert row["top_publisher_id"] == NO_PUBLISHER_ID
+    assert row["top_publisher_name"] is None
+    assert row["host_org_id"] == "S999001"
+    assert row["source_name"] == "University Press Journal"
+    assert row["publisher_lineage"] == ["I999000001"]
+    assert (row["is_oa"], row["oa_status"]) == (False, "closed")
+
+    # The repository rule wins before the lineage: with the served lineage
+    # stripped, the host (an institution) becomes its own I-root and the
+    # work is still no publisher.
+    payload = _fixture("arxiv_preprint.json")
+    payload["primary_location"]["source"]["host_organization_lineage"] = []
+    payload["primary_location"]["source"]["host_organization_lineage_names"] = []
+    row = cited_works.cited_work_row(payload)
+    assert row["top_publisher_id"] == NO_PUBLISHER_ID
+    assert row["publisher_lineage"] == ["I4402554005"]
 
 
 # ── Shared DB seed data ────────────────────────────────────────────────
@@ -480,6 +535,16 @@ async def test_cited_resolved_w_id_for_merged_works(db, institution_factory):
     row = await db.get(CitedWork, "W1111")
     assert row.status == "ok" and row.resolved_w_id == "W9999"
 
+    # The facts projection copies the merged id for the unit=cited counts.
+    await _make_work(db, ut, "w1", year=2023)
+    await _identify(db, ut, "w1", "https://openalex.org/W1111")
+    await cited_works.seed(db, ut, 2020)
+    db.add(WorkReference(institution_id=ut.id, pure_uuid="w1", cited_w_id="W1111"))
+    await db.commit()
+    await cited_works.project(db, ut)
+    fact = (await db.execute(select(CitedReferenceFact))).scalars().one()
+    assert fact.resolved_w_id == "W9999"
+
 
 # ── publishers ─────────────────────────────────────────────────────────
 
@@ -771,3 +836,224 @@ async def test_references_citing_year_narrows_the_due_works(db, institution_fact
     assert client.works.calls == ["W25", "W250"] and run_stats["fetched"] == 1
     cited_status = {row.w_id: row.status for row in (await db.execute(select(CitedWork))).scalars()}
     assert cited_status == {"W240": "pending", "W250": "ok"}
+
+
+# ── no-publisher carry-through, refresh accounting, job flags ──────────
+
+
+@requires_db
+async def test_cited_repository_work_lands_in_facts_as_no_publisher(db, institution_factory):
+    ut = await institution_factory(code="ut")
+    payload = _fixture("arxiv_preprint.json")
+    db.add(CitedWork(w_id="W2104752785", status="pending"))
+    await db.commit()
+    client = _FakeClient(payloads={"W2104752785": payload})
+    run_stats = await cited_works.cited(db, cast(OpenAlexClient, client), {}, None, ut)
+    await db.commit()
+    assert run_stats["ok"] == 1
+    row = await db.get(CitedWork, "W2104752785")
+    assert row.top_publisher_id == NO_PUBLISHER_ID
+    assert row.top_publisher_name is None
+    assert row.host_org_id == "S4306400194"
+    assert row.source_name == "arXiv (Cornell University)"
+    assert row.publisher_lineage == ["I4402554005"]
+
+    await _make_work(db, ut, "w1", year=2023)
+    await _identify(db, ut, "w1", "https://openalex.org/W1")
+    await cited_works.seed(db, ut, 2020)
+    db.add(WorkReference(institution_id=ut.id, pure_uuid="w1", cited_w_id="W2104752785"))
+    await db.commit()
+    await cited_works.project(db, ut)
+    fact = (await db.execute(select(CitedReferenceFact))).scalars().one()
+    assert fact.top_publisher_id == NO_PUBLISHER_ID
+    assert fact.top_publisher_name is None
+    assert fact.host_org_id == "S4306400194"
+
+
+@requires_db
+async def test_cited_refresh_failure_keeps_ok_data_and_counts_the_attempt(db, institution_factory):
+    """A due ok row whose refresh fails keeps its status, data and
+    fetched_at; only attempts move (and run_stats names the cohort), and
+    the inner counters never leak into the job-level stats dict."""
+    ut = await institution_factory(code="ut")
+    payload = _fixture("journal_article.json")
+    db.add(CitedWork(w_id="W2741809807", status="pending"))
+    db.add(CitedWork(w_id="Werr", status="pending"))
+    await db.commit()
+    job_stats: dict[str, Any] = {}
+    client = _FakeClient(payloads={"W2741809807": payload}, errors={"Werr": NotFoundError("404")})
+    run_stats = await cited_works.cited(db, cast(OpenAlexClient, client), job_stats, None, ut)
+    await db.commit()
+    assert run_stats["ok"] == 1
+    assert job_stats == {}  # the inner count() writes run_stats only
+    row = await db.get(CitedWork, "W2741809807")
+    assert row.attempts == 0
+
+    ttl = timedelta(days=get_settings().cited_works_ttl_days + 1)
+    aged = datetime.now(UTC) - ttl
+    for w_id in ("W2741809807", "Werr"):
+        due = await db.get(CitedWork, w_id)
+        assert due.status in ("ok", "not_found")
+        due.fetched_at = aged
+    await db.commit()
+    # The due ok row now fails transiently on its refresh; the not_found
+    # row misses again.
+    client.works.errors["W2741809807"] = RuntimeError("boom")
+    run_stats = await cited_works.cited(db, cast(OpenAlexClient, client), job_stats, None, ut)
+    await db.commit()
+    assert (run_stats["refresh_failed"], run_stats["failed"]) == (1, 0)
+    assert job_stats == {}
+    db.expire_all()  # the step's UPDATE bypassed the identity map
+    row = await db.get(CitedWork, "W2741809807")
+    assert (row.status, row.attempts) == ("ok", 1)
+    assert row.fetched_at == aged  # the failed refresh kept the old stamp
+    assert row.title == payload["display_name"]
+
+
+@requires_db
+async def test_references_not_found_rows_retry_after_the_ttl(db, institution_factory):
+    ut = await institution_factory(code="ut")
+    await _make_work(db, ut, "w1", year=2022)
+    await _identify(db, ut, "w1", "https://openalex.org/W3")
+    await cited_works.seed(db, ut, 2020)
+    await db.commit()
+    client = _FakeClient(payloads={}, errors={"W3": NotFoundError("404")})
+
+    await cited_works.references(db, ut, cast(OpenAlexClient, client))
+    await db.commit()
+    assert client.works.calls == ["W3"]
+    row = (await _citing_rows(db, ut.id))[0]
+    assert row.status == "not_found"
+
+    # Inside the refs TTL the miss is not fetched again; past it, it is.
+    await cited_works.references(db, ut, cast(OpenAlexClient, client))
+    await db.commit()
+    assert client.works.calls == ["W3"]
+    ttl = timedelta(days=get_settings().cited_works_refs_ttl_days + 1)
+    row.fetched_at = datetime.now(UTC) - ttl
+    await db.commit()
+    client.works.calls.clear()
+    stats = await cited_works.references(db, ut, cast(OpenAlexClient, client))
+    await db.commit()
+    assert stats["works_due"] == 1 and client.works.calls == ["W3"]
+
+
+def _no_client() -> Any:
+    raise AssertionError("this run must never build an OpenAlex client")
+
+
+class _ContextClient(_FakeClient):
+    async def __aenter__(self) -> "_ContextClient":
+        return self
+
+    async def __aexit__(self, *_exc: Any) -> bool:
+        return False
+
+
+@requires_db
+async def test_reproject_rebuilds_rows_and_facts_without_a_client(
+    db, institution_factory, monkeypatch, capsys
+):
+    """--reproject rebuilds cited_works and cited_reference_facts from the
+    stored payloads and stops; no OpenAlex client is ever built."""
+    ut = await institution_factory(code="ut")
+    db.add(CitedWork(w_id="W2104752785", status="ok"))
+    db.add(CitedWork(w_id="W999001", status="ok"))
+    run = HarvestRun(
+        source="openalex", entity_type="cited_work", status="completed", config_fingerprint="t"
+    )
+    db.add(run)
+    await db.flush()
+    now = datetime.now(UTC)
+    db.add_all(
+        [
+            SourceRecord(
+                source="openalex",
+                entity_type="cited_work",
+                source_pk=pk,
+                payload=payload,
+                content_hash=content_hash(payload),
+                harvested_at=now,
+                harvest_run_id=run.id,
+            )
+            for pk, payload in (
+                ("W2104752785", _fixture("arxiv_preprint.json")),
+                ("W999001", _fixture("institution_journal.json")),
+            )
+        ]
+    )
+    await _make_work(db, ut, "w1", year=2023)
+    await _identify(db, ut, "w1", "https://openalex.org/W1")
+    await cited_works.seed(db, ut, 2020)
+    db.add_all(
+        [
+            WorkReference(institution_id=ut.id, pure_uuid="w1", cited_w_id="W2104752785"),
+            WorkReference(institution_id=ut.id, pure_uuid="w1", cited_w_id="W999001"),
+        ]
+    )
+    await db.commit()
+
+    monkeypatch.setattr(job_mod, "_client", _no_client)
+    await job_mod.main("ut", None, None, True)
+    out = capsys.readouterr().out
+    assert '"reproject"' in out and '"project"' in out
+
+    rows = {r.w_id: r for r in (await db.execute(select(CitedWork))).scalars()}
+    assert rows["W2104752785"].top_publisher_id == NO_PUBLISHER_ID
+    assert rows["W999001"].top_publisher_id == NO_PUBLISHER_ID
+    assert rows["W2104752785"].host_org_id == "S4306400194"
+    # The facts table was rebuilt too, in the same run.
+    facts = {
+        f.cited_w_id: f for f in (await db.execute(select(CitedReferenceFact))).scalars().all()
+    }
+    assert set(facts) == {"W2104752785", "W999001"}
+    assert facts["W2104752785"].top_publisher_id == NO_PUBLISHER_ID
+    assert facts["W999001"].host_org_id == "S999001"
+
+
+@requires_db
+async def test_second_run_exits_naming_the_run_lock(db, db_engine, institution_factory):
+    """The session-level advisory lock is the mutex: a second run exits
+    with a message naming the lock instead of overlapping."""
+    await institution_factory(code="ut")
+    await db.commit()
+    conn = await db_engine.connect()
+    got = (
+        await conn.execute(
+            text("SELECT pg_try_advisory_lock(:key)"), {"key": cited_works.RUN_LOCK_KEY}
+        )
+    ).scalar()
+    assert got is True
+    try:
+        with pytest.raises(SystemExit, match="cited-works run lock"):
+            await job_mod.main("ut", None, None, True)
+    finally:
+        await cited_works.release_run_lock(conn)
+    # The lock is free again: the job runs (a reproject of nothing, no
+    # client needed).
+    await job_mod.main("ut", None, None, True)
+
+
+@requires_db
+async def test_step_publishers_also_projects(db, institution_factory, monkeypatch):
+    """--step publishers ends with the facts projection, like the plan
+    says, instead of leaving cited_reference_facts stale."""
+    ut = await institution_factory(code="ut")
+    await _add_fact_inputs(
+        db, ut, cited_w_id="W10", journal_issn_l=None, pub_year=2020, top_publisher_id="P2"
+    )
+    await _make_work(db, ut, "w1", year=2023)
+    await _identify(db, ut, "w1", "https://openalex.org/W1")
+    await cited_works.seed(db, ut, 2020)
+    db.add(WorkReference(institution_id=ut.id, pure_uuid="w1", cited_w_id="W10"))
+    await db.commit()
+    assert (await db.execute(select(CitedReferenceFact))).scalars().first() is None
+
+    async def fake_cache_publishers(session, client, p_ids, stats=None):
+        return {"fetched": 0, "failed": 0}
+
+    monkeypatch.setattr(cited_works, "cache_publishers", fake_cache_publishers)
+    monkeypatch.setattr(job_mod, "_client", lambda: _ContextClient({}))
+    await job_mod.main("ut", "publishers", None, False)
+    fact = (await db.execute(select(CitedReferenceFact))).scalars().one()
+    assert fact.top_publisher_id == "P2"

@@ -17,7 +17,7 @@ from .app_data import (
 )
 from .authors import Author, AuthorWork
 from .base import Base, _tstamp
-from .cited import CitedReferenceFact, CitedWork, CitingWorkRef, WorkReference
+from .cited import NO_PUBLISHER_ID, CitedReferenceFact, CitedWork, CitingWorkRef, WorkReference
 from .collaborations import FunderAlias, PartnerInstitution, WorkPartner
 from .deals import Deal, DealInstitution, DealJournal
 from .evidence import ApcEvidence, InstitutionTrend, InstitutionWorksStats, JournalApcAggregate
@@ -66,6 +66,7 @@ from .work_signals import (
 from .works import WORK_IDENTITY_UQ, OpenaireWorkFacts, Work, WorkFunder, WorkIdentity
 
 __all__ = [
+    "NO_PUBLISHER_ID",
     "OUTPUT_SOURCES",
     "OUTPUT_TYPES",
     "WORK_IDENTITY_UQ",

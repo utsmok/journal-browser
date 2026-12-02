@@ -31,12 +31,13 @@ from typing import Any, cast
 from bibliofabric.openalex import OpenAlexClient
 from sqlalchemy import text
 from sqlalchemy.engine import CursorResult
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
 from ..config import get_settings
 from ..identifiers import normalize_doi
 from ..ingest import IngestSession, bump_cache_epoch
 from ..models import CitedWork, Institution
+from ..models.cited import NO_PUBLISHER_ID
 from .common import canonical_oa_status, openalex_budget_ok, paced_single_gets, run_harvest
 from .publishers import cache_publishers
 
@@ -74,6 +75,11 @@ REFS_SELECT = ["id", "referenced_works", "referenced_works_count"]
 
 # Failed cited fetches give up after this many attempts.
 MAX_ATTEMPTS = 5
+#: Session-level advisory lock key for the whole job (pg_try_advisory_lock):
+#: a second concurrent run exits instead of splitting the rate budget,
+#: superseding the other run's harvest_runs row, or racing the project
+#: step's DELETE+INSERT. Distinct from follow.JOURNALS_WRITE_LOCK_KEY.
+RUN_LOCK_KEY = 7_340_002
 # cited_works rows claimed per batch/transaction.
 BATCH_SIZE = 500
 # Pure works between commits in the references step.
@@ -181,6 +187,16 @@ _UPDATE_FAILED_SQL = text(
     f"""
     UPDATE {_CITED_TABLE} SET status = 'failed', attempts = :attempts,
            updated_at = now()
+    WHERE w_id = :w_id
+    """
+)
+
+# A refresh failure of an ok/not_found row keeps its status and its data
+# (the row stays due by its TTL, so the next run retries it); only the
+# attempt count moves, so the failing cohort stays visible.
+_BUMP_ATTEMPTS_SQL = text(
+    f"""
+    UPDATE {_CITED_TABLE} SET attempts = :attempts, updated_at = now()
     WHERE w_id = :w_id
     """
 )
@@ -367,9 +383,10 @@ _PROJECT_SQL = text(
         institution_id, pure_uuid, cited_w_id, citing_year, citing_work_type,
         age_years, cited_is_own, deal_id,
         publication_year, work_type, language, source_id, source_type,
-        journal_issn_l, host_org_id, host_org_name, top_publisher_id,
-        top_publisher_name, is_oa, oa_status, best_oa_host, best_oa_license,
-        primary_topic_id, subfield, field, domain, is_retracted, is_paratext
+        resolved_w_id, journal_issn_l, host_org_id, host_org_name,
+        top_publisher_id, top_publisher_name, is_oa, oa_status, best_oa_host,
+        best_oa_license, primary_topic_id, subfield, field, domain,
+        is_retracted, is_paratext
     )
     SELECT
         wr.institution_id,
@@ -389,6 +406,7 @@ _PROJECT_SQL = text(
         cw.language,
         cw.source_id,
         cw.source_type,
+        cw.resolved_w_id,
         cw.journal_issn_l,
         cw.host_org_id,
         cw.host_org_name,
@@ -501,6 +519,26 @@ def cited_work_row(payload: dict[str, Any]) -> dict[str, Any]:
         host_name = (source.get("host_organization_name") or "").strip() or None
         lineage = [host] if host else []
         lineage_names = [host_name] if host_name else []
+    source_id = _bare(source.get("id"))
+    lineage_root = lineage[-1] if lineage else None
+    # A repository as the primary source, or a lineage root that is not a
+    # publisher (an institution id), is no reading deal: the work joins the
+    # shared "No publisher" bundle. The raw lineage stays stored; the
+    # imprint level (host_org_id) moves to the primary source id so the
+    # expanded bundle row lists the repositories. A work without a source
+    # or without any lineage stays "unknown publisher" (metadata missing).
+    no_publisher = source_id is not None and (
+        source.get("type") == "repository"
+        or (lineage_root is not None and not lineage_root.startswith("P"))
+    )
+    if no_publisher:
+        host_org_id = source_id
+        top_publisher_id = NO_PUBLISHER_ID
+        top_publisher_name = None
+    else:
+        host_org_id = _bare(source.get("host_organization"))
+        top_publisher_id = lineage_root
+        top_publisher_name = lineage_names[-1] if lineage_names else None
 
     def _name(block: Any) -> str | None:
         return (block.get("display_name") or "").strip() or None
@@ -514,18 +552,18 @@ def cited_work_row(payload: dict[str, Any]) -> dict[str, Any]:
         "is_paratext": bool(payload.get("is_paratext")),
         "publication_year": payload.get("publication_year"),
         "publication_date": payload.get("publication_date"),
-        "source_id": _bare(source.get("id")),
+        "source_id": source_id,
         "source_name": _name(source),
         "source_type": source.get("type"),
         "source_issn_l": source.get("issn_l"),
         "source_is_oa": source.get("is_oa"),
         "source_in_doaj": source.get("is_in_doaj"),
-        "host_org_id": _bare(source.get("host_organization")),
+        "host_org_id": host_org_id,
         "host_org_name": (source.get("host_organization_name") or "").strip() or None,
         "publisher_lineage": lineage or None,
         "publisher_lineage_names": lineage_names or None,
-        "top_publisher_id": lineage[-1] if lineage else None,
-        "top_publisher_name": lineage_names[-1] if lineage_names else None,
+        "top_publisher_id": top_publisher_id,
+        "top_publisher_name": top_publisher_name,
         "is_oa": oa.get("is_oa"),
         "oa_status": canonical_oa_status(oa.get("oa_status")),
         "oa_url": oa.get("oa_url"),
@@ -598,8 +636,10 @@ async def references(
     citing_year: int | None = None,
 ) -> dict[str, Any]:
     """Fetch the reference lists of every due Pure work of the
-    institution. Due: any citing row pending/failed, or ok older than the
-    refs TTL; ``citing_year`` narrows that to one citing year, for a
+    institution. Due: any citing row pending/failed, or an ok or
+    not_found row older than the refs TTL (a 404 can turn into a hit when
+    OpenAlex later merges a live work into the dead id);
+    ``citing_year`` narrows that to one citing year, for a
     backfill in phases. One Pure work is one unit of work: its W-ids'
     reference lists merge into one edge set, replaced together with the
     row stamps. A 404 marks that row not_found, other errors failed; when
@@ -620,7 +660,7 @@ async def references(
                 text(
                     "SELECT DISTINCT pure_uuid FROM citing_work_refs "
                     "WHERE institution_id = :iid AND (status IN ('pending', 'failed') "
-                    "OR (status = 'ok' AND fetched_at < :cutoff))" + year_sql
+                    "OR (status IN ('ok', 'not_found') AND fetched_at < :cutoff))" + year_sql
                 ),
                 params,
             )
@@ -839,7 +879,9 @@ async def cited(
     is given. When every id of a batch fails, raises with the first
     error. ``citing_year`` narrows the queue to the cited works that the
     institution's citing works of that year reference (a backfill in
-    phases); it needs ``institution``."""
+    phases); it needs ``institution``. A refresh failure of an ok or
+    not_found row keeps the row's status and data and only bumps attempts
+    (run_stats ``refresh_failed``); the row stays due by its TTL."""
     now = datetime.now(UTC)
     normal_cutoff = now - timedelta(days=get_settings().cited_works_ttl_days)
     closed_cutoff = now - timedelta(days=get_settings().cited_works_closed_ttl_days)
@@ -849,6 +891,7 @@ async def cited(
         "ok": 0,
         "not_found": 0,
         "failed": 0,
+        "refresh_failed": 0,
         "projected": 0,
         "bulk_requests": 0,
         "mop_up": 0,
@@ -874,20 +917,21 @@ async def cited(
         nonlocal next_project
 
         def count(state: str) -> None:
-            """Count one row's outcome. The bulk pass already counted a
-            mop-up row as not_found, so only a change of state counts, and
-            the run sums say how many rows ended in each state."""
+            """Count one row's outcome in run_stats (never in the job-level
+            stats dict, which only carries the budget marker). The bulk
+            pass already counted a mop-up row as not_found, so only a
+            change of state counts, and the run sums say how many rows
+            ended in each state."""
             if mop_up:
                 if state == "not_found":
                     return
-                stats["not_found"] = max(0, stats.get("not_found", 0) - 1)
                 run_stats["not_found"] -= 1
-            stats[state] = stats.get(state, 0) + 1
             run_stats[state] += 1
 
         ok_rows: list[dict[str, Any]] = []
         not_found_rows: list[dict[str, Any]] = []
         failed_rows: list[dict[str, Any]] = []
+        refresh_failed_rows: list[dict[str, Any]] = []
         selected = {
             w_id: _selected_payload(payloads[w_id])
             for w_id, payload in payloads.items()
@@ -907,10 +951,16 @@ async def cited(
         )
         for w_id, row_status, row_attempts in batch:
             if w_id in failed:
-                count("failed")
                 seen_failed.add(w_id)
                 if row_status in ("pending", "failed"):
+                    count("failed")
                     failed_rows.append({"w_id": w_id, "attempts": row_attempts + 1})
+                else:
+                    # A failed refresh of an ok/not_found row: keep the
+                    # status and data, count the attempt so the cohort is
+                    # visible and the row stays due by its TTL.
+                    run_stats["refresh_failed"] += 1
+                    refresh_failed_rows.append({"w_id": w_id, "attempts": row_attempts + 1})
                 continue
             if payloads.get(w_id) is None:
                 count("not_found")
@@ -936,6 +986,8 @@ async def cited(
             await session.execute(_UPDATE_NOT_FOUND_SQL, not_found_rows)
         if failed_rows:
             await session.execute(_UPDATE_FAILED_SQL, failed_rows)
+        if refresh_failed_rows:
+            await session.execute(_BUMP_ATTEMPTS_SQL, refresh_failed_rows)
         if ok_rows:
             await session.execute(_UPDATE_OK_SQL, ok_rows)
         if not mop_up:
@@ -1120,3 +1172,23 @@ async def reproject(session: AsyncSession) -> int:
         last = rows[-1][0]
     logger.info("cited_works reproject: %d rows", updated)
     return updated
+
+
+async def acquire_run_lock(engine: AsyncEngine) -> AsyncConnection | None:
+    """The job's run lock: pg_try_advisory_lock on its own connection,
+    held until release_run_lock (or until the process dies, which ends the
+    session and drops the lock). None when another run holds it."""
+    conn = await engine.connect()
+    got = (
+        await conn.execute(text("SELECT pg_try_advisory_lock(:key)"), {"key": RUN_LOCK_KEY})
+    ).scalar()
+    if not got:
+        await conn.close()
+        return None
+    return conn
+
+
+async def release_run_lock(conn: AsyncConnection) -> None:
+    """Drop the run lock and return the connection to the pool."""
+    await conn.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": RUN_LOCK_KEY})
+    await conn.close()

@@ -23,16 +23,23 @@ JB_CITED_WORKS_NIGHTLY_LIMIT; --no-limit lifts it, and --limit 0 lifts it
 too). --bulk spends list requests, so it is for a backfill by hand, never
 the nightly wave; it stops at the daily budget reserve like every priced
 stage. --reproject rebuilds the cited_works projections from the stored
-payloads without API calls. SIGINT/SIGTERM stop the fetch loops after the
-current batch; stats print either way. The first backfill runs by hand;
-afterwards the job joins the nightly wave, where the TTL rules keep each
-run small.
+payloads, then the facts table, and exits; it never builds an OpenAlex
+client, so it makes no API calls. --step publishers ends with the facts
+projection. SIGINT/SIGTERM stop the fetch loops after the current batch;
+stats print either way.
+
+Runs are mutually exclusive: the job takes a session-level advisory lock
+(pg_try_advisory_lock, key in cited_works.RUN_LOCK_KEY) for its whole
+lifetime, and a second concurrent run exits naming the lock. The job is
+out of the nightly wave for now — a full backfill takes days, and TTL
+refreshes run by hand — and bootstrap starts it only on a fresh database.
 """
 
 import asyncio
 import json
 import logging
 import signal
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from bibliofabric.openalex import OpenAlexClient, OpenAlexSettings
@@ -56,6 +63,10 @@ def _client() -> OpenAlexClient:
         settings=OpenAlexSettings(
             max_requests_per_second=settings.cited_works_rps,
             max_concurrency=20,
+            # OpenAlex answers a merged id with a 302 when its usual
+            # 200-with-new-id convenience is off; follow the redirect so
+            # the fetch resolves instead of failing on an empty body.
+            follow_redirects=True,
         ),
         api_key=settings.openalex_api_key or None,
     )
@@ -76,6 +87,15 @@ def _stop_flag() -> Any:
     return lambda: flagged["stop"]
 
 
+async def _named_step(name: str, run: Callable[[], Awaitable[Any]]) -> Any:
+    """Await one step run and name the step in any failure (AGENTS.md:
+    harvest jobs are idempotent and fail by naming their step)."""
+    try:
+        return await run()
+    except Exception as exc:
+        raise RuntimeError(f"cited_works {name}: {exc}") from exc
+
+
 async def main(
     institution: str | None,
     step: str | None,
@@ -93,36 +113,71 @@ async def main(
     engine = create_async_engine(settings.database_url)
     maker = async_sessionmaker(engine, expire_on_commit=False)
     stats: dict[str, Any] = {}
-    async with maker() as session:
-        inst = await resolve_institution(session, institution)
-        stop = _stop_flag()
-        if reproject:
-            stats["reproject"] = await cited_works.reproject(session)
-        if step is None or step == "seed":
-            stats["seed"] = await cited_works.seed(session, inst, settings.cited_works_from_year)
-            await session.commit()
-        if step in (None, "references", "cited", "publishers"):
-            async with _client() as client:
-                if step in (None, "references"):
-                    stats["references"] = await cited_works.references(
-                        session, inst, client, stop=stop, citing_year=citing_year
+    lock = await cited_works.acquire_run_lock(engine)
+    if lock is None:
+        await engine.dispose()
+        raise SystemExit(
+            "cited_works: another run holds the cited-works run lock "
+            f"(pg_try_advisory_lock, key {cited_works.RUN_LOCK_KEY}); exiting "
+            "without fetching, so the two runs cannot overlap."
+        )
+    try:
+        async with maker() as session:
+            inst = await resolve_institution(session, institution)
+            stop = _stop_flag()
+            if reproject:
+                # Projections from the stored payloads, then the facts
+                # table, then stop: no OpenAlex client is ever built, so
+                # the run makes no API calls.
+                stats["reproject"] = await _named_step(
+                    "reproject", lambda: cited_works.reproject(session)
+                )
+                stats["project"] = await _named_step(
+                    "project", lambda: cited_works.project(session, inst)
+                )
+            else:
+                if step is None or step == "seed":
+                    stats["seed"] = await _named_step(
+                        "seed",
+                        lambda: cited_works.seed(session, inst, settings.cited_works_from_year),
                     )
-                if step in (None, "cited"):
-                    stats["cited"] = await cited_works.cited(
-                        session,
-                        client,
-                        stats,
-                        limit,
-                        inst,
-                        stop=stop,
-                        bulk=bulk,
-                        citing_year=citing_year,
+                    await session.commit()
+                if step in (None, "references", "cited", "publishers"):
+                    async with _client() as client:
+                        if step in (None, "references"):
+                            stats["references"] = await _named_step(
+                                "references",
+                                lambda: cited_works.references(
+                                    session, inst, client, stop=stop, citing_year=citing_year
+                                ),
+                            )
+                        if step in (None, "cited"):
+                            stats["cited"] = await _named_step(
+                                "cited",
+                                lambda: cited_works.cited(
+                                    session,
+                                    client,
+                                    stats,
+                                    limit,
+                                    inst,
+                                    stop=stop,
+                                    bulk=bulk,
+                                    citing_year=citing_year,
+                                ),
+                            )
+                        if step in (None, "publishers"):
+                            stats["publishers"] = await _named_step(
+                                "publishers", lambda: cited_works.publishers(session, client, stats)
+                            )
+                # The publishers step ends with the projection, like the
+                # plan says; --project-only runs it alone.
+                if step is None or step in ("project", "publishers"):
+                    stats["project"] = await _named_step(
+                        "project", lambda: cited_works.project(session, inst)
                     )
-                if step in (None, "publishers"):
-                    stats["publishers"] = await cited_works.publishers(session, client, stats)
-        if step is None or step == "project":
-            stats["project"] = await cited_works.project(session, inst)
-    await engine.dispose()
+    finally:
+        await cited_works.release_run_lock(lock)
+        await engine.dispose()
     print(json.dumps(stats, indent=1, default=str))
 
 

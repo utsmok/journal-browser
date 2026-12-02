@@ -1,0 +1,67 @@
+{
+	"id": "https://openalex.org/W2104752785",
+	"doi": "https://doi.org/10.48550/arxiv.1412.0441",
+	"display_name": "A repository-hosted preprint",
+	"type": "preprint",
+	"publication_date": "2014-12-01",
+	"publication_year": 2014,
+	"language": "en",
+	"primary_location": {
+		"source": {
+			"id": "https://openalex.org/S4306400194",
+			"display_name": "arXiv (Cornell University)",
+			"type": "repository",
+			"host_organization": "https://openalex.org/I4402554005",
+			"host_organization_name": "Cornell University",
+			"host_organization_lineage": ["https://openalex.org/I4402554005"],
+			"host_organization_lineage_names": ["Cornell University"]
+		},
+		"version": "submittedVersion"
+	},
+	"best_oa_location": {
+		"source": {
+			"id": "https://openalex.org/S4306400194",
+			"display_name": "arXiv (Cornell University)",
+			"type": "repository"
+		},
+		"version": "submittedVersion"
+	},
+	"open_access": {
+		"is_oa": true,
+		"oa_status": "green",
+		"oa_url": "https://arxiv.org/abs/1412.0441",
+		"any_repository_has_fulltext": true
+	},
+	"locations": [
+		{
+			"source": {
+				"id": "https://openalex.org/S4306400194",
+				"display_name": "arXiv (Cornell University)",
+				"type": "repository"
+			},
+			"version": "submittedVersion"
+		}
+	],
+	"apc_list": null,
+	"is_retracted": false,
+	"is_paratext": false,
+	"cited_by_count": 42,
+	"primary_topic": {
+		"id": "https://openalex.org/T10287",
+		"display_name": "A topic",
+		"subfield": {
+			"id": "https://openalex.org/subfield/1",
+			"display_name": "A subfield"
+		},
+		"field": {
+			"id": "https://openalex.org/field/1",
+			"display_name": "A field"
+		},
+		"domain": {
+			"id": "https://openalex.org/domain/1",
+			"display_name": "A domain"
+		}
+	},
+	"parent_works": [],
+	"indexed_in": ["openalex"]
+}
