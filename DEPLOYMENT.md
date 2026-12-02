@@ -847,7 +847,7 @@ supercronic (v0.2.51, checksum-verified in `backend/Dockerfile`) executing
   reset so the credit-priced stages run on a fresh budget; they stop at
   the reserve, so nothing breaks when the wave runs at another time.
 - `0 4 * * *` runs `backend/scripts/backup.sh`, the nightly database
-  backup (see below).
+  backup (see below). It waits for a running wave before it dumps.
 
 All schedules are UTC and overridable from `.env` (`JB_SOURCE_WAVE_CRON`,
 `JB_REFRESH_WAVE_CRON`, `JB_BACKUP_CRON`); changing them needs a scheduler
@@ -914,13 +914,19 @@ The scheduler start and the start of each wave also run
 
 ## Backups and restore
 
-`backend/scripts/backup.sh` takes a shared lock (`flock -s -w 7200`,
-overridable via `JB_BACKUP_LOCK_WAIT`) on `refresh_wave.lock` so an
-overlapping nightly wave finishes before `pg_dump` starts. It then runs
+`backend/scripts/backup.sh` first waits out the weekly source wave and the
+compose `enrich` phase, with the same lock probe the waves use for each
+other, then takes a shared lock (`flock -s`) on `refresh_wave.lock`, all
+within one wait budget (`JB_BACKUP_LOCK_WAIT`, default 7200 seconds); an
+overlapping wave therefore finishes before `pg_dump` starts, and after
+the budget the backup alerts and dumps anyway. The source wave runs past
+04:00 UTC on Monday because it carries the author sweep, so without that
+wait the Monday backup can dump on top of it. It then runs
 `pg_dump --format=custom --compress=zstd:9` into
 `./backups/journalbrowser-<UTC timestamp>.dump`
-(an estimated 6.5 GB on a full instance; with pg_dump's default gzip the
-live archives were about 10 GB), followed by a `pg_restore --list` sanity
+(3.5 to 4 GB on the live instance, with a 36 GB database, in about
+2 h 10 min; with pg_dump's default gzip the live archives were about
+10 GB), followed by a `pg_restore --list` sanity
 check on the archive and pruning to the newest `JB_BACKUP_KEEP` (default 7)
 dumps. The backend image installs `postgresql-client-17` from the PGDG apt
 repo, so the dump client always matches the db service's Postgres major,

@@ -21,7 +21,7 @@ as written.
 | Item | Requirement |
 |---|---|
 | Server | Ubuntu 22.04 or 24.04, x86-64, no GPU needed. 4 vCPU and 16 GB RAM; the trial ran on 4 CPUs, where the database container peaked at 5.5 GB and the first-boot harvest at 1.7 GB |
-| Disk | A 150 GB data disk next to the OS disk. A Twente-only database with the data window 2025 to 2025 is 5.1 GB after its first boot; the live instance with Twente from 2010 is 33 GB. Each nightly backup is 3 to 4 GB, the images about 4 GB |
+| Disk | A 150 GB data disk next to the OS disk. A Twente-only database with the data window 2025 to 2025 is 5.1 GB after its first boot and 5.7 GB after its first weekly source wave; the live instance with Twente from 2010 is 36 GB. Each nightly backup is 3 to 4 GB, the images about 4 GB |
 | Software | Docker Engine with the Compose plugin, version 2.24 or later, and git |
 | Network in | A DNS name for the site (for example `journalbrowser.utwente.nl`) pointing at the server, and ports 80 and 443 open |
 | Network out | HTTPS to the harvest sources listed below, plus Docker Hub, ghcr.io, PyPI, npm, apt.postgresql.org and github.com for the image builds |
@@ -218,8 +218,10 @@ Wait until `backend` and `frontend` show `(healthy)`; the wait takes about
 a minute. `bootstrap` shows `Exited (0)`, because once its phase is complete
 it exits in seconds. `scheduler` shows `Up`, and `db` shows
 `Up (healthy)`. The `enrich` service now runs the enrichment phase while
-the site runs; on the trial it took about an hour. Follow it, or check
-later that it shows `Exited (0)`:
+the site runs; on the trial it took about an hour on 4 CPUs, and a rerun
+on 16 CPUs took two hours, of which the Wikidata journals step took
+1 h 54 min, so expect one to two hours. Follow it, or check later that it
+shows `Exited (0)`:
 
 ```bash
 docker compose logs -f enrich | grep --line-buffered 'bootstrap\['
@@ -321,10 +323,13 @@ docker compose exec db dropdb -U journal restore_check
 The count matches the number of journals on the live database. On the
 trial the backup took 1.5 minutes and wrote an 870 MB archive, and the
 restore took 3.5 minutes. The script waits up to two hours for a running
-wave to finish before it dumps (`JB_BACKUP_LOCK_WAIT`), so a backup
-started during a wave looks idle for a while. The backups sit on the same
-disk as the database; make sure the server backup (or another copy job)
-includes `/opt/journal-browser/backups`.
+wave (the nightly wave or the weekly source wave) to finish before it
+dumps (`JB_BACKUP_LOCK_WAIT`), so a backup started during a wave looks
+idle for a while and prints `backup: waiting for <wave>`. A scheduled
+backup needs the `scheduler` service to be up at 04:00 UTC; a server that
+is off then skips that night, and the heartbeat check above is what shows
+it. The backups sit on the same disk as the database; make sure the server
+backup (or another copy job) includes `/opt/journal-browser/backups`.
 
 ## 9. Update to a new version
 
@@ -338,7 +343,8 @@ docker compose ps
 The `bootstrap` service applies new database migrations and exits; the
 other services restart on the new images. `./deploy.sh` wraps the
 `up -d --build` step and prunes the Docker build cache afterwards, which
-otherwise grows with every update. Avoid updating while a wave runs
+otherwise grows with every update (30 GB on the trial after three
+builds). Avoid updating while a wave runs
 (Sunday 22:00 into Monday morning, and every night from 01:30 for a few
 hours). Recreating the `scheduler` container stops the wave, and the
 alert webhook reports it at the next start. A wave that still runs leaves
