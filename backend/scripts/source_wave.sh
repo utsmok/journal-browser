@@ -77,9 +77,10 @@ stage_parts() {
 # others still run. Every stage comes after the stages it reads.
 # Global deal + reference sources first, in bootstrap GLOBAL_STEPS order
 # (reconcile needs both deal sources; ISSN-L backfill needs reconcile).
-# journals harvests the default credit-free route (deal seed plus the $0
-# singleton delta over the stored universe), so the growing universe
-# keeps up; scimagojr reads its export. jisc-normalize stamps the
+# journals harvests the credit-free routes: deal seed, the $0 singleton
+# delta over the stored universe, and a 25k-journal stale-payload refresh
+# slice (--refresh-stale), so OpenAlex host_organization corrections keep
+# landing; scimagojr reads its export. jisc-normalize stamps the
 # journals.jisc_* columns; it runs right after jisc, and the wave is
 # serial, which satisfies the journals write lock.
 # backend/src/journal_browser/services/freshness.py names these stages as
@@ -89,7 +90,7 @@ STAGES=(
   "deals-openaccess-nl||scrape_openaccess_nl.py"
   "deals-jct||ingest_jct.py"
   "deals-oaforward||ingest_oaforward.py"
-  "journals||harvest_journals.py||deals-openaccess-nl,deals-jct,deals-oaforward"
+  "journals||harvest_journals.py --refresh-stale||deals-openaccess-nl,deals-jct,deals-oaforward"
   "scimagojr||ingest_scimagojr.py||journals"
   "deals-reconcile||reconcile.py||deals-openaccess-nl,deals-jct"
   "deals-issn-l||backfill_issn_l.py||deals-reconcile"

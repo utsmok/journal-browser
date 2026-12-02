@@ -78,6 +78,13 @@ class Journal(Base):
     # currency has no rate). Neither source dates its price: year is the
     # year that source was last harvested for the journal.
     list_price_source: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # When the journals refresh route last fetched this journal's source
+    # payload, stamped even when the payload was unchanged (ingest skips
+    # duplicates, so source_records.harvested_at cannot serve). The
+    # weekly refresh-stale slice orders on it.
+    openalex_payload_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
+    )
     list_price_currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
     list_price_amount: Mapped[float | None] = mapped_column(Numeric, nullable=True)
     list_price_year: Mapped[int | None] = mapped_column(Integer, nullable=True)

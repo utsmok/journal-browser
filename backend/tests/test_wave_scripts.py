@@ -508,7 +508,7 @@ def test_source_wave_runs_the_new_weekly_stages(sandbox):
     assert r.returncode == 0, r.stderr
     jobs = sandbox.jobs
     for job in (
-        "jobs/harvest_journals.py",
+        "jobs/harvest_journals.py --refresh-stale",
         "jobs/ingest_scimagojr.py",
         "jobs/normalize_jisc.py",
         "jobs/resolve_author_ids.py --institution ut --sweep-budget 14000",
@@ -517,25 +517,22 @@ def test_source_wave_runs_the_new_weekly_stages(sandbox):
     # Stage order: journals after the deal seeds it reads and before the
     # reconcile; the sweep before the OpenAIRE match the stats read after;
     # normalize right after the JISC landing.
-    assert jobs.index("jobs/harvest_journals.py") > jobs.index("jobs/ingest_oaforward.py")
-    assert jobs.index("jobs/harvest_journals.py") < jobs.index("jobs/reconcile.py")
+    journals = "jobs/harvest_journals.py --refresh-stale"
+    assert jobs.index(journals) > jobs.index("jobs/ingest_oaforward.py")
+    assert jobs.index(journals) < jobs.index("jobs/reconcile.py")
     assert jobs.index("jobs/normalize_jisc.py") > jobs.index("jobs/harvest_jisc.py")
     assert jobs.index(
         "jobs/resolve_author_ids.py --institution ut --sweep-budget 14000"
     ) < jobs.index("jobs/harvest_openaire.py --institution ut")
 
 
-def test_refresh_wave_runs_the_cited_works_stage(sandbox):
-    """The cited-works harvest runs after the OA colors and before the
-    funder backfills, with no arguments: the job reads its nightly cap
-    from JB_CITED_WORKS_NIGHTLY_LIMIT."""
+def test_refresh_wave_no_longer_runs_the_cited_works_stage(sandbox):
+    """The cited-works harvest left the wave: a full backfill takes days,
+    so it runs by hand (the job's advisory lock keeps one run at a time)."""
     r = sandbox.run("refresh_wave.sh")
 
     assert r.returncode == 0, r.stderr
-    jobs = sandbox.jobs
-    assert "jobs/harvest_cited_works.py" in jobs
-    assert jobs.index("jobs/harvest_oa_colors.py") < jobs.index("jobs/harvest_cited_works.py")
-    assert jobs.index("jobs/harvest_cited_works.py") < jobs.index("jobs/harvest_work_funders.py")
+    assert "jobs/harvest_cited_works.py" not in sandbox.jobs
 
 
 def test_refresh_wave_args_entry_enforces_its_requires(sandbox):
