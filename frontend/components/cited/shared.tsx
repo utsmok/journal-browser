@@ -7,6 +7,7 @@ import { formatInt } from "@/lib/format";
 import type { LabelT } from "@/lib/work-type";
 import type { components } from "@/lib/api-types";
 import { errorMessage } from "@/lib/api";
+import { displayPublisherName } from "@/lib/deal-links";
 import { Button } from "@/components/ui/button";
 
 /** Schemas lib/api.ts does not re-export. */
@@ -125,11 +126,38 @@ export function needGroups(need: string[] | undefined): CitedOaGroup[] {
   return CITED_OA_GROUPS.filter((group) => want.includes(group));
 }
 
+/** The three need groups in the fixed order of the switch, so message
+ * keys build closed-first (`closed-bronze`), the order cited.json
+ * defines. */
+const NEED_KEY_ORDER = ["closed", "bronze", "green"] as const;
+
 /** Message key tail under `shared.needDefs` for the current need switch:
- * the selected groups joined with "-", so every switch combination
- * resolves. */
+ * the selected groups joined with "-" in fixed closed, bronze, green
+ * order, so every switch combination resolves to an existing key. */
 export function needsDefKey(need: string[] | undefined): string {
-  return needGroups(need).join("-");
+  const want = new Set(needGroups(need));
+  return NEED_KEY_ORDER.filter((group) => want.has(group)).join("-");
+}
+
+/** Top-publisher id of the bundle row that groups works whose primary
+ * source is a repository or another non-publisher host. Same value as
+ * the backend's NO_PUBLISHER_ID. */
+export const NO_PUBLISHER_ID = "no-publisher";
+
+/** Label of one publisher row: "No publisher" for the repository
+ * bundle, the display name when the row has one, the raw id when only
+ * the id is known, and the unknown-publisher message when neither
+ * exists (`none` is the API's sentinel for the null publisher). */
+export function publisherRowLabel(
+  id: string | null | undefined,
+  name: string | null | undefined,
+  t: LabelT,
+): string {
+  if (id === NO_PUBLISHER_ID) return t("shared.noPublisher");
+  const display = displayPublisherName(name);
+  if (display) return display;
+  if (id && id !== "none") return id;
+  return t("shared.unknownPublisher");
 }
 
 /** Names of the four counting units for captions (cited.json

@@ -375,7 +375,10 @@ export function CitedFilters({
             searchable: level === "group",
             headerExtra: levelPicker,
             activeValues: filters.units ?? [],
-            values: facetOptions(facets?.units),
+            values: facetOptions(facets?.units, (f) =>
+              // "none" marks citing authors outside any unit of this level.
+              f.value === "none" ? t(`filters.unitsNone_${level}`) : (f.label ?? f.value),
+            ),
           },
         ]
       : []),

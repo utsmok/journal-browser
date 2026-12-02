@@ -1032,10 +1032,12 @@ export function citedCsvHref(
   name: string,
   p: CitedSearchParams,
   unit: CitedUnit,
+  extra?: string,
 ): string {
   const qs = citedSearch(p);
-  const unitQs = `unit=${encodeURIComponent(unit)}`;
-  return `/api/v1/${inst}/cited/${name}${qs ? `?${qs}&${unitQs}` : `?${unitQs}`}`;
+  const parts = [qs, `unit=${encodeURIComponent(unit)}`];
+  if (extra) parts.push(extra);
+  return `/api/v1/${inst}/cited/${name}?${parts.filter(Boolean).join("&")}`;
 }
 
 export function citedSummaryRequest(
@@ -1113,7 +1115,7 @@ export function citedTrendRequest(
   unit: CitedUnit,
   series = "top:10",
   measure = "references",
-  smooth: 0 | 3 = 0,
+  smooth: 0 | 1 | 2 | 3 = 0,
   split?: string,
   other?: boolean,
 ): ApiRequest {
@@ -1125,7 +1127,9 @@ export function citedTrendRequest(
       series,
       measure,
       smooth: smooth || undefined,
-      split: split && split !== "none" ? split : undefined,
+      // "none" is the API's id for the unknown publisher and must reach
+      // the backend like any other split value.
+      split: split || undefined,
       other: other ? 1 : undefined,
     },
   };
@@ -1137,7 +1141,7 @@ export function fetchCitedTrend(
   unit: CitedUnit,
   series?: string,
   measure?: string,
-  smooth?: 0 | 3,
+  smooth?: 0 | 1 | 2 | 3,
   split?: string,
   other?: boolean,
   signal?: AbortSignal,
@@ -1207,10 +1211,11 @@ export function citedWorksRequest(
     offset?: number;
     limit?: number;
   } = {},
+  fetched = true,
 ): ApiRequest {
   return {
     path: `/${inst}/cited/works`,
-    query: { ...citedParams(p), unit, ...page },
+    query: { ...citedParams(p), unit, ...page, fetched: fetched || undefined },
   };
 }
 
@@ -1220,6 +1225,7 @@ export function fetchCitedWorks(
   unit: CitedUnit,
   page?: { sort?: string; dir?: "asc" | "desc"; offset?: number; limit?: number },
   signal?: AbortSignal,
+  fetched = true,
 ): Promise<CitedWorksResponse> {
-  return getRequest<CitedWorksResponse>(citedWorksRequest(inst, p, unit, page), signal);
+  return getRequest<CitedWorksResponse>(citedWorksRequest(inst, p, unit, page, fetched), signal);
 }

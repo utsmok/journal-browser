@@ -13,13 +13,18 @@ export type CitedParams = {
   dir?: "asc" | "desc";
   series?: string;
   measure?: string;
-  smooth?: 0 | 1 | 3;
+  /** Trend tab smoothing: 0 is raw, 1 to 3 are three-, five- and
+   * seven-year means; unset reads as 0. */
+  smooth?: 0 | 1 | 2 | 3;
   /** Trend tab: stack one publisher's years by OA group; `none` is the
    * unknown publisher, as in the `pub` filter. */
   split?: string;
   /** Trend tab: add the "all other publishers" line. */
   other?: boolean;
   threshold?: number;
+  /** Works tab: leave out cited works whose metadata is not fetched yet;
+   * unset reads as true. */
+  fetched?: boolean;
   pick: string[]; // scenario tab: publisher ids
 };
 
@@ -45,7 +50,7 @@ const TAB_SORTS: Record<CitedTab, readonly string[]> = {
   trend: [],
   age: [],
   journals: ["needs", "references", "share", "deal", "breadth", "age", "name"],
-  works: ["citing_works", "cited", "year", "cited_by"],
+  works: ["citing_works", "year"],
   scenario: [],
 };
 
@@ -105,10 +110,10 @@ export function readCitedParams(sp: URLSearchParams): CitedParams {
     measureRaw && (MEASURES as readonly string[]).includes(measureRaw) ? measureRaw : undefined;
   const smoothRaw = sp.get("smooth");
   const smoothVal =
-    smoothRaw === "0" || smoothRaw === "1" || smoothRaw === "3"
-      ? (Number.parseInt(smoothRaw, 10) as 0 | 1 | 3)
+    smoothRaw === "1" || smoothRaw === "2" || smoothRaw === "3"
+      ? (Number.parseInt(smoothRaw, 10) as 1 | 2 | 3)
       : undefined;
-  const smooth = smoothVal === 0 ? undefined : smoothVal;
+  const smooth = smoothVal;
   const splitRaw = sp.get("split");
   const split = splitRaw || undefined;
   const otherRaw = sp.get("other");
@@ -120,6 +125,7 @@ export function readCitedParams(sp: URLSearchParams): CitedParams {
     // 10 is the API default; an explicit 10 reads as unset.
     threshold = parsed >= 0 && parsed !== 10 ? parsed : undefined;
   }
+  const fetched = sp.get("fetched") === "0" ? false : undefined;
 
   const pick = (sp.get("pick") ?? "").split("|").filter(Boolean);
 
@@ -135,6 +141,7 @@ export function readCitedParams(sp: URLSearchParams): CitedParams {
     split,
     other,
     threshold,
+    fetched,
     pick,
   };
 }
@@ -161,6 +168,7 @@ export function writeCitedParams(p: CitedParams): string {
   if (p.split) sp.set("split", p.split);
   if (p.other) sp.set("other", "1");
   if (p.threshold !== undefined && p.threshold !== 10) sp.set("threshold", String(p.threshold));
+  if (p.fetched === false) sp.set("fetched", "0");
   if (p.pick.length) sp.set("pick", p.pick.join("|"));
   return sp.toString();
 }

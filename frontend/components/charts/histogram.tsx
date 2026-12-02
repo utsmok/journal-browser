@@ -25,6 +25,9 @@ export function Histogram({ bars, xName, formatValue, marker, ariaLabel }: Histo
   if (bars.length === 0) return null;
   const total = (bar: HistogramBar) => bar.parts.reduce((acc, p) => acc + p.value, 0);
   const max = Math.max(1, ...bars.map(total));
+  // Counts arrive as integers, so the half tick must not read "22,000.5".
+  const integerData = bars.every((bar) => bar.parts.every((p) => Number.isInteger(p.value)));
+  const midTick = integerData ? Math.round(max / 2) : max / 2;
   const partIds = [...new Set(bars.flatMap((bar) => bar.parts.map((p) => p.id)))];
   const tooltip = (bar: HistogramBar) =>
     [
@@ -43,7 +46,7 @@ export function Histogram({ bars, xName, formatValue, marker, ariaLabel }: Histo
           className="flex w-12 shrink-0 flex-col justify-between text-right text-[11px] tabular-nums text-[var(--muted-foreground)]"
         >
           <span>{formatValue(max)}</span>
-          <span>{formatValue(max / 2)}</span>
+          <span>{formatValue(midTick)}</span>
           <span>{formatValue(0)}</span>
         </div>
         <div className="relative min-w-0 flex-1" role="img" aria-label={ariaLabel}>

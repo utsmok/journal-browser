@@ -634,7 +634,7 @@ export function useCitedTrend(
   unit: CitedUnit,
   series = "top:10",
   measure = "references",
-  smooth: 0 | 3 = 0,
+  smooth: 0 | 1 | 2 | 3 = 0,
   split?: string,
   other?: boolean,
 ) {
@@ -668,11 +668,16 @@ export function useCitedJournals(params: CitedSearchParams, unit: CitedUnit, pag
   });
 }
 
-export function useCitedWorks(params: CitedSearchParams, unit: CitedUnit, page?: CitedPage) {
+export function useCitedWorks(
+  params: CitedSearchParams,
+  unit: CitedUnit,
+  page?: CitedPage,
+  fetched = true,
+) {
   const inst = useInstitution();
   return useQuery({
-    queryKey: qk.citedWorks(inst, params, unit, page),
-    queryFn: ({ signal }) => fetchCitedWorks(inst, params, unit, page, signal),
+    queryKey: qk.citedWorks(inst, params, unit, page, fetched),
+    queryFn: ({ signal }) => fetchCitedWorks(inst, params, unit, page, signal, fetched),
     enabled: inst !== "",
     placeholderData: keepPreviousData,
   });

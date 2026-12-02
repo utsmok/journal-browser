@@ -33,12 +33,13 @@ export function SummaryHeader({
   const unitLabels = useCitedUnitLabels();
   const coverage = summary?.coverage;
   const totals = summary?.totals;
+  const provisional = coverage?.backfill_complete === false;
   const needDef = t(`shared.needDefs.${needsDefKey(params.filters.need)}`);
 
   const stats: { label: string; value: string; title?: string }[] = totals
     ? [
         {
-          label: unitLabels[totals.unit],
+          label: unitLabel(unitLabels[totals.unit]),
           value: formatInt(totals.count),
         },
         { label: t("summary.citedWorks"), value: formatInt(totals.cited_works) },
@@ -65,7 +66,8 @@ export function SummaryHeader({
             pure: formatInt(coverage.pure_works),
             inst: site.short || site.name,
             withRefs: formatInt(coverage.citing_works_with_refs),
-            from: String(summary?.year_range.min ?? "—"),
+            // The harvest window, not the page's year filter.
+            from: String(coverage.from_year ?? summary?.year_range.min ?? "—"),
           })}
           {!coverage.backfill_complete &&
             " " +
@@ -73,6 +75,14 @@ export function SummaryHeader({
                 fetched: formatInt(coverage.cited_fetched),
                 total: formatInt(coverage.cited_total),
               })}
+        </p>
+      )}
+      {provisional && (
+        <p
+          role="note"
+          className="mt-2 max-w-prose rounded-[var(--radius)] border border-[var(--border)] bg-[var(--muted)]/50 px-3 py-2 text-xs text-[var(--foreground)]"
+        >
+          {t("coverage.provisional")}
         </p>
       )}
 

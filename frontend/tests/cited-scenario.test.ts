@@ -26,7 +26,7 @@ const rows: ScenarioRow[] = [
   row("P2", "Beta", 60, 30),
   row("P3", "Gamma", 40, 10),
   row("P4", "Delta", 20, 10),
-  row(null, "Unknown publisher", 30, 0),
+  row(null, null, 30, 0),
 ];
 
 describe("computeScenario", () => {
@@ -92,6 +92,21 @@ describe("computeScenario", () => {
     expect(s.pickedCount).toBe(0);
     expect(s.pickedNeedsShare).toBe(0);
     expect(s.sizeRank).toBe(0);
+  });
+
+  it("never counts the no-publisher bundle or the unknown publisher as picked", () => {
+    const withBundle: ScenarioRow[] = [
+      ...rows,
+      row("no-publisher", null, 10, 5),
+      row("none", null, 5, 5),
+    ];
+    const s = computeScenario(withBundle, ["no-publisher", "none"]);
+    expect(s.pickedCount).toBe(0);
+    expect(s.pickedNeeds).toBe(0);
+    expect(s.pickedNeedsShare).toBe(0);
+    // Both rows stay in the totals and the Pareto curve.
+    expect(s.references).toBe(265);
+    expect(s.needs).toBe(110);
   });
 
   it("returns zeros without NaN for an empty list", () => {

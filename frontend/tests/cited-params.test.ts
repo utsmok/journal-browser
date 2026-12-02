@@ -67,6 +67,13 @@ describe("cited URL params", () => {
     });
   });
 
+  it("reads smooth 2 as the five-year mean and fetched=0 as all works", () => {
+    expect(readCitedParams(new URLSearchParams("smooth=2")).smooth).toBe(2);
+    expect(readCitedParams(new URLSearchParams("tab=works&fetched=0")).fetched).toBe(false);
+    expect(readCitedParams(new URLSearchParams("tab=works")).fetched).toBeUndefined();
+    expect(writeCitedParams({ ...CITED_DEFAULTS, fetched: false })).toBe("fetched=0");
+  });
+
   it("omits defaults: the empty URL reads as the unfiltered publishers view", () => {
     expect(writeCitedParams(CITED_DEFAULTS)).toBe("");
     expect(readCitedParams(new URLSearchParams(""))).toEqual(CITED_DEFAULTS);
@@ -94,7 +101,7 @@ describe("cited URL params", () => {
         "dir=sideways",
         "series=top:many",
         "measure=hits",
-        "smooth=2",
+        "smooth=9",
         "threshold=soon",
         "pick=|P4310319900|",
       ].join("&"),
@@ -114,6 +121,7 @@ describe("cited URL params", () => {
     expect(ok.sort).toBe("growth");
     expect(ok.dir).toBe("asc");
     expect(readCitedParams(new URLSearchParams("tab=works&sort=year")).sort).toBe("year");
+    expect(readCitedParams(new URLSearchParams("tab=works&sort=cited_by")).sort).toBeUndefined();
     expect(readCitedParams(new URLSearchParams("tab=works&sort=growth")).sort).toBeUndefined();
   });
 

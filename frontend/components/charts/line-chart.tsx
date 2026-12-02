@@ -58,6 +58,10 @@ export function LineChart({
     ? Math.max(1, ...totals)
     : Math.max(1, ...seriesValues.flatMap((vals) => vals.filter((v): v is number => v !== null)));
   const py = (v: number) => 100 - (v / max) * 100;
+  // Counts arrive as integers, so the half tick must not read "22,000.5";
+  // share and per-1,000 data keep their decimals.
+  const integerData = seriesValues.flat().every((v) => v === null || Number.isInteger(v));
+  const midTick = integerData ? Math.round(max / 2) : max / 2;
 
   /** Contiguous runs of non-null values, with the index of their first x. */
   const runsOf = (vals: (number | null)[]) => {
@@ -141,7 +145,7 @@ export function LineChart({
           aria-hidden
         >
           <span>{formatValue(max)}</span>
-          <span>{formatValue(max / 2)}</span>
+          <span>{formatValue(midTick)}</span>
           <span>{formatValue(0)}</span>
         </div>
         <div

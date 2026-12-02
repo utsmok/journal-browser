@@ -176,7 +176,20 @@ function CitedPageInner() {
             ariaLabel={t("tabs.aria")}
             className="mt-6"
             value={params.tab}
-            onChange={(tab) => update({ tab })}
+            onChange={(tab) =>
+              // Drop the view options of the tab we leave, so URLs never
+              // carry dead parameters.
+              update({
+                tab,
+                series: undefined,
+                measure: undefined,
+                smooth: undefined,
+                split: undefined,
+                other: undefined,
+                threshold: undefined,
+                fetched: undefined,
+              })
+            }
             items={TABS.map((tab) => ({ value: tab, label: t(`tabs.${tab}.title`) }))}
           />
 
@@ -219,7 +232,12 @@ function CitedPageInner() {
                   </div>
                 </div>
                 <div className="mt-3">
-                  <PublisherTable inst={inst} params={scoped} update={update} />
+                  <PublisherTable
+                    inst={inst}
+                    params={scoped}
+                    update={update}
+                    provisional={summary.data ? !summary.data.coverage.backfill_complete : true}
+                  />
                   <p className="mt-2 text-xs text-[var(--muted-foreground)]">{t("yearsPartial")}</p>
                 </div>
               </section>
@@ -228,7 +246,11 @@ function CitedPageInner() {
             ) : params.tab === "age" ? (
               <AgeTab params={scoped} update={update} />
             ) : params.tab === "journals" ? (
-              <JournalsTab params={scoped} update={update} />
+              <JournalsTab
+                params={scoped}
+                update={update}
+                provisional={summary.data ? !summary.data.coverage.backfill_complete : true}
+              />
             ) : params.tab === "works" ? (
               <WorksTab params={scoped} update={update} />
             ) : (

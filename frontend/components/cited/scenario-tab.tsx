@@ -11,6 +11,7 @@ import {
   CitedEmpty,
   CitedError,
   needsDefKey,
+  NO_PUBLISHER_ID,
   pct,
   useCitedUnitLabels,
 } from "@/components/cited/shared";
@@ -36,6 +37,12 @@ const SCENARIO_PAGE = 200;
 /** The Pareto curve stops here; staff negotiate with the large end, and
  * the exact ranks the text quotes always cover the whole list. */
 const PARETO_MAX = 50;
+
+/** A deal needs a counterparty with a name: the unknown publisher
+ * (`none`) and the no-publisher bundle of repositories cannot be picked. */
+function isPickableId(id: string | null | undefined): id is string {
+  return id != null && id !== "none" && id !== NO_PUBLISHER_ID;
+}
 
 /** One publisher row, narrowed to what the scenario arithmetic needs. */
 export type ScenarioRow = {
@@ -99,7 +106,7 @@ export function computeScenario(rows: ScenarioRow[], pick: string[]): Scenario {
   for (const [i, row] of bySize.entries()) {
     cumulative += row.needs_access;
     pareto.push({ n: i + 1, share: needs > 0 ? cumulative / needs : 0 });
-    const isPicked = row.publisher_id != null && picked.has(row.publisher_id);
+    const isPicked = isPickableId(row.publisher_id) && picked.has(row.publisher_id);
     if (isPicked) {
       pickedCount++;
       pickedReferences += row.references;
@@ -207,7 +214,12 @@ export function ScenarioTab({
 
   const q = query.trim().toLowerCase();
   const matches = q
-    ? rows.filter((row) => (row.publisher_name ?? "").toLowerCase().includes(q)).slice(0, 20)
+    ? rows
+        .filter(
+          (row) =>
+            isPickableId(row.publisher_id) && (row.publisher_name ?? "").toLowerCase().includes(q),
+        )
+        .slice(0, 20)
     : [];
 
   const togglePick = (id: string) => {
@@ -247,6 +259,9 @@ export function ScenarioTab({
         <p className="mt-1 max-w-prose text-sm text-[var(--muted-foreground)]">
           {t("tabs.scenario.intro")}
         </p>
+        <p className="mt-1 max-w-prose text-xs text-[var(--muted-foreground)]">
+          {t("tabs.scenario.noDealNote")}
+        </p>
 
         <div className="mt-3 flex flex-wrap items-start gap-x-8 gap-y-3">
           <div className="min-w-0 max-w-sm flex-1">
@@ -263,7 +278,7 @@ export function ScenarioTab({
             {matches.length > 0 && (
               <ul className="mt-2 divide-y divide-[var(--border)] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] text-sm">
                 {matches.map((row) => {
-                  const picked = row.publisher_id != null && params.pick.includes(row.publisher_id);
+                  const picked = params.pick.includes(row.publisher_id ?? "");
                   return (
                     <li key={row.publisher_id ?? row.publisher_name}>
                       <button

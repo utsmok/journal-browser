@@ -13,6 +13,7 @@ import {
   CitedError,
   citedOaColor,
   type CitedOaGroup,
+  publisherRowLabel,
   useCitedOaLabels,
   useCitedUnitLabels,
 } from "@/components/cited/shared";
@@ -146,13 +147,14 @@ export function WorksTab({ params, update }: { params: CitedParams; update: Upda
 
   const sort = ((params.sort as WorksSortKey) ?? "citing_works") as WorksSortKey;
   const dir = params.dir ?? "desc";
+  const fetched = params.fetched !== false;
   const [offset, setOffset] = React.useState(0);
   React.useEffect(() => {
     setOffset(0);
   }, [params]);
 
   const page: CitedPage = { sort, dir, offset, limit: PAGE_SIZE };
-  const works = useCitedWorks(params.filters, params.unit, page);
+  const works = useCitedWorks(params.filters, params.unit, page, fetched);
 
   const rows = works.data?.rows ?? [];
   const total = works.data?.total ?? 0;
@@ -169,7 +171,13 @@ export function WorksTab({ params, update }: { params: CitedParams; update: Upda
     { key: "year", label: t("tabs.works.yearHead"), numeric: true },
   ];
 
-  const worksCsvHref = citedCsvHref(inst, "works.csv", params.filters, params.unit);
+  const worksCsvHref = citedCsvHref(
+    inst,
+    "works.csv",
+    params.filters,
+    params.unit,
+    fetched ? "fetched=true" : "fetched=false",
+  );
   const num = "text-right tabular-nums";
 
   return (
@@ -179,6 +187,22 @@ export function WorksTab({ params, update }: { params: CitedParams; update: Upda
           <h2 id="cited-works-title" className="text-base font-semibold">
             {t("tabs.works.title")}
           </h2>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs">
+          <label
+            htmlFor="cited-works-fetched"
+            className="flex min-w-0 cursor-pointer items-center gap-1.5 text-[var(--muted-foreground)]"
+            title={t("tabs.works.fetchedHint")}
+          >
+            <input
+              id="cited-works-fetched"
+              type="checkbox"
+              checked={fetched}
+              onChange={(e) => update({ fetched: e.target.checked ? undefined : false })}
+              className="size-3.5 accent-[var(--primary)]"
+            />
+            {t("tabs.works.fetchedLabel")}
+          </label>
           <GapCsvButton href={worksCsvHref} />
         </div>
         <p className="mt-1 text-xs text-[var(--muted-foreground)]">{t("tabs.works.csvNote")}</p>
@@ -243,7 +267,7 @@ export function WorksTab({ params, update }: { params: CitedParams; update: Upda
                             {row.source_name ?? "—"}
                           </TableCell>
                           <TableCell className="max-w-52 truncate text-[var(--muted-foreground)]">
-                            {row.publisher_name ?? "—"}
+                            {publisherRowLabel(row.publisher_id, row.publisher_name, t)}
                           </TableCell>
                           <TableCell>
                             <OaStatus row={row} labels={oaLabels} />

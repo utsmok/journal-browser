@@ -13,6 +13,7 @@ import {
   fmtOne,
   needsDefKey,
   pct,
+  publisherRowLabel,
   selectClass,
   useCitedOaLabels,
   useCitedUnitLabels,
@@ -83,15 +84,12 @@ export function TrendTab({ params, update }: { params: CitedParams; update: Upda
   const seriesIsPicked = !seriesValue.startsWith("top:");
   const showPickedOption = params.pick.length > 0 || seriesIsPicked;
 
-  // The generated client types `smooth` as 0 | 3; the backend accepts 0 to
-  // 3 and a window of 1 is the identity, so 1 passes through unchanged.
-  const smooth = smoothValue as 0 | 3;
   const trend = useCitedTrend(
     params.filters,
     params.unit,
     seriesValue,
     measure,
-    smooth,
+    smoothValue,
     params.split,
     params.other,
   );
@@ -99,7 +97,7 @@ export function TrendTab({ params, update }: { params: CitedParams; update: Upda
   const years = trend.data?.years ?? [];
   const lines: LineSeries[] = (trend.data?.series ?? []).map((s, i) => ({
     id: s.id ?? `series-${i}`,
-    label: s.name ?? s.id ?? t("shared.unknownPublisher"),
+    label: publisherRowLabel(s.id, s.name, t),
     color: SERIES_COLORS[i % SERIES_COLORS.length],
     points: years.map((year, k) => ({ x: year, y: s.values[k] ?? null })),
   }));
@@ -156,10 +154,8 @@ export function TrendTab({ params, update }: { params: CitedParams; update: Upda
         })),
       }))
     : [];
-  const splitName =
-    trend.data?.series.find((s) => s.id === params.split)?.name ??
-    params.split ??
-    t("shared.unknownPublisher");
+  const splitSeries = trend.data?.series.find((s) => s.id === params.split);
+  const splitName = publisherRowLabel(params.split, splitSeries?.name, t);
   const splitLegend = splitData
     ? CITED_OA_GROUPS.filter((group) => (splitData.parts[group] ?? []).some((v) => v > 0)).map(
         (group) => ({ label: oaLabels[group], color: citedOaColor(group) }),
@@ -241,12 +237,13 @@ export function TrendTab({ params, update }: { params: CitedParams; update: Upda
               value={String(smoothValue)}
               onChange={(e) => {
                 const v = Number.parseInt(e.target.value, 10);
-                update({ smooth: v === 0 || Number.isNaN(v) ? undefined : (v as 0 | 1 | 3) });
+                update({ smooth: v === 1 || v === 2 || v === 3 ? v : undefined });
               }}
             >
               <option value="0">{t("tabs.trend.smoothNone")}</option>
-              <option value="1">{t("tabs.trend.smoothOne")}</option>
-              <option value="3">{t("tabs.trend.smoothThree")}</option>
+              <option value="1">{t("tabs.trend.smoothThree")}</option>
+              <option value="2">{t("tabs.trend.smoothFive")}</option>
+              <option value="3">{t("tabs.trend.smoothSeven")}</option>
             </select>
           </div>
 
@@ -265,11 +262,13 @@ export function TrendTab({ params, update }: { params: CitedParams; update: Upda
               <option value="off">{t("tabs.trend.splitNone")}</option>
               {(trend.data?.series ?? []).map((s) => (
                 <option key={s.id ?? s.name} value={s.id ?? "none"}>
-                  {s.name ?? s.id ?? t("shared.unknownPublisher")}
+                  {publisherRowLabel(s.id, s.name, t)}
                 </option>
               ))}
               {params.split && !trend.data?.series.some((s) => s.id === params.split) && (
-                <option value={params.split}>{params.split}</option>
+                <option value={params.split}>
+                  {publisherRowLabel(params.split, undefined, t)}
+                </option>
               )}
             </select>
           </div>

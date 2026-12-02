@@ -13,6 +13,7 @@ import {
   fmtOne,
   oaParts,
   pct,
+  publisherRowLabel,
   useCitedOaLabels,
   useCitedUnitLabels,
   needsDefKey,
@@ -233,7 +234,7 @@ export function AgeTab({ params, update }: { params: CitedParams; update: Update
                     {age.data.publishers.map((p) => (
                       <TableRow key={p.publisher_id ?? p.publisher_name ?? "unknown"}>
                         <TableCell className="max-w-52 truncate">
-                          {p.publisher_name ?? t("shared.unknownPublisher")}
+                          {publisherRowLabel(p.publisher_id, p.publisher_name, t)}
                         </TableCell>
                         <TableCell className="text-right tabular-nums">
                           {formatInt(p.references)}

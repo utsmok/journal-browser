@@ -1,10 +1,11 @@
 {
   "title": "Cited literature",
-  "intro": "What {inst} researchers cite, by publisher, imprint and journal. Every number carries the open access split, so closed citations stand out.",
-  "proxyNote": "A citation is a proxy for reading: it measures demand for access, not confirmed readership.",
+  "intro": "What {inst} researchers cite, by publisher, imprint and journal. Reference counts and shares carry the open access split, so closed citations stand out.",
+  "proxyNote": "A citation is a proxy for reading. It measures demand for access, not confirmed readership.",
   "coverage": {
     "line": "Based on {matched} of {pure} {inst} works from {from} onward that OpenAlex matched; {withRefs} of them list references.",
-    "backfill": "Metadata fetched for {fetched} of {total} cited works."
+    "backfill": "Metadata fetched for {fetched} of {total} cited works.",
+    "provisional": "Metadata for cited works is still being fetched, oldest works first. Shares, trends and growth will change until the fetch is done."
   },
   "summary": {
     "ariaLabel": "Headline numbers for the current filters",
@@ -35,14 +36,15 @@
       "measures": {
         "references": "References",
         "share": "Share of all references",
-        "per1000": "References per 1,000 references",
+        "per1000": "References per 1,000 citing works",
         "needs": "Needs access",
         "needs_share": "Share that needs access"
       },
       "smoothLabel": "Smoothing",
       "smoothNone": "None",
-      "smoothOne": "Single year",
       "smoothThree": "Three-year mean",
+      "smoothFive": "Five-year mean",
+      "smoothSeven": "Seven-year mean",
       "splitLabel": "Split",
       "splitNone": "None",
       "citingYear": "Citing year",
@@ -51,10 +53,9 @@
       "otherLabel": "All other publishers",
       "otherSeries": "Other publishers",
       "chartAria": "Line chart of {unit} per citing year",
-      "unknownPublisher": "Unknown publisher",
       "empty": "No references match these filters.",
       "caption": "One line per publisher; the counting unit is {unit}.",
-      "partialNote": "The last year is incomplete: UT works are still arriving.",
+      "partialNote": "The last citing year is incomplete because UT works are still arriving.",
       "oaTitle": "Open access share per year",
       "oaChartAria": "Stacked share of references by open access group per citing year",
       "oaCaption": "Share of all references by open access group per citing year; the areas stack to 100%."
@@ -75,7 +76,7 @@
       "citingYearName": "Citing year",
       "earlier": "earlier",
       "cellAria": "Citing year {citing}, publication year {published}: {count}",
-      "heatCaption": "{unit} per citing year and publication year; darker means more.",
+      "heatCaption": "{unit} per citing year and publication year; darker means more on a log scale.",
       "pubTitle": "Age per publisher",
       "median": "Median age",
       "p25": "25th percentile",
@@ -98,6 +99,7 @@
       "shareHead": "Share",
       "needsHead": "Needs access",
       "dealHead": "In current deal",
+      "citingWorksHead": "Citing works",
       "authorsHead": "Citing authors",
       "ageHead": "Median age",
       "trendHead": "Trend",
@@ -121,11 +123,14 @@
       "ownBadge": "UT work",
       "sortTitle": "Sort by {column}",
       "caption": "The counting unit is {unit}.",
-      "authorsNote": "Citing works and citing authors always count distinct UT works and authors."
+      "authorsNote": "Citing works and citing authors always count distinct UT works and authors.",
+      "fetchedLabel": "Only works with fetched metadata",
+      "fetchedHint": "Works whose metadata OpenAlex has not returned yet are left out while this is on."
     },
     "scenario": {
       "title": "Deal scenario",
       "intro": "Pick publishers to see what share of the references that need access a deal with them would cover, before and after the deals the institution already has.",
+      "noDealNote": "References with no publisher (mostly repositories, usually free to read) or an unknown publisher cannot be covered by a deal, so no pick can ever cover them.",
       "searchLabel": "Search publishers",
       "searchPlaceholder": "Search publishers…",
       "noMatches": "No publisher matches this search.",
@@ -152,6 +157,8 @@
     "clearFilters": "Clear all filters",
     "unitLabel": "Counting unit",
     "unknownPublisher": "Unknown publisher",
+    "noPublisher": "No publisher",
+    "noPublisherHint": "Repositories and other hosts that are not publishers, usually free to read.",
     "needDefsPrefix": "Needs access:",
     "units": {
       "references": "references",
@@ -190,6 +197,9 @@
     "level_faculty": "Faculty",
     "level_group": "Research group",
     "level_institute": "Institute",
+    "unitsNone_faculty": "No faculty",
+    "unitsNone_group": "No research group",
+    "unitsNone_institute": "No institute",
     "units": "Org unit of the citing author",
     "ctype": "Citing work type",
     "pub": "Publisher",
@@ -225,9 +235,7 @@
     "imprints": "Imprints",
     "imprintOpen": "Show journals, age and deals for {name}",
     "imprintClose": "Hide detail",
-    "unknownPublisher": "Unknown publisher",
     "empty": "No publishers match these filters.",
-    "retry": "Retry",
     "dealUntil": "{name}, until {year}",
     "breadth": "{authors, plural, one {# author} other {# authors}}, {faculties, plural, one {# faculty} other {# faculties}}",
     "columns": {
@@ -240,10 +248,8 @@
       "citingAuthors": "Citing authors",
       "medianAge": "Median age",
       "growth": "Growth",
-      "trend": "Trend",
-      "journals": "Journals"
+      "trend": "Trend"
     },
-    "sortAria": "Sort by {label}",
     "trendAria": "{name}: count per citing year",
     "imprintsEmpty": "This publisher has no separate imprints.",
     "pagerLabel": "publisher rows"
@@ -251,7 +257,6 @@
   "drawer": {
     "journals": "Journals of {name}",
     "journalsEmpty": "No journals recorded for this selection.",
-    "inApp": "Open journal page",
     "age": "Age of the cited works",
     "ageCaption": "References by years since publication, split by open access status.",
     "deals": "Current deals covering this publisher's cited journals",
@@ -267,5 +272,5 @@
     "deals": "openaccess.nl and JCT/ESAC: deals"
   },
   "methodology": "Methodology",
-  "yearsPartial": "* The current citing year is still filling up."
+  "yearsPartial": "The last citing year is incomplete because UT works are still arriving."
 }

@@ -15,6 +15,7 @@ import {
   needsDefKey,
   OaBar,
   pct,
+  publisherRowLabel,
   sourceTypeLabel,
   useCitedOaLabels,
   useCitedUnitLabels,
@@ -130,9 +131,12 @@ function SparklineCell({ row }: { row: CitedJournalRow }) {
 export function JournalsTab({
   params,
   update,
+  provisional = false,
 }: {
   params: CitedParams;
   update: UpdateCitedParams;
+  /** Metadata backfill still running: hide the trend sparkline. */
+  provisional?: boolean;
 }) {
   const t = useTranslations("cited");
   const inst = useInstitution();
@@ -165,7 +169,8 @@ export function JournalsTab({
     { key: "share", label: t("tabs.journals.shareHead"), numeric: true },
     { key: "needs", label: t("tabs.journals.needsHead"), numeric: true },
     { key: "deal", label: t("tabs.journals.dealHead"), numeric: true },
-    { key: "breadth", label: t("tabs.journals.authorsHead"), numeric: true },
+    // The breadth sort key counts distinct citing works.
+    { key: "breadth", label: t("tabs.journals.citingWorksHead"), numeric: true },
     { key: "age", label: t("tabs.journals.ageHead"), numeric: true },
   ];
 
@@ -214,7 +219,7 @@ export function JournalsTab({
                           onSort={onSort}
                         />
                       ))}
-                      {columns.slice(4).map((column) => (
+                      {columns.slice(4, 6).map((column) => (
                         <SortHead
                           key={column.key}
                           column={column}
@@ -223,7 +228,9 @@ export function JournalsTab({
                           onSort={onSort}
                         />
                       ))}
-                      <TableHead>{t("tabs.journals.trendHead")}</TableHead>
+                      <TableHead className="text-right">{t("tabs.journals.authorsHead")}</TableHead>
+                      <SortHead column={columns[6]} sort={sort} dir={dir} onSort={onSort} />
+                      {!provisional && <TableHead>{t("tabs.journals.trendHead")}</TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -249,7 +256,7 @@ export function JournalsTab({
                             )}
                           </TableCell>
                           <TableCell className="max-w-52 truncate text-[var(--muted-foreground)]">
-                            {row.publisher_name ?? "—"}
+                            {publisherRowLabel(row.publisher_id, row.publisher_name, t)}
                           </TableCell>
                           <TableCell className="w-28">
                             <OaBar split={row.oa} labels={oaLabels} />
@@ -268,11 +275,14 @@ export function JournalsTab({
                               {pct(row.in_deal_share)}
                             </span>
                           </TableCell>
+                          <TableCell className={num}>{formatInt(row.citing_works)}</TableCell>
                           <TableCell className={num}>{formatInt(row.citing_authors)}</TableCell>
                           <TableCell className={num}>{fmtOne(row.median_age)}</TableCell>
-                          <TableCell>
-                            <SparklineCell row={row} />
-                          </TableCell>
+                          {!provisional && (
+                            <TableCell>
+                              <SparklineCell row={row} />
+                            </TableCell>
+                          )}
                         </TableRow>
                       );
                     })}

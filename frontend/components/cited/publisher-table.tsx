@@ -12,8 +12,10 @@ import {
   CitedError,
   fmtOne,
   needsDefKey,
+  NO_PUBLISHER_ID,
   OaBar,
   pct,
+  publisherRowLabel,
   useCitedOaLabels,
   useCitedUnitLabels,
 } from "@/components/cited/shared";
@@ -89,10 +91,14 @@ export function PublisherTable({
   inst,
   params,
   update,
+  provisional = false,
 }: {
   inst: string;
   params: CitedParams;
   update: UpdateCitedParams;
+  /** Metadata backfill still running: hide growth and sparklines, whose
+   * shapes are not meaningful yet. */
+  provisional?: boolean;
 }) {
   const t = useTranslations("cited");
   const oaLabels = useCitedOaLabels();
@@ -123,7 +129,10 @@ export function PublisherTable({
 
   const rows = list.data?.rows ?? [];
   const total = list.data?.total ?? 0;
-  const colSpan = 11;
+  const colSpan = provisional ? 9 : 11;
+
+  const ariaSort = (key: SortKey) =>
+    params.sort === key ? (params.dir === "asc" ? "ascending" : "descending") : "none";
 
   return (
     <Card className="relative overflow-hidden">
@@ -151,15 +160,7 @@ export function PublisherTable({
             <Table className="mt-3">
               <TableHeader>
                 <TableRow>
-                  <TableHead
-                    aria-sort={
-                      params.sort === "name"
-                        ? params.dir === "asc"
-                          ? "ascending"
-                          : "descending"
-                        : "none"
-                    }
-                  >
+                  <TableHead aria-sort={ariaSort("name")}>
                     <SortButton
                       column="name"
                       params={params}
@@ -167,16 +168,7 @@ export function PublisherTable({
                       onSort={onSort}
                     />
                   </TableHead>
-                  <TableHead
-                    aria-sort={
-                      params.sort === "references"
-                        ? params.dir === "asc"
-                          ? "ascending"
-                          : "descending"
-                        : "none"
-                    }
-                    className="text-right"
-                  >
+                  <TableHead aria-sort={ariaSort("references")} className="text-right">
                     <SortButton
                       column="references"
                       params={params}
@@ -184,7 +176,7 @@ export function PublisherTable({
                       onSort={onSort}
                     />
                   </TableHead>
-                  <TableHead className="text-right">
+                  <TableHead aria-sort={ariaSort("share")} className="text-right">
                     <SortButton
                       column="share"
                       params={params}
@@ -192,7 +184,7 @@ export function PublisherTable({
                       onSort={onSort}
                     />
                   </TableHead>
-                  <TableHead className="text-right">
+                  <TableHead aria-sort={ariaSort("needs")} className="text-right">
                     <SortButton
                       column="needs"
                       params={params}
@@ -200,7 +192,7 @@ export function PublisherTable({
                       onSort={onSort}
                     />
                   </TableHead>
-                  <TableHead className="text-right">
+                  <TableHead aria-sort={ariaSort("deal")} className="text-right">
                     <SortButton
                       column="deal"
                       params={params}
@@ -212,7 +204,7 @@ export function PublisherTable({
                   <TableHead className="text-right">
                     {t("publishers.columns.citingWorks")}
                   </TableHead>
-                  <TableHead className="text-right">
+                  <TableHead aria-sort={ariaSort("breadth")} className="text-right">
                     <SortButton
                       column="breadth"
                       params={params}
@@ -220,7 +212,7 @@ export function PublisherTable({
                       onSort={onSort}
                     />
                   </TableHead>
-                  <TableHead className="text-right">
+                  <TableHead aria-sort={ariaSort("age")} className="text-right">
                     <SortButton
                       column="age"
                       params={params}
@@ -228,22 +220,24 @@ export function PublisherTable({
                       onSort={onSort}
                     />
                   </TableHead>
-                  <TableHead className="text-right">
-                    <SortButton
-                      column="growth"
-                      params={params}
-                      label={columnLabel("growth")}
-                      onSort={onSort}
-                    />
-                  </TableHead>
-                  <TableHead>{t("publishers.columns.trend")}</TableHead>
+                  {!provisional && (
+                    <TableHead aria-sort={ariaSort("growth")} className="text-right">
+                      <SortButton
+                        column="growth"
+                        params={params}
+                        label={columnLabel("growth")}
+                        onSort={onSort}
+                      />
+                    </TableHead>
+                  )}
+                  {!provisional && <TableHead>{t("publishers.columns.trend")}</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {rows.map((row) => {
                   const publisherKey = row.publisher_id ?? "none";
-                  const name =
-                    displayPublisherName(row.publisher_name) || t("publishers.unknownPublisher");
+                  const name = publisherRowLabel(row.publisher_id, row.publisher_name, t);
+                  const bundle = row.publisher_id === NO_PUBLISHER_ID;
                   const open = openPublisher === publisherKey;
                   return (
                     <React.Fragment key={publisherKey}>
@@ -270,7 +264,12 @@ export function PublisherTable({
                               {open ? t("publishers.collapse") : t("publishers.expand", { name })}
                             </span>
                           </button>
-                          <span className="font-medium">{name}</span>
+                          <span
+                            className="font-medium"
+                            title={bundle ? t("shared.noPublisherHint") : undefined}
+                          >
+                            {name}
+                          </span>
                         </TableCell>
                         <TableCell className="text-right tabular-nums">
                           {formatInt(row.references)}
@@ -301,7 +300,7 @@ export function PublisherTable({
                         <TableCell className="text-right tabular-nums">
                           {formatInt(row.citing_works)}
                         </TableCell>
-                        <TableCell className="text-right tabular-nums">
+                        <TableCell className="text-right tabular-nums whitespace-nowrap">
                           {t("publishers.breadth", {
                             authors: row.citing_authors,
                             faculties: row.faculties,
@@ -310,17 +309,21 @@ export function PublisherTable({
                         <TableCell className="text-right tabular-nums">
                           {fmtOne(row.median_age)}
                         </TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {row.growth == null
-                            ? "—"
-                            : `${row.growth >= 0 ? "+" : ""}${pct(row.growth)}`}
-                        </TableCell>
-                        <TableCell>
-                          <Sparkline
-                            values={row.trend.values}
-                            ariaLabel={t("publishers.trendAria", { name })}
-                          />
-                        </TableCell>
+                        {!provisional && (
+                          <TableCell className="text-right tabular-nums">
+                            {row.growth == null
+                              ? "—"
+                              : `${row.growth >= 0 ? "+" : ""}${pct(row.growth)}`}
+                          </TableCell>
+                        )}
+                        {!provisional && (
+                          <TableCell>
+                            <Sparkline
+                              values={row.trend.values}
+                              ariaLabel={t("publishers.trendAria", { name })}
+                            />
+                          </TableCell>
+                        )}
                       </TableRow>
                       {open && (
                         <TableRow className="hover:bg-transparent">
@@ -379,7 +382,7 @@ export function PublisherTable({
                                             labels={oaLabels}
                                             className="h-2 w-20"
                                           />
-                                          <span className="w-14 text-right">
+                                          <span className="w-16 shrink-0 text-right">
                                             {formatInt(imprint.references)}
                                           </span>
                                         </span>
