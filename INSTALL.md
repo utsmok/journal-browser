@@ -1,9 +1,9 @@
 # Install a fresh instance on an Ubuntu VM
 
 This guide takes you from an empty Ubuntu server to a running Open Journal
-Browser for one institution, served over HTTPS. It assumes a VM that runs
-nothing else, with Docker installed by you and a reverse proxy on the same
-machine. Follow the steps in order; each one ends with a check.
+Browser for one institution, served over HTTPS. It assumes a server that
+runs nothing else. You install Docker, and a reverse proxy runs on the
+same server. Follow the steps in order; each one ends with a check.
 
 The configuration reference, the harvest internals and day-to-day
 operations live in [DEPLOYMENT.md](DEPLOYMENT.md). The examples below use
@@ -11,10 +11,10 @@ the University of Twente values; another institution changes the values in
 step 3.
 
 The guide was last run end to end on 2026-12-01, from a fresh clone, with
-the data window 2025 to 2025, on a machine limited to 4 CPUs. That trial
-used Docker Desktop instead of Docker Engine (step 1) and a Caddy server on
-another host instead of one on the same machine (step 7); every other
-command ran as written.
+the data window 2025 to 2025, on a server limited to 4 CPUs. That trial
+used Docker Desktop instead of Docker Engine (step 1) and ran Caddy on
+another server instead of the same one (step 7); every other command ran
+as written.
 
 ## What you need
 
@@ -33,15 +33,15 @@ api.openalex.org, api.crossref.org, api.datacite.org, doi.org, doaj.org,
 api.openaire.eu, services.openaire.eu, api.scholexplorer.openaire.eu,
 api.ror.org, pub.orcid.org, api.openpolicyfinder.jisc.ac.uk,
 portal.issn.org, query.wikidata.org, www.ebi.ac.uk, api.opencitations.net,
-export.arxiv.org, api.biorxiv.org, api.semanticscholar.org, zenodo.org,
+export.arxiv.org, api.biorxiv.org, zenodo.org,
 www.openaccess.nl, docs.google.com (the JCT and OA Forward sheets),
 raw.githubusercontent.com (OpenAPC), download.dbip.com, and the
-institution's own sites (for Twente: ris.utwente.nl, research.utwente.nl,
+institution's own websites (for Twente: ris.utwente.nl, research.utwente.nl,
 people.utwente.nl and www.utwente.nl).
 
 The OpenAlex key comes with a daily budget of $1, which resets at
-00:00 UTC. The first boot spends a large part of it: the journals sweep
-alone lists about 186,000 sources. Give each deployment its own key. If
+00:00 UTC. The first boot spends a large part of it. The journals sweep
+alone lists about 186,000 sources. Give each install its own key. If
 the budget runs out during the first boot, the steps that need OpenAlex
 keep what they harvested and pause, the rest of the first boot carries
 on, and the nightly refresh wave continues the paused steps after the
@@ -110,7 +110,7 @@ Then open `.env` in an editor and set these lines:
 | `JB_CONTACT_EMAIL` | a monitored address | Sent to OpenAlex and ROR to identify the client |
 | `JB_ADMIN_CONTACT` | optional | Shown in the footer and on the About page; empty hides it |
 | `JB_DATA_WINDOW_START`, `JB_DATA_WINDOW_END` | `2020`, `0` | First and last publication year to harvest; `0` means up to now. A wider window makes the first boot longer |
-| `JB_JISC_API_KEY` | optional | Without it the Jisc Open Policy Finder harvest skips |
+| `JB_JISC_API_KEY` | optional | Without it the harvest skips Jisc Open Policy Finder |
 | `JB_ALERT_WEBHOOK_URL`, `JB_HEARTBEAT_URL` | optional, recommended | See step 8 |
 
 The institution lines (`JB_INSTITUTION_*`, `JB_LIBRARY_URL` and the others
@@ -118,9 +118,10 @@ below them) default to Twente. Another institution sets all of them; the
 table in DEPLOYMENT.md, "Institution identity and display", explains each
 one.
 
-Leave `backend/settings.yaml.example` alone. The containers copy it to
-`backend/state/settings.yaml` on first start. Every key in it is commented
-out, so `.env` decides until an admin saves a value in the admin panel.
+Leave `backend/settings.yaml.example` alone. The `bootstrap` container
+copies it to `backend/state/settings.yaml` on its first start, and the
+other containers read it from there. Every key in it is commented out,
+so `.env` decides until an admin saves a value in the admin panel.
 
 Check that Compose accepts the file:
 
@@ -137,7 +138,7 @@ docker compose build
 The build downloads the base images and every dependency, then produces
 three images: the backend (about 2.5 GB, shared by the `backend`,
 `scheduler`, `bootstrap` and `enrich` services), the frontend (about 1.5 GB),
-the database (about 0.4 GB). On the 16-core trial machine a first build took
+the database (about 0.4 GB). On the 16-core trial server a first build took
 about three minutes; a 4 vCPU server takes longer. The build ends with one
 `Built` line per image and exits with code 0.
 
@@ -155,14 +156,14 @@ the core phase, then follow its log:
 
 ```bash
 docker compose up -d db bootstrap
-docker compose logs -f bootstrap | grep --line-buffered '^bootstrap'
+docker compose logs -f bootstrap | grep --line-buffered 'bootstrap\['
 ```
 
 The `bootstrap` service applies the database migrations, then runs the
 harvest jobs as a dependency graph. Every step prints a start line
 (`bootstrap[journals]: jobs/harvest_journals.py --sweep-all`) and an end
 line (`bootstrap[deals-jct]: done in 1521s`). Steps that derive data from
-journals, such as `doaj` and `embeddings`, run several times while the
+journals, such as `doaj` and `embeddings`, run more than once while the
 journals sweep is still going and end with a line like
 `bootstrap[doaj]: caught up after 10 runs in 5793s`.
 
@@ -194,8 +195,10 @@ time. Institution steps carry the institution code, for example
 
 If the OpenAlex budget runs out, the log ends with `bootstrap: the
 OpenAlex daily budget ran out; these steps stored what they had and are
-paused: <steps>`. The phase still counts as complete and the site starts on
-the data harvested so far. The admin status page lists the paused steps
+paused: <steps>`. A credit-priced step stops once the remaining budget
+falls below `JB_OPENALEX_RESERVE_USD` (default 0.25 USD). The phase still
+counts as complete and the site starts on the data harvested so far. The
+admin status page lists the paused steps
 (step 8), and the scheduler's nightly wave continues them after the
 00:00 UTC reset, starting with its first stage, `resume_paused`. You can
 also continue them by hand once the budget has reset:
@@ -211,14 +214,15 @@ docker compose up -d
 docker compose ps
 ```
 
-Wait until `backend` and `frontend` show `(healthy)`; that takes about a
-minute. `bootstrap` shows `Exited (0)`, because once its phase is complete
-it exits in seconds. `scheduler` and `db` show `Up`. The `enrich` service
-now runs the enrichment phase beside the site; on the trial it took about
-an hour. Follow it, or check later that it shows `Exited (0)`:
+Wait until `backend` and `frontend` show `(healthy)`; the wait takes about
+a minute. `bootstrap` shows `Exited (0)`, because once its phase is complete
+it exits in seconds. `scheduler` shows `Up`, and `db` shows
+`Up (healthy)`. The `enrich` service now runs the enrichment phase while
+the site runs; on the trial it took about an hour. Follow it, or check
+later that it shows `Exited (0)`:
 
 ```bash
-docker compose logs -f enrich | grep --line-buffered '^bootstrap'
+docker compose logs -f enrich | grep --line-buffered 'bootstrap\['
 ```
 
 Until it finishes, author pages, funder pages, the collaborations page and
@@ -274,7 +278,7 @@ Log in at `https://journalbrowser.utwente.nl/admin` with the
 runs and counts failed runs and deals flagged for curation; its Operations
 card shows the latest wave, the next scheduled jobs, the latest backup and
 any steps paused at the OpenAlex budget. A fresh install starts with flagged
-deals (61 on the trial): curation decisions are not part of the harvest.
+deals (61 on the trial). Curation decisions are not part of the harvest.
 
 The `scheduler` service runs three jobs, in UTC:
 
@@ -288,11 +292,15 @@ The two waves never run at the same time. When one starts while the other
 still runs, it waits up to `JB_WAVE_WAIT_SECONDS` (default 12 hours), then
 sends an alert and starts anyway.
 
-A failed wave does not show up anywhere unless you configure alerts. Set
+A failed wave notifies nobody unless you configure alerts; the admin
+Operations card lists its failed stages, but only after a login. Set
 `JB_ALERT_WEBHOOK_URL` to a Slack or Mattermost incoming webhook (any
-endpoint that accepts a JSON body `{"text": "..."}`), and set `JB_HEARTBEAT_URL` to a
-healthchecks.io check (or similar) so that a job that never ran shows up
-as late. Apply the change:
+endpoint that accepts a JSON body `{"text": "..."}`), and set
+`JB_HEARTBEAT_URL` to a healthchecks.io check (or similar) so that a job
+that never ran shows up as late. `JB_HEARTBEAT_REFRESH_URL`,
+`JB_HEARTBEAT_SOURCE_URL` and `JB_HEARTBEAT_BACKUP_URL` give the nightly
+wave, the weekly wave and the backup a check of their own; each falls
+back to `JB_HEARTBEAT_URL` when unset. Apply the change:
 
 ```bash
 docker compose up -d scheduler
@@ -312,9 +320,11 @@ docker compose exec db dropdb -U journal restore_check
 
 The count matches the number of journals on the live database. On the
 trial the backup took 1.5 minutes and wrote an 870 MB archive, and the
-restore took 3.5 minutes. The backups sit on the same disk as the
-database; make sure the VM backup (or another copy job) includes
-`/opt/journal-browser/backups`.
+restore took 3.5 minutes. The script waits up to two hours for a running
+wave to finish before it dumps (`JB_BACKUP_LOCK_WAIT`), so a backup
+started during a wave looks idle for a while. The backups sit on the same
+disk as the database; make sure the server backup (or another copy job)
+includes `/opt/journal-browser/backups`.
 
 ## 9. Update to a new version
 
@@ -326,9 +336,11 @@ docker compose ps
 ```
 
 The `bootstrap` service applies new database migrations and exits; the
-other services restart on the new images. Avoid updating while a wave
-runs (Sunday 22:00 into Monday afternoon, and every night from 01:30 for
-a few hours): recreating the `scheduler` container stops the wave, and the
+other services restart on the new images. `./deploy.sh` wraps the
+`up -d --build` step and prunes the Docker build cache afterwards, which
+otherwise grows with every update. Avoid updating while a wave runs
+(Sunday 22:00 into Monday morning, and every night from 01:30 for a few
+hours). Recreating the `scheduler` container stops the wave, and the
 alert webhook reports it at the next start. A wave that still runs leaves
 a `.state` file in `backend/landing/waves/`.
 
@@ -376,6 +388,6 @@ install 1.8, and 196 of those works have no author at all. Live filled the
 gap once on 5 November 2026 with a Pure backend export (`/tmp/export.xml`,
 21,936 records, imported with `jobs/import_pure_export.py` and the
 `pure-authors` backfill). The export is a one-off. It is not scheduled and
-the file is not kept, so a future Twente deployment needs a new export
+the file is not kept, so a future Twente install needs a new export
 from the Pure administrators to reach live's author counts. Works
 harvested after an export keep the truncated lists.

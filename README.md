@@ -27,12 +27,14 @@ The short version for a local instance:
    `JB_INSTITUTION_ROR`, `JB_PURE_OAI_BASE_URL`, `JB_OPENAIRE_ORG_ID`,
    `OPENALEX_API_KEY`, and build-time `NEXT_PUBLIC_SITE_URL`. Set
    `JB_ADMIN_PASSWORD` too; it unlocks `/admin` (empty leaves it disabled).
-3. Build the backend image (shared by `backend`, `bootstrap`, and
+3. Build the backend image (shared by `backend`, `bootstrap`, `enrich`, and
    `scheduler`), start Postgres, and run the one-shot first-boot pipeline:
    `docker compose build backend && docker compose up -d db bootstrap`. Follow
    it with `docker compose logs -f bootstrap` — the first boot takes 1.5–2
    hours and is done when `bootstrap` exits 0.
-4. `docker compose up -d --build` starts the backend, scheduler, and frontend.
+4. `docker compose up -d --build` starts the backend, scheduler, and frontend,
+   and runs the one-shot `enrich` service, which fills in the author, funder,
+   collaboration, and citation data while the site serves.
 5. Verify: `curl localhost:8000/api/v1/healthz`, then open
    `http://localhost:3000` — with one institution configured it redirects
    to its site (`/ut`); the deal register lists your institution's current
