@@ -1704,6 +1704,10 @@ export interface components {
             tables: {
                 [key: string]: string | null;
             };
+            /** Latest Years */
+            latest_years: {
+                [key: string]: number | null;
+            };
             /** Paused */
             paused: components["schemas"]["OpsPausedStepOut"][];
         };

@@ -22,6 +22,7 @@ from journal_browser.config import get_settings, reset_settings_cache
 from journal_browser.harvest.denorm import refresh_institution_stats
 from journal_browser.harvest.institution_stats import write_pure_canon_stats
 from journal_browser.models import (
+    ApcEvidence,
     AuthorIdentity,
     Deal,
     DealJournal,
@@ -32,6 +33,7 @@ from journal_browser.models import (
     IssnMap,
     JournalFlags,
     Publisher,
+    ScimagojrMetric,
     StatusChangeLog,
     Work,
     WorkIdentity,
@@ -615,6 +617,9 @@ async def ops_api(client, db, monkeypatch, tmp_path):
     os.utime(old, (1_700_000_000, 1_700_000_000))
     monkeypatch.setenv("JB_BACKUP_DIR", str(backups))
     db.add(journal_factory("0000-0000"))
+    db.add(ScimagojrMetric(issn_l="0000-0000", year=2024))
+    db.add(ApcEvidence(doi="10.0000/oldest", period=2017, euro=1000))
+    db.add(ApcEvidence(doi="10.0000/newest", period=2018, euro=2000))
     await db.flush()
     wave_run = HarvestRun(
         source="harvest_stats", entity_type="works", status="failed", config_fingerprint="t"
@@ -690,6 +695,16 @@ async def test_ops_status_sections(ops_api):
     # themselves are covered by test_freshness.py.
     assert body["sources"] == []
     assert "journals" in body["tables"]
+    # The yearly tables report their newest year apart from the
+    # timestamps: under tables, the model read 2024 as a Unix time and
+    # the card showed 1970-01-01.
+    assert body["latest_years"] == {"scimagojr_metrics": 2024, "apc_evidence": 2018}
+    assert set(body["tables"]) == {
+        "journals",
+        "doaj",
+        "deals",
+        "institution_works_stats",
+    }
 
 
 @requires_db

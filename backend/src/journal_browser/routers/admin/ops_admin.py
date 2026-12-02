@@ -157,7 +157,7 @@ def _backup_status() -> dict[str, Any]:
 
 
 async def _tables(session: AsyncSession) -> dict[str, Any]:
-    """Newest row of each served table (a year for the yearly ones)."""
+    """Newest row of each table that has a timestamp column."""
 
     async def _max_ts(stmt):
         return await session.scalar(stmt)
@@ -169,8 +169,20 @@ async def _tables(session: AsyncSession) -> dict[str, Any]:
         "institution_works_stats": await _max_ts(
             select(func.max(InstitutionWorksStats.updated_at))
         ),
-        "scimagojr_metrics": await _max_ts(select(func.max(ScimagojrMetric.year))),
-        "apc_evidence": await _max_ts(select(func.max(ApcEvidence.period))),
+    }
+
+
+async def _latest_years(session: AsyncSession) -> dict[str, int | None]:
+    """Newest year of each yearly table. The values are years, not
+    timestamps: under ``tables`` the response model read 2024 as a Unix
+    time, and the card showed 1970-01-01."""
+
+    async def _max_year(stmt):
+        return await session.scalar(stmt)
+
+    return {
+        "scimagojr_metrics": await _max_year(select(func.max(ScimagojrMetric.year))),
+        "apc_evidence": await _max_year(select(func.max(ApcEvidence.period))),
     }
 
 
@@ -185,6 +197,7 @@ async def ops_status(session: SessionDep, _: AdminDep) -> dict[str, Any]:
         "backup": _backup_status(),
         "sources": sources,
         "tables": await _tables(session),
+        "latest_years": await _latest_years(session),
         "paused": [
             {"step": step, "reason": stats.get("reason"), "paused_at": at}
             for step, stats, at in await paused_steps(session)

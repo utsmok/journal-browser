@@ -14900,6 +14900,20 @@
             "type": "object",
             "title": "Tables"
           },
+          "latest_years": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Latest Years"
+          },
           "paused": {
             "items": {
               "$ref": "#/components/schemas/OpsPausedStepOut"
@@ -14916,6 +14930,7 @@
           "backup",
           "sources",
           "tables",
+          "latest_years",
           "paused"
         ],
         "title": "AdminOpsStatusOut",

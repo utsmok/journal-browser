@@ -276,6 +276,7 @@ class AdminOpsStatusOut(BaseModel):
     backup: OpsBackupOut
     sources: list[SourceFreshness]
     tables: dict[str, datetime | None]
+    latest_years: dict[str, int | None]
     paused: list[OpsPausedStepOut]
 
 

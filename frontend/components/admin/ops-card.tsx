@@ -273,6 +273,11 @@ export function OpsCard({ basePath }: { basePath: string }) {
               {formatDateTime(at)}
             </Row>
           ))}
+          {Object.entries(ops_.latest_years).map(([source, year]) => (
+            <Row key={source} label={t(`ops.table_${source}`)}>
+              {year ?? "—"}
+            </Row>
+          ))}
         </div>
       </div>
     </section>
