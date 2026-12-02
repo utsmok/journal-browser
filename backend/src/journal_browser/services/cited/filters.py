@@ -115,6 +115,10 @@ class CitedFilters:
     clean: bool = True
     own: str = "include"
     need: tuple[str, ...] = ("closed",)
+    #: Works endpoints only: drop cited works whose metadata was never
+    #: fetched (queue status other than "ok"). Applied where the works
+    #: statements join cited_works, not in conditions().
+    fetched: bool = False
 
 
 def _null_or(values: tuple[str | None, ...] | None, column: Any) -> Any | None:
@@ -249,7 +253,10 @@ def unit_count(unit: str, cond: Any | None = None, *, author_joined: bool = Fals
             )
         )
     elif unit == "cited":
-        base = func.count(distinct(CitedReferenceFact.cited_w_id))
+        # A merged work keeps its resolved id; count the merge target.
+        base = func.count(
+            distinct(func.coalesce(CitedReferenceFact.resolved_w_id, CitedReferenceFact.cited_w_id))
+        )
     elif unit == "citing":
         base = func.count(distinct(CitedReferenceFact.pure_uuid))
     elif unit == "authors":

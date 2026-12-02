@@ -2527,9 +2527,12 @@ export interface components {
         /**
          * CitedCoverage
          * @description How much of the citable population the harvest has covered; ignores
-         *     the query filters.
+         *     the query filters. `from_year` is the harvest window setting
+         *     (cited_works_from_year), independent of the query filters.
          */
         CitedCoverage: {
+            /** From Year */
+            from_year: number;
             /** Pure Works */
             pure_works: number;
             /** Matched Works */
@@ -2726,10 +2729,6 @@ export interface components {
             publisher_id?: string | null;
             /** Publisher Name */
             publisher_name?: string | null;
-            /** Imprint Id */
-            imprint_id?: string | null;
-            /** Imprint Name */
-            imprint_name?: string | null;
             /** References */
             references: number;
             /** Share */
@@ -2751,6 +2750,11 @@ export interface components {
             trend: components["schemas"]["CitedTrend"];
             /** In App */
             in_app: boolean;
+            /**
+             * Citing Works
+             * @default 0
+             */
+            citing_works: number;
         };
         /** CitedJournalsResponse */
         CitedJournalsResponse: {
@@ -2852,7 +2856,10 @@ export interface components {
         };
         /**
          * CitedPublisherRow
-         * @description One top publisher of the filtered references.
+         * @description One top publisher of the filtered references. The `breadth` sort
+         *     key orders by `citing_authors`, the displayed breadth column; the
+         *     repository bundle sits under publisher_id "no-publisher" (name null,
+         *     labelled by the frontend) and unknown metadata stays id None.
          */
         CitedPublisherRow: {
             /** Publisher Id */
@@ -9941,6 +9948,8 @@ export interface operations {
                 dir?: ("asc" | "desc") | null;
                 offset?: number;
                 limit?: number;
+                /** @description Only cited works whose metadata was fetched (status ok) */
+                fetched?: boolean;
                 /** @description Citing-work publication years or range, e.g. 2021 or 2021-2023 */
                 cy?: string | null;
                 level?: "faculty" | "group" | "institute";
@@ -10012,6 +10021,8 @@ export interface operations {
             query?: {
                 /** @description Counting unit for every number in the answer */
                 unit?: "references" | "cited" | "citing" | "authors";
+                /** @description Only fetched (status ok) cited works */
+                fetched?: boolean;
                 /** @description Citing-work publication years or range, e.g. 2021 or 2021-2023 */
                 cy?: string | null;
                 level?: "faculty" | "group" | "institute";

@@ -371,6 +371,9 @@ async def cited_works(
     ] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    fetched: Annotated[
+        bool, Query(description="Only cited works whose metadata was fetched (status ok)")
+    ] = False,
 ) -> CitedWorksResponse:
     """Individual cited works with how often and by whom they are cited."""
     return await cited_service.works(
@@ -382,6 +385,7 @@ async def cited_works(
         direction=dir,
         offset=offset,
         limit=limit,
+        fetched=fetched,
     )
 
 
@@ -391,6 +395,7 @@ async def cited_works_csv(
     institution: InstitutionDep,
     filters: FiltersDep,
     unit: UnitDep = "references",
+    fetched: Annotated[bool, Query(description="Only fetched (status ok) cited works")] = False,
 ) -> StreamingResponse:
     """Every filtered cited work as CSV, streamed without paging."""
-    return await cited_service.works_csv(session, institution, filters, unit=unit)
+    return await cited_service.works_csv(session, institution, filters, unit=unit, fetched=fetched)

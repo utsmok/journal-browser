@@ -12,10 +12,12 @@ Scenario (institution ut, window 2020+, citing years 2021/2022):
 from datetime import datetime
 
 import pytest
+from sqlalchemy import select
 
 from conftest import journal_factory, requires_db
-from journal_browser.config import reset_settings_cache
+from journal_browser.config import get_settings, reset_settings_cache
 from journal_browser.models import (
+    NO_PUBLISHER_ID,
     Author,
     AuthorWork,
     CitedReferenceFact,
@@ -31,6 +33,8 @@ from journal_browser.models import (
     WorkIdentity,
     WorkReference,
 )
+from journal_browser.services.cited.common import _smooth
+from journal_browser.services.csv_export import csv_cells, csv_safe
 
 P1, P2, P9 = "P1111111111", "P2222222222", "P9999999999"
 C1, C2, C3, C4 = "W1000000000", "W2000000000", "W3000000000", "W4000000000"
@@ -388,10 +392,15 @@ async def test_flag_off_routes_are_404(client, monkeypatch):
         "/api/v1/ut/cited",
         "/api/v1/ut/cited/publishers",
         "/api/v1/ut/cited/publishers/P1",
+        "/api/v1/ut/cited/publishers.csv",
         "/api/v1/ut/cited/trend",
+        "/api/v1/ut/cited/trend.csv",
         "/api/v1/ut/cited/age",
+        "/api/v1/ut/cited/age.csv",
         "/api/v1/ut/cited/journals",
+        "/api/v1/ut/cited/journals.csv",
         "/api/v1/ut/cited/works",
+        "/api/v1/ut/cited/works.csv",
     ):
         assert (await client.get(path)).status_code == 404, path
 
@@ -430,6 +439,7 @@ async def test_summary(cited_api, client):
     assert pub == {"Alpha Publishers": 3, "Beta Books": 2, "Unknown publisher": 1}
 
     coverage = data["coverage"]
+    assert coverage["from_year"] == get_settings().cited_works_from_year
     assert coverage["pure_works"] == 3  # w1, w2, w3 (w0 is below 2020)
     assert coverage["matched_works"] == 1
     assert coverage["citing_works_with_refs"] == 3
@@ -698,6 +708,7 @@ async def test_journals(cited_api, client):
     s2, s1, none = data["rows"]  # needs desc, unknown source last
     assert (s2["name"], s2["in_app"], s2["needs_access"]) == ("Journal B", False, 2)
     assert (s1["issn_l"], s1["in_app"]) == (ISSN_A, True)
+    assert (s1["citing_works"], s2["citing_works"], none["citing_works"]) == (2, 2, 1)
     assert s1["deal"]["end_year"] == 2026
     assert s1["trend"]["years"] == [2021, 2022]
     assert s1["trend"]["values"] == [1.0, 2.0]  # f1 in 2021; f3 + f4 in 2022
@@ -706,6 +717,7 @@ async def test_journals(cited_api, client):
 
     by_breadth = (await client.get("/api/v1/ut/cited/journals?sort=breadth")).json()["rows"]
     assert [r["references"] for r in by_breadth] == [3, 2, 1]  # distinct citing works
+    assert [r["citing_works"] for r in by_breadth] == [2, 2, 1]  # the serialized sort key
 
 
 @requires_db
@@ -760,3 +772,221 @@ async def test_csv_exports(cited_api, client):
 
     r = await client.get("/api/v1/ut/cited/age.csv")
     assert len(r.text.strip().splitlines()) == 32  # header + 31 buckets
+
+
+@requires_db
+async def test_summary_facet_labels(cited_api, client):
+    """Imprint facet labels follow the facet's own value, and no label
+    appears twice (review 2026-12-02, P1-8)."""
+    data = (await client.get("/api/v1/ut/cited")).json()
+    imprints = {f["value"]: f["label"] for f in data["facets"]["imprint"]}
+    assert imprints == {P1: "Alpha Publishers", P9: "Imprint Nine", "none": "Unknown imprint"}
+    labels = [f["label"] for f in data["facets"]["imprint"]]
+    assert len(labels) == len(set(labels))
+
+
+@requires_db
+async def test_publisher_deal_label_counts_references(cited_api, client, db):
+    """A publisher row shows the deal that covers the most of its
+    references, not the one with the latest end_year (P1-2). Deal 1
+    covers Journal A (3 of P1's references, ends 2026); deal 2 covers
+    Journal B (1 reference, ends 2027)."""
+    ut = cited_api
+    pub_a = (
+        await db.execute(select(Publisher).where(Publisher.name == "Deal Publisher A"))
+    ).scalar_one()
+    deal2 = Deal(
+        publisher_id=pub_a.id,
+        consortium="UNL",
+        status="current",
+        start_year=2020,
+        end_year=2027,
+    )
+    db.add(deal2)
+    await db.flush()
+    db.add(
+        DealJournal(
+            deal_id=deal2.id,
+            issn=ISSN_B,
+            issn_l=ISSN_B,
+            journal_name="Journal B",
+            source="jct",
+        )
+    )
+    db.add(DealInstitution(deal_id=deal2.id, institution_id=ut.id))
+    db.add(
+        _cited(
+            "W6000000000",
+            title="Cited Six",
+            publication_year=2019,
+            source_id=S2,
+            source_name="Journal B",
+            source_issn_l=ISSN_B,
+            journal_issn_l=ISSN_B,
+            top_publisher_id=P1,
+            top_publisher_name="Alpha Publishers",
+            oa_status="closed",
+            work_type="article",
+            language="en",
+        )
+    )
+    await db.flush()
+    db.add(
+        _fact(
+            ut.id,
+            "w1",
+            "W6000000000",
+            2021,
+            2019,
+            top_publisher_id=P1,
+            journal_issn_l=ISSN_B,
+            source_id=S2,
+            oa_status="closed",
+            work_type="article",
+            language="en",
+        )
+    )
+    await db.commit()
+
+    rows = (await client.get("/api/v1/ut/cited/publishers")).json()["rows"]
+    alpha = next(r for r in rows if r["publisher_id"] == P1)
+    # 3 references sit in the 2026 deal (Journal A), 1 in the 2027 deal.
+    assert alpha["deal"]["end_year"] == 2026
+    assert alpha["references"] == 4
+
+    # A single journal keeps the latest-end_year rule: Journal B only
+    # touches deal 2 either way. It has no journals-table row, so its
+    # deal comes from the facts' ISSN.
+    journals = (await client.get("/api/v1/ut/cited/journals")).json()["rows"]
+    journal_b = next(r for r in journals if r["source_id"] == S2)
+    assert journal_b["deal"]["end_year"] == 2027
+
+
+@requires_db
+async def test_no_publisher_bundle(cited_api, client, db):
+    """Works whose primary source is a repository land in one
+    "no-publisher" bundle row with a null name, distinct from the
+    unknown-publisher row; its imprint level lists the sources under the
+    source display name (shared contract, P1-7)."""
+    ut = cited_api
+    S3 = "S3333333333"
+    db.add(
+        _cited(
+            "W5000000000",
+            title="Preprint Five",
+            publication_year=2020,
+            source_id=S3,
+            source_name="arXiv q-bio",
+            top_publisher_id=NO_PUBLISHER_ID,
+            host_org_id=S3,
+            oa_status="green",
+            work_type="article",
+            language="en",
+        )
+    )
+    await db.flush()
+    db.add(
+        _fact(
+            ut.id,
+            "w2",
+            "W5000000000",
+            2022,
+            2020,
+            top_publisher_id=NO_PUBLISHER_ID,
+            host_org_id=S3,
+            source_id=S3,
+            oa_status="green",
+            work_type="article",
+            language="en",
+        )
+    )
+    await db.commit()
+
+    rows = (await client.get("/api/v1/ut/cited/publishers")).json()["rows"]
+    bundle = next(r for r in rows if r["publisher_id"] == NO_PUBLISHER_ID)
+    assert bundle["publisher_name"] is None
+    assert bundle["references"] == 1 and bundle["citing_authors"] == 1
+    # Unknown metadata stays a separate row under id None.
+    assert any(r["publisher_id"] is None for r in rows)
+
+    data = (await client.get(f"/api/v1/ut/cited/publishers/{NO_PUBLISHER_ID}")).json()
+    assert data["publisher_id"] == NO_PUBLISHER_ID and data["publisher_name"] is None
+    assert data["references"] == 1
+    assert [i["id"] for i in data["imprints"]] == [S3]
+    assert data["imprints"][0]["name"] == "arXiv q-bio"
+
+    facets = (await client.get("/api/v1/ut/cited")).json()["facets"]
+    pub = {f["value"]: f["label"] for f in facets["pub"]}
+    assert pub[NO_PUBLISHER_ID] == "No publisher"
+    assert pub["none"] == "Unknown publisher"
+    imprints = {f["value"]: f["label"] for f in facets["imprint"]}
+    assert imprints[S3] == "arXiv q-bio"
+
+    split = (
+        await client.get(f"/api/v1/ut/cited/trend?series=top:1&split={NO_PUBLISHER_ID}")
+    ).json()
+    assert split["split"]["years"] == [2022]
+    assert split["split"]["parts"]["green"] == [1]
+
+    series = (await client.get(f"/api/v1/ut/cited/trend?series={NO_PUBLISHER_ID}")).json()
+    assert series["series"][0]["id"] == NO_PUBLISHER_ID
+    assert series["series"][0]["name"] is None
+    assert series["series"][0]["values"] == [0.0, 1.0]
+
+    works = (await client.get("/api/v1/ut/cited/works")).json()["rows"]
+    preprint = next(r for r in works if r["w_id"] == "W5000000000")
+    assert preprint["publisher_id"] == NO_PUBLISHER_ID and preprint["publisher_name"] is None
+
+
+@requires_db
+async def test_publisher_detail_none_404_without_rows(cited_api, client):
+    """/publishers/none answers 404 when no unknown-publisher rows match,
+    like every other id (review 2026-12-02, P3). own=exclude removes the
+    scenario's only publisher-less reference (the own work C4)."""
+    assert (await client.get("/api/v1/ut/cited/publishers/none?own=exclude")).status_code == 404
+
+
+@requires_db
+async def test_works_fetched_filter(cited_api, client, db):
+    """fetched=true drops cited works whose metadata was never fetched."""
+    ut = cited_api
+    db.add(_cited("W7000000000", status="pending"))
+    await db.flush()
+    db.add(_fact(ut.id, "w2", "W7000000000", 2022, work_type="article", language="en"))
+    await db.commit()
+
+    data = (await client.get("/api/v1/ut/cited/works")).json()
+    assert data["total"] == 5  # default keeps the unfetched work
+    fetched = (await client.get("/api/v1/ut/cited/works?fetched=true")).json()
+    assert fetched["total"] == 4
+    assert all(r["w_id"] != "W7000000000" for r in fetched["rows"])
+
+
+@requires_db
+async def test_csv_cells_guard_and_bools(cited_api, client):
+    """Plain negative numbers keep their sign; formulas stay guarded and
+    bools render as true/false (review 2026-12-02, P3)."""
+    assert csv_safe("-8") == "-8"
+    assert csv_safe("-8.5") == "-8.5"
+    assert csv_safe("-totals") == "'-totals"
+    assert csv_safe("=1+1") == "'=1+1"
+    assert csv_safe("+44") == "'+44"
+    assert csv_safe("@x") == "'@x"
+    assert csv_cells([True, False]) == ["true", "false"]
+
+    works = await client.get("/api/v1/ut/cited/works.csv")
+    lines = works.text.strip().splitlines()
+    by_wid = {line.split(",")[0]: line for line in lines[1:]}
+    assert by_wid["W1000000000"].endswith(",false")
+    assert by_wid["W4000000000"].endswith(",true")  # C4 is the own work
+
+
+@requires_db
+async def test_smooth_values_are_distinct():
+    """smooth 0-3 mean windows 1, 3, 5, 7 (review 2026-12-02, P3: 2 and
+    3 produced the same series)."""
+    values = [1.0, 2.0, 3.0, 4.0]
+    assert _smooth(values, 1) == values
+    assert _smooth(values, 3) == [1.5, 2.0, 3.0, 3.5]
+    assert _smooth(values, 5) == [2.0, 2.5, 2.5, 3.0]
+    assert _smooth(values, 3) != _smooth(values, 5)

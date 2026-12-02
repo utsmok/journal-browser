@@ -7,7 +7,7 @@ unit; shapes follow .audit/cited-works-api-contract.md.
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, PrivateAttr
+from pydantic import BaseModel
 
 from .common import FacetCount
 
@@ -46,8 +46,10 @@ class CitedTrend(BaseModel):
 
 class CitedCoverage(BaseModel):
     """How much of the citable population the harvest has covered; ignores
-    the query filters."""
+    the query filters. `from_year` is the harvest window setting
+    (cited_works_from_year), independent of the query filters."""
 
+    from_year: int
     pure_works: int
     matched_works: int
     citing_works_with_refs: int
@@ -113,7 +115,10 @@ class CitedImprint(BaseModel):
 
 
 class CitedPublisherRow(BaseModel):
-    """One top publisher of the filtered references."""
+    """One top publisher of the filtered references. The `breadth` sort
+    key orders by `citing_authors`, the displayed breadth column; the
+    repository bundle sits under publisher_id "no-publisher" (name null,
+    labelled by the frontend) and unknown metadata stays id None."""
 
     publisher_id: str | None = None
     publisher_name: str | None = None
@@ -262,8 +267,6 @@ class CitedJournalRow(BaseModel):
     source_type: str | None = None
     publisher_id: str | None = None
     publisher_name: str | None = None
-    imprint_id: str | None = None
-    imprint_name: str | None = None
     references: int
     share: float
     needs_access: int
@@ -277,8 +280,8 @@ class CitedJournalRow(BaseModel):
     trend: CitedTrend
     in_app: bool
 
-    # Distinct citing works behind the row; sortable but not serialized.
-    _breadth: int = PrivateAttr(default=0)
+    # Distinct citing works behind the row; the `breadth` sort key.
+    citing_works: int = 0
 
 
 class CitedJournalsResponse(BaseModel):

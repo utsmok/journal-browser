@@ -12989,6 +12989,18 @@
             }
           },
           {
+            "name": "fetched",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Only cited works whose metadata was fetched (status ok)",
+              "default": false,
+              "title": "Fetched"
+            },
+            "description": "Only cited works whose metadata was fetched (status ok)"
+          },
+          {
             "name": "cy",
             "in": "query",
             "required": false,
@@ -13424,6 +13436,18 @@
               "title": "Unit"
             },
             "description": "Counting unit for every number in the answer"
+          },
+          {
+            "name": "fetched",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Only fetched (status ok) cited works",
+              "default": false,
+              "title": "Fetched"
+            },
+            "description": "Only fetched (status ok) cited works"
           },
           {
             "name": "cy",
@@ -17346,6 +17370,10 @@
       },
       "CitedCoverage": {
         "properties": {
+          "from_year": {
+            "type": "integer",
+            "title": "From Year"
+          },
           "pure_works": {
             "type": "integer",
             "title": "Pure Works"
@@ -17393,6 +17421,7 @@
         },
         "type": "object",
         "required": [
+          "from_year",
           "pure_works",
           "matched_works",
           "citing_works_with_refs",
@@ -17403,7 +17432,7 @@
           "backfill_complete"
         ],
         "title": "CitedCoverage",
-        "description": "How much of the citable population the harvest has covered; ignores\nthe query filters."
+        "description": "How much of the citable population the harvest has covered; ignores\nthe query filters. `from_year` is the harvest window setting\n(cited_works_from_year), independent of the query filters."
       },
       "CitedDealBrief": {
         "properties": {
@@ -17873,28 +17902,6 @@
             ],
             "title": "Publisher Name"
           },
-          "imprint_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Imprint Id"
-          },
-          "imprint_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Imprint Name"
-          },
           "references": {
             "type": "integer",
             "title": "References"
@@ -17953,6 +17960,11 @@
           "in_app": {
             "type": "boolean",
             "title": "In App"
+          },
+          "citing_works": {
+            "type": "integer",
+            "title": "Citing Works",
+            "default": 0
           }
         },
         "type": "object",
@@ -18302,7 +18314,7 @@
           "trend"
         ],
         "title": "CitedPublisherRow",
-        "description": "One top publisher of the filtered references."
+        "description": "One top publisher of the filtered references. The `breadth` sort\nkey orders by `citing_authors`, the displayed breadth column; the\nrepository bundle sits under publisher_id \"no-publisher\" (name null,\nlabelled by the frontend) and unknown metadata stays id None."
       },
       "CitedPublishersResponse": {
         "properties": {

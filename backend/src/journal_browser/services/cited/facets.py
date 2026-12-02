@@ -3,10 +3,11 @@ its own filter out, capped at FACET_CAP entries, most counted first."""
 
 from typing import Any
 
-from sqlalchemy import desc, func, select
+from sqlalchemy import case, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...models import (
+    NO_PUBLISHER_ID,
     Author,
     AuthorWork,
     CitedReferenceFact,
@@ -61,14 +62,27 @@ def _value_expr(dim: str) -> Any:
 def _label_expr(dim: str, value: Any) -> Any:
     """Display name of a facet value; publisher and imprint names come
     from the lineage cache when the facts copy is null, journal names
-    from the journals table."""
+    from the journals table. The no-publisher bundle and the null-id
+    unknown row get their fixed labels."""
     fact = CitedReferenceFact
     if dim == "pub":
         op = OpenalexPublisher
-        return func.coalesce(op.display_name, fact.top_publisher_name, "Unknown publisher")
+        return case(
+            (value == NO_PUBLISHER_ID, "No publisher"),
+            else_=func.coalesce(op.display_name, fact.top_publisher_name, "Unknown publisher"),
+        )
     if dim == "imprint":
         op = OpenalexPublisher
-        return func.coalesce(op.display_name, fact.host_org_name, "Unknown imprint")
+        # The label follows the facet's own value: the publisher table
+        # for P-ids, the cited work's source display name for the
+        # no-publisher bundle (host_org_id is a source id there).
+        return case(
+            (
+                fact.top_publisher_id == NO_PUBLISHER_ID,
+                func.coalesce(CitedWork.source_name, fact.host_org_name, value),
+            ),
+            else_=func.coalesce(op.display_name, fact.host_org_name, "Unknown imprint"),
+        )
     if dim == "src":
         return func.coalesce(Journal.title, CitedWork.source_name, value)
     return value
@@ -91,11 +105,18 @@ def facet_select(
         label.label("label"),
         unit_count(unit, author_joined=join_authors).label("count"),
     ).select_from(CitedReferenceFact)
-    if dim in ("pub", "imprint"):
+    if dim == "pub":
         q = q.outerjoin(
-            OpenalexPublisher,
-            OpenalexPublisher.openalex_id == CitedReferenceFact.top_publisher_id,
+            OpenalexPublisher, OpenalexPublisher.openalex_id == CitedReferenceFact.top_publisher_id
         )
+    if dim == "imprint":
+        # The imprint's own value decides the label, not the top
+        # publisher; the source name for the no-publisher bundle comes
+        # from cited_works (a 1:1 join, so no row multiplication).
+        q = q.outerjoin(
+            OpenalexPublisher, OpenalexPublisher.openalex_id == CitedReferenceFact.host_org_id
+        )
+        q = q.outerjoin(CitedWork, CitedWork.w_id == CitedReferenceFact.cited_w_id)
     if dim == "src":
         q = q.outerjoin(Journal, Journal.openalex_id == CitedReferenceFact.source_id)
         q = q.outerjoin(CitedWork, CitedWork.w_id == CitedReferenceFact.cited_w_id)
@@ -117,6 +138,16 @@ async def facet_counts(
     dim: str,
     unit: str = "references",
 ) -> list[FacetCount]:
-    """The facet rows of one dimension."""
+    """The facet rows of one dimension. Two values may resolve to one
+    display name (aliasing in the lineage cache); the lower-count entry
+    then drops out, so no duplicate labels appear."""
     rows = (await session.execute(facet_select(institution, filters, dim, unit))).all()
-    return [FacetCount(value=r.value, label=r.label, count=int(r.count)) for r in rows]
+    out: list[FacetCount] = []
+    seen: set[str] = set()
+    for r in rows:
+        label = str(r.label)
+        if label in seen:
+            continue
+        seen.add(label)
+        out.append(FacetCount(value=r.value, label=label, count=int(r.count)))
+    return out

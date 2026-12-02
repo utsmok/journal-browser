@@ -25,11 +25,21 @@ FLUSH_EVERY = 500
 #: trusted.
 FORMULA_LEADS = ("=", "+", "-", "@", "\t", "\r")
 
+#: A plain number: exempt from the leading-"-" guard, so negative counts
+#: stay numeric in Excel (review 2026-12-02). "-2+3" and friends still
+#: get the apostrophe.
+_PLAIN_NUMBER = re.compile(r"^-?(?:\d+(?:\.\d+)?|\.\d+)$")
+
 
 def csv_safe(value: str) -> str:
     """One cell of CSV output: neutralize spreadsheet formula injection
-    by prefixing a `'` to dangerous leading characters."""
-    return "'" + value if value.startswith(FORMULA_LEADS) else value
+    by prefixing a `'` to dangerous leading characters; plain numbers
+    keep their sign."""
+    if not value.startswith(FORMULA_LEADS):
+        return value
+    if value.startswith("-") and _PLAIN_NUMBER.match(value):
+        return value
+    return "'" + value
 
 
 def safe_filename(name: str) -> str:
@@ -37,8 +47,12 @@ def safe_filename(name: str) -> str:
 
 
 def csv_cells(values: Sequence[Any]) -> list[str]:
-    """One CSV line; every cell goes through the formula guard."""
-    return ["" if v is None else csv_safe(str(v)) for v in values]
+    """One CSV line; every cell goes through the formula guard, bools
+    render as true/false like the JSON endpoints do."""
+    return [
+        "" if v is None else csv_safe("true" if v is True else "false" if v is False else str(v))
+        for v in values
+    ]
 
 
 async def csv_stream(
