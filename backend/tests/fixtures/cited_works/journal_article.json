@@ -1,0 +1,100 @@
+{
+  "id": "https://openalex.org/W2741809807",
+  "doi": "https://doi.org/10.7717/peerj.4375",
+  "display_name": "The state of OA: a large-scale analysis of the prevalence and impact of Open Access articles",
+  "type": "article",
+  "publication_date": "2018-02-13",
+  "publication_year": 2018,
+  "language": "en",
+  "primary_location": {
+    "source": {
+      "id": "https://openalex.org/S1983995261",
+      "display_name": "PeerJ",
+      "issn_l": "2167-8359",
+      "is_oa": true,
+      "is_in_doaj": true,
+      "type": "journal",
+      "host_organization": "https://openalex.org/P4310320104",
+      "host_organization_name": "PeerJ, Inc.",
+      "host_organization_lineage": [
+        "https://openalex.org/P4310320104",
+        "https://openalex.org/P4310320547",
+        "https://openalex.org/P4310320449"
+      ],
+      "host_organization_lineage_names": [
+        "PeerJ, Inc.",
+        "Taylor & Francis",
+        "Informa"
+      ]
+    },
+    "license": "cc-by",
+    "version": "publishedVersion"
+  },
+  "best_oa_location": {
+    "source": {
+      "id": "https://openalex.org/S1983995261",
+      "display_name": "PeerJ",
+      "type": "journal"
+    },
+    "license": "cc-by",
+    "version": "publishedVersion"
+  },
+  "open_access": {
+    "is_oa": true,
+    "oa_status": "gold",
+    "oa_url": "https://doi.org/10.7717/peerj.4375",
+    "any_repository_has_fulltext": true
+  },
+  "locations": [
+    {
+      "source": {
+        "id": "https://openalex.org/S1983995261",
+        "display_name": "PeerJ",
+        "type": "journal"
+      },
+      "license": "cc-by"
+    },
+    {
+      "source": {
+        "id": "https://openalex.org/S43771967",
+        "display_name": "PubMed Central",
+        "type": "repository"
+      },
+      "license": null
+    },
+    {
+      "source": {
+        "id": "https://openalex.org/S4306422560",
+        "display_name": "Europe PMC",
+        "type": "repository"
+      },
+      "license": "cc-by"
+    }
+  ],
+  "apc_list": {
+    "value": 1395,
+    "currency": "USD",
+    "value_usd": 1395
+  },
+  "is_retracted": false,
+  "is_paratext": false,
+  "cited_by_count": 1784,
+  "primary_topic": {
+    "id": "https://openalex.org/T13607",
+    "display_name": "Academic Publishing and Open Access",
+    "subfield": {
+      "id": "https://openalex.org/subfields/3309",
+      "display_name": "Library and Information Sciences"
+    },
+    "field": {
+      "id": "https://openalex.org/fields/33",
+      "display_name": "Social Sciences"
+    },
+    "domain": {
+      "id": "https://openalex.org/domains/2",
+      "display_name": "Social Sciences"
+    }
+  },
+  "parent_works": [],
+  "indexed_in": ["crossref", "doaj", "pubmed"]
+}

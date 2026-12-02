@@ -1056,6 +1056,9 @@ jobs shrink the table:
 2. `jobs/strip_source_records.py` removes the keys that the ingest
    projection no longer stores (`ingest.PAYLOAD_DROP_KEYS`) from rows
    written before the projection existed.
+   OpenAlex `referenced_works` is an exception: the ingest stopped
+   dropping it on 2026-12-02, and `works_stats` rows written before that
+   date carry no reference list.
 
 Both jobs default to a dry run that prints rows and compressed payload
 bytes per source and entity type. Run them inside the backend image, in

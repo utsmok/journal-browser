@@ -141,6 +141,49 @@ async def backfill_canonical(session: AsyncSession) -> int:
     return result.rowcount or 0
 
 
+async def cache_publishers(
+    session: AsyncSession,
+    client: OpenAlexClient,
+    p_ids: list[str],
+    stats: dict[str, Any] | None = None,
+) -> dict[str, int]:
+    """Fetch + cache the lineage rows for publisher ids without one.
+
+    Ids already cached are skipped, so re-runs fetch only new ids. Ids
+    absent from a pipe-filter response land as NULL-lineage rows
+    (harvest_publishers drops those after a week so they are retried).
+    Root publishers referenced by a fetched lineage but never seen
+    themselves are fetched too, so every lineage row carries a name.
+    Returns {"fetched": n, "failed": m}; a caller's stats dict (when
+    given) receives the budget-gate marker."""
+    cache: dict[str, str | None] = {}
+    todo = sorted(set(p_ids))
+    if todo:
+        cache = {
+            row.openalex_id: row.display_name
+            for row in (await session.execute(select(OpenalexPublisher))).scalars()
+        }
+        todo = [p for p in todo if p not in cache]
+    if not todo:
+        return {"fetched": 0, "failed": 0}
+    payloads = await _fetch(client, todo)
+    roots = {
+        pid
+        for p in payloads.values()
+        if p and (pid := canonical_from_lineage(p.get("lineage"))) is not None
+    }
+    need = sorted(roots - payloads.keys() - cache.keys())
+    if need and await openalex_budget_ok("publishers roots", stats):
+        payloads.update(await _fetch(client, need))
+    names: dict[str, str | None] = dict(cache)
+    names.update({pid: (p or {}).get("display_name") for pid, p in payloads.items()})
+    await _store(session, _rows_for(payloads, names))
+    return {
+        "fetched": sum(1 for p in payloads.values() if p),
+        "failed": sum(1 for p in payloads.values() if not p),
+    }
+
+
 async def harvest_publishers(session: AsyncSession) -> dict[str, int]:
     """Resolve + cache every distinct source host organization's lineage,
     then backfill journals.publisher_canonical. Idempotent: only ids
@@ -161,11 +204,8 @@ async def harvest_publishers(session: AsyncSession) -> dict[str, int]:
     retried = stale.rowcount or 0
     hosts = await distinct_host_orgs(session)
     p_ids = sorted({hpk for h in hosts if (hpk := host_pk(h)).startswith("P")})
-    cache = {
-        row.openalex_id: row.display_name
-        for row in (await session.execute(select(OpenalexPublisher))).scalars()
-    }
-    todo = [p for p in p_ids if p not in cache]
+    cached_ids = set((await session.execute(select(OpenalexPublisher.openalex_id))).scalars())
+    todo = [p for p in p_ids if p not in cached_ids]
     stats = {
         "host_orgs": len(hosts),
         "publisher_ids": len(p_ids),
@@ -183,23 +223,9 @@ async def harvest_publishers(session: AsyncSession) -> dict[str, int]:
         if api_key := get_settings().openalex_api_key:
             client_kwargs["api_key"] = api_key
         async with OpenAlexClient(**client_kwargs) as client:
-            payloads = await _fetch(client, todo)
-            # Root publishers referenced by a fetched lineage but never
-            # seen themselves still need their display name.
-            roots = {
-                pid
-                for p in payloads.values()
-                if p and (pid := canonical_from_lineage(p.get("lineage"))) is not None
-            }
-            need = sorted(roots - payloads.keys() - cache.keys())
-            if need and await openalex_budget_ok("publishers roots", stats):
-                payloads.update(await _fetch(client, need))
-        names: dict[str, str | None] = dict(cache)
-        names.update({pid: (p or {}).get("display_name") for pid, p in payloads.items()})
-        rows = _rows_for(payloads, names)
-        await _store(session, rows)
-        stats["fetched"] = sum(1 for p in payloads.values() if p)
-        stats["failed"] = sum(1 for p in payloads.values() if not p)
+            fetched = await cache_publishers(session, client, p_ids, stats)
+        stats["fetched"] = fetched["fetched"]
+        stats["failed"] = fetched["failed"]
     result = cast(CursorResult[Any], await session.execute(BACKFILL_SQL))
     stats["journals_updated"] = result.rowcount or 0
     if stats["journals_updated"]:

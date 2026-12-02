@@ -1,0 +1,28 @@
+{
+  "id": "https://openalex.org/W2100837269",
+  "doi": null,
+  "display_name": "  ",
+  "type": "report",
+  "publication_date": null,
+  "publication_year": null,
+  "language": null,
+  "primary_location": {
+    "source": null,
+    "license": null
+  },
+  "best_oa_location": null,
+  "open_access": {
+    "is_oa": false,
+    "oa_status": "closed",
+    "oa_url": null,
+    "any_repository_has_fulltext": false
+  },
+  "locations": [],
+  "apc_list": null,
+  "is_retracted": false,
+  "is_paratext": false,
+  "cited_by_count": 3,
+  "primary_topic": null,
+  "parent_works": [],
+  "indexed_in": ["openalex"]
+}

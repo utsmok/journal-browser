@@ -291,8 +291,8 @@ async def test_openalex_funder_ids_bare_up_and_prefixed_back(mig_db):
 @requires_db
 async def test_limitations_seed_round_trip(mig_db):
     """0018 restores the 20 limitation codes the squash dropped: a filled
-    database keeps its own rows on the way up, and downgrade -1 removes
-    exactly the 20 seeded codes."""
+    database keeps its own rows on the way up, and downgrading past it
+    removes exactly the 20 seeded codes."""
     spec = importlib.util.spec_from_file_location(
         "m0018_limitations_seed",
         BACKEND_DIR / "alembic/versions/0018_limitations_seed.py",
@@ -324,7 +324,7 @@ async def test_limitations_seed_round_trip(mig_db):
     finally:
         await conn.close()
 
-    await _alembic(command.downgrade, "-1")
+    await _alembic(command.downgrade, "0017_journal_ingest_seq")
     conn = await asyncpg.connect(url.replace("+asyncpg", ""))
     try:
         left = {r["code"] for r in await conn.fetch("select code from limitations")}
@@ -334,3 +334,37 @@ async def test_limitations_seed_round_trip(mig_db):
         await conn.close()
 
     await _alembic(command.upgrade, "head")  # re-seeds cleanly
+
+
+@requires_db
+async def test_cited_works_round_trip(mig_db):
+    """0019 creates the four cited-works tables and downgrading past it
+    drops every one of them."""
+    _name, url = mig_db
+    await _alembic(command.upgrade, "head")
+    conn = await asyncpg.connect(url.replace("+asyncpg", ""))
+    try:
+        tables = await conn.fetch("select tablename from pg_tables where schemaname = 'public'")
+        names = {row["tablename"] for row in tables}
+        assert {
+            "citing_work_refs",
+            "work_references",
+            "cited_works",
+            "cited_reference_facts",
+        } <= names
+    finally:
+        await conn.close()
+
+    await _alembic(command.downgrade, "0017_journal_ingest_seq")
+    conn = await asyncpg.connect(url.replace("+asyncpg", ""))
+    try:
+        tables = await conn.fetch("select tablename from pg_tables where schemaname = 'public'")
+        names = {row["tablename"] for row in tables}
+        assert not names & {
+            "citing_work_refs",
+            "work_references",
+            "cited_works",
+            "cited_reference_facts",
+        }
+    finally:
+        await conn.close()

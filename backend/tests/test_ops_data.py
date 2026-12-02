@@ -109,16 +109,23 @@ async def test_ingest_record_dedupes_versions_and_races(db):
 
 
 def test_only_listed_top_level_keys_are_dropped():
-    work = {"id": "W1", "title": "T", "abstract_inverted_index": {"T": [0]}, "authorships": []}
+    work = {
+        "id": "W1",
+        "title": "T",
+        "abstract_inverted_index": {"T": [0]},
+        "authorships": [],
+        "referenced_works": ["W2"],
+    }
 
     # An unlisted (source, entity_type) keeps every key.
     assert _without_dropped_keys("openaire", "work", work) is work
     assert _without_dropped_keys("pure", "persons", work) is work
-    # A listed one drops its keys and keeps the rest.
+    # A listed one drops its keys and keeps the rest, reference lists included.
     assert _without_dropped_keys("openalex", "works_stats", work) == {
         "id": "W1",
         "title": "T",
         "authorships": [],
+        "referenced_works": ["W2"],
     }
     # Nested keys with a dropped name stay.
     nested = {"assertion": [{"name": "reference", "value": 1}]}
@@ -136,11 +143,16 @@ async def test_ingest_stores_the_projection_and_hashes_the_full_payload(db):
         "abstract_inverted_index": {"T": [0]},
         "referenced_works": ["W2"],
     }
-    projection = {"id": "https://openalex.org/W1", "title": "T", "publication_year": 2024}
+    stored = {
+        "id": "https://openalex.org/W1",
+        "title": "T",
+        "publication_year": 2024,
+        "referenced_works": ["W2"],
+    }
 
     kind, digest = await ingest.ingest_record("W1", work)
     # A change confined to a dropped key is still a new version.
-    changed = dict(work, referenced_works=["W3"])
+    changed = dict(work, abstract_inverted_index={"T": [0, 1]})
     other = dict(work, id="https://openalex.org/W2")
     bulk_new = await ingest.ingest_records([("W1", changed), ("W2", other)])
     await ingest.commit()
@@ -159,9 +171,9 @@ async def test_ingest_stores_the_projection_and_hashes_the_full_payload(db):
     ]
     assert digest == content_hash(work)
     assert [row.payload for row in rows] == [
-        projection,
-        projection,
-        dict(projection, id="https://openalex.org/W2"),
+        stored,
+        stored,
+        dict(stored, id="https://openalex.org/W2"),
     ]
     assert [row.publication_year for row in rows] == [2024, 2024, 2024]
 

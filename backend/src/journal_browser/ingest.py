@@ -75,15 +75,17 @@ def _strip_nuls(value: Any) -> Any:
 # Top-level payload keys that are not stored. Audited 2026-11 against every
 # reader of SourceRecord.payload in backend and frontend: none reads these
 # keys, and each is derived data the source recomputes (OpenAlex topic
-# shares, concepts, keywords, citation lists, author name lists; Crossref
+# shares, concepts, keywords, related-work lists, author name lists; Crossref
 # reference lists). content_hash is computed before they are removed, so
 # rows written before and after this list agree on what a new version is.
+# OpenAlex referenced_works is kept (owner decision 2026-12-02): the cited
+# works analysis (harvest/cited_works.py) is built on reference lists. Rows
+# written before that date carry no referenced_works.
 _OPENALEX_WORK_DROP_KEYS = frozenset(
     {
         "abstract_inverted_index",
         "concepts",
         "keywords",
-        "referenced_works",
         "related_works",
         "mesh",
     }

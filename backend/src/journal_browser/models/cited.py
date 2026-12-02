@@ -1,0 +1,236 @@
+"""Cited-works harvest tables (docs/plans/cited-works.md).
+
+`citing_work_refs` and `work_references` store the reference links of the
+institution's Pure works; `cited_works` is the fetch queue and the
+projection of every distinct cited OpenAlex work, shared by all
+institutions; `cited_reference_facts` is the flat serving table the
+dashboard reads, rebuilt by the project step. Raw payloads of cited works
+live in source_records (entity_type cited_work) and are pruned with the
+other entity types.
+"""
+
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    Numeric,
+    SmallInteger,
+    Text,
+    text,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, TIMESTAMP
+from sqlalchemy.orm import Mapped, mapped_column
+
+from .base import Base, _tstamp
+
+#: The fetch-status vocabulary every cited-works table shares.
+REF_STATUSES = ("pending", "ok", "not_found", "failed")
+
+
+class CitingWorkRef(Base):
+    """One citing W-id of one Pure work: whether its reference list was
+    fetched. Primary key (institution_id, w_id, pure_uuid) because one
+    W-id can belong to two Pure works and one Pure work can carry two
+    W-ids. Seeded by harvest.cited_works.seed from the confirmed
+    work_identity rows; `citing_year`/`citing_work_type` copy the works
+    columns so the facts table needs no join."""
+
+    __tablename__ = "citing_work_refs"
+
+    institution_id: Mapped[int] = mapped_column(
+        ForeignKey("institutions.id", ondelete="CASCADE"), primary_key=True
+    )
+    w_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    pure_uuid: Mapped[str] = mapped_column(Text, primary_key=True)
+    citing_year: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    citing_work_type: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Length of referenced_works; null until fetched (and for a 404).
+    refs_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="pending")
+    fetched_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = _tstamp()
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'ok', 'not_found', 'failed')",
+            name="ck_citing_work_refs_status",
+        ),
+        ForeignKeyConstraint(
+            ["institution_id", "pure_uuid"],
+            ["works.institution_id", "works.pure_uuid"],
+            ondelete="CASCADE",
+        ),
+    )
+
+
+class WorkReference(Base):
+    """One reference edge from a citing Pure work to a cited OpenAlex
+    work, deduplicated across the Pure work's W-ids. The edges of a Pure
+    work are replaced in one transaction when its references are fetched
+    again. Reference lists are not stored raw: this table is their
+    content."""
+
+    __tablename__ = "work_references"
+
+    institution_id: Mapped[int] = mapped_column(
+        ForeignKey("institutions.id", ondelete="CASCADE"), primary_key=True
+    )
+    pure_uuid: Mapped[str] = mapped_column(Text, primary_key=True)
+    cited_w_id: Mapped[str] = mapped_column(Text, primary_key=True)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["institution_id", "pure_uuid"],
+            ["works.institution_id", "works.pure_uuid"],
+            ondelete="CASCADE",
+        ),
+        Index("ix_work_references_cited_w_id", "cited_w_id"),
+    )
+
+
+class CitedWork(Base):
+    """One distinct cited OpenAlex work, shared by all institutions: the
+    fetch queue (status, attempts, fetched_at, resolved_w_id) and the
+    projection of the latest payload in one row. `journal_issn_l` is
+    resolved outside the payload projection: journals.issn_l where
+    journals.openalex_id = source_id, else source_issn_l. Raw payloads
+    land in source_records (entity_type cited_work) through IngestSession.
+    """
+
+    __tablename__ = "cited_works"
+
+    w_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="pending")
+    # Failed attempts since the last success; 5 gives up.
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    # Last successful fetch or 404.
+    fetched_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    # The id the response names when it differs from w_id (merged works).
+    resolved_w_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    doi_normalized: Mapped[str | None] = mapped_column(Text, nullable=True)
+    title: Mapped[str | None] = mapped_column(Text, nullable=True)
+    work_type: Mapped[str | None] = mapped_column(Text, nullable=True)
+    language: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_retracted: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    is_paratext: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    publication_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    publication_date: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_type: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_issn_l: Mapped[str | None] = mapped_column(Text, nullable=True)
+    journal_issn_l: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_is_oa: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    source_in_doaj: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    host_org_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    host_org_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # OpenAlex host-organization lineage, self first and root last.
+    publisher_lineage: Mapped[list[str] | None] = mapped_column(ARRAY(Text), nullable=True)
+    publisher_lineage_names: Mapped[list[str] | None] = mapped_column(ARRAY(Text), nullable=True)
+    # The lineage root (last element); "Unknown publisher" when null.
+    top_publisher_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    top_publisher_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_oa: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    oa_status: Mapped[str | None] = mapped_column(Text, nullable=True)
+    oa_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    any_repository_has_fulltext: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    best_oa_host: Mapped[str | None] = mapped_column(Text, nullable=True)
+    best_oa_version: Mapped[str | None] = mapped_column(Text, nullable=True)
+    best_oa_license: Mapped[str | None] = mapped_column(Text, nullable=True)
+    primary_license: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Distinct sorted licences over all locations.
+    licenses: Mapped[list[str] | None] = mapped_column(ARRAY(Text), nullable=True)
+    apc_list_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    cited_by_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    primary_topic_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    subfield: Mapped[str | None] = mapped_column(Text, nullable=True)
+    field: Mapped[str | None] = mapped_column(Text, nullable=True)
+    domain: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # A chapter's book, a figure's paper (first parent_works entry).
+    parent_w_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = _tstamp()
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'ok', 'not_found', 'failed')",
+            name="ck_cited_works_status",
+        ),
+        CheckConstraint(
+            "oa_status IN ('gold', 'hybrid', 'green', 'bronze', 'diamond', 'closed')",
+            name="ck_cited_works_oa_status",
+        ),
+        CheckConstraint(
+            "best_oa_host IN ('publisher', 'repository')",
+            name="ck_cited_works_best_oa_host",
+        ),
+        # The fetch loop reads exactly the rows this index lists.
+        Index(
+            "ix_cited_works_status_todo",
+            "status",
+            postgresql_where=text("status <> 'ok'"),
+        ),
+        Index("ix_cited_works_top_publisher", "top_publisher_id"),
+    )
+
+
+class CitedReferenceFact(Base):
+    """One reference link with the cited work's attributes copied in: the
+    flat serving table (dashboard phase). Rebuilt wholesale per
+    institution by harvest.cited_works.project from work_references,
+    citing_work_refs and cited_works. `age_years` is citing_year minus
+    publication_year (negatives kept, null when either is null);
+    `cited_is_own` marks references to the institution's own confirmed
+    works; `deal_id` is the institution's current deal that lists the
+    cited work's journal (latest end_year wins)."""
+
+    __tablename__ = "cited_reference_facts"
+
+    institution_id: Mapped[int] = mapped_column(
+        ForeignKey("institutions.id", ondelete="CASCADE"), primary_key=True
+    )
+    pure_uuid: Mapped[str] = mapped_column(Text, primary_key=True)
+    cited_w_id: Mapped[str] = mapped_column(Text, ForeignKey("cited_works.w_id"), primary_key=True)
+    citing_year: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    citing_work_type: Mapped[str | None] = mapped_column(Text, nullable=True)
+    age_years: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    cited_is_own: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    deal_id: Mapped[int | None] = mapped_column(ForeignKey("deals.id"), nullable=True)
+    # Copies of the cited_works projection columns the dashboard filters
+    # and charts read; rebuilt, never written elsewhere.
+    publication_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    work_type: Mapped[str | None] = mapped_column(Text, nullable=True)
+    language: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_type: Mapped[str | None] = mapped_column(Text, nullable=True)
+    journal_issn_l: Mapped[str | None] = mapped_column(Text, nullable=True)
+    host_org_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    host_org_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    top_publisher_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    top_publisher_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_oa: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    oa_status: Mapped[str | None] = mapped_column(Text, nullable=True)
+    best_oa_host: Mapped[str | None] = mapped_column(Text, nullable=True)
+    best_oa_license: Mapped[str | None] = mapped_column(Text, nullable=True)
+    primary_topic_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    subfield: Mapped[str | None] = mapped_column(Text, nullable=True)
+    field: Mapped[str | None] = mapped_column(Text, nullable=True)
+    domain: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_retracted: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    is_paratext: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["institution_id", "pure_uuid"],
+            ["works.institution_id", "works.pure_uuid"],
+            ondelete="CASCADE",
+        ),
+        Index("ix_cited_reference_facts_inst_year", "institution_id", "citing_year"),
+        Index("ix_cited_reference_facts_inst_publisher", "institution_id", "top_publisher_id"),
+        Index("ix_cited_reference_facts_inst_journal", "institution_id", "journal_issn_l"),
+    )

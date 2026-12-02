@@ -1,0 +1,82 @@
+{
+  "id": "https://openalex.org/W4240924313",
+  "doi": "https://doi.org/10.1007/978-3-030-58779-6_9",
+  "display_name": "A chapter in an edited book",
+  "type": "book-chapter",
+  "publication_date": "2021-01-01",
+  "publication_year": 2021,
+  "language": "en",
+  "primary_location": {
+    "source": {
+      "id": "https://openalex.org/S4306422560",
+      "display_name": "Unknown platform",
+      "issn_l": null,
+      "is_oa": null,
+      "is_in_doaj": null,
+      "type": "ebook platform"
+    },
+    "license": null,
+    "version": null
+  },
+  "best_oa_location": {
+    "source": {
+      "id": "https://openalex.org/S43771967",
+      "display_name": "PubMed Central",
+      "type": "repository"
+    },
+    "license": "cc-by-nc-nd",
+    "version": "acceptedVersion"
+  },
+  "open_access": {
+    "is_oa": true,
+    "oa_status": "green",
+    "oa_url": "https://europepmc.org/article/MED/123456",
+    "any_repository_has_fulltext": true
+  },
+  "locations": [
+    {
+      "source": {
+        "id": "https://openalex.org/S4306422560",
+        "display_name": "Unknown platform",
+        "type": "ebook platform"
+      },
+      "license": null
+    },
+    {
+      "source": {
+        "id": "https://openalex.org/S43771967",
+        "display_name": "PubMed Central",
+        "type": "repository"
+      },
+      "license": "cc-by-nc-nd"
+    }
+  ],
+  "apc_list": null,
+  "is_retracted": false,
+  "is_paratext": true,
+  "cited_by_count": 0,
+  "primary_topic": {
+    "id": "https://openalex.org/T10017",
+    "display_name": "Library Science",
+    "subfield": {
+      "id": "https://openalex.org/subfields/3309",
+      "display_name": "Library and Information Sciences"
+    },
+    "field": {
+      "id": "https://openalex.org/fields/33",
+      "display_name": "Social Sciences"
+    },
+    "domain": {
+      "id": "https://openalex.org/domains/2",
+      "display_name": "Social Sciences"
+    }
+  },
+  "parent_works": [
+    {
+      "id": "https://openalex.org/W4240924310",
+      "display_name": "The edited book",
+      "link_type": "part-of"
+    }
+  ],
+  "indexed_in": ["openalex"]
+}

@@ -228,6 +228,23 @@ class Settings(BaseSettings):
     # run asks again for works checked longer ago than this.
     scholix_ttl_days: int = 365
 
+    # Cited-works harvest (harvest/cited_works.py): the reference lists of
+    # the institution's works from from_year onward, then the metadata of
+    # every distinct cited work. Singleton GETs bill $0, so the rps knob
+    # only shares the key's per-second limit with the other sweeps.
+    cited_works_from_year: int = 2020
+    # Days before a fetched reference list is fetched again.
+    cited_works_refs_ttl_days: int = 180
+    # Days before a fetched cited work is fetched again (closed works use
+    # the closed TTL, because a green copy can appear later).
+    cited_works_ttl_days: int = 180
+    cited_works_closed_ttl_days: int = 90
+    # Client pace for the backfill: the key's ceiling is 30 requests per
+    # second, so 20 leaves room for the nightly waves.
+    cited_works_rps: float = 20
+    # Cited works one nightly run fetches at most (--limit default).
+    cited_works_nightly_limit: int = 50_000
+
     # Admin-curated ISSN ignore-list: treated as nonexistent on every
     # journal surface (search, facets, similar, author venues; detail 404s).
     ignored_issns: list[str] = []
