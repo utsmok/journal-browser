@@ -711,8 +711,11 @@ async def _build_detail(
         imprint_stmt = _join_authors(imprint_stmt, institution)
     imprint_stmt = imprint_stmt.group_by(_F.host_org_id, _imprint_name_expr())
 
+    # Journals without an OpenAlex source id group under "none", as in
+    # the journals table; the drawer row type needs a string.
+    sid = func.coalesce(_F.source_id, "none")
     journal_stmt = select(
-        _F.source_id,
+        sid,
         _journal_name_expr(),
         Journal.issn_l,
         _F.journal_issn_l,
@@ -726,7 +729,7 @@ async def _build_detail(
         journal_stmt = _join_authors(journal_stmt, institution)
     jname = _journal_name_expr()
     journal_stmt = journal_stmt.group_by(
-        _F.source_id,
+        sid,
         jname,
         Journal.issn_l,
         _F.journal_issn_l,
@@ -736,7 +739,7 @@ async def _build_detail(
     # can sit under two imprints, so this groups by (imprint, source).
     imprint_journal_stmt = select(
         _F.host_org_id,
-        _F.source_id,
+        sid,
         _journal_name_expr(),
         Journal.issn_l,
         _F.journal_issn_l,
@@ -755,7 +758,7 @@ async def _build_detail(
     ijname = _journal_name_expr()
     imprint_journal_stmt = imprint_journal_stmt.group_by(
         _F.host_org_id,
-        _F.source_id,
+        sid,
         ijname,
         Journal.issn_l,
         _F.journal_issn_l,

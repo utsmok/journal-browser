@@ -588,6 +588,16 @@ async def test_publisher_detail_unknown_404(cited_api, client):
 
 
 @requires_db
+async def test_publisher_detail_without_publisher(cited_api, client):
+    """The drawer behind the "unknown publisher" row loads; a journal
+    without an OpenAlex source id groups under "none", as in the journals
+    table (the drawer row type requires a string)."""
+    data = (await client.get("/api/v1/ut/cited/publishers/none")).json()
+    assert data["publisher_id"] is None and data["references"] == 1
+    assert [j["source_id"] for j in data["journals"]] == ["none"]
+
+
+@requires_db
 async def test_trend_top_and_measures(cited_api, client):
     data = (await client.get("/api/v1/ut/cited/trend?series=top:2")).json()
     assert data["years"] == [2021, 2022]
