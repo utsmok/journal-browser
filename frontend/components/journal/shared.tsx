@@ -141,6 +141,11 @@ export function doiHref(doi: string | null): string | null {
   return /^https?:\/\//.test(doi) ? doi : `https://doi.org/${doi}`;
 }
 
+/** OpenAIRE Explore page for one research product, by its OpenAIRE id. */
+export function openairePublicationHref(openaireId: string): string {
+  return `https://explore.openaire.eu/search/publication?pid=${encodeURIComponent(openaireId)}`;
+}
+
 /** Reveal control for capped lists; matches the author-page pattern. */
 export function MoreToggle({
   open,

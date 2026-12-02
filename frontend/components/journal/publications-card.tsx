@@ -10,7 +10,13 @@ import { Badge } from "@/components/ui/badge";
 import { OaStatusChip } from "@/components/badges";
 import { CardPager } from "@/components/card-pager";
 import { CollapsibleCard } from "@/components/collapsible-card";
-import { doiHref, External, urlHost, WORKS_PAGE_SIZE } from "@/components/journal/shared";
+import {
+  doiHref,
+  External,
+  openairePublicationHref,
+  urlHost,
+  WORKS_PAGE_SIZE,
+} from "@/components/journal/shared";
 import { useInstitution } from "@/hooks/use-institution";
 import { useSiteMeta } from "@/hooks/use-site-meta";
 import { useYearRange } from "@/hooks/use-year-filter";
@@ -177,9 +183,9 @@ export function PublicationsCard({
                 >
                   {t("publications.fwci", { value: w.fwci != null ? w.fwci.toFixed(2) : "—" })}
                 </span>
-                {oa?.oa_url && (
+                {oa?.openaire_id && (
                   <External
-                    href={oa.oa_url}
+                    href={openairePublicationHref(oa.openaire_id)}
                     className="text-xs"
                     title={t("publications.openaireCopyHint")}
                   >

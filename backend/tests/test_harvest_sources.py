@@ -818,6 +818,7 @@ async def test_openaire_facts_derive_idempotent_and_served(db, institution_facto
     assert item["openaire"] == {
         "views": 12,
         "downloads": 3,
+        "openaire_id": "oa-1",
         "oa_url": "https://example.org/final.pdf",
         "license": "cc-by-4.0",
         "oa_color": "gold",

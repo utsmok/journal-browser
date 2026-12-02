@@ -4205,6 +4205,8 @@ export interface components {
             views?: number | null;
             /** Downloads */
             downloads?: number | null;
+            /** Openaire Id */
+            openaire_id?: string | null;
             /** Oa Url */
             oa_url?: string | null;
             /** License */

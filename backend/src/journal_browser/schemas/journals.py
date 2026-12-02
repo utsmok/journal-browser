@@ -379,6 +379,7 @@ class OpenaireFactsOut(BaseModel):
 
     views: int | None = None
     downloads: int | None = None
+    openaire_id: str | None = None
     oa_url: str | None = None
     license: str | None = None
     oa_color: str | None = None

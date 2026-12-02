@@ -17082,6 +17082,17 @@
             ],
             "title": "Downloads"
           },
+          "openaire_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Openaire Id"
+          },
           "oa_url": {
             "anyOf": [
               {
