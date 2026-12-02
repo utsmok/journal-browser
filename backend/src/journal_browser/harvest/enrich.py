@@ -267,12 +267,15 @@ async def _works_needing_journal(
 
 
 def _location_issns(work: Any) -> list[str]:
-    """ISSNs from any location's source (primary first, deduped in order)."""
+    """ISSNs from the journal sources among a work's locations (primary
+    first, deduped in order). Repository sources (arXiv, institutional
+    repositories) are skipped: a preprint or manuscript copy of a work
+    never names the work's journal."""
     out: list[str] = []
     primary = getattr(work, "primary_location", None)
     for loc in [primary, *(getattr(work, "locations", None) or [])]:
         src = getattr(loc, "source", None) if loc is not None else None
-        if src is None:
+        if src is None or getattr(src, "type", None) == "repository":
             continue
         candidates = [src.issn_l, *src.issn]
         for value in candidates:
@@ -383,6 +386,7 @@ async def enrich_openalex(
                         await _mark_openalex_miss(session, institution_id, doi, ut.pure_uuid)
                     continue
                 fields = _openalex_work_fields(work)
+                primary_linked = bool(fields.get("journal_issn_l"))
                 # FK guard: ut_works.journal_issn_l -> journals.issn_l. OpenAlex
                 # can cite a journal this DB has not ingested; drop the link
                 # (counted) instead of failing the whole chunk at flush.
@@ -411,9 +415,14 @@ async def enrich_openalex(
                 stats["matched"] += 1
                 if fields.get("journal_issn_l"):
                     stats["journal_resolved"] += 1
-                elif issn_l := await _resolve_journal(session, _location_issns(work)):
-                    # Primary location had no journal; any location's source
-                    # (e.g. the journal's own landing page) still counts.
+                elif not primary_linked and (
+                    issn_l := await _resolve_journal(session, _location_issns(work))
+                ):
+                    # Primary location had no journal; a journal source in
+                    # any other location (e.g. the journal's own landing
+                    # page) still counts. A primary journal that is not
+                    # ingested yet gets no stand-in: the work stays
+                    # unresolved and a later run retries it.
                     ut.journal_issn_l = issn_l
                     stats["journal_resolved"] += 1
             await ingest.commit()

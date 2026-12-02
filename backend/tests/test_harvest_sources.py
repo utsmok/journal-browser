@@ -1608,6 +1608,53 @@ async def test_enrich_openalex_resolves_journal_via_free_singleton(
     assert client_kwargs.get("api_key", "") == ""
 
 
+@requires_db
+async def test_enrich_openalex_never_substitutes_a_repository(db, institution_factory, monkeypatch):
+    """A published article whose primary journal is not ingested yet stays
+    unresolved instead of taking the journal of a repository copy: OpenAlex
+    lists the arXiv preprint as a second location, and the first install
+    linked such works to arXiv."""
+    ut = await institution_factory(code="ut", data_window_start=2020)
+    db.add(journal_factory("2331-8422"))  # arXiv is always ingested early
+    run = await _run(db, "pure", "works", ut)
+    _mk_work(db, ut, "w-a", run, doi="10.1234/wa", title="published with preprint", year=2022)
+    await db.commit()
+    primary = {"source": {"issn_l": "2378-0967", "issn": ["2378-0967"], "type": "journal"}}
+    preprint = {"source": {"issn_l": "2331-8422", "issn": ["2331-8422"], "type": "repository"}}
+
+    async def _request(method: str, path: str):
+        return SimpleNamespace(
+            headers={},
+            request=None,
+            json=lambda: {
+                "id": "https://openalex.org/W2",
+                "open_access": {"oa_status": "gold"},
+                "primary_location": primary,
+                "locations": [primary, preprint],
+            },
+        )
+
+    class _FakeClient:
+        def __init__(self, **kwargs):
+            self.request = _request
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(bf_openalex, "OpenAlexClient", _FakeClient)
+    stats = await enrich_openalex(db, ut.id)
+    await db.commit()
+
+    assert stats["journal_fk_skipped"] == 1 and stats["journal_resolved"] == 0
+    work = (
+        await db.execute(select(Work).where(Work.institution_id == ut.id, Work.pure_uuid == "w-a"))
+    ).scalar_one()
+    assert work.journal_issn_l is None and work.oa_status == "gold"
+
+
 async def test_openalex_suite_isolation_survives_key_in_settings(monkeypatch, tmp_path):
     """The conftest isolation is not env-deep only: even with a key in the
     settings overlay the suite makes no budget HTTP (gate stays open), and
