@@ -8,7 +8,9 @@ import pytest
 from conftest import requires_db
 from journal_browser.config import get_settings, reset_settings_cache
 from journal_browser.models import HarvestRun, Institution
+from journal_browser.routers.admin import ops_admin
 from journal_browser.schemas import SourceFreshness
+from journal_browser.services import freshness
 from journal_browser.services.freshness import (
     ORPHAN_AFTER,
     SOURCES,
@@ -23,6 +25,16 @@ NOW = datetime(2026, 11, 25, 6, tzinfo=UTC)
 HOME_ROR = "https://ror.org/home"
 DAY = timedelta(days=1)
 PASSWORD = "freshness-admin-pw"
+
+
+class _FrozenDatetime(datetime):
+    """datetime stand-in whose now() is pinned to NOW; used to freeze the
+    clock that the ops/status endpoint reads."""
+
+    @classmethod
+    def now(cls, tz=None):
+        return NOW
+
 
 OK = FreshnessStatus.OK
 OVERDUE = FreshnessStatus.OVERDUE
@@ -378,6 +390,10 @@ async def test_ops_status_lists_the_sources_of_every_active_institution(
 ):
     monkeypatch.setenv("JB_ADMIN_PASSWORD", PASSWORD)
     monkeypatch.setenv("JB_SETTINGS_YAML", str(tmp_path / "settings.yaml"))
+    # ops_status and the freshness service each read the wall clock; pin
+    # both to NOW so the seeded run ages stay inside the cadence windows.
+    monkeypatch.setattr(ops_admin, "datetime", _FrozenDatetime)
+    monkeypatch.setattr(freshness, "datetime", _FrozenDatetime)
     reset_settings_cache()
     try:
         ut = await institution_factory(code="ut")
