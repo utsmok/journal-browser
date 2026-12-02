@@ -71,6 +71,11 @@ in citation links on journal pages. Set it in `.env` before the first
 | `JB_JISC_API_KEY` | Jisc Open Policy Finder API key; without it the JISC sweep skips cleanly | unset |
 | `JB_CONTACT_EMAIL` | Polite-pool identification sent to OpenAlex, and the contact in the ROR harvest's User-Agent. Set it in `.env`; an empty value sends anonymous requests | empty (the live deployment sets `s.f.abma@utwente.nl`) |
 | `JB_DATA_WINDOW_START` / `JB_DATA_WINDOW_END` | Inclusive publication-year window for the default institution's harvests. `END=0` = open (to now). A smaller window makes a deployment lighter (Groningen runs 2025/2025; additional institutions carry their window on their row) | `2020` / `0` |
+| `JB_CITED_WORKS_FROM_YEAR` | Publication year from which the cited-works harvest (`harvest_cited_works`) seeds the institution's citing works. Raising it later only adds citing works | `2020` |
+| `JB_CITED_WORKS_REFS_TTL_DAYS` | Days before the harvest fetches a stored reference list again | `180` |
+| `JB_CITED_WORKS_TTL_DAYS` / `JB_CITED_WORKS_CLOSED_TTL_DAYS` | Days before a fetched cited work is fetched again; closed works use the shorter window, because a green copy can appear in a repository after the work was cited | `180` / `90` |
+| `JB_CITED_WORKS_RPS` | Requests per second of the cited-works client. The OpenAlex key's ceiling is 30 requests per second, so the default leaves room for the nightly waves | `20` |
+| `JB_CITED_WORKS_NIGHTLY_LIMIT` | Cited works one nightly run fetches at most; a `--limit` on the job overrides it | `50000` |
 
 ### Operations
 
@@ -241,6 +246,7 @@ subset of these stages.
 | `harvest_funder_awards` | OpenAlex awards. Matching pairs unknown to the table costs one list request per 100 award numbers ($0.0001 each) and gates on `openalex_budget_ok()`; known award ids refresh through $0 singleton GETs. Pairs OpenAlex does not answer keep a row with a NULL award id and leave the sweep for 90 days (`--ttl-days`) | `funder_awards`: one grant row per distinct `work_funders` award line, keyed on the same (funder id, award string); titles, amounts, currencies, dates, and lead investigators behind the funder pages' grants section. Raw payloads land in `source_records` |
 | `harvest_openalex_funders` | OpenAlex ($0 singleton GETs) | `openalex_funders` gap-filled from works-linked funder ids |
 | `harvest_openaire_funders` | OpenAIRE Graph | Curated funder canon pull |
+| `harvest_cited_works` | OpenAlex ($0 singleton GETs, paced at `JB_CITED_WORKS_RPS`; `--bulk` takes list requests of 100 ids at $0.0001 each) | The cited-works chain: the reference lists of the institution's confirmed works (`citing_work_refs`, `work_references`), the cited works and their payloads (`cited_works`, `source_records` entity `cited_work`), and the flat `cited_reference_facts` the cited-literature page reads. One job with five steps (`seed`, `references`, `cited`, `publishers`, `project`); details in [docs/data-pipeline/cited-works.md](docs/data-pipeline/cited-works.md). The first backfill runs by hand (about a day for the University of Twente's works from 2020 on at the default pace, with singleton GETs billing $0; `--bulk` does it in about an hour for about $0.30 and `--citing-year` phases it across days, because the key has $1 per day); afterwards the nightly wave runs it, where the TTL rules and `JB_CITED_WORKS_NIGHTLY_LIMIT` keep each run small |
 | `derive_work_partners` | stored OpenAlex and OpenAIRE work payloads | `work_partners` (one row per work and partner ROR id) and stub `partner_institutions` rows for the Partners page |
 | `derive_funder_aliases` | stored `work_funders` and OpenAIRE projects | `funder_aliases`: OpenAIRE funder names resolved to OpenAlex funders, by display name or by shared grant numbers |
 | `harvest_ror` | ROR API (free, no key) and the monthly Zenodo data dump | `partner_institutions`: name, type, place and coordinates per partner; refreshes records older than 30 days, and bulk-refreshes every partner from the newest dump release (`--dump-latest`, skipped when that release is already stored) |
@@ -552,7 +558,26 @@ paused. The other stages, in order:
    served roster and makes no API calls. `harvest_oa_colors` closes this
    block: a local read of `works.oa_status`, which the store rebuild
    re-synced in stage 2.
-4. The funder backfills. `harvest_work_funders` fetches works by DOI as
+4. `harvest_cited_works`. One job, five steps: it seeds the citing works
+   confirmed since the last run, fetches the reference lists and cited
+   works past their TTL, caches new publisher ids, and rebuilds
+   `cited_reference_facts`. Every request is a $0 singleton GET, so the
+   stage runs ungated, like the funder backfills that follow. The job
+   caps itself at `JB_CITED_WORKS_NIGHTLY_LIMIT` fetched cited works per
+   run (default 50,000, about 42 minutes at the default
+   `JB_CITED_WORKS_RPS` of 20 requests per second), which spreads the
+   refresh of closed works over nights. The first backfill is not a wave
+   job: start it by hand once and let the wave keep the data fresh
+   afterwards. From `backend/`:
+   `uv run python jobs/harvest_cited_works.py`. On a compose deployment:
+   `docker compose run --rm bootstrap uv run python jobs/harvest_cited_works.py`.
+   It fills about 1.2 million reference edges for the University of
+   Twente's works from 2020 on and takes 10 to 13 hours at the default
+   pace; [docs/data-pipeline/cited-works.md](docs/data-pipeline/cited-works.md)
+   documents the job in detail. Resume a stopped backfill by rerunning
+   the command: finished work stays done, and SIGINT/SIGTERM stop the job
+   after the current batch of 500.
+5. The funder backfills. `harvest_work_funders` fetches works by DOI as
    $0 single-entity GETs and commits per chunk, so an interrupted run
    resumes as a rerun. It only re-fetches a work whose last funders fetch
    is older than 30 days (`--ttl-days` / `JB_WORK_FUNDERS_TTL_DAYS`):
@@ -581,7 +606,7 @@ paused. The other stages, in order:
    When OpenAlex has no funder for a programme (it has none for Horizon
    Europe), the programme record keeps only the links of its own Funder
    Registry id.
-5. The collaboration partners. `derive_work_partners` rebuilds
+6. The collaboration partners. `derive_work_partners` rebuilds
    `work_partners` from the stored OpenAlex and OpenAIRE work payloads
    (OpenAlex first, OpenAIRE for works OpenAlex links to no partner).
    `derive_funder_aliases` resolves OpenAIRE funder names to OpenAlex
@@ -618,7 +643,7 @@ paused. The other stages, in order:
    an unknown DOI stores a zero and rests for 30 days), and `harvest_work_retractions`
    confirms OpenAlex's retracted flags against Crossref, one polite-pool request per
    flagged DOI, and records the retraction notice DOI.
-6. `harvest_publishers`. It resolves journal host organizations in
+7. `harvest_publishers`. It resolves journal host organizations in
    credit-priced 50-id pipe-filter batches ($0.0001 per page), gated by
    the budget reserve. Results cache in
    `openalex_publishers`, so only a fresh install pays for the full
@@ -626,7 +651,7 @@ paused. The other stages, in order:
    publishers that still lack a ROR id: it confirms matches from the
    registry ids on the cached OpenAlex records (free) and asks the ROR API
    (free, no key) only about those, so a finished database makes no calls.
-7. `embed_journals` last. It re-embeds journals from the stats-built text,
+8. `embed_journals` last. It re-embeds journals from the stats-built text,
    and on CPU it is the slow step of the wave, at about 45 minutes for a
    full run. It streams the journal rows through a server-side cursor and
    caps each model call at 256 times the square of the call's longest
@@ -650,11 +675,11 @@ bash scripts/refresh_wave.sh --from harvest_openalex_funders
 ```
 
 Each stage prints a stats summary as JSON to stdout when it finishes, and
-tracebacks go to stderr. Five stages also record runs in the `harvest_runs`
+tracebacks go to stderr. Six stages also record runs in the `harvest_runs`
 table, which the admin panel's run history lists: `harvest_stats`,
-`resolve_author_ids`, `harvest_oa_colors`, `harvest_work_funders`, and
-`embed_journals`. The wave keeps no log file of its own, so pipe the output
-through `tee` when you want a record:
+`resolve_author_ids`, `harvest_oa_colors`, `harvest_cited_works`,
+`harvest_work_funders`, and `embed_journals`. The wave keeps no log file of
+its own, so pipe the output through `tee` when you want a record:
 
 ```bash
 bash scripts/refresh_wave.sh 2>&1 | tee wave.log

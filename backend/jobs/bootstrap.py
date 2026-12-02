@@ -240,6 +240,12 @@ SIGNAL_STEPS: list[tuple[str, list[str]]] = [
     ("work-citations", ["jobs/harvest_work_citations.py"]),
     ("work-retractions", ["jobs/harvest_work_retractions.py"]),
     ("work-fulltext", ["jobs/harvest_work_fulltext.py"]),
+    # The cited-works harvest, last of the chain: it reads the confirmed
+    # work identities the institution's enrich step wrote and the deals the
+    # global layer reconciled (both gated through stats). $0 singleton
+    # GETs; a fresh install's first run is the multi-hour backfill, later
+    # runs only fetch what passed a TTL.
+    ("cited-works", ["jobs/harvest_cited_works.py"]),
 ]
 
 #: Institution-neutral collaboration chain, run once after the signal

@@ -15,10 +15,11 @@ harvest internals, operations).
 - `openapi.json` — committed API schema (repo root); CI verifies it has not
   drifted from the routes.
 - `docs/` — Markdown documentation served at `/{inst}/docs` (read-only mount
-  at `/app/docs` in compose; database edits persist independently). Five files
+  at `/app/docs` in compose; database edits persist independently). Six files
   are tracked in git: `docs/multi-institute.md` (multi-institution design),
   `docs/data-pipeline/jisc-opf.md` (JISC Open Policy Finder),
   `docs/data-pipeline/collaborations.md` (collaborations pipeline & RORs),
+  `docs/data-pipeline/cited-works.md` (cited-works pipeline & reference lists),
   `docs/data-pipeline/source-issues.md` (upstream source quirks), and
   `docs/plans/compare-journals.md` (compare-journals design plan). The harvest
   architecture is documented in DEPLOYMENT.md ("What the harvests build").
@@ -107,6 +108,17 @@ fails if the committed file drifted.
 - Harvest jobs are idempotent and fail by naming their step. Shared query/
   facet/cache logic lives in `backend/src/journal_browser/services/` — do
   not copy it between routers.
+- External APIs for academic metadata (OpenAlex, OpenAIRE, Zenodo, Crossref,
+  DataCITE, Europe PMC, Semantic Scholar, ... — the full client list is in
+  `bibliofabric`) are only ever called through `bibliofabric` (the
+  `OpenAlexClient` in `backend/src/journal_browser/` wraps it). Use the
+  client's purpose-built method for the job: `batch_get` for many ids at
+  once, `search` with a cursor for sweeps, `get` for one id. Never hand-roll
+  a request loop, a filter string or a batch with `httpx` when the library
+  has the route, and check its source for the method before writing one.
+  When the library lacks something the harvest needs, open an issue or PR
+  in the bibliofabric GitHub repository instead of working around it, so
+  every harvest keeps the library's latest and verified request methods.
 - Deliberately rejected ideas (do not re-audit): zod at the API boundary,
   Redis caching, pg enums, JSONB→relational migration, feature-first
   directory reorganization.

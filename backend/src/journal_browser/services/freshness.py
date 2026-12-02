@@ -233,6 +233,16 @@ SOURCES: tuple[Source, ...] = (
         harvest="openalex",
         entities=("works",),
     ),
+    # refresh_wave.sh: harvest_cited_works. Only the cited step records a
+    # run (the seed, references, publishers and project steps are quiet),
+    # and its run_harvest call passes no institution, so the row is shared
+    # even though the run covers the home institution's citing works.
+    Source(
+        "openalex-cited-works",
+        FreshnessSchedule.NIGHTLY,
+        harvest="openalex",
+        entities=("cited_work",),
+    ),
     Source(
         "openalex-funders",
         FreshnessSchedule.NIGHTLY,

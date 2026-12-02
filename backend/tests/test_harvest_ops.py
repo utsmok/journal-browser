@@ -328,6 +328,15 @@ def test_bootstrap_plan_moves_jisc_to_core_and_collabs_to_enrichment(code):
     # The collaboration chain belongs to the enrichment phase.
     assert {"work-partners", "ror", "scholix"} <= enrich_names
     assert "work-partners" not in core_names
+    # The cited-works harvest joins the signal chain in the enrichment
+    # phase: it waits for the signal fills, which wait on stats (enrich
+    # confirmed the work identities; the global layer reconciled the deals
+    # the projection reads).
+    assert "cited-works" in enrich_names
+    assert "cited-works" not in core_names
+    assert deps["cited-works"] == ["work-fulltext"]
+    assert f"stats:{code}" in _ancestors(deps, "cited-works")
+    assert f"enrich:{code}" in _ancestors(deps, "cited-works")
     # The serial --from repair order follows the list: roster before its
     # ORCID evidence, evidence before the OpenAIRE person match.
     assert (

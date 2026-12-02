@@ -44,6 +44,11 @@ export const SOURCE_INFO: Record<string, SourceInfo> = {
     harvest: "openalex",
     url: "https://openalex.org",
   },
+  "openalex-cited-works": {
+    name: "OpenAlex cited works",
+    harvest: "openalex",
+    url: "https://openalex.org",
+  },
   "openalex-funders": {
     name: "OpenAlex funders",
     harvest: "openalex",

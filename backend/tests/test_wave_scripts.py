@@ -486,6 +486,19 @@ def test_source_wave_runs_the_new_weekly_stages(sandbox):
     ) < jobs.index("jobs/harvest_openaire.py --institution ut")
 
 
+def test_refresh_wave_runs_the_cited_works_stage(sandbox):
+    """The cited-works harvest runs after the OA colors and before the
+    funder backfills, with no arguments: the job reads its nightly cap
+    from JB_CITED_WORKS_NIGHTLY_LIMIT."""
+    r = sandbox.run("refresh_wave.sh")
+
+    assert r.returncode == 0, r.stderr
+    jobs = sandbox.jobs
+    assert "jobs/harvest_cited_works.py" in jobs
+    assert jobs.index("jobs/harvest_oa_colors.py") < jobs.index("jobs/harvest_cited_works.py")
+    assert jobs.index("jobs/harvest_cited_works.py") < jobs.index("jobs/harvest_work_funders.py")
+
+
 def test_refresh_wave_args_entry_enforces_its_requires(sandbox):
     """A failed dependency skips the args stage like any other stage."""
     sandbox.fail("jobs/derive_work_partners.py")

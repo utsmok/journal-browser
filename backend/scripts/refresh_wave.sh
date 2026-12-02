@@ -69,6 +69,12 @@ STAGES=(
   # Local derivation from stored data, no API calls; reads works.oa_status,
   # which build_openalex_works re-synced above.
   "harvest_oa_colors||build_openalex_works"
+  # Cited-works harvest: seeds the works confirmed since the last run,
+  # refreshes the reference lists and cited works past their TTL (at most
+  # JB_CITED_WORKS_NIGHTLY_LIMIT fetches, read from settings), then
+  # rebuilds cited_reference_facts. $0 singleton GETs, ungated like the
+  # funder backfills below.
+  harvest_cited_works
   # Funder backfills: $0 single-entity GETs, then OpenAIRE. The OpenAlex
   # gap-fill reads work_funders; the alias derive reads both funders.
   # The award match reads work_funders too and gates itself on the daily
