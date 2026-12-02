@@ -4,6 +4,7 @@
     "@types/node",
     "@types/react-dom",
     "eslint-config-next",
+    "madge",
     "tailwindcss"
   ]
 }
