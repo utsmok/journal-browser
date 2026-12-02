@@ -21,7 +21,9 @@ export function Providers({
           queries: {
             staleTime: 5 * 60_000,
             gcTime: 15 * 60_000,
-            refetchOnWindowFocus: false,
+            // Data changes nightly and during a first boot; a tab opened before
+            // a harvest finished must pick up the new lists when the user returns.
+            refetchOnWindowFocus: true,
             retry: 1,
             placeholderData: (data: unknown) => data, // keepPreviousData for lists
           },
