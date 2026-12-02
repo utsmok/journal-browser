@@ -1,0 +1,262 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import * as React from "react";
+
+export type LinePoint = { x: number; y: number | null };
+export type LineSeries = { id: string; label: string; color: string; points: LinePoint[] };
+
+export type LineChartProps = {
+  series: LineSeries[];
+  /** Stack the series into areas, first series at the bottom. */
+  stacked?: boolean;
+  /** The last x is an incomplete year: draw the segment into it dashed. */
+  partialLastX?: boolean;
+  height?: number;
+  yLabel: string;
+  formatValue: (value: number) => string;
+  ariaLabel: string;
+};
+
+type Segment = { points: string; dashed: boolean };
+
+/** Hand-rolled line/area chart (no chart library) in the house style of
+ * OrgTypeTrend: a stretched viewBox for the plot, tick labels in HTML
+ * outside it, and a visually hidden table for assistive technology. The
+ * plot is focusable; hover and the arrow keys drive a crosshair whose
+ * tooltip lists every series. Null values leave gaps. */
+export function LineChart({
+  series,
+  stacked = false,
+  partialLastX = false,
+  height = 280,
+  yLabel,
+  formatValue,
+  ariaLabel,
+}: LineChartProps) {
+  const t = useTranslations("charts");
+  const [active, setActive] = React.useState<number | null>(null);
+  const xs = [...new Set(series.flatMap((s) => s.points.map((p) => p.x)))].sort((a, b) => a - b);
+  const n = xs.length;
+  if (n === 0) return null;
+  const px = (i: number) => ((i + 0.5) / n) * 100;
+  const seriesValues = series.map((s) => {
+    const byX = new Map(s.points.map((p) => [p.x, p.y]));
+    return xs.map((x) => byX.get(x) ?? null);
+  });
+  const totals = xs.map((_, i) => seriesValues.reduce((acc, vals) => acc + (vals[i] ?? 0), 0));
+  const baseAt = (si: number, i: number) => {
+    let acc = 0;
+    for (let j = 0; j < si; j++) acc += seriesValues[j][i] ?? 0;
+    return acc;
+  };
+  const max = stacked
+    ? Math.max(1, ...totals)
+    : Math.max(1, ...seriesValues.flatMap((vals) => vals.filter((v): v is number => v !== null)));
+  const py = (v: number) => 100 - (v / max) * 100;
+
+  /** Contiguous runs of non-null values, with the index of their first x. */
+  const runsOf = (vals: (number | null)[]) => {
+    const runs: { start: number; ys: number[] }[] = [];
+    let ys: number[] = [];
+    let start = 0;
+    vals.forEach((v, i) => {
+      if (v === null) {
+        if (ys.length > 0) runs.push({ start, ys });
+        ys = [];
+      } else {
+        if (ys.length === 0) start = i;
+        ys.push(v);
+      }
+    });
+    if (ys.length > 0) runs.push({ start, ys });
+    return runs;
+  };
+  const pointsFor = (start: number, ys: number[]) =>
+    ys.map((y, k) => `${px(start + k)},${py(y)}`).join(" ");
+  /** One polyline per solid stretch plus a dashed tail for the partial year. */
+  const segmentsFor = (vals: (number | null)[]): Segment[] => {
+    const out: Segment[] = [];
+    for (const run of runsOf(vals)) {
+      if (run.ys.length < 2) continue;
+      const dashedTail = partialLastX && run.start + run.ys.length - 1 === n - 1;
+      const solid = dashedTail ? run.ys.slice(0, -1) : run.ys;
+      if (solid.length >= 2) out.push({ points: pointsFor(run.start, solid), dashed: false });
+      if (dashedTail)
+        out.push({
+          points: pointsFor(run.start + run.ys.length - 2, run.ys.slice(-2)),
+          dashed: true,
+        });
+    }
+    return out;
+  };
+  const areaPath = (si: number, vals: (number | null)[]) => {
+    const paths: string[] = [];
+    for (const run of runsOf(vals)) {
+      const top = run.ys.map((y, k) => {
+        const i = run.start + k;
+        return `${px(i)},${py(y + baseAt(si, i))}`;
+      });
+      const bottom = run.ys
+        .map((_, k) => {
+          const i = run.start + k;
+          return `${px(i)},${py(baseAt(si, i))}`;
+        })
+        .reverse();
+      paths.push(`M ${top.join(" L ")} L ${bottom.join(" L ")} Z`);
+    }
+    return paths;
+  };
+  const boundaryValues = (si: number) =>
+    seriesValues[si].map((v, i) => (v === null ? null : v + baseAt(si, i)));
+
+  const fmt = (v: number | null) => (v === null ? "—" : formatValue(v));
+  const move = (e: React.PointerEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    setActive(Math.min(n - 1, Math.max(0, Math.floor(((e.clientX - rect.left) / rect.width) * n))));
+  };
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    setActive((a) => {
+      const base = a ?? n - 1;
+      return Math.min(n - 1, Math.max(0, base + (e.key === "ArrowLeft" ? -1 : 1)));
+    });
+  };
+  const activeX = active === null ? null : xs[active];
+  return (
+    <div>
+      <div className="flex gap-2" style={{ height }}>
+        <div
+          className="flex w-12 shrink-0 flex-col justify-between text-right text-[11px] tabular-nums text-[var(--muted-foreground)]"
+          aria-hidden
+        >
+          <span>{formatValue(max)}</span>
+          <span>{formatValue(max / 2)}</span>
+          <span>{formatValue(0)}</span>
+        </div>
+        <div
+          className="relative min-w-0 flex-1"
+          role="img"
+          aria-label={ariaLabel}
+          tabIndex={0}
+          onPointerMove={move}
+          onPointerLeave={() => setActive(null)}
+          onFocus={() => setActive((a) => a ?? n - 1)}
+          onBlur={() => setActive(null)}
+          onKeyDown={onKeyDown}
+        >
+          <svg
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            className="absolute inset-0 size-full overflow-visible"
+            aria-hidden
+          >
+            {[0, 50, 100].map((gy) => (
+              <line
+                key={gy}
+                x1={0}
+                x2={100}
+                y1={gy}
+                y2={gy}
+                stroke="var(--border)"
+                strokeWidth={1}
+                vectorEffect="non-scaling-stroke"
+              />
+            ))}
+            {stacked &&
+              series.map((s, si) =>
+                areaPath(si, seriesValues[si]).map((d) => (
+                  <path key={`${s.id}-${d}`} d={d} fill={s.color} />
+                )),
+              )}
+            {series.map((s, si) => {
+              const segments = stacked
+                ? segmentsFor(boundaryValues(si))
+                : segmentsFor(seriesValues[si]);
+              return segments.map((segment) => (
+                <polyline
+                  key={`${s.id}-${segment.points}`}
+                  points={segment.points}
+                  fill="none"
+                  stroke={s.color}
+                  strokeWidth={stacked ? 1.5 : 2}
+                  strokeLinejoin="round"
+                  strokeDasharray={segment.dashed ? "4 3" : undefined}
+                  vectorEffect="non-scaling-stroke"
+                />
+              ));
+            })}
+            {active !== null && (
+              <line
+                x1={px(active)}
+                x2={px(active)}
+                y1={0}
+                y2={100}
+                stroke="var(--foreground)"
+                strokeWidth={1}
+                vectorEffect="non-scaling-stroke"
+              />
+            )}
+          </svg>
+          {activeX !== null && (
+            <div
+              aria-hidden
+              className="pointer-events-none absolute bottom-full z-10 mb-1 -translate-x-1/2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] px-2 py-1 text-xs shadow-sm"
+              style={{ left: `${Math.min(92, Math.max(8, px(active ?? 0)))}%` }}
+            >
+              {series.map((s, si) => (
+                <div key={s.id}>
+                  {s.label} {fmt(seriesValues[si][active ?? 0])}
+                </div>
+              ))}
+              {stacked && (
+                <div>
+                  {t("total")} {formatValue(totals[active ?? 0])}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="mt-1 flex" aria-hidden>
+        {xs.map((x, i) => (
+          <span
+            key={x}
+            className={`min-w-0 flex-1 overflow-hidden text-center text-[11px] tabular-nums text-[var(--muted-foreground)] ${i % 2 === 1 ? "max-sm:invisible" : ""}`}
+          >
+            {x}
+          </span>
+        ))}
+      </div>
+      <table className="sr-only">
+        <caption>
+          {ariaLabel} ({yLabel})
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col" />
+            {series.map((s) => (
+              <th key={s.id} scope="col">
+                {s.label}
+              </th>
+            ))}
+            {stacked && <th scope="col">{t("total")}</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {xs.map((x, i) => (
+            <tr key={x}>
+              <th scope="row">{x}</th>
+              {seriesValues.map((vals, si) => (
+                <td key={series[si].id}>{fmt(vals[i])}</td>
+              ))}
+              {stacked && <td>{formatValue(totals[i])}</td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
