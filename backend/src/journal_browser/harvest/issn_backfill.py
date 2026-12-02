@@ -31,6 +31,9 @@ async def backfill_deal_issn_l(session: AsyncSession) -> dict[str, int]:
         if issn_l:
             row.issn_l = issn_l
             row.needs_curation = False
+            # The check constraint pairs the flag with its reason: a row
+            # flagged by an earlier run still carries that run's reason.
+            row.needs_curation_reason = None
             resolved += 1
         else:
             row.needs_curation = True
