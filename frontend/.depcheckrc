@@ -1,10 +1,12 @@
 {
+  "ignoreMatches": [
+    "madge"
+  ],
   "ignores": [
     "@tailwindcss/postcss",
     "@types/node",
     "@types/react-dom",
     "eslint-config-next",
-    "madge",
     "tailwindcss"
   ]
 }
