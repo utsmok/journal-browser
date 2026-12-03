@@ -5,10 +5,10 @@ from dataclasses import replace
 from typing import Any
 
 from fastapi.responses import Response
-from sqlalchemy import desc, distinct, func, select
+from sqlalchemy import desc, distinct, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...models import CitedReferenceFact, Institution
+from ...models import CitedReferenceFact, CitedReferenceRollup, Institution
 from ...queries import cache_epoch
 from ...schemas import CitedOaShare, CitedTrendParts, CitedTrendResponse, CitedTrendSeries, OaGroups
 from ..cache import FACET_CACHE, SNAPSHOT_TTL, cache_fetch, cache_put
@@ -24,11 +24,22 @@ from .common import (
     _publisher_names,
     _ratio,
     _raw_csv,
+    _rollup_oa_year_stmt,
+    _rollup_year_stmt,
     _series_year_stmt,
     _smooth,
     _year_totals,
 )
-from .filters import OA_GROUPS, CitedFilters, conditions, unit_count
+from .filters import (
+    OA_GROUPS,
+    CitedFilters,
+    can_use_rollup,
+    conditions,
+    rollup_conditions,
+    rollup_count,
+    rollup_need_condition,
+    unit_count,
+)
 
 
 async def _per1000_denominators(
@@ -47,6 +58,22 @@ async def _top_publisher_ids(
 ) -> list[str]:
     """The largest publishers by the active unit metric in the filtered
     set; the unknown-publisher row never heads a series."""
+    if can_use_rollup(filters, unit):
+        stmt = (
+            select(
+                CitedReferenceRollup.top_publisher_id,
+                rollup_count().label("n"),
+            )
+            .where(
+                *rollup_conditions(institution, filters),
+                CitedReferenceRollup.top_publisher_id.is_not(None),
+            )
+            .group_by(CitedReferenceRollup.top_publisher_id)
+            .order_by(desc("n"), CitedReferenceRollup.top_publisher_id)
+            .limit(limit)
+        )
+        return [row[0] for row in (await session.execute(stmt)).all() if row[0] is not None]
+
     join_authors = unit == "authors"
     stmt = (
         select(
@@ -62,6 +89,15 @@ async def _top_publisher_ids(
     return [row[0] for row in (await session.execute(stmt)).all() if row[0] is not None]
 
 
+async def _trend_year_totals(
+    session: AsyncSession, institution: Institution, filters: CitedFilters, unit: str
+) -> dict[int, int]:
+    if can_use_rollup(filters, unit):
+        rows = await session.execute(_rollup_year_stmt(institution, filters))
+        return {int(year): int(n or 0) for year, n in rows}
+    return await _year_totals(session, institution, filters, unit)
+
+
 async def _series_counts(
     session: AsyncSession,
     institution: Institution,
@@ -70,9 +106,25 @@ async def _series_counts(
     pids: list[str],
 ) -> dict[Any, dict[int, tuple[int, int]]]:
     per: dict[Any, dict[int, tuple[int, int]]] = defaultdict(dict)
-    rows = await session.execute(
-        _series_year_stmt(institution, filters, unit, _F.top_publisher_id, pids)
-    )
+    if can_use_rollup(filters, unit):
+        if not pids:
+            return per
+        stmt = (
+            select(
+                CitedReferenceRollup.top_publisher_id,
+                CitedReferenceRollup.citing_year,
+                rollup_count(),
+                rollup_count(rollup_need_condition(filters)),
+            )
+            .where(
+                *rollup_conditions(institution, filters),
+                CitedReferenceRollup.top_publisher_id.in_(pids),
+            )
+            .group_by(CitedReferenceRollup.top_publisher_id, CitedReferenceRollup.citing_year)
+        )
+    else:
+        stmt = _series_year_stmt(institution, filters, unit, _F.top_publisher_id, pids)
+    rows = await session.execute(stmt)
     for pid, year, n, needs in rows:
         per[pid][int(year)] = (int(n or 0), int(needs or 0))
     return per
@@ -87,7 +139,22 @@ async def _other_counts(
 ) -> dict[int, tuple[int, int]]:
     """(count, needs) per year for the references whose top publisher is
     not in `pids`."""
-    stmt = _series_year_stmt(institution, filters, unit, None, None, exclude_pids=pids)
+    if can_use_rollup(filters, unit):
+        stmt = select(
+            CitedReferenceRollup.citing_year,
+            rollup_count(),
+            rollup_count(rollup_need_condition(filters)),
+        ).where(*rollup_conditions(institution, filters))
+        if pids:
+            stmt = stmt.where(
+                or_(
+                    CitedReferenceRollup.top_publisher_id.is_(None),
+                    CitedReferenceRollup.top_publisher_id.not_in(pids),
+                )
+            )
+        stmt = stmt.group_by(CitedReferenceRollup.citing_year)
+    else:
+        stmt = _series_year_stmt(institution, filters, unit, None, None, exclude_pids=pids)
     rows = await session.execute(stmt)
     return {int(year): (int(n or 0), int(needs or 0)) for year, n, needs in rows}
 
@@ -100,7 +167,12 @@ async def _split_parts(
     scoped = replace(filters, pubs=(None if split == "none" else split,))
     years: list[int] = []
     parts: dict[OaGroups, list[int]] = {g: [] for g in OA_GROUPS}
-    for row in await session.execute(_oa_year_stmt(institution, scoped, unit)):
+    stmt = (
+        _rollup_oa_year_stmt(institution, scoped)
+        if can_use_rollup(scoped, unit)
+        else _oa_year_stmt(institution, scoped, unit)
+    )
+    for row in await session.execute(stmt):
         years.append(int(row[0]))
         for gi in range(_OA_N):
             parts[OA_GROUPS[gi]].append(int(row[1 + gi] or 0))
@@ -119,24 +191,23 @@ def _measure_value(measure: str, refs: int, needs: int, year_total: int, per1000
     return _ratio(needs, refs)  # needs_share
 
 
-async def _oa_share(
+async def _oa_counts(
     session: AsyncSession,
     institution: Institution,
     filters: CitedFilters,
     unit: str,
-    totals: dict[int, int],
-) -> tuple[list[int], dict[str, list[float]]]:
-    """Every OA group's share of the filtered rows per year, reusing the
-    trend's year totals instead of repeating that scan."""
-    years = sorted(totals)
+) -> dict[int, dict[str, int]]:
+    """Per-year OA group counts."""
+    stmt = (
+        _rollup_oa_year_stmt(institution, filters)
+        if can_use_rollup(filters, unit)
+        else _oa_year_stmt(institution, filters, unit)
+    )
     counts: dict[int, dict[str, int]] = defaultdict(dict)
-    for row in await session.execute(_oa_year_stmt(institution, filters, unit)):
+    for row in await session.execute(stmt):
         year = int(row[0])
         counts[year] = {g: int(row[1 + gi] or 0) for gi, g in enumerate(OA_GROUPS)}
-    parts = {
-        g: [_ratio(counts.get(y, {}).get(g, 0), totals.get(y, 0)) for y in years] for g in OA_GROUPS
-    }
-    return years, parts
+    return counts
 
 
 async def trend(
@@ -178,21 +249,51 @@ async def trend(
     else:
         selected = _pids_of(series)
 
-    # One year-totals scan feeds the measure values and the OA shares.
-    year_totals = await _year_totals(session, institution, filters, unit)
-    names, per1000, (oa_years, oa_parts) = await together(
+    async def _empty_dict() -> dict[Any, Any]:
+        return {}
+
+    async def _none() -> None:
+        return None
+
+    (
+        year_totals,
+        names,
+        per1000,
+        oa_counts,
+        series_map,
+        other_map,
+        split_parts,
+    ) = await together(
         session,
         [
+            lambda own: _trend_year_totals(own, institution, filters, unit),
             lambda own: _publisher_names(own, institution, filters, selected),
-            lambda own: _per1000_denominators(own, institution, filters),
-            lambda own: _oa_share(own, institution, filters, unit, year_totals),
+            (
+                (lambda own: _per1000_denominators(own, institution, filters))
+                if measure == "per1000"
+                else (lambda _own: _empty_dict())
+            ),
+            lambda own: _oa_counts(own, institution, filters, unit),
+            lambda own: _series_counts(own, institution, filters, unit, selected),
+            (
+                (lambda own: _other_counts(own, institution, filters, unit, selected))
+                if other
+                else (lambda _own: _empty_dict())
+            ),
+            (
+                (lambda own: _split_parts(own, institution, filters, unit, split))
+                if split
+                else (lambda _own: _none())
+            ),
         ],
     )
-    series_map = await _series_counts(session, institution, filters, unit, selected)
-    other_map = await _other_counts(session, institution, filters, unit, selected) if other else {}
-    split_parts = await _split_parts(session, institution, filters, unit, split) if split else None
 
     years = sorted(year_totals)
+    oa_years = years
+    oa_parts: dict[OaGroups, list[float]] = {
+        g: [_ratio(oa_counts.get(y, {}).get(g, 0), year_totals.get(y, 0)) for y in oa_years]
+        for g in OA_GROUPS
+    }
 
     # smooth 0-3 maps to windows 1, 3, 5, 7 so every value is distinct.
     smooth_window = 2 * smooth + 1
@@ -255,9 +356,13 @@ async def trend_csv(
         split=split,
         other=other,
     )
-    rows: list[list[Any]] = [[s.id, s.name, s.values] for s in data.series]
+    header = ["id", "name", *[str(y) for y in data.years]]
+    rows: list[list[Any]] = [[s.id, s.name, *s.values] for s in data.series]
     if data.other is not None:
-        rows.append(["other", None, data.other.values])
+        rows.append(["other", "Other publishers", *data.other.values])
     if data.split is not None:
-        rows.extend([f"split:{g}", None, values] for g, values in data.split.parts.items())
-    return export_keep(key, _raw_csv(institution, "cited-trend", ["id", "name", "values"], rows))
+        split_idx = {y: i for i, y in enumerate(data.split.years)}
+        for g, values in data.split.parts.items():
+            aligned = [values[split_idx[y]] if y in split_idx else 0 for y in data.years]
+            rows.append([f"split:{g}", g, *aligned])
+    return export_keep(key, _raw_csv(institution, "cited-trend", header, rows))
