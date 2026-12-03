@@ -469,6 +469,45 @@ async def test_import_skips_missing_work_and_unknown_institution_cleanly(
 
 
 @requires_db
+async def test_harvested_deal_keeps_its_terms_and_reviewed_date_is_not_curation(
+    db, institution_factory, tmp_path, monkeypatch
+):
+    """JCT fills last_reviewed on every harvested deal, so it must not pull
+    the deal into the bundle; and an import restores only the curation state
+    of a harvested deal that already exists, never its harvested terms."""
+    monkeypatch.setenv("JB_SETTINGS_YAML", str(tmp_path / "settings.yaml"))
+    reset_settings_cache()
+    try:
+        await institution_factory(code="ut")
+        reviewed_only = Deal(esac_id="jct2025", status="current", last_reviewed=date(2026, 1, 5))
+        live = Deal(esac_id="els2025", status="current", summary="Fresh harvested terms")
+        db.add_all([reviewed_only, live])
+        await db.commit()
+        assert (await curation_bundle.export_bundle(db))["deals"] == []
+
+        entry = {
+            "ref": "esac:els2025",
+            "esac_id": "els2025",
+            "publisher": None,
+            "status": "expired",
+            "summary": "Old exported terms",
+            "cap_usage": [{"year": 2025, "used": 42}],
+            "needs_curation": False,
+            "curation_resolved_reason": "checked",
+            "provenance": [{"source": "owner_curation", "note": "cap confirmed"}],
+        }
+        bundle = {"format_version": 1, "deals": [entry], "manual_overrides": []}
+        await curation_bundle.import_bundle(db, bundle)
+        await db.refresh(live)
+        assert (live.status, live.summary) == ("current", "Fresh harvested terms")
+        assert live.cap_usage == [{"year": 2025, "used": 42}]
+        assert live.curation_resolved_reason == "checked"
+        assert live.provenance == [{"source": "owner_curation", "note": "cap confirmed"}]
+    finally:
+        reset_settings_cache()
+
+
+@requires_db
 async def test_curation_bundle_cli_subprocess(db, institution_factory, tmp_path):
     await institution_factory(code="ut")
     db.add(

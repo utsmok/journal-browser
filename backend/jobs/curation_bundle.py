@@ -75,22 +75,26 @@ def _write_settings_yaml(doc: dict[str, Any]) -> None:
 
 
 def _is_curated_deal(deal: Deal, curated_deal_ids: set[int]) -> bool:
-    if deal.id in curated_deal_ids:
+    """A deal someone curated by hand. Harvested fields (last_reviewed comes
+    from JCT, the URLs from the harvesters) do not count."""
+    if deal.id in curated_deal_ids or deal.esac_id is None:
         return True
-    if deal.esac_id is None:
+    if deal.curation_resolved_reason is not None or deal.cap_usage is not None:
         return True
-    if (
-        deal.curation_resolved_reason is not None
-        or deal.cap_usage is not None
-        or deal.last_reviewed is not None
-    ):
-        return True
-    if not deal.openaccess_nl_url and not deal.jct_data_url:
-        return True
-    return any(
-        isinstance(entry, dict) and entry.get("source") == "owner_curation"
-        for entry in (deal.provenance or [])
-    )
+    return any(_is_owner_curation(entry) for entry in (deal.provenance or []))
+
+
+def _is_owner_curation(entry: Any) -> bool:
+    return isinstance(entry, dict) and entry.get("source") == "owner_curation"
+
+
+#: Deal columns the admin sets; the harvesters own the rest of a harvested deal.
+_CURATION_FIELDS = (
+    "cap_usage",
+    "needs_curation",
+    "needs_curation_reason",
+    "curation_resolved_reason",
+)
 
 
 async def _export_deals(
@@ -178,7 +182,7 @@ async def _export_deals(
         ref = f"esac:{deal.esac_id}" if deal.esac_id else f"manual:{idx}"
         deal_refs[deal.id] = ref
         pub = publishers.get(deal.publisher_id) if deal.publisher_id is not None else None
-        is_manual_deal = not deal.openaccess_nl_url and not deal.jct_data_url
+        is_manual_deal = deal.esac_id is None
         journals_out: list[dict[str, Any]] = []
         for dj in djs_by_deal.get(deal.id, []):
             if (
@@ -533,6 +537,18 @@ async def _import_deals(
             deal = Deal(**fields)
             session.add(deal)
             await session.flush()
+        elif deal.esac_id is not None:
+            # A harvested deal keeps its harvested terms (the next harvest
+            # rewrites them anyway); admin edits to those come back through
+            # manual_overrides. Only the curation state is restored here.
+            for k in _CURATION_FIELDS:
+                setattr(deal, k, fields[k])
+            owner = [e for e in fields["provenance"] or [] if _is_owner_curation(e)]
+            current = list(deal.provenance or [])
+            missing = [e for e in owner if e not in current]
+            if missing:
+                deal.provenance = current + missing
+            await session.flush()
         else:
             for k, v in fields.items():
                 setattr(deal, k, v)
@@ -681,12 +697,12 @@ def _import_ignored_issns(issns: list[str]) -> int:
         return 0
     doc = load_settings_yaml()
     existing = [n for n in (normalize_issn(v) for v in (doc.get("ignored_issns") or [])) if n]
-    merged = sorted({*existing, *normalized_in})
-    if merged != sorted(set(existing)):
-        doc["ignored_issns"] = merged
+    added = {*normalized_in} - {*existing}
+    if added:
+        doc["ignored_issns"] = sorted({*existing, *added})
         _write_settings_yaml(doc)
         reset_settings_cache()
-    return len(merged)
+    return len(added)
 
 
 async def _import_author_identities(
