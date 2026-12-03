@@ -6,6 +6,13 @@ import * as React from "react";
 export type LinePoint = { x: number; y: number | null };
 export type LineSeries = { id: string; label: string; color: string; points: LinePoint[] };
 
+export type ScatterMarker = {
+  x: number;
+  y: number;
+  label?: string;
+  color?: string;
+};
+
 export type LineChartProps = {
   series: LineSeries[];
   /** Stack the series into areas, first series at the bottom. */
@@ -15,6 +22,14 @@ export type LineChartProps = {
   /** Draw a dot on the first series that has a value at this x index,
    * e.g. the picked set on a Pareto curve. */
   markerAt?: number;
+  /** Draw a distinct dot + ring at exact (x, y) coordinates in plot space. */
+  scatterMarker?: ScatterMarker;
+  /** Series ids to hide from the plot, scaling, and tooltip. */
+  hiddenIds?: ReadonlySet<string>;
+  /** Series id to highlight; non-highlighted series dim to ~25% opacity. */
+  highlightId?: string | null;
+  /** Explicit step for thinning x-axis tick labels. */
+  xTickStep?: number;
   height?: number;
   yLabel: string;
   formatValue: (value: number) => string;
@@ -33,6 +48,10 @@ export function LineChart({
   stacked = false,
   partialLastX = false,
   markerAt,
+  scatterMarker,
+  hiddenIds,
+  highlightId,
+  xTickStep,
   height = 280,
   yLabel,
   formatValue,
@@ -43,8 +62,21 @@ export function LineChart({
   const xs = [...new Set(series.flatMap((s) => s.points.map((p) => p.x)))].sort((a, b) => a - b);
   const n = xs.length;
   if (n === 0) return null;
+  const visibleSeries = hiddenIds?.size ? series.filter((s) => !hiddenIds.has(s.id)) : series;
   const px = (i: number) => ((i + 0.5) / n) * 100;
-  const seriesValues = series.map((s) => {
+  const pxForX = (targetX: number) => {
+    if (n === 1 || targetX <= xs[0]) return px(0);
+    if (targetX >= xs[n - 1]) return px(n - 1);
+    for (let i = 0; i < n - 1; i++) {
+      if (targetX >= xs[i] && targetX <= xs[i + 1]) {
+        if (xs[i] === xs[i + 1]) return px(i);
+        const ratio = (targetX - xs[i]) / (xs[i + 1] - xs[i]);
+        return px(i) + ratio * (px(i + 1) - px(i));
+      }
+    }
+    return px(n - 1);
+  };
+  const seriesValues = visibleSeries.map((s) => {
     const byX = new Map(s.points.map((p) => [p.x, p.y]));
     return xs.map((x) => byX.get(x) ?? null);
   });
@@ -58,6 +90,7 @@ export function LineChart({
     ? Math.max(1, ...totals)
     : Math.max(1, ...seriesValues.flatMap((vals) => vals.filter((v): v is number => v !== null)));
   const py = (v: number) => 100 - (v / max) * 100;
+  const clampedPy = (v: number) => Math.min(100, Math.max(0, py(v)));
   // Counts arrive as integers, so the half tick must not read "22,000.5";
   // share and per-1,000 data keep their decimals.
   const integerData = seriesValues.flat().every((v) => v === null || Number.isInteger(v));
@@ -133,10 +166,36 @@ export function LineChart({
     });
   };
   const activeX = active === null ? null : xs[active];
+  const activePx = active === null ? 0 : px(active);
+  const tooltipOnLeft = activePx > 55;
+  const activeRows =
+    active === null
+      ? []
+      : visibleSeries
+          .map((s, si) => ({ series: s, value: seriesValues[si][active] }))
+          .sort((a, b) => {
+            if (a.value === null && b.value === null) return 0;
+            if (a.value === null) return 1;
+            if (b.value === null) return -1;
+            return b.value - a.value;
+          });
   const markerValue =
     markerAt !== undefined && markerAt >= 0 && markerAt < n
       ? (seriesValues.map((vals) => vals[markerAt]).find((v) => v !== null) ?? null)
       : null;
+  const isVisibleXTick = (i: number) => {
+    if (xTickStep !== undefined && xTickStep > 0) {
+      return (
+        i === 0 || i === n - 1 || (i % xTickStep === 0 && n - 1 - i >= Math.ceil(xTickStep / 2))
+      );
+    }
+    if (n > 14) {
+      const autoStep = n > 35 ? 10 : 5;
+      return i === 0 || i === n - 1 || (i % autoStep === 0 && n - 1 - i >= Math.ceil(autoStep / 2));
+    }
+    return true;
+  };
+  const thinnedTicks = (xTickStep !== undefined && xTickStep > 0) || n > 14;
   return (
     <div>
       <div className="flex gap-2" style={{ height }}>
@@ -178,22 +237,26 @@ export function LineChart({
               />
             ))}
             {stacked &&
-              series.map((s, si) =>
-                areaPath(si, seriesValues[si]).map((d) => (
-                  <path key={`${s.id}-${d}`} d={d} fill={s.color} />
-                )),
-              )}
-            {series.map((s, si) => {
+              visibleSeries.map((s, si) => {
+                const dimmed = highlightId != null && highlightId !== s.id;
+                return areaPath(si, seriesValues[si]).map((d) => (
+                  <path key={`${s.id}-${d}`} d={d} fill={s.color} fillOpacity={dimmed ? 0.25 : 1} />
+                ));
+              })}
+            {visibleSeries.map((s, si) => {
               const segments = stacked
                 ? segmentsFor(boundaryValues(si))
                 : segmentsFor(seriesValues[si]);
+              const isHighlighted = highlightId != null && highlightId === s.id;
+              const isDimmed = highlightId != null && highlightId !== s.id;
               return segments.map((segment) => (
                 <polyline
                   key={`${s.id}-${segment.points}`}
                   points={segment.points}
                   fill="none"
                   stroke={s.color}
-                  strokeWidth={stacked ? 1.5 : 2}
+                  strokeWidth={isHighlighted ? 3 : stacked ? 1.5 : 2}
+                  strokeOpacity={isDimmed ? 0.25 : 1}
                   strokeLinejoin="round"
                   strokeDasharray={segment.dashed ? "4 3" : undefined}
                   vectorEffect="non-scaling-stroke"
@@ -202,8 +265,8 @@ export function LineChart({
             })}
             {active !== null && (
               <line
-                x1={px(active)}
-                x2={px(active)}
+                x1={activePx}
+                x2={activePx}
                 y1={0}
                 y2={100}
                 stroke="var(--foreground)"
@@ -212,6 +275,26 @@ export function LineChart({
               />
             )}
           </svg>
+          {active !== null &&
+            !stacked &&
+            visibleSeries.map((s, si) => {
+              const val = seriesValues[si][active];
+              if (val === null) return null;
+              const isDimmed = highlightId != null && highlightId !== s.id;
+              return (
+                <span
+                  key={`dot-${s.id}`}
+                  aria-hidden
+                  className="pointer-events-none absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[var(--card)]"
+                  style={{
+                    left: `${activePx}%`,
+                    top: `${py(val)}%`,
+                    backgroundColor: s.color,
+                    opacity: isDimmed ? 0.25 : 1,
+                  }}
+                />
+              );
+            })}
           {markerValue !== null && markerAt !== undefined && (
             <span
               aria-hidden
@@ -219,22 +302,46 @@ export function LineChart({
               style={{ left: `${px(markerAt)}%`, top: `${py(markerValue)}%` }}
             />
           )}
+          {scatterMarker && (
+            <span
+              aria-hidden
+              data-testid="scatter-marker"
+              title={scatterMarker.label}
+              className="pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[var(--card)] shadow-sm"
+              style={{
+                left: `${pxForX(scatterMarker.x)}%`,
+                top: `${clampedPy(scatterMarker.y)}%`,
+                backgroundColor: scatterMarker.color ?? "var(--primary)",
+                boxShadow: `0 0 0 4px color-mix(in srgb, ${scatterMarker.color ?? "var(--primary)"} 25%, transparent)`,
+              }}
+            />
+          )}
           {activeX !== null && (
             <div
               aria-hidden
-              className="pointer-events-none absolute bottom-full z-10 mb-1 -translate-x-1/2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] px-2 py-1 text-xs shadow-sm"
-              style={{ left: `${Math.min(92, Math.max(8, px(active ?? 0)))}%` }}
+              data-testid="line-chart-tooltip"
+              className={`pointer-events-none absolute top-2 z-10 max-h-60 overflow-y-auto rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-xs shadow-sm ${tooltipOnLeft ? "mr-2" : "ml-2"}`}
+              style={tooltipOnLeft ? { right: `${100 - activePx}%` } : { left: `${activePx}%` }}
             >
               <div className="mb-0.5 font-medium tabular-nums text-[var(--foreground)]">
                 {activeX}
               </div>
-              {series.map((s, si) => (
-                <div key={s.id}>
-                  {s.label} {fmt(seriesValues[si][active ?? 0])}
+              {activeRows.map(({ series: s, value }) => (
+                <div
+                  key={s.id}
+                  className="flex items-center gap-1.5 whitespace-nowrap tabular-nums"
+                >
+                  <span
+                    className="size-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: s.color }}
+                  />
+                  <span>
+                    {s.label} {fmt(value)}
+                  </span>
                 </div>
               ))}
               {stacked && (
-                <div>
+                <div className="mt-0.5 border-t border-[var(--border)] pt-0.5 font-medium whitespace-nowrap tabular-nums">
                   {t("total")} {formatValue(totals[active ?? 0])}
                 </div>
               )}
@@ -245,14 +352,21 @@ export function LineChart({
       <div className="mt-1 flex gap-2" aria-hidden>
         <span className="w-12 shrink-0" />
         <div className="flex min-w-0 flex-1">
-          {xs.map((x, i) => (
-            <span
-              key={x}
-              className={`min-w-0 flex-1 overflow-hidden text-center text-[11px] tabular-nums text-[var(--muted-foreground)] ${i % 2 === 1 ? "max-sm:invisible" : ""}`}
-            >
-              {x}
-            </span>
-          ))}
+          {xs.map((x, i) => {
+            const visible = isVisibleXTick(i);
+            return (
+              <span
+                key={x}
+                className={`min-w-0 flex-1 text-center text-[11px] tabular-nums text-[var(--muted-foreground)] ${
+                  thinnedTicks
+                    ? "overflow-visible whitespace-nowrap"
+                    : `overflow-hidden ${i % 2 === 1 ? "max-sm:invisible" : ""}`
+                }`}
+              >
+                {visible ? x : ""}
+              </span>
+            );
+          })}
         </div>
       </div>
       <table className="sr-only">
@@ -262,7 +376,7 @@ export function LineChart({
         <thead>
           <tr>
             <th scope="col" />
-            {series.map((s) => (
+            {visibleSeries.map((s) => (
               <th key={s.id} scope="col">
                 {s.label}
               </th>
@@ -275,7 +389,7 @@ export function LineChart({
             <tr key={x}>
               <th scope="row">{x}</th>
               {seriesValues.map((vals, si) => (
-                <td key={series[si].id}>{fmt(vals[i])}</td>
+                <td key={visibleSeries[si].id}>{fmt(vals[i])}</td>
               ))}
               {stacked && <td>{formatValue(totals[i])}</td>}
             </tr>
