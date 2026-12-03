@@ -22,7 +22,8 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .config import get_settings
-from .models import CacheEpoch, HarvestRun, HarvestState, ManualOverride, RawFile, SourceRecord
+from .models import HarvestRun, HarvestState, ManualOverride, RawFile, SourceRecord
+from .queries import bump_cache_epoch
 from .runlocks import (
     LockState,
     acquire_run_lock,
@@ -45,20 +46,6 @@ def content_hash(payload: Any) -> str:
 
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-async def bump_cache_epoch(session: AsyncSession) -> None:
-    """Advance the single-row cache epoch; callers commit.
-
-    Upsert rather than UPDATE so the primitive also converges on a
-    database whose seed row is missing (tests build schema with
-    create_all, not alembic).
-    """
-    await session.execute(
-        pg_insert(CacheEpoch)
-        .values(id=1, bumped_at=func.now())
-        .on_conflict_do_update(index_elements=["id"], set_={"bumped_at": func.now()})
-    )
 
 
 def _strip_nuls(value: Any) -> Any:

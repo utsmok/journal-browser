@@ -6,7 +6,7 @@ move to its own module later without an import cycle."""
 import json
 from typing import Any
 
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,6 +33,7 @@ from ...schemas import (
 )
 from ..csv_export import csv_cells, csv_response, safe_filename
 from ..deal_coverage import dj_scope
+from ..export_cache import export_hit, export_key
 from ..works_query import unit_key
 from .filters import (
     OA_GROUPS,
@@ -492,6 +493,7 @@ def _work_authors_stmt(
                 *([unit_cond] if unit_cond is not None else []),
             ),
         )
+        .where(AuthorWork.institution_id == institution.id)
         .subquery()
     )
     facts_sq = (
@@ -527,10 +529,11 @@ def _order_rows(
     order (the rows arrive in whatever order the database produced)."""
     direction = direction or ("asc" if sort == "name" else "desc")
     if sort == "name":
-        rows.sort(
-            key=lambda r: (name_of(r) is None, name_of(r) or "", id_of(r)),
-            reverse=direction == "desc",
-        )
+        if direction == "desc":
+            rows.sort(key=lambda r: (name_of(r) or "", id_of(r)), reverse=True)
+            rows.sort(key=lambda r: name_of(r) is None)
+        else:
+            rows.sort(key=lambda r: (name_of(r) is None, name_of(r) or "", id_of(r)))
     else:
 
         def key(row: Any) -> tuple[int, float, Any]:
@@ -584,3 +587,44 @@ def _order_journals(rows: list[dict[str, Any]], sort: str, direction: str | None
         lambda r: r["source_id"] == "none",
         lambda r: r["source_id"] or "",
     )
+
+
+async def _year_totals(
+    session: AsyncSession, institution: Institution, filters: CitedFilters, unit: str
+) -> dict[int, int]:
+    rows = await session.execute(_year_stmt(institution, filters, unit))
+    return {int(year): int(n or 0) for year, n in rows}
+
+
+async def _publisher_names(
+    session: AsyncSession, institution: Institution, filters: CitedFilters, pids: list[str]
+) -> dict[str, str | None]:
+    if not pids:
+        return {}
+    stmt = (
+        select(_F.top_publisher_id, _publisher_name_expr())
+        .outerjoin(OpenalexPublisher, OpenalexPublisher.openalex_id == _F.top_publisher_id)
+        .where(*conditions(institution, filters), _F.top_publisher_id.in_(pids))
+        .group_by(_F.top_publisher_id, _publisher_name_expr())
+    )
+    return {row[0]: row[1] for row in await session.execute(stmt)}
+
+
+def _raw_csv(
+    institution: Institution, name: str, fields: list[str], rows: list[list[Any]]
+) -> StreamingResponse:
+    async def _lines():
+        for row in rows:
+            yield csv_cells(_cells(dict(zip(fields, row, strict=True)), fields))
+
+    return csv_response(csv_filename(institution, name), _lines(), fields)
+
+
+async def _export(
+    session: AsyncSession, institution: Institution, name: str, *parts: Any
+) -> tuple[tuple, Response | None]:
+    """(key, kept response) of one cited CSV export. The response is None
+    when the caller must build the document and hand it to export_keep()
+    under the key (export_cache.py)."""
+    key = await export_key(session, name, institution.id, *parts)
+    return key, await export_hit(key, csv_filename(institution, name))

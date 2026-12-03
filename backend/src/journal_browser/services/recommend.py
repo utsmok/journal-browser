@@ -857,7 +857,11 @@ async def recommend_journals(
         .subquery()
     )
 
-    fetched = (await session.execute(select(subq).where(subq.c.issn_l.in_(nearest)))).all()
+    fetched = (
+        (await session.execute(select(subq).where(subq.c.issn_l.in_(nearest)))).all()
+        if nearest
+        else []
+    )
     # The pipeline walks the pool nearest first, as the index search
     # returned it; the distance comes from Postgres, as before.
     rows = sorted(fetched, key=lambda row: (row._mapping["dist"], row._mapping["issn_l"]))

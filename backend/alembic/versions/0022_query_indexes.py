@@ -30,7 +30,7 @@ Revises: 0021_journals_refresh_stamp
 from collections.abc import Sequence
 
 import sqlalchemy as sa
-from alembic import op
+from alembic import context, op
 
 revision: str = "0022_query_indexes"
 down_revision: str | None = "0021_journals_refresh_stamp"
@@ -126,17 +126,18 @@ def _create(name: str, rest: str) -> None:
     index of that name: a build that failed on a previous attempt (a
     concurrent harvest, a cancelled deploy) leaves one behind, and IF NOT
     EXISTS would then keep it for good."""
-    invalid = op.get_bind().scalar(
-        sa.text(
-            "SELECT NOT i.indisvalid FROM pg_index i"
-            " JOIN pg_class c ON c.oid = i.indexrelid"
-            " JOIN pg_namespace n ON n.oid = c.relnamespace"
-            " WHERE c.relname = :name AND n.nspname = current_schema()"
-        ),
-        {"name": name},
-    )
-    if invalid:
-        op.execute(f"DROP INDEX CONCURRENTLY IF EXISTS {name}")
+    if not context.is_offline_mode():
+        invalid = op.get_bind().scalar(
+            sa.text(
+                "SELECT NOT i.indisvalid FROM pg_index i"
+                " JOIN pg_class c ON c.oid = i.indexrelid"
+                " JOIN pg_namespace n ON n.oid = c.relnamespace"
+                " WHERE c.relname = :name AND n.nspname = current_schema()"
+            ),
+            {"name": name},
+        )
+        if invalid:
+            op.execute(f"DROP INDEX CONCURRENTLY IF EXISTS {name}")
     op.execute(f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} {rest}")
 
 
@@ -151,6 +152,6 @@ def upgrade() -> None:
 def downgrade() -> None:
     with op.get_context().autocommit_block():
         name, rest = _BASELINE_VENUE_INDEX
-        op.execute(f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} {rest}")
+        _create(name, rest)
         for name, _ in reversed(INDEXES):
             op.execute(f"DROP INDEX CONCURRENTLY IF EXISTS {name}")

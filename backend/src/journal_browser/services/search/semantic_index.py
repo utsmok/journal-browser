@@ -47,9 +47,9 @@ from .query import base_query
 
 logger = logging.getLogger(__name__)
 
-#: Corpora kept at once: the default toggles of every institution, plus
-#: a non-default combination a visitor is paging through.
-MAX_CORPORA = 4
+#: Corpora kept at once: the default toggles of the primary institution
+#: plus one active custom toggle, bounded to fit the 2 GB container cap.
+MAX_CORPORA = 2
 
 #: COPY BINARY: the signature, then flags and the header length, then the
 #: tuples (field count, then per field its length and bytes), then -1.
@@ -142,6 +142,7 @@ async def _build(key: tuple) -> Corpus:
             async with async_sessionmaker(get_engine(), expire_on_commit=False)() as session:
                 payload = await _copy(session, institution_id, active, vouched)
             corpus = await asyncio.to_thread(_parse, payload)
+            del payload
         except Exception:
             logger.exception("semantic corpus: build failed for %r", key[:3])
             raise
@@ -165,12 +166,14 @@ async def _copy(session, institution_id: int, active: bool, vouched: bool) -> by
     payload, the one form Postgres sends without a text detour per float."""
     scope = base_query(institution_id=institution_id, active=active, vouched=vouched).subquery()
     issns = (await session.scalars(select(scope.c.issn_l))).all()
+    if not issns:
+        return b""
     connection = await session.connection()
     raw = await connection.get_raw_connection()
-    chunks: list[bytes] = []
+    buf = bytearray()
 
     async def sink(data: bytes) -> None:
-        chunks.append(data)
+        buf.extend(data)
 
     await raw.driver_connection.copy_from_query(
         "SELECT rpad(issn_l, 12), embedding, coalesce(type = 'journal', false) FROM journals"
@@ -179,7 +182,15 @@ async def _copy(session, institution_id: int, active: bool, vouched: bool) -> by
         output=sink,
         format="binary",
     )
-    return b"".join(chunks)
+    return bytes(buf)
+
+
+def _empty_corpus() -> Corpus:
+    return Corpus(
+        np.empty(0, dtype="S12"),
+        np.empty((0, DIMENSION), dtype=np.float32),
+        np.empty(0, dtype=bool),
+    )
 
 
 def _parse(payload: bytes) -> Corpus:
@@ -188,16 +199,20 @@ def _parse(payload: bytes) -> Corpus:
     its length (int32) and bytes, all in network order; a vector's bytes
     are a 4-byte dimension header and its floats, a bool is one byte. The
     rows come out unit-normalized."""
+    if not payload:
+        return _empty_corpus()
     if payload[: len(COPY_SIGNATURE)] != COPY_SIGNATURE or not payload.endswith(COPY_TRAILER):
         raise ValueError("semantic corpus: unexpected COPY payload")
     body = memoryview(payload)[19 + int.from_bytes(payload[15:19], "big") : -2]
+    if len(body) == 0:
+        return _empty_corpus()
     fields, name_len = int.from_bytes(body[0:2], "big"), int.from_bytes(body[2:6], "big")
     vector_len = int.from_bytes(body[6 + name_len : 10 + name_len], "big")
     journal_len = int.from_bytes(
         body[10 + name_len + vector_len : 14 + name_len + vector_len], "big"
     )
     size = 14 + name_len + vector_len + journal_len
-    if fields != 3 or journal_len != 1 or len(body) == 0 or len(body) % size:
+    if fields != 3 or journal_len != 1 or len(body) % size:
         raise ValueError("semantic corpus: COPY rows are not all the same shape")
     record = np.dtype(
         [
@@ -273,24 +288,30 @@ def _save_file(path: Path, corpus: Corpus) -> None:
     kept["journal"] = corpus.journals
     kept["vector"] = corpus.rows
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    with open(tmp, "wb") as fh:
-        np.save(fh, kept, allow_pickle=False)
-    os.replace(tmp, path)
+    try:
+        with open(tmp, "wb") as fh:
+            np.save(fh, kept, allow_pickle=False)
+        os.replace(tmp, path)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
     for other in path.parent.glob(f"{path.name.rsplit('.', 2)[0]}.*"):
         if other != path:
             other.unlink(missing_ok=True)
 
 
 async def clear_kept() -> None:
-    """Every kept file goes (tests; the benchmark server's fresh store):
+    """Every kept file goes (tests, JB_CACHE_STORE_RESET at start):
     the next build of each scope copies its rows out of Postgres again."""
-    if _directory is not None:
-        await asyncio.to_thread(_clear_directory, _directory)
+    root = _directory or (Path(get_settings().landing_dir) / "cache" / "corpus")
+    if root.is_dir():
+        await asyncio.to_thread(_clear_directory, root)
 
 
 def _clear_directory(root: Path) -> None:
-    for path in root.glob("*.npy"):
-        path.unlink(missing_ok=True)
+    for pattern in ("*.npy", "*.tmp"):
+        for path in root.glob(pattern):
+            path.unlink(missing_ok=True)
 
 
 async def reset() -> None:

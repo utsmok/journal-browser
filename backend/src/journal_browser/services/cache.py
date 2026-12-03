@@ -17,13 +17,14 @@ rebuilt in the background; see "rows of another build" below.
 """
 
 import asyncio
+import base64
 import dataclasses
 import hashlib
 import importlib
 import itertools
 import json
 import logging
-import pickle
+import math
 import sys
 import time
 from collections.abc import Awaitable, Callable
@@ -32,11 +33,10 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from enum import Enum
 from pathlib import Path
-from types import BuiltinFunctionType, FunctionType, ModuleType
 from typing import Any
 
 from pydantic import BaseModel
-from sqlalchemy import BigInteger, delete, func, literal, select, tuple_
+from sqlalchemy import BigInteger, delete, func, literal, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import OperationalError, ProgrammingError, SQLAlchemyError, TimeoutError
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -155,6 +155,8 @@ def swr_put(
         # never a bundle to serve, and the stale one must not outlive it:
         # the next request builds inline and answers 404.
         store.pop(key, None)
+        _stale_keys.discard(key)
+        _delete_persisted(store, key)
         return
     _touch_and_evict(store, key, (epoch, bundle), max_entries)
     _persist(store, key, (epoch, bundle))
@@ -211,12 +213,14 @@ def cache_put(store: dict, key: tuple, value: Any, max_entries: int | None = Non
 
 
 def invalidate_prefix(prefix: str) -> None:
-    """Drop cached entries whose tuple key starts with `prefix`."""
+    """Drop cached entries whose tuple key starts with `prefix`, both in
+    memory and in the persistent cache_store table."""
     for store in (SWR_CACHE, SNAPSHOT_CACHE, FACET_CACHE):
         for key in [k for k in store if k and k[0] == prefix]:
             store.pop(key, None)
     for key in [k for k in _stale_keys if k and k[0] == prefix]:
         _stale_keys.discard(key)
+    _delete_persisted_prefix(prefix)
 
 
 # --- persistent second level --------------------------------------------------
@@ -240,12 +244,14 @@ _store_build = ""
 _store_tasks: set[asyncio.Task] = set()
 _store_writes = 0
 _store_failures = 0
+_prune_lock = asyncio.Lock()
 
 
 def enable_store(engine: AsyncEngine) -> None:
     """App start: persist cache entries in `engine`'s database."""
     global _store_engine
     _store_engine = engine
+    current_build()
 
 
 def current_build() -> str:
@@ -424,32 +430,178 @@ def digest(*parts: Any) -> str:
     return hashlib.sha1(_key_text(parts).encode()).hexdigest()[:16]
 
 
-def _model(fmt: str) -> type[BaseModel] | None:
-    """The class behind "json:<dotted name>", however deeply nested."""
-    parts = fmt.removeprefix("json:").split(".")
+_ALLOWED_MODULE_PREFIX = "journal_browser."
+#: dataclasses.fields() per class: it builds a new tuple on every call.
+_DC_FIELDS: dict[type, tuple[dataclasses.Field, ...]] = {}
+
+
+def _resolve_class(dotted: str) -> type | None:
+    """Resolve an importable class strictly inside journal_browser.*."""
+    if not dotted.startswith(_ALLOWED_MODULE_PREFIX):
+        return None
+    parts = dotted.split(".")
     for cut in range(len(parts) - 1, 0, -1):
+        mod_name = ".".join(parts[:cut])
+        if not mod_name.startswith(_ALLOWED_MODULE_PREFIX.rstrip(".")):
+            continue
         try:
-            obj: Any = importlib.import_module(".".join(parts[:cut]))
+            obj: Any = importlib.import_module(mod_name)
         except ImportError:
             continue
         for name in parts[cut:]:
             obj = getattr(obj, name, None)
             if obj is None:
                 break
-        if isinstance(obj, type) and issubclass(obj, BaseModel):
+        if isinstance(obj, type):
             return obj
     return None
 
 
+def _model(fmt: str) -> type[BaseModel] | None:
+    """The Pydantic model behind "json:journal_browser.<dotted name>"."""
+    if not fmt.startswith(f"json:{_ALLOWED_MODULE_PREFIX}"):
+        return None
+    cls = _resolve_class(fmt.removeprefix("json:"))
+    if cls is not None and issubclass(cls, BaseModel):
+        return cls
+    return None
+
+
+def _encode(value: Any) -> Any:
+    """Convert Python values into tagged JSON structures. Raises TypeError
+    for uncacheable types (ORM rows, closures, external classes) so they
+    remain memory-only."""
+    cls = type(value)
+    if cls in (str, bool, int, type(None)):
+        return value
+    if cls is float:
+        if not math.isfinite(value):
+            raise TypeError("non-finite float cannot be JSON-cached")
+        return value
+    if isinstance(value, bytes):
+        return {"__jb__": "bytes", "v": base64.b64encode(value).decode("ascii")}
+    if isinstance(value, datetime):
+        return {"__jb__": "datetime", "v": value.isoformat()}
+    if isinstance(value, date):
+        return {"__jb__": "date", "v": value.isoformat()}
+    if isinstance(value, Decimal):
+        return {"__jb__": "decimal", "v": str(value)}
+    if isinstance(value, Enum):
+        if not cls.__module__.startswith(_ALLOWED_MODULE_PREFIX):
+            raise TypeError(f"enum outside {_ALLOWED_MODULE_PREFIX}: {cls.__qualname__}")
+        return {
+            "__jb__": "enum",
+            "c": f"{cls.__module__}.{cls.__qualname__}",
+            "v": _encode(value.value),
+        }
+    if isinstance(value, BaseModel):
+        if not cls.__module__.startswith(_ALLOWED_MODULE_PREFIX):
+            raise TypeError(f"model outside {_ALLOWED_MODULE_PREFIX}: {cls.__qualname__}")
+        return {
+            "__jb__": "model",
+            "c": f"{cls.__module__}.{cls.__qualname__}",
+            "v": value.model_dump(mode="json"),
+        }
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        if not cls.__module__.startswith(_ALLOWED_MODULE_PREFIX) or hasattr(
+            value, "_sa_instance_state"
+        ):
+            raise TypeError(f"dataclass outside {_ALLOWED_MODULE_PREFIX}: {cls.__qualname__}")
+        fields = _DC_FIELDS.get(cls) or _DC_FIELDS.setdefault(cls, dataclasses.fields(value))
+        return {
+            "__jb__": "dc",
+            "c": f"{cls.__module__}.{cls.__qualname__}",
+            "v": {f.name: _encode(getattr(value, f.name)) for f in fields},
+        }
+    if cls is tuple:
+        return {"__jb__": "tuple", "v": [_encode(item) for item in value]}
+    if cls is set:
+        return {"__jb__": "set", "v": [_encode(item) for item in value]}
+    if cls is frozenset:
+        return {"__jb__": "frozenset", "v": [_encode(item) for item in value]}
+    if cls is list:
+        return [_encode(item) for item in value]
+    if cls is dict:
+        if all(type(k) is str for k in value) and "__jb__" not in value:
+            return {k: _encode(v) for k, v in value.items()}
+        return {"__jb__": "dict", "v": [[_encode(k), _encode(v)] for k, v in value.items()]}
+    raise TypeError(f"cannot JSON-cache {cls.__module__}.{cls.__qualname__}")
+
+
+def _decode(raw: Any) -> Any:
+    """Restore tagged JSON back into exact Python types, rejecting unknown
+    tags or classes outside journal_browser.*."""
+    if isinstance(raw, list):
+        return [_decode(item) for item in raw]
+    if not isinstance(raw, dict):
+        return raw
+    tag = raw.get("__jb__")
+    if tag is None:
+        return {k: _decode(v) for k, v in raw.items()}
+    val = raw.get("v")
+    match tag:
+        case "tuple":
+            if not isinstance(val, list):
+                raise ValueError("invalid tuple")
+            return tuple(_decode(item) for item in val)
+        case "set":
+            if not isinstance(val, list):
+                raise ValueError("invalid set")
+            return {_decode(item) for item in val}
+        case "frozenset":
+            if not isinstance(val, list):
+                raise ValueError("invalid frozenset")
+            return frozenset(_decode(item) for item in val)
+        case "dict":
+            if not isinstance(val, list):
+                raise ValueError("invalid dict")
+            return {_decode(k): _decode(v) for k, v in val}
+        case "bytes":
+            if not isinstance(val, str):
+                raise ValueError("invalid bytes")
+            return base64.b64decode(val.encode("ascii"), validate=True)
+        case "datetime":
+            if not isinstance(val, str):
+                raise ValueError("invalid datetime")
+            return datetime.fromisoformat(val)
+        case "date":
+            if not isinstance(val, str):
+                raise ValueError("invalid date")
+            return date.fromisoformat(val)
+        case "decimal":
+            if not isinstance(val, str):
+                raise ValueError("invalid decimal")
+            return Decimal(val)
+        case "enum":
+            cls = _resolve_class(str(raw.get("c", "")))
+            if cls is None or not issubclass(cls, Enum):
+                raise ValueError("invalid enum")
+            return cls(_decode(val))
+        case "model":
+            cls = _resolve_class(str(raw.get("c", "")))
+            if cls is None or not issubclass(cls, BaseModel):
+                raise ValueError("invalid model")
+            return cls.model_validate(val)
+        case "dc":
+            cls = _resolve_class(str(raw.get("c", "")))
+            if cls is None or not dataclasses.is_dataclass(cls) or not isinstance(val, dict):
+                raise ValueError("invalid dataclass")
+            fields = _DC_FIELDS.get(cls) or _DC_FIELDS.setdefault(cls, dataclasses.fields(cls))
+            expected = {f.name for f in fields}
+            if set(val.keys()) != expected:
+                raise ValueError("dataclass fields changed")
+            return cls(**{k: _decode(v) for k, v in val.items()})
+    raise ValueError(f"unknown cache tag: {tag!r}")
+
+
 def _dumps(value: Any) -> tuple[str, bytes]:
-    """(format, payload). A pydantic response goes through its own JSON when
-    that round-trips to the same text: validation runs on the way back, and
-    it is several times faster than pickling tens of thousands of rows.
-    Everything else goes through pickle, which keeps Python types exact.
-    The row records the class, so a row of the previous build comes back as
-    that class: cache a value of a new type under a new key."""
+    """(format, payload). A journal_browser Pydantic response goes through
+    its own JSON when that round-trips cleanly; everything else uses
+    tagged JSON ("json:py") with no pickle."""
     if isinstance(value, BaseModel):
         cls = type(value)
+        if not cls.__module__.startswith(_ALLOWED_MODULE_PREFIX):
+            raise TypeError(f"model outside {_ALLOWED_MODULE_PREFIX}: {cls.__qualname__}")
         fmt = f"json:{cls.__module__}.{cls.__qualname__}"
         try:
             payload = value.model_dump_json().encode()
@@ -457,87 +609,35 @@ def _dumps(value: Any) -> tuple[str, bytes]:
                 return fmt, payload
         except Exception:
             pass
-    return "pickle", pickle.dumps(value, protocol=5)
-
-
-_ATOMIC = (str, bytes, int, float, bool, type(None), Decimal, datetime, date, Enum)
-_ATOMIC_TYPES = frozenset(_ATOMIC)
-_UNTRUSTED = (FunctionType, BuiltinFunctionType, ModuleType)
-#: dataclasses.fields() per class: it builds a new tuple on every call.
-_DC_FIELDS: dict[type, tuple[dataclasses.Field, ...]] = {}
-
-
-def _sound(value: Any, seen: set[int]) -> bool:
-    """False for anything a restarted process must not serve: an ORM
-    instance, a function, or a model that lost a field to a deploy.
-    Containers are walked to their leaves. The instances of one model or
-    dataclass in one value come from one build, so the first is checked
-    for its fields and the rest are trusted by class: the 12,000-row
-    publisher snapshot is 900,000 objects, and walking all of them took
-    longer than reading its row."""
-    trusted: set[type] = set()
-    stack = [value]
-    while stack:
-        item = stack.pop()
-        cls = type(item)
-        if cls in _ATOMIC_TYPES or id(item) in seen:
-            continue
-        if isinstance(item, _UNTRUSTED) or hasattr(item, "_sa_instance_state"):
-            return False
-        if isinstance(item, BaseModel):
-            if cls in trusted:
-                continue
-            trusted.add(cls)
-            seen.add(id(item))
-            state = item.__dict__
-            names = cls.model_fields
-            if not state.keys() >= names.keys() and any(
-                name not in state and not hasattr(item, name) for name in names
-            ):
-                return False
-            stack.extend(state[name] for name in names if name in state)
-        elif dataclasses.is_dataclass(item) and not isinstance(item, type):
-            if cls in trusted:
-                continue
-            trusted.add(cls)
-            seen.add(id(item))
-            try:
-                # dataclasses.fields() builds its tuple on every call.
-                fields = _DC_FIELDS.get(cls) or _DC_FIELDS.setdefault(cls, dataclasses.fields(item))
-                stack.extend(getattr(item, f.name) for f in fields)
-            except AttributeError:
-                return False
-        elif isinstance(item, _ATOMIC):
-            # A subclass of an atomic type: an Enum member.
-            continue
-        else:
-            seen.add(id(item))
-            if isinstance(item, dict):
-                stack.extend(item.keys())
-                stack.extend(item.values())
-            elif isinstance(item, (list, tuple, set, frozenset)):
-                stack.extend(item)
-            else:
-                stack.extend(getattr(item, "__dict__", {}).values())
-    return True
+    return "json:py", json.dumps(_encode(value), separators=(",", ":"), allow_nan=False).encode()
 
 
 def _loads(fmt: str, payload: bytes) -> Any:
-    """The value back; None when the row cannot be trusted (its class moved
-    or lost a field, an ORM object, a broken payload). A JSON row is a model
-    validated from its payload, which cannot hold any of those, so it skips
-    _sound(): walking a pickled 40,000-row bundle takes longer than reading
-    its row."""
+    """The value back; None when the row cannot be trusted (unknown format,
+    class outside journal_browser.*, schema mismatch, broken payload)."""
     try:
-        if fmt.startswith("json:"):
+        if fmt == "json:py":
+            return _decode(json.loads(payload))
+        if fmt.startswith(f"json:{_ALLOWED_MODULE_PREFIX}"):
             cls = _model(fmt)
             if cls is None:
                 return None
             return cls.model_validate_json(payload)
-        value = pickle.loads(payload)
+        return None
     except Exception:
         return None
-    return value if _sound(value, set()) else None
+
+
+def _spawn_store_task(coro: Awaitable[None]) -> None:
+    if _store_engine is None:
+        return
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    task = loop.create_task(coro)  # type: ignore[arg-type]
+    _store_tasks.add(task)
+    task.add_done_callback(_store_tasks.discard)
 
 
 def _persist(store: dict, key: tuple, value: Any) -> None:
@@ -547,13 +647,54 @@ def _persist(store: dict, key: tuple, value: Any) -> None:
     name = _store_name(store)
     if _store_engine is None or name is None or not isinstance(key, tuple):
         return
-    try:
-        loop = asyncio.get_running_loop()
-    except RuntimeError:
+    _spawn_store_task(_write(name, key, value))
+
+
+def _delete_persisted(store: dict, key: tuple) -> None:
+    name = _store_name(store)
+    if _store_engine is None or name is None or not isinstance(key, tuple):
         return
-    task = loop.create_task(_write(name, key, value))
-    _store_tasks.add(task)
-    task.add_done_callback(_store_tasks.discard)
+    _spawn_store_task(_delete_row(name, key))
+
+
+def _delete_persisted_prefix(prefix: str) -> None:
+    if _store_engine is None:
+        return
+    _spawn_store_task(_delete_prefix_rows(prefix))
+
+
+async def _delete_row(name: str, key: tuple) -> None:
+    engine = _store_engine
+    if engine is None:
+        return
+    key_hash = hashlib.sha1(_key_text(key).encode()).hexdigest()
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(
+                delete(CacheStore).where(CacheStore.store == name, CacheStore.key_hash == key_hash)
+            )
+    except SQLAlchemyError:
+        logger.debug("cache store: delete skipped for %s %r", name, key[:2], exc_info=True)
+
+
+async def _delete_prefix_rows(prefix: str) -> None:
+    engine = _store_engine
+    if engine is None:
+        return
+    encoded = json.dumps(prefix)
+    escaped = encoded.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(
+                delete(CacheStore).where(
+                    or_(
+                        CacheStore.key_text.like(f"[{escaped},%", escape="\\"),
+                        CacheStore.key_text == f"[{encoded}]",
+                    )
+                )
+            )
+    except SQLAlchemyError:
+        logger.debug("cache store: prefix delete skipped for %s", prefix, exc_info=True)
 
 
 async def _write(name: str, key: tuple, value: Any) -> None:
@@ -565,17 +706,13 @@ async def _write(name: str, key: tuple, value: Any) -> None:
         # Not serializable (a closure, an ORM row): memory-only, as before.
         logger.debug("cache store: %s %r cannot be serialized", name, key[:2])
         return
-    if fmt == "pickle" and not await asyncio.to_thread(_sound, value, set()):
-        # _loads() would refuse it too: nothing gained by storing the row.
-        logger.debug("cache store: %s %r holds objects a restart cannot serve", name, key[:2])
-        return
     if len(payload) > STORE_MAX_ENTRY_BYTES or engine is None:
         return
     key_text = _key_text(key)
     try:
         row = {
             "key_text": key_text[:4000],
-            "build": _store_build,
+            "build": current_build(),
             "fmt": fmt,
             "payload": payload,
             "nbytes": len(payload),
@@ -607,34 +744,37 @@ async def _prune(engine: AsyncEngine) -> None:
     """Rows past the retention, then the oldest rows beyond the byte and
     row caps. Rows of another build stay until then: they are what the
     app serves while it rebuilds after a deployment."""
-    order = (CacheStore.stored_at.desc(), CacheStore.store, CacheStore.key_hash)
-    running = select(
-        CacheStore.store,
-        CacheStore.key_hash,
-        func.sum(CacheStore.nbytes).over(order_by=order).label("cum"),
-    ).subquery()
-    async with engine.begin() as conn:
-        await conn.execute(
-            delete(CacheStore).where(CacheStore.stored_at < datetime.now(UTC) - STORE_RETENTION)
-        )
-        await conn.execute(
-            delete(CacheStore).where(
-                tuple_(CacheStore.store, CacheStore.key_hash).in_(
-                    select(running.c.store, running.c.key_hash).where(
-                        running.c.cum > literal(STORE_MAX_BYTES, BigInteger)
+    if _prune_lock.locked():
+        return
+    async with _prune_lock:
+        order = (CacheStore.stored_at.desc(), CacheStore.store, CacheStore.key_hash)
+        running = select(
+            CacheStore.store,
+            CacheStore.key_hash,
+            func.sum(CacheStore.nbytes).over(order_by=order).label("cum"),
+        ).subquery()
+        async with engine.begin() as conn:
+            await conn.execute(
+                delete(CacheStore).where(CacheStore.stored_at < datetime.now(UTC) - STORE_RETENTION)
+            )
+            await conn.execute(
+                delete(CacheStore).where(
+                    tuple_(CacheStore.store, CacheStore.key_hash).in_(
+                        select(running.c.store, running.c.key_hash).where(
+                            running.c.cum > literal(STORE_MAX_BYTES, BigInteger)
+                        )
                     )
                 )
             )
-        )
-        await conn.execute(
-            delete(CacheStore).where(
-                tuple_(CacheStore.store, CacheStore.key_hash).in_(
-                    select(CacheStore.store, CacheStore.key_hash)
-                    .order_by(*order)
-                    .offset(STORE_MAX_ROWS)
+            await conn.execute(
+                delete(CacheStore).where(
+                    tuple_(CacheStore.store, CacheStore.key_hash).in_(
+                        select(CacheStore.store, CacheStore.key_hash)
+                        .order_by(*order)
+                        .offset(STORE_MAX_ROWS)
+                    )
                 )
             )
-        )
 
 
 async def _load(store: dict, key: tuple) -> tuple[Any, float, bool] | None:
@@ -672,7 +812,7 @@ async def _load(store: dict, key: tuple) -> tuple[Any, float, bool] | None:
     if value is None:
         return None
     age = max(0.0, (datetime.now(UTC) - row.stored_at).total_seconds())
-    return value, age, row.build == _store_build
+    return value, age, row.build == current_build()
 
 
 async def cache_fetch(store: dict, key: tuple, ttl_seconds: float) -> Any | None:

@@ -3,6 +3,7 @@ import logging
 import os
 import time
 from contextlib import asynccontextmanager, suppress
+from urllib.parse import parse_qsl
 
 from fastapi import APIRouter, Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -46,6 +47,7 @@ from .services.cache import (
     truncate_store,
 )
 from .services.export_cache import clear_exports
+from .services.search import semantic_index
 
 logger = logging.getLogger(__name__)
 
@@ -176,7 +178,13 @@ class RevalidateStaleResponses:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or scope.get("method") != "GET" or revalidating():
+        path = scope.get("path", "")
+        if (
+            scope["type"] != "http"
+            or scope.get("method") != "GET"
+            or path.startswith("/api/v1/admin")
+            or revalidating()
+        ):
             await self.app(scope, receive, send)
             return
         start_request()
@@ -190,7 +198,8 @@ class RevalidateStaleResponses:
 
         await self.app(scope, receive, send_noting_status)
         if status is not None and status < 400 and stale_served():
-            key = (scope.get("path", ""), scope.get("query_string", b""))
+            qs = tuple(sorted(parse_qsl(scope.get("query_string", b"").decode("latin-1"))))
+            key = (path, qs)
             schedule_revalidation(key, lambda: self._rerun(scope))
 
     async def _rerun(self, scope: Scope) -> None:
@@ -207,7 +216,12 @@ class RevalidateStaleResponses:
         async def send_nowhere(_message: Message) -> None:
             return None
 
-        again = {**scope, "state": dict(scope.get("state") or {})}
+        headers = [
+            (k, v)
+            for k, v in (scope.get("headers") or [])
+            if k.lower() not in (b"authorization", b"cookie")
+        ]
+        again = {**scope, "headers": headers, "state": dict(scope.get("state") or {})}
         await self.app(again, receive_nothing, send_nowhere)
 
 
@@ -416,6 +430,7 @@ async def _lifespan(app: FastAPI):
         # A deployment that must change answers at once starts cold.
         await truncate_store()
         await clear_exports()
+        await semantic_index.clear_kept()
     task = asyncio.create_task(_usage_ip_retention_loop(days)) if days > 0 else None
     warm_task = asyncio.create_task(_warm_vector_index_task())
     snapshot_task = asyncio.create_task(_warm_snapshots_task())

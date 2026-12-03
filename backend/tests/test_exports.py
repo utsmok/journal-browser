@@ -234,6 +234,9 @@ async def test_publisher_and_author_works_csv(exports_api):
     assert gap2["publisher_name"] == PUB
     unknown_pub = await exports_api.get("/api/v1/ut/publishers/No Such Publisher/openalex-only.csv")
     assert unknown_pub.status_code == 404
+    lower_pub = await exports_api.get("/api/v1/ut/publishers/publisher one/openalex-only.csv")
+    assert lower_pub.status_code == 200
+    assert {row["title"] for row in _rows(lower_pub.text)} == set(rows)
 
     missed = await exports_api.get(
         "/api/v1/ut/authors/alice-uuid/works.csv", params={"scope": "missed"}

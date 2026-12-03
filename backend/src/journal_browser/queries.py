@@ -7,6 +7,7 @@ without a cycle.
 from typing import Any
 
 from sqlalchemy import case, func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -18,6 +19,20 @@ async def cache_epoch(session: AsyncSession) -> Any:
     """Current harvest epoch; in-process caches key on this so a harvest in
     another process invalidates them on the next request."""
     return await session.scalar(select(CacheEpoch.bumped_at).where(CacheEpoch.id == 1))
+
+
+async def bump_cache_epoch(session: AsyncSession) -> None:
+    """Advance the single-row cache epoch; callers commit.
+
+    Upsert rather than UPDATE so the primitive also converges on a
+    database whose seed row is missing (tests build schema with
+    create_all, not alembic).
+    """
+    await session.execute(
+        pg_insert(CacheEpoch)
+        .values(id=1, bumped_at=func.now())
+        .on_conflict_do_update(index_elements=["id"], set_={"bumped_at": func.now()})
+    )
 
 
 def oa_openness_rank(column: Any):

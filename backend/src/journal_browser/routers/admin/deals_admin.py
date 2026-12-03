@@ -25,6 +25,7 @@ from ...models import (
     ManualOverride,
     Publisher,
 )
+from ...queries import bump_cache_epoch
 from ...schemas import AdminDealDetail, AdminDealOut, CapUsageEntry
 from ...services.cache import invalidate_prefix
 from ...vocab import DealStatus
@@ -291,6 +292,7 @@ async def update_deal(
                 set_={"value": value, "set_at": func.now()},
             )
         )
+    await bump_cache_epoch(session)
     await session.commit()
     invalidate_prefix("deals_list")
     invalidate_prefix("journal_detail")
@@ -377,6 +379,7 @@ async def update_deal_journals(
             )
             .values(excluded=True)
         )
+    await bump_cache_epoch(session)
     await session.commit()
     invalidate_prefix("deals_list")
     invalidate_prefix("journal_detail")
@@ -429,6 +432,7 @@ async def update_deal_participations(
                 ManualOverride.row_key == f"{deal_id}:{inst.id}",
             )
         )
+    await bump_cache_epoch(session)
     await session.commit()
     invalidate_prefix("deals_list")
     invalidate_prefix("journal_detail")

@@ -120,6 +120,7 @@ def _units_pairs_sq(institution: Any, filters: Any, *, with_author: bool = False
     return (
         select(*cols)
         .join(Author, and_(author_cond, *([unit_cond] if unit_cond is not None else [])))
+        .where(AuthorWork.institution_id == institution.id)
         .group_by(*groups)
         .subquery()
     )
@@ -147,15 +148,15 @@ def facet_select(
     cw_sq: Any = None
     jn_sq: Any = None
     jn_title = None
+    conds = list(conditions(institution, filters, drop=dim))
     if dim in ("imprint", "src"):
         cw_sq = _cw_name_sq()
         cw_name = cw_sq.c.source_name
     if dim == "src":
-        jn_sq = _journal_title_sq(list(conditions(institution, filters)))
+        jn_sq = _journal_title_sq(conds)
         jn_title = jn_sq.c.title
     value = func.coalesce(_value_expr(dim), "none")
     label = _label_expr(dim, value, cw_name, jn_title)
-    conds = conditions(institution, filters, drop=dim)
     q = select(value.label("value"), label.label("label")).select_from(fact)
     if dim == "pub":
         q = q.outerjoin(OpenalexPublisher, OpenalexPublisher.openalex_id == fact.top_publisher_id)
@@ -174,11 +175,35 @@ def facet_select(
             .order_by(desc("count"), "value")
             .limit(FACET_CAP)
         )
-    two = q.add_columns(target.label("target")).where(*conds)
     if unit == "authors":
-        aw_cond, author_cond = author_joins(institution)
-        two = two.join(AuthorWork, aw_cond).join(Author, author_cond)
-    sq = two.group_by(value, label, target).subquery()
+        # Group (value, label, pure_uuid) before joining authors so the
+        # author join runs once per (value, work) instead of per fact row.
+        wp_sq = (
+            q.add_columns(fact.pure_uuid.label("pure_uuid"))
+            .where(*conds)
+            .group_by(value, label, fact.pure_uuid)
+            .offset(0)
+            .subquery()
+        )
+        _, author_cond = author_joins(institution)
+        unit_cond = author_unit_condition(filters)
+        au_sq = (
+            select(AuthorWork.work_pure_uuid, Author.pure_uuid.label("target"))
+            .join(Author, and_(author_cond, *([unit_cond] if unit_cond is not None else [])))
+            .where(AuthorWork.institution_id == institution.id)
+            .group_by(AuthorWork.work_pure_uuid, Author.pure_uuid)
+            .subquery()
+        )
+        sq = (
+            select(wp_sq.c.value, wp_sq.c.label, au_sq.c.target)
+            .select_from(wp_sq)
+            .join(au_sq, au_sq.c.work_pure_uuid == wp_sq.c.pure_uuid)
+            .group_by(wp_sq.c.value, wp_sq.c.label, au_sq.c.target)
+            .subquery()
+        )
+    else:
+        two = q.add_columns(target.label("target")).where(*conds)
+        sq = two.group_by(value, label, target).subquery()
     return (
         select(sq.c.value, sq.c.label, func.count().label("count"))
         .group_by(sq.c.value, sq.c.label)

@@ -183,3 +183,25 @@ def test_kept_file_of_another_model_is_not_loaded(tmp_path):
     np.save(path, other_model)
     assert semantic_index._load_file(path) is None
     assert semantic_index._load_file(tmp_path / "missing.npy") is None
+
+
+def test_parse_empty_payload_returns_empty_corpus():
+    empty_binary = semantic_index.COPY_SIGNATURE + b"\x00" * 8 + semantic_index.COPY_TRAILER
+    for payload in (b"", empty_binary):
+        corpus = semantic_index._parse(payload)
+        assert len(corpus.issns) == 0
+        assert corpus.rank(_vec(0), 0.32, 10) == ([], [])
+
+
+async def test_clear_kept_removes_files_before_directory_initialized(monkeypatch, tmp_path):
+    from journal_browser.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "landing_dir", str(tmp_path))
+    monkeypatch.setattr(semantic_index, "_directory", None)
+    corpus_dir = tmp_path / "cache" / "corpus"
+    corpus_dir.mkdir(parents=True)
+    (corpus_dir / "1.11.abc.npy").write_bytes(b"x")
+    (corpus_dir / "1.11.abc.npy.123.tmp").write_bytes(b"y")
+
+    await semantic_index.clear_kept()
+    assert list(corpus_dir.iterdir()) == []

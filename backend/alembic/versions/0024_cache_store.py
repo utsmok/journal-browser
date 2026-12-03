@@ -35,6 +35,7 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.PrimaryKeyConstraint("store", "key_hash"),
+        prefixes=["UNLOGGED"],
     )
     # The prune deletes by age and by build; the byte cap walks stored_at.
     op.create_index("ix_cache_store_stored_at", "cache_store", ["stored_at"])

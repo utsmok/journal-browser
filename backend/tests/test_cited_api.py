@@ -1003,3 +1003,107 @@ async def test_smooth_values_are_distinct():
     assert _smooth(values, 3) == [1.5, 2.0, 3.0, 3.5]
     assert _smooth(values, 5) == [2.0, 2.5, 2.5, 3.0]
     assert _smooth(values, 3) != _smooth(values, 5)
+
+
+@requires_db
+async def test_cited_regression_fixes(cited_api, client, db, institution_factory):
+    """Multi-institution AuthorWork isolation, unit=authors&units=<faculty>
+    filtering across summary/facets/publishers/drawer/age, NO_PUBLISHER_ID
+    deal suppression, resolved_w_id counts, and /works?sort=year order."""
+    ut = cited_api
+    # 1. Another institution sharing work pure_uuid='w1' must not leak into UT.
+    other = await institution_factory(code="vu", data_window_start=2020)
+    run_id = await db.scalar(select(HarvestRun.id).limit(1))
+    db.add(
+        Work(
+            institution_id=other.id,
+            pure_uuid="w1",
+            title="VU w1",
+            norm_title="vu w1",
+            year=2021,
+            work_type="article",
+            first_seen_run=run_id,
+            last_seen_run=run_id,
+        )
+    )
+    db.add(
+        Author(
+            institution_id=other.id,
+            pure_uuid="a_vu",
+            name="VU Author",
+            faculty="OtherFac",
+            confirmed=True,
+        )
+    )
+    await db.flush()
+    db.add(AuthorWork(institution_id=other.id, author_pure_uuid="a_vu", work_pure_uuid="w1"))
+
+    # 2. A Health co-author on w1 (alongside Science author a1): filtering
+    # by units=Science under unit=authors must count only a1 and a3 (2),
+    # never a_co or OtherFac across summary, facets, publishers, drawer, age.
+    db.add(
+        Author(
+            institution_id=ut.id,
+            pure_uuid="a_co",
+            name="Co Health",
+            faculty="Health",
+            confirmed=True,
+        )
+    )
+    db.add(AuthorWork(institution_id=ut.id, author_pure_uuid="a_co", work_pure_uuid="w1"))
+
+    # 3. NO_PUBLISHER_ID fact carrying a deal-covered journal_issn_l and
+    # deal_id must still suppress deals in the NO_PUBLISHER_ID drawer.
+    deal_id = await db.scalar(select(Deal.id).limit(1))
+    db.add(_cited("W6000000000", publication_year=2020, oa_status="closed", cited_by_count=5))
+    await db.flush()
+    db.add(
+        _fact(
+            ut.id,
+            "w1",
+            "W6000000000",
+            2021,
+            2020,
+            top_publisher_id=NO_PUBLISHER_ID,
+            journal_issn_l=ISSN_A,
+            deal_id=deal_id,
+            oa_status="closed",
+            work_type="article",
+            language="en",
+        )
+    )
+    await db.commit()
+
+    sum_sci = (await client.get("/api/v1/ut/cited?unit=authors&units=Science")).json()
+    assert sum_sci["totals"]["count"] == 2
+    assert sum_sci["totals"]["citing_authors"] == 2
+    unit_labels = {f["label"] for f in sum_sci["facets"]["units"]}
+    assert "OtherFac" not in unit_labels
+    pub_facets = {f["value"]: f["count"] for f in sum_sci["facets"]["pub"]}
+    assert pub_facets[P1] == 1  # only a1, not a_co or a_vu
+
+    pubs_sci = (await client.get("/api/v1/ut/cited/publishers?unit=authors&units=Science")).json()
+    p1_row = next(r for r in pubs_sci["rows"] if r["publisher_id"] == P1)
+    assert p1_row["references"] == 1
+
+    drawer_sci = (
+        await client.get(f"/api/v1/ut/cited/publishers/{P1}?unit=authors&units=Science")
+    ).json()
+    assert drawer_sci["references"] == 1
+
+    age_sci = (await client.get("/api/v1/ut/cited/age?unit=authors&units=Science")).json()
+    age_p1 = next(r for r in age_sci["publishers"] if r["publisher_id"] == P1)
+    assert age_p1["references"] == 1
+
+    no_pub = (await client.get(f"/api/v1/ut/cited/publishers/{NO_PUBLISHER_ID}")).json()
+    assert no_pub["in_deal"] == 0
+    assert no_pub["in_deal_share"] == 0.0
+    assert no_pub["deals"] == []
+    assert all(j["deal"] is None for j in no_pub["journals"])
+
+    works_desc = (await client.get("/api/v1/ut/cited/works?sort=year&dir=desc")).json()["rows"]
+    years_desc = [r["publication_year"] for r in works_desc]
+    assert years_desc == [2020, 2018, 2015, 2010, None]
+    works_asc = (await client.get("/api/v1/ut/cited/works?sort=year&dir=asc")).json()["rows"]
+    years_asc = [r["publication_year"] for r in works_asc]
+    assert years_asc == [2010, 2015, 2018, 2020, None]

@@ -4,9 +4,11 @@ restarted process cannot trust reads as a miss."""
 
 import asyncio
 import hashlib
+import json
 import pickle
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
 
@@ -17,7 +19,9 @@ from sqlalchemy.exc import OperationalError, ProgrammingError
 
 from conftest import requires_db
 from journal_browser.models import CacheStore
+from journal_browser.schemas import DocMetaOut
 from journal_browser.services import cache
+from journal_browser.services.facets import PublisherRow
 
 
 class _Row(BaseModel):
@@ -53,12 +57,12 @@ async def _rows(engine) -> int:
         return await conn.scalar(select(func.count()).select_from(CacheStore))
 
 
-def _insert(text_key: str, payload: bytes, fmt: str = "pickle", build: str | None = None) -> Any:
+def _insert(text_key: str, payload: bytes, fmt: str = "json:py", build: str | None = None) -> Any:
     return insert(CacheStore).values(
         store="snapshot",
         key_hash=hashlib.sha1(text_key.encode()).hexdigest(),
         key_text=text_key,
-        build=build if build is not None else cache._store_build,
+        build=build if build is not None else cache.current_build(),
         fmt=fmt,
         payload=payload,
         nbytes=len(payload),
@@ -77,13 +81,44 @@ async def test_off_until_the_app_enables_it(db_engine):
 
 @requires_db
 async def test_entries_survive_a_restart_with_their_types(store):
+    assert len(cache.current_build()) == 12
+    assert cache._store_build == cache.current_build()
     key = ("unit_snapshot", 1, ("a", "b"), frozenset({"x", "y"}))
-    value = {"counts": {"a": 3}, "labels": frozenset({"X", "Y"}), "rows": [_Row(name="r", n=1)]}
+    pub = PublisherRow(
+        name="Elsevier",
+        n_journals=2,
+        n_works=5,
+        deal_journals=1,
+        oa_counts={"gold": 1},
+        quartile_counts={"q1": 2},
+        apc_journals=1,
+        eur_min=1000.0,
+        eur_max=2000.0,
+        topics=[{"name": "CS", "n": 3.0}],
+        labels=frozenset({"CS"}),
+        labels_lower=frozenset({"cs"}),
+        members_lower=frozenset({"elsevier"}),
+    )
+    doc = DocMetaOut(
+        slug="overview",
+        title="Overview",
+        summary="Summary",
+        group="overview",
+        order=0,
+        edits=0,
+    )
+    value = {
+        "counts": {1: 3},
+        "labels": frozenset({"X", "Y"}),
+        "tags": {"t1", "t2"},
+        "price": Decimal("12.34"),
+        "pub": pub,
+        "docs": [doc],
+    }
     page_key = ("cited_journals", 1, _Scope(unit="authors"))
-    page = _Page(total=2, rows=[_Row(name="a", n=1), _Row(name="b", n=2)])
     detail = ("publisher_detail", 1, "Elsevier BV")
     cache.cache_put(cache.SNAPSHOT_CACHE, key, value)
-    cache.cache_put(cache.FACET_CACHE, page_key, page)
+    cache.cache_put(cache.FACET_CACHE, page_key, doc)
     cache.swr_put(cache.SWR_CACHE, detail, "epoch-1", {"n": 1})
     await _settled()
 
@@ -92,8 +127,11 @@ async def test_entries_survive_a_restart_with_their_types(store):
 
     loaded = await cache.cache_fetch(cache.SNAPSHOT_CACHE, key, 3600)
     assert loaded == value
-    assert type(loaded["labels"]) is frozenset  # pickle keeps Python types
-    assert await cache.cache_fetch(cache.FACET_CACHE, page_key, 3600) == page
+    assert type(loaded["labels"]) is frozenset
+    assert type(loaded["tags"]) is set
+    assert type(loaded["price"]) is Decimal
+    assert loaded["counts"] == {1: 3}
+    assert await cache.cache_fetch(cache.FACET_CACHE, page_key, 3600) == doc
     fresh, bundle = await cache.swr_fetch(cache.SWR_CACHE, detail, "epoch-1")
     assert fresh and bundle == {"n": 1}
     fresh, stale = await cache.swr_fetch(cache.SWR_CACHE, detail, "epoch-2")
@@ -123,33 +161,38 @@ async def test_row_age_counts_toward_the_ttl(store):
 
 @requires_db
 async def test_payload_the_process_cannot_trust_is_a_miss(store):
-    missing_field = _Row(name="x", n=1)
-    missing_field.__dict__.clear()
-    broken = [
-        {"f": len},
-        SimpleNamespace(_sa_instance_state=object()),
-        missing_field,
-    ]
     async with store.begin() as conn:
-        for i, value in enumerate(broken):
-            await conn.execute(_insert(cache._key_text(("snapshot", i)), pickle.dumps(value)))
         await conn.execute(
-            _insert(cache._key_text(("snapshot", 9)), b"{}", fmt="json:test_cache_store.Gone")
+            _insert(
+                cache._key_text(("snapshot", 0)),
+                pickle.dumps({"f": "pickled"}),
+                fmt="pickle",
+            )
         )
-    for i in (*range(len(broken)), 9):
+        await conn.execute(
+            _insert(cache._key_text(("snapshot", 1)), b"{}", fmt="json:test_cache_store.Gone")
+        )
+        await conn.execute(_insert(cache._key_text(("snapshot", 2)), b"{}", fmt="json:os.system"))
+        await conn.execute(
+            _insert(
+                cache._key_text(("snapshot", 3)),
+                json.dumps(
+                    {"__jb__": "dc", "c": "journal_browser.services.facets.PublisherRow", "v": {}}
+                ).encode(),
+                fmt="json:py",
+            )
+        )
+        await conn.execute(
+            _insert(
+                cache._key_text(("snapshot", 4)),
+                json.dumps(
+                    {"__jb__": "model", "c": "test_cache_store._Row", "v": {"name": "x", "n": 1}}
+                ).encode(),
+                fmt="json:py",
+            )
+        )
+    for i in range(5):
         assert await cache.cache_fetch(cache.SNAPSHOT_CACHE, ("snapshot", i), 3600) is None
-
-
-@requires_db
-async def test_a_class_that_lost_a_field_is_a_miss_in_every_row(store):
-    """A deployment that adds a field to a row class invalidates a list of
-    thousands of those rows, not only the first one the check walks."""
-    rows = [_Row(name=f"r{i}", n=i) for i in range(500)]
-    for row in rows:
-        del row.__dict__["n"]
-    async with store.begin() as conn:
-        await conn.execute(_insert(cache._key_text(("snapshot", "deep")), pickle.dumps(rows)))
-    assert await cache.cache_fetch(cache.SNAPSHOT_CACHE, ("snapshot", "deep"), 3600) is None
 
 
 @requires_db
@@ -228,6 +271,26 @@ async def test_prune_drops_rows_past_retention_and_the_oldest_beyond_the_cap(sto
 
 
 @requires_db
+async def test_invalidate_prefix_and_swr_none_delete_persisted_rows(store):
+    key1 = ("deals_list", 1, "current")
+    key2 = ("other_prefix", 1)
+    cache.swr_put(cache.SWR_CACHE, key1, "e1", {"deals": [1]})
+    cache.cache_put(cache.FACET_CACHE, key2, {"n": 2})
+    await _settled()
+    assert await _rows(store) == 2
+
+    cache.swr_put(cache.SWR_CACHE, key1, "e2", None)
+    await _settled()
+    assert await _rows(store) == 1
+    cache.SWR_CACHE.clear()
+    assert await cache.swr_fetch(cache.SWR_CACHE, key1, "e2") == (False, None)
+
+    cache.invalidate_prefix("other_prefix")
+    await _settled()
+    assert await _rows(store) == 0
+
+
+@requires_db
 async def test_truncate_empties_the_table(store):
     cache.cache_put(cache.FACET_CACHE, ("k", 1), {"n": 1})
     await _settled()
@@ -275,7 +338,7 @@ async def test_row_of_another_build_is_served_until_rebuilt(store):
     await _settled()
     async with store.connect() as conn:
         builds = (await conn.execute(select(CacheStore.build))).scalars().all()
-    assert builds == [cache._store_build]
+    assert builds == [cache.current_build()] and len(builds[0]) == 12
 
 
 @requires_db
@@ -320,7 +383,7 @@ async def test_get_from_another_build_is_rerun_in_the_background(
                 .scalars()
                 .all()
             )
-        assert builds and set(builds) == {cache._store_build}
+        assert builds and set(builds) == {cache.current_build()}
     finally:
         for task in cache._revalidate_tasks:
             task.cancel()

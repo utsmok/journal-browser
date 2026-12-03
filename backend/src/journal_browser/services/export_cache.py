@@ -98,11 +98,11 @@ async def export_hit(key: tuple, filename: str) -> Response | None:
     it is another build's and this is the background re-run that rebuilds
     it. Another build's document is served and flagged, so the
     revalidation middleware re-runs the request (main.py)."""
-    found = _kept(key)
+    found = await asyncio.to_thread(_kept, key)
     if found is None:
         return None
     path, build = found
-    if not _fresh(path):
+    if not await asyncio.to_thread(_fresh, path):
         return None
     if build == cache.current_build():
         cache.unmark_stale(key)
@@ -134,18 +134,22 @@ def export_keep(key: tuple, response: StreamingResponse) -> StreamingResponse:
 async def clear_exports() -> None:
     """Drop every kept document (JB_CACHE_STORE_RESET at start)."""
     global _directory
-    root, _directory = _directory, None
-    if root is not None:
-        await asyncio.to_thread(shutil.rmtree, root, True)
+    root = _directory or (Path(get_settings().landing_dir) / "cache" / "exports")
+    _directory = None
+    await asyncio.to_thread(shutil.rmtree, root, True)
 
 
 def _kept(key: tuple) -> tuple[Path, str] | None:
-    """(path, build) of the document stored for `key`, whichever build
-    wrote it."""
+    """(path, build) of the document stored for `key`, preferring the
+    current build when two builds' files coexist briefly."""
     root = directory()
     if root is None:
         return None
     token = cache.digest(key)
+    build = cache.current_build()
+    preferred = root / f"{token}.{build}.csv"
+    if preferred.exists():
+        return preferred, build
     try:
         with os.scandir(root) as entries:
             for entry in entries:
@@ -164,12 +168,17 @@ def _fresh(path: Path) -> bool:
         return False
 
 
+def _unlink_quiet(path: str) -> None:
+    with suppress(OSError):
+        os.unlink(path)
+
+
 async def _written(
     chunks: AsyncIterable[str | bytes | memoryview], root: Path, token: str, key: tuple
 ) -> AsyncIterator[bytes]:
     """Each chunk as it comes, written to a temporary file that becomes
     <token>.<build>.csv once the document is complete."""
-    fh, tmp = _open(root, token)
+    fh, tmp = await asyncio.to_thread(_open, root, token)
     try:
         async for chunk in chunks:
             if isinstance(chunk, str):
@@ -180,28 +189,27 @@ async def _written(
                 data = bytes(chunk)
             if fh is not None:
                 try:
-                    fh.write(data)
+                    await asyncio.to_thread(fh.write, data)
                 except OSError:
                     logger.warning(
                         "export cache: cannot write %s; document not kept", tmp, exc_info=True
                     )
-                    fh.close()
+                    await asyncio.to_thread(fh.close)
                     fh = None
             yield data
         if fh is not None and tmp is not None:
-            fh.close()
+            await asyncio.to_thread(fh.close)
             fh = None
             final = root / f"{token}.{cache.current_build()}.csv"
-            if _install(tmp, final):
+            if await asyncio.to_thread(_install, tmp, final):
                 cache.unmark_stale(key)
                 await asyncio.to_thread(_prune, root)
                 tmp = None
     finally:
         if fh is not None:
-            fh.close()
+            await asyncio.to_thread(fh.close)
         if tmp is not None:
-            with suppress(OSError):
-                os.unlink(tmp)
+            await asyncio.to_thread(_unlink_quiet, tmp)
 
 
 def _open(root: Path, token: str) -> tuple[BinaryIO | None, str | None]:

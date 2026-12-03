@@ -457,7 +457,7 @@ async def _build_collaboration_detail(
     jisc_map = await _jisc_funder_map(session)
     children = await _rollup_children(session, ror)
     selected = _selected(institution, filters, deal_rors=deal_rors, ror=ror, children=children)
-    row = (await session.execute(_per_partner(selected))).one_or_none()
+    row = (await session.execute(_per_partner(selected).where(selected.c.ror == ror))).one_or_none()
     total_works = int(
         (
             await session.scalar(
@@ -507,7 +507,6 @@ async def _build_collaboration_detail(
             projects=[],
         )
 
-    children = await _rollup_children(session, ror)
     joint = _joint_works(institution, filters, ror, deal_rors=deal_rors, children=children)
     breakdowns = await detail_breakdowns(
         session,
@@ -553,7 +552,7 @@ async def partner_works(
     if not await _linked(session, institution, ror):
         return None
     deal_rors = await _shared_deal_rors(session, institution)
-    children = await _rollup_children(session, ror)
+    children = await _rollup_children(session, ror) if filters.rollup else ()
     joint = _joint_works(institution, filters, ror, deal_rors=deal_rors, children=children)
     total = await session.scalar(select(func.count()).select_from(joint))
     rows = (
@@ -696,7 +695,7 @@ async def partner_works_csv(
     if (hit := await export_hit(key, filename)) is not None:
         return hit
     deal_rors = await _shared_deal_rors(session, institution)
-    children = await _rollup_children(session, ror)
+    children = await _rollup_children(session, ror) if filters.rollup else ()
     joint = _joint_works(institution, filters, ror, deal_rors=deal_rors, children=children)
     lines = await csv_stream(session, _works_stmt(institution, joint), _work_csv_row)
     return export_keep(key, csv_response(filename, lines, _WORK_CSV))

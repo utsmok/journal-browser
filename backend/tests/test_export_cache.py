@@ -231,3 +231,14 @@ async def test_get_of_another_build_file_is_rerun_in_the_background(
     await _settle_revalidation()
     [name] = os.listdir(root)
     assert name.endswith(f".{cache.current_build()}.csv")
+
+
+async def test_clear_exports_removes_files_before_directory_initialized(monkeypatch, tmp_path):
+    monkeypatch.setattr(get_settings(), "landing_dir", str(tmp_path))
+    monkeypatch.setattr(export_cache, "_directory", None)
+    exports_dir = tmp_path / "cache" / "exports"
+    exports_dir.mkdir(parents=True)
+    (exports_dir / "stale.000000000000.csv").write_text("a,b\n")
+
+    await export_cache.clear_exports()
+    assert not exports_dir.exists()

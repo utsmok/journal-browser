@@ -534,7 +534,10 @@ async def group_issns(session: AsyncSession, institution_id: int, name: str) -> 
             select(key)
             .join(F, (F.institution_id == institution_id) & (F.issn_l == Journal.issn_l))
             .where(
-                or_(key == name, Journal.publisher_name == name),
+                or_(
+                    func.lower(key) == name.lower(),
+                    func.lower(Journal.publisher_name) == name.lower(),
+                ),
                 # Browsable cutoffs, mirroring the snapshot's rows CTE.
                 or_(
                     and_(Journal.type == "journal", F.works_window_plus > 3),

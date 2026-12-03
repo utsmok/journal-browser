@@ -35,17 +35,18 @@ class CacheEpoch(Base):
 
 class CacheStore(Base):
     """Second level of the in-process caches (services/cache.py): one
-    serialized entry per (store, key), so a restart starts warm. A row is
-    read only within the TTL its entry would have had in memory, and rows
-    of another build (a digest of the source tree) are never read."""
+    JSON-serialized entry per (store, key), so a restart starts warm. A row
+    is read only within the TTL its entry would have had in memory; rows
+    written by another build are served and revalidated in the background."""
 
     __tablename__ = "cache_store"
+    __table_args__ = (Index("ix_cache_store_stored_at", "stored_at"),)
 
     store: Mapped[str] = mapped_column(Text, primary_key=True)
     key_hash: Mapped[str] = mapped_column(String(40), primary_key=True)
     key_text: Mapped[str] = mapped_column(Text)
     build: Mapped[str] = mapped_column(String(12))
-    #: "pickle", or "json:<dotted model class>" for a pydantic response.
+    #: "json:py" or "json:journal_browser.<dotted model class>".
     fmt: Mapped[str] = mapped_column(Text)
     payload: Mapped[bytes] = mapped_column(LargeBinary)
     nbytes: Mapped[int] = mapped_column(Integer)

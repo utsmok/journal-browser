@@ -15,7 +15,7 @@ Revises: 0022_query_indexes
 from collections.abc import Sequence
 
 import sqlalchemy as sa
-from alembic import op
+from alembic import context, op
 
 revision: str = "0023_collab_author_works_index"
 down_revision: str | None = "0022_query_indexes"
@@ -29,17 +29,18 @@ def _create(rest: str) -> None:
     """CREATE INDEX CONCURRENTLY IF NOT EXISTS, after dropping an invalid
     index of that name (same handling as 0022: a failed concurrent build
     leaves one behind)."""
-    invalid = op.get_bind().scalar(
-        sa.text(
-            "SELECT NOT i.indisvalid FROM pg_index i"
-            " JOIN pg_class c ON c.oid = i.indexrelid"
-            " JOIN pg_namespace n ON n.oid = c.relnamespace"
-            " WHERE c.relname = :name AND n.nspname = current_schema()"
-        ),
-        {"name": _NAME},
-    )
-    if invalid:
-        op.execute(f"DROP INDEX CONCURRENTLY IF EXISTS {_NAME}")
+    if not context.is_offline_mode():
+        invalid = op.get_bind().scalar(
+            sa.text(
+                "SELECT NOT i.indisvalid FROM pg_index i"
+                " JOIN pg_class c ON c.oid = i.indexrelid"
+                " JOIN pg_namespace n ON n.oid = c.relnamespace"
+                " WHERE c.relname = :name AND n.nspname = current_schema()"
+            ),
+            {"name": _NAME},
+        )
+        if invalid:
+            op.execute(f"DROP INDEX CONCURRENTLY IF EXISTS {_NAME}")
     op.execute(f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {_NAME} {rest}")
 
 
