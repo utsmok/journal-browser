@@ -51,10 +51,12 @@ FOLLOWER_COMMANDS = [
 #: them after the sweep); rerun once a resumed sweep finishes.
 UNIVERSE_COMMANDS = [
     ["jobs/harvest_publishers.py"],
+    ["jobs/harvest_publisher_ror.py"],
     ["jobs/reconcile.py"],
     ["jobs/backfill_issn_l.py"],
     ["jobs/harvest_issn_portal.py"],
     ["jobs/harvest_oa_colors.py"],
+    ["jobs/normalize_jisc.py"],
 ]
 
 

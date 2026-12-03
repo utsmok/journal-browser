@@ -307,6 +307,7 @@ def test_backup_dumps_with_zstd_checks_the_archive_and_pings(sandbox):
     assert r.returncode == 0, r.stderr
     log = (sandbox.root / "backup.log").read_text().splitlines()
     assert "--format=custom" in log[0] and "--compress=zstd:9" in log[0]
+    assert "--exclude-table-data=public.cache_store" in log[0]
     assert "--list" in log[1]
     archives = list((sandbox.root / "backups").glob("journalbrowser-*.dump"))
     assert [archive.read_bytes() for archive in archives] == [b"PGDMPstub"]
@@ -348,24 +349,16 @@ def test_per_job_heartbeat_overrides_generic_url(sandbox):
 def test_backup_waits_for_refresh_wave_lock(sandbox):
     wave_dir = sandbox.root / "landing" / "waves"
     wave_dir.mkdir(parents=True, exist_ok=True)
-    lock_file = wave_dir / "refresh_wave.lock"
-    # Hold an exclusive lock for 0.4s in a background subshell; backup.sh
-    # acquires a shared lock (flock -s -w) before running pg_dump.
-    holder = subprocess.Popen(
-        [
-            "sh",
-            "-c",
-            f'exec 9>"{lock_file}"; flock -x 9; sleep 0.4',
-        ]
-    )
+    sandbox.env["JB_WAVE_POLL_SECONDS"] = "1"
+    holder = _hold_wave_lock(wave_dir, "refresh_wave", 0.5)
     try:
-        started = time.monotonic()
         r = sandbox.run("backup.sh")
-        elapsed = time.monotonic() - started
     finally:
         holder.wait(timeout=5)
     assert r.returncode == 0, r.stderr
-    assert elapsed >= 0.35
+    assert "backup: waiting for refresh_wave (stage none)" in r.stdout
+    assert sandbox.alerts() == []
+    assert len(list((sandbox.root / "backups").glob("journalbrowser-*.dump"))) == 1
 
 
 def _hold_wave_lock(wave_dir: Path, wave: str, seconds: float) -> subprocess.Popen:
@@ -425,6 +418,39 @@ def test_backup_alerts_and_dumps_anyway_after_its_wait_budget_expires(sandbox):
         f"[{HOST}] backup waited 1s for source_wave (stage none); starting anyway"
     ]
     assert len(list((sandbox.root / "backups").glob("journalbrowser-*.dump"))) == 1
+
+
+def test_refresh_wave_waits_for_an_active_backup_lock(sandbox):
+    """backup.sh holds its own backup.lock instead of a shared lock on
+    refresh_wave.lock, so refresh_wave waits cleanly instead of failing
+    flock -n on its own lock."""
+    wave_dir = sandbox.root / "landing" / "waves"
+    wave_dir.mkdir(parents=True, exist_ok=True)
+    sandbox.env["JB_WAVE_POLL_SECONDS"] = "1"
+    holder = _hold_wave_lock(wave_dir, "backup", 0.5)
+    try:
+        r = sandbox.run("refresh_wave.sh")
+    finally:
+        holder.wait(timeout=5)
+    assert r.returncode == 0, r.stderr
+    assert "refresh_wave: waiting for backup (stage none)" in r.stdout
+    assert "jobs/embed_journals.py" in sandbox.jobs
+    assert sandbox.alerts() == []
+    assert sandbox.gets == ["/ping"]
+
+
+def test_source_wave_waits_for_an_active_backup_lock(sandbox):
+    wave_dir = sandbox.root / "landing" / "waves"
+    wave_dir.mkdir(parents=True, exist_ok=True)
+    sandbox.env["JB_WAVE_POLL_SECONDS"] = "1"
+    holder = _hold_wave_lock(wave_dir, "backup", 0.5)
+    try:
+        r = sandbox.run("source_wave.sh")
+    finally:
+        holder.wait(timeout=5)
+    assert r.returncode == 0, r.stderr
+    assert "source_wave: waiting for backup (stage none)" in r.stdout
+    assert sandbox.alerts() == []
 
 
 def test_refresh_wave_waits_for_a_running_source_wave(sandbox):

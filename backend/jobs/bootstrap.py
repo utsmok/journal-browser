@@ -243,8 +243,9 @@ SIGNAL_STEPS: list[tuple[str, list[str]]] = [
     # The cited-works harvest, last of the chain: it reads the confirmed
     # work identities the institution's enrich step wrote and the deals the
     # global layer reconciled (both gated through stats). $0 singleton
-    # GETs; a fresh install's first run is the multi-hour backfill, later
-    # runs only fetch what passed a TTL.
+    # GETs; initial bootstrap seeds 2020 to present capped at
+    # cited_works_nightly_limit (50k), and only runs when
+    # JB_ENABLE_CITED_WORKS=true.
     ("cited-works", ["jobs/harvest_cited_works.py"]),
 ]
 
@@ -364,6 +365,9 @@ def _step_after(args: list[str]) -> str | None:
 
 
 async def run_step(name: str, job_args: list[str]) -> bool:
+    if name == "cited-works" and not get_settings().enable_cited_works:
+        print("bootstrap[cited-works]: skipped (JB_ENABLE_CITED_WORKS=false)", flush=True)
+        return True
     started = time.monotonic()
     print(f"bootstrap[{name}]: {' '.join(job_args)}", flush=True)
     # A budget stop inside the job registers the step under this name and
@@ -382,17 +386,28 @@ async def run_step(name: str, job_args: list[str]) -> bool:
 
 
 async def run_follower(
-    name: str, job_args: list[str], producer_done: asyncio.Event, threshold: int
+    name: str,
+    job_args: list[str],
+    producer_done: asyncio.Event,
+    threshold: int,
+    aborted: asyncio.Event | None = None,
 ) -> bool:
     """Run a follower step while the producer lands journals: once at least
     `threshold` journals were stamped past the step's watermark, and once
-    more after the producer ends (harvest/follow.py)."""
+    more after the producer ends (harvest/follow.py). If `aborted` is set,
+    stop immediately without a catch-up pass."""
     started = time.monotonic()
     runs = 0
     engine = create_async_engine(get_settings().database_url)
     maker = async_sessionmaker(engine, expire_on_commit=False)
     try:
         while True:
+            if aborted is not None and aborted.is_set():
+                print(
+                    f"bootstrap[{name}]: stopped after {runs} runs (producer aborted)",
+                    flush=True,
+                )
+                return True
             finished = producer_done.is_set()
             async with maker() as session:
                 newest = await latest_seq(session)
@@ -450,6 +465,7 @@ def build_plan(
     deps = dict(GLOBAL_DEPS)
     stats_names: list[str] = []
     reconcile_names: list[str] = []
+    openalex_works_names: list[str] = []
     for code in codes:
         for name, job_args in INST_STEPS:
             full = f"{name}:{code}"
@@ -459,15 +475,21 @@ def build_plan(
                 stats_names.append(full)
             if name == "reconcile":
                 reconcile_names.append(full)
+            if name == "openalex-works":
+                openalex_works_names.append(full)
     if only_institution is None:
         # The funder chain, the signal fills and the collaboration chain
         # read every institution's works (the stats step is the layer's
-        # tail gate); each later step of a chain waits on the previous one.
+        # tail gate); signal steps also read openalex_works and
+        # deal_institutions, so they wait on openalex-works and reconcile
+        # as well. Each later step of a chain waits on the previous one.
         tail_gate = stats_names or [GLOBAL_JOURNALS_TAIL]
+        signal_gate = [*tail_gate, *openalex_works_names, *reconcile_names]
         for chain in (FUNDER_STEPS, SIGNAL_STEPS, COLLAB_STEPS):
+            gate = signal_gate if chain is SIGNAL_STEPS else tail_gate
             for i, (name, job_args) in enumerate(chain):
                 steps.append((name, job_args))
-                deps[name] = list(tail_gate) if i == 0 else [chain[i - 1][0]]
+                deps[name] = list(gate) if i == 0 else [chain[i - 1][0]]
         # After every institution's stats (the works-stats titles) and its
         # reconcile, which updates journal rows without the write lock.
         steps.append(EMBEDDINGS_REFRESH_STEP)
@@ -508,6 +530,7 @@ async def run_parallel(steps: list, deps: dict) -> int:
     started = time.monotonic()
     by_name = dict(steps)
     producer_done = asyncio.Event()
+    producer_aborted = asyncio.Event()
     running: dict[asyncio.Task, str] = {}
     done: set[str] = set()
     failed: list[str] = []
@@ -519,7 +542,9 @@ async def run_parallel(steps: list, deps: dict) -> int:
                 continue
             pending.remove(name)
             if name in FOLLOWERS:
-                job = run_follower(name, by_name[name], producer_done, FOLLOWERS[name])
+                job = run_follower(
+                    name, by_name[name], producer_done, FOLLOWERS[name], producer_aborted
+                )
             else:
                 job = run_step(name, by_name[name])
             running[asyncio.create_task(job)] = name
@@ -528,14 +553,17 @@ async def run_parallel(steps: list, deps: dict) -> int:
         done_tasks, _ = await asyncio.wait(running, return_when=asyncio.FIRST_COMPLETED)
         for task in done_tasks:
             name = running.pop(task)
-            if name == FOLLOWED:
-                # Succeeded, paused or failed: the followers catch up on
-                # whatever it stored and finish.
-                producer_done.set()
             try:
                 ok = task.result()
             except Exception:
                 ok = False
+            if name == FOLLOWED:
+                # Succeeded or paused: the followers catch up on whatever
+                # it stored and finish. On failure, abort immediately
+                # without a final catch-up pass.
+                if not ok:
+                    producer_aborted.set()
+                producer_done.set()
             if ok:
                 done.add(name)
             else:

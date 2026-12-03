@@ -32,7 +32,12 @@ SKIP_SUFFIXES = (
 )
 
 #: Generated code, exempt from budgets like it is exempt from hand edits.
-GENERATED_FILES = frozenset({"frontend/lib/api-types.ts"})
+GENERATED_FILES = frozenset(
+    {
+        "frontend/lib/api-types.ts",
+        "frontend/lib/data-pipeline-schema.json",
+    }
+)
 
 
 def is_binary(path: str) -> bool:

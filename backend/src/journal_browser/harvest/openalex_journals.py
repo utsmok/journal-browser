@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
 from ..ingest import IngestSession
-from ..models import Institution, IssnMap, Journal, Publisher
+from ..models import Institution, IssnMap, Journal
 from ..models.journals import JOURNALS_INGEST_SEQ
 from .common import (
     issn_checksum_ok,
@@ -128,6 +128,7 @@ def journal_values(payload: dict[str, Any]) -> dict[str, Any] | None:
         for e in counts
         if settings.data_window_start <= int(e.get("year") or 0) <= window_end
     )
+    now = datetime.now(UTC)
     return {
         "issn_l": issn_l,
         "openalex_id": payload.get("id"),
@@ -153,7 +154,8 @@ def journal_values(payload: dict[str, Any]) -> dict[str, Any] | None:
         "last_active_year": last_active,
         "listed_in": [x for x in (payload.get("listed_in") or []) if isinstance(x, str)],
         "works_2020_plus": works_2020_plus,
-        "harvested_at": datetime.now(UTC),
+        "harvested_at": now,
+        "openalex_payload_at": now,
         "search_text": " ".join([title or "", *alternate_titles]).strip(),
     }
 
@@ -220,7 +222,12 @@ async def seed_deal_journals(client: OpenAlexClient, session: AsyncSession) -> d
     return stats
 
 
-async def _upsert_journal_page(session: AsyncSession, payloads: list[dict[str, Any]]) -> int:
+async def _upsert_journal_page(
+    session: AsyncSession,
+    payloads: list[dict[str, Any]],
+    *,
+    stamped_ids: set[str] | None = None,
+) -> int:
     """Bulk-normalize one page of source payloads: one journals upsert and
     one issn_map upsert. Returns the number of payloads normalized.
 
@@ -263,6 +270,8 @@ async def _upsert_journal_page(session: AsyncSession, payloads: list[dict[str, A
                     set_={k: stmt.excluded[k] for k in rows[0] if k != "issn_l"},
                 )
             )
+            if stamped_ids is not None:
+                stamped_ids.update(r["openalex_id"] for r in rows if r.get("openalex_id"))
     if issn_rows:
         rows = list(issn_rows.values())
         stmt = pg_insert(IssnMap).values(rows)
@@ -388,7 +397,7 @@ async def sweep_all_sources(
             cursor=state["cursor"],
             reason="OpenAlex daily budget reserve",
         )
-    else:
+    elif limit is None:
         await resolve(session, SWEEP_STEP)
     stats = await ingest.finish_run("completed", finish)
     await session.commit()
@@ -546,6 +555,7 @@ async def refresh_existing_journals(
             )
         page: list[tuple[str, dict[str, Any]]] = []
         fetched: list[str] = []
+        stamped: set[str] = set()
         for pk in chunk:
             entity = payloads.get(f"https://openalex.org/{pk}")
             payload = payload_dict(entity)
@@ -556,17 +566,24 @@ async def refresh_existing_journals(
             page.append((pk, payload))
             if len(page) >= PER_PAGE:
                 await ingest.ingest_records(page)
-                stats["ingested"] += await _upsert_journal_page(session, [p for _, p in page])
+                stats["ingested"] += await _upsert_journal_page(
+                    session, [p for _, p in page], stamped_ids=stamped
+                )
                 page = []
         await ingest.ingest_records(page)
-        stats["ingested"] += await _upsert_journal_page(session, [p for _, p in page])
-        # Stamp the fetched journals even when ingest skipped unchanged
-        # payloads: the slice must advance past them (see stale_days).
-        await session.execute(
-            update(Journal)
-            .where(Journal.openalex_id.in_(fetched))
-            .values(openalex_payload_at=datetime.now(UTC))
+        stats["ingested"] += await _upsert_journal_page(
+            session, [p for _, p in page], stamped_ids=stamped
         )
+        # Stamp any fetched rows that _upsert_journal_page skipped (no valid
+        # issn_l or re-keyed upstream) so the stale slice advances past them.
+        unstamped = [pk for pk in fetched if pk not in stamped]
+        if unstamped:
+            await journals_write_lock(session)
+            await session.execute(
+                update(Journal)
+                .where(Journal.openalex_id.in_(unstamped))
+                .values(openalex_payload_at=datetime.now(UTC))
+            )
         await ingest.commit()
         logger.info(
             "journals refresh: %d/%d ids done",
@@ -638,24 +655,20 @@ async def harvest_journals(
 async def refresh_publisher_links(session: AsyncSession) -> int:
     """Link journals.publisher_id where the name matches a known publisher
     (deal publishers only; OpenAlex's long tail stays as publisher_name)."""
-    rows = (await session.execute(select(Journal.issn_l, Journal.publisher_name))).all()
-    known = {
-        p.name.casefold().strip(): p.id
-        for p in (await session.execute(select(Publisher))).scalars()
-    }
     await journals_write_lock(session)
-    linked = 0
-    for issn_l, publisher_name in rows:
-        if not publisher_name:
-            continue
-        publisher_id = known.get(publisher_name.casefold().strip())
-        if publisher_id is None:
-            continue
+    result = cast(
+        CursorResult[Any],
         await session.execute(
-            pg_insert(Journal)
-            .values(issn_l=issn_l, publisher_id=publisher_id)
-            .on_conflict_do_update(index_elements=["issn_l"], set_={"publisher_id": publisher_id})
-        )
-        linked += 1
+            text(
+                "UPDATE journals AS j "
+                "SET publisher_id = p.id "
+                "FROM publishers AS p "
+                "WHERE j.publisher_name IS NOT NULL "
+                "AND btrim(j.publisher_name) <> '' "
+                "AND lower(btrim(j.publisher_name)) = lower(btrim(p.name)) "
+                "AND j.publisher_id IS DISTINCT FROM p.id"
+            )
+        ),
+    )
     await session.commit()
-    return linked
+    return int(result.rowcount or 0)

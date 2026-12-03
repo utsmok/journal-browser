@@ -26,19 +26,18 @@ fail() {
 }
 
 # Serialize after a running wave, within one wait budget
-# (JB_BACKUP_LOCK_WAIT, default 2h): first the weekly source wave and the
-# compose enrich phase, with the probe the waves use for each other, then
-# a shared lock on refresh_wave.lock, so pg_dump waits for wave DDL and
-# rewrites instead of colliding with them. A wave that starts during the
-# dump waits for that shared lock in turn (wave_begin probes it).
+# (JB_BACKUP_LOCK_WAIT, default 2h): first wait for any running wave or
+# compose enrich phase via wait_for_waves, then take an exclusive lock on
+# backup.lock so concurrent backups serialize and any wave that starts
+# during pg_dump waits on backup.lock via wait_for_waves.
 budget="${JB_BACKUP_LOCK_WAIT:-7200}"
 deadline=$(( $(date +%s) + budget ))
-JB_WAVE_WAIT_SECONDS="$budget" wait_for_waves backup source_wave enrich
-if mkdir -p "$JB_WAVE_DIR" 2> /dev/null && exec 8>> "$JB_WAVE_DIR/refresh_wave.lock" 2> /dev/null; then
+JB_WAVE_WAIT_SECONDS="$budget" wait_for_waves backup refresh_wave source_wave enrich
+if mkdir -p "$JB_WAVE_DIR" 2> /dev/null && exec 8>> "$JB_WAVE_DIR/backup.lock" 2> /dev/null; then
     left=$(( deadline - $(date +%s) ))
     [ "$left" -gt 0 ] || left=0
-    flock -s -w "$left" 8 ||
-        echo "backup: refresh_wave still holds lock after timeout; proceeding anyway" >&2
+    flock -x -w "$left" 8 ||
+        echo "backup: another backup still holds lock after timeout; proceeding anyway" >&2
 fi
 # Named after the wait, so the file name carries the time of the dump.
 mkdir -p "$JB_BACKUP_DIR"
@@ -51,7 +50,8 @@ echo "backup: dumping to $out"
 # with no extra dump time (DEPLOYMENT.md, "Backups and restore"). Reading
 # the archive back needs pg_restore 17 built with zstd, as the scheduler
 # image has; the file name and pg_restore commands stay the same.
-pg_dump --no-password --format=custom --compress=zstd:9 --file="$out.tmp" "$pgdsn" ||
+pg_dump --no-password --format=custom --compress=zstd:9 \
+    --exclude-table-data=public.cache_store --file="$out.tmp" "$pgdsn" ||
     fail "pg_dump exited $?"
 exec 8>&- 2> /dev/null || :
 mv "$out.tmp" "$out"

@@ -19,8 +19,8 @@
 # start reports the leftover (report_dead_waves). While it runs, the wave
 # holds an flock on landing/waves/<wave>.lock: that tells a wave that still
 # runs elsewhere from a dead one, and stops a second copy of the same wave.
-# wait_for_waves additionally keeps the two waves and the compose enrich
-# phase from running on top of each other.
+# wait_for_waves additionally keeps the two waves, the nightly backup and
+# the compose enrich phase from running on top of each other.
 # Compose bind-mounts the landing directory into every service that runs
 # jobs, so all containers see the same files.
 
@@ -165,8 +165,8 @@ wave_begin() {
     WAVE_REPORTED=""
     mkdir -p "$JB_WAVE_DIR" 2> /dev/null
     case "$WAVE" in
-        refresh_wave) wait_for_waves "$WAVE" source_wave enrich ;;
-        source_wave) wait_for_waves "$WAVE" refresh_wave enrich ;;
+        refresh_wave) wait_for_waves "$WAVE" source_wave backup enrich ;;
+        source_wave) wait_for_waves "$WAVE" refresh_wave backup enrich ;;
     esac
     if ! exec 9> "$JB_WAVE_DIR/$WAVE.lock"; then
         echo "$WAVE: cannot write $JB_WAVE_DIR" >&2

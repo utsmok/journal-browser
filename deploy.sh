@@ -17,11 +17,31 @@
 set -eu
 cd "$(dirname "$0")"
 
-case "${1:-}" in
-"") with_db=0 ;;
---with-db) with_db=1 ;;
-*) echo "usage: $0 [--with-db]" >&2; exit 2 ;;
-esac
+with_db=0
+force=0
+prune=1
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --with-db) with_db=1 ;;
+        --force) force=1 ;;
+        --no-prune) prune=0 ;;
+        *) echo "usage: $0 [--with-db] [--force] [--no-prune]" >&2; exit 2 ;;
+    esac
+    shift
+done
+
+check_active_waves() {
+    [ "$force" = 0 ] || return 0
+    for lock in backend/landing/waves/*.lock; do
+        [ -e "$lock" ] || continue
+        if ! flock -n "$lock" true 2>/dev/null; then
+            echo "deploy: active wave lock held: $lock (pass --force to deploy anyway)" >&2
+            exit 1
+        fi
+    done
+}
+
+check_active_waves
 
 if [ "$with_db" = 0 ] && docker compose ps --status running --quiet db | grep -q .; then
     # App-only deploy. Migrations and the core phase run first, from the
@@ -30,6 +50,7 @@ if [ "$with_db" = 0 ] && docker compose ps --status running --quiet db | grep -q
     # --no-deps on both commands keeps compose from recreating or starting
     # any service outside the named list.
     docker compose build backend frontend
+    check_active_waves
     docker compose run --rm --no-deps bootstrap
     docker compose up -d --no-deps backend scheduler frontend
 else
@@ -43,8 +64,11 @@ fi
 sleep 15
 docker compose ps
 
-# The image build just repopulated the build cache. Nothing on this host
-# needs it once the images exist, so drop it instead of letting it grow.
-docker builder prune -a -f
+# The image build just repopulated the build cache. Drop dangling builder
+# cache unless --no-prune was passed (keep layer cache intact; avoid -a
+# wiping the host's reusable build layers).
+if [ "$prune" = 1 ]; then
+    docker builder prune -f
+fi
 
 df -h / | tail -1
