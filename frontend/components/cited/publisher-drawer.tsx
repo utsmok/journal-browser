@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import * as React from "react";
 
 import type { CitedParams } from "@/components/cited/cited-params";
-import { OaBar, oaParts, pct, useCitedOaLabels } from "@/components/cited/shared";
+import { OaBar, OaLegend, oaParts, pct, useCitedOaLabels } from "@/components/cited/shared";
 import { Histogram } from "@/components/charts/histogram";
 import { LoadingBar } from "@/components/loading-bar";
 import { formatInt } from "@/lib/format";
@@ -49,18 +49,35 @@ export function PublisherDrawer({
     label: bucket.label,
     parts: oaParts(bucket.oa, oaLabels),
   }));
+  const trendBars = (detail.data?.trend ?? []).map((point) => ({
+    label: String(point.year),
+    parts: oaParts(point.oa, oaLabels),
+  }));
+  const faculties = detail.data?.faculties ?? [];
+  const maxFaculty = Math.max(1, ...faculties.map((f) => f.references));
   const deals = detail.data?.deals ?? [];
 
   return (
     <div className="mt-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--muted)]/40 p-3">
       {detail.data && (
-        <p className="text-xs text-[var(--muted-foreground)]">
-          {imprintId ? (imprintName ?? activeImprint?.name ?? publisherName) : publisherName}
-          {" · "}
-          {formatInt(scopeRefs)}
-          {" · "}
-          {t("drawer.share", { share: pct(scopeShare) })}
-        </p>
+        <div className="space-y-1">
+          <p className="text-xs text-[var(--muted-foreground)]">
+            {imprintId ? (imprintName ?? activeImprint?.name ?? publisherName) : publisherName}
+            {" · "}
+            {formatInt(scopeRefs)}
+            {" · "}
+            {t("drawer.share", { share: pct(scopeShare) })}
+          </p>
+          <p className="text-xs text-[var(--muted-foreground)]">
+            {imprintId
+              ? t("drawer.scopeImprint", {
+                  imprint: imprintName ?? activeImprint?.name ?? imprintId,
+                  publisher: publisherName,
+                })
+              : t("drawer.scopePublisher")}
+          </p>
+          <OaLegend compact />
+        </div>
       )}
       <LoadingBar active={detail.isFetching && !detail.isPending} />
 
@@ -110,6 +127,46 @@ export function PublisherDrawer({
               </ul>
             )}
           </section>
+
+          {trendBars.length > 0 && (
+            <section aria-label={t("drawer.trend")}>
+              <h5 className="text-sm font-semibold">{t("drawer.trend")}</h5>
+              <div className="mt-2">
+                <Histogram
+                  bars={trendBars}
+                  xName={t("tabs.trend.citingYear")}
+                  formatValue={formatInt}
+                  ariaLabel={t("drawer.trend")}
+                />
+              </div>
+            </section>
+          )}
+
+          {faculties.length > 0 && (
+            <section aria-label={t("drawer.faculties")}>
+              <h5 className="text-sm font-semibold">{t("drawer.faculties")}</h5>
+              <ul className="mt-1.5 space-y-1.5">
+                {faculties.map((fac) => (
+                  <li key={fac.org_id} className="space-y-0.5 text-xs">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="truncate font-medium text-[var(--foreground)]">
+                        {fac.name ?? fac.org_id}
+                      </span>
+                      <span className="shrink-0 tabular-nums text-[var(--muted-foreground)]">
+                        {formatInt(fac.references)}
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--muted)]">
+                      <div
+                        className="h-full rounded-full bg-[var(--primary)]"
+                        style={{ width: `${Math.round((fac.references / maxFaculty) * 100)}%` }}
+                      />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           {bars.length > 0 && (
             <section aria-label={t("drawer.age")}>
