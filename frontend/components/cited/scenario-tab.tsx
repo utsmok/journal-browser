@@ -89,9 +89,9 @@ export type Scenario = {
  * picked share. */
 export function computeScenario(rows: ScenarioRow[], pick: string[]): Scenario {
   const picked = new Set(pick);
-  const bySize = [...rows].sort(
-    (a, b) => b.needs_access - a.needs_access || b.references - a.references,
-  );
+  const pickableBySize = [...rows]
+    .filter((row) => isPickableId(row.publisher_id))
+    .sort((a, b) => b.needs_access - a.needs_access || b.references - a.references);
   const references = rows.reduce((n, r) => n + r.references, 0);
   const needs = rows.reduce((n, r) => n + r.needs_access, 0);
   let pickedCount = 0;
@@ -101,11 +101,7 @@ export function computeScenario(rows: ScenarioRow[], pick: string[]): Scenario {
   let openReferences = 0;
   let openNeeds = 0;
   let openPickedNeeds = 0;
-  const pareto: ScenarioPoint[] = [];
-  let cumulative = 0;
-  for (const [i, row] of bySize.entries()) {
-    cumulative += row.needs_access;
-    pareto.push({ n: i + 1, share: needs > 0 ? cumulative / needs : 0 });
+  for (const row of rows) {
     const isPicked = isPickableId(row.publisher_id) && picked.has(row.publisher_id);
     if (isPicked) {
       pickedCount++;
@@ -113,18 +109,30 @@ export function computeScenario(rows: ScenarioRow[], pick: string[]): Scenario {
       pickedNeeds += row.needs_access;
       if (row.deal) pickedWithDeal++;
     }
-    if (!row.deal) {
-      openReferences += row.references;
-      openNeeds += row.needs_access;
-      if (isPicked) openPickedNeeds += row.needs_access;
+    const dealFrac = row.deal
+      ? row.in_deal > 0 && row.references > 0
+        ? Math.min(1, row.in_deal / row.references)
+        : 1
+      : 0;
+    const openFrac = Math.max(0, 1 - dealFrac);
+    if (openFrac > 0) {
+      openReferences += row.references * openFrac;
+      openNeeds += row.needs_access * openFrac;
+      if (isPicked) openPickedNeeds += row.needs_access * openFrac;
     }
+  }
+  const pareto: ScenarioPoint[] = [];
+  let cumulative = 0;
+  for (const [i, row] of pickableBySize.entries()) {
+    cumulative += row.needs_access;
+    pareto.push({ n: i + 1, share: needs > 0 ? cumulative / needs : 0 });
   }
   const pickedNeedsShare = needs > 0 ? pickedNeeds / needs : 0;
   const openPickedNeedsShare = openNeeds > 0 ? openPickedNeeds / openNeeds : 0;
   const sizeRank =
     pickedNeedsShare <= 0
       ? 0
-      : (pareto.find((point) => point.share >= pickedNeedsShare)?.n ?? bySize.length);
+      : (pareto.find((point) => point.share >= pickedNeedsShare)?.n ?? pickableBySize.length);
   return {
     publishers: rows.length,
     references,
@@ -135,9 +143,9 @@ export function computeScenario(rows: ScenarioRow[], pick: string[]): Scenario {
     pickedNeeds,
     pickedNeedsShare,
     pickedWithDeal,
-    openNeeds,
-    openReferences,
-    openPickedNeeds,
+    openNeeds: Math.round(openNeeds),
+    openReferences: Math.round(openReferences),
+    openPickedNeeds: Math.round(openPickedNeeds),
     openPickedNeedsShare,
     pareto,
     sizeRank,
@@ -226,7 +234,7 @@ export function ScenarioTab({
     const next = params.pick.includes(id)
       ? params.pick.filter((picked) => picked !== id)
       : [...params.pick, id];
-    update({ pick: next.length > 0 ? next : undefined });
+    update({ pick: next });
   };
 
   const paretoLines: LineSeries[] =
@@ -262,6 +270,11 @@ export function ScenarioTab({
         <p className="mt-1 max-w-prose text-xs text-[var(--muted-foreground)]">
           {t("tabs.scenario.noDealNote")}
         </p>
+        {(params.unit === "citing" || params.unit === "authors") && (
+          <p className="mt-1 max-w-prose text-xs text-[var(--muted-foreground)]">
+            {t("tabs.scenario.nonAdditiveNote", { unit: unitLabels[params.unit] })}
+          </p>
+        )}
 
         <div className="mt-3 flex flex-wrap items-start gap-x-8 gap-y-3">
           <div className="min-w-0 max-w-sm flex-1">
@@ -383,7 +396,7 @@ export function ScenarioTab({
             )}
 
             {paretoLines.length > 0 && (
-              <Card className="relative mt-4 overflow-hidden">
+              <Card className="relative mt-4">
                 <CardContent className="pt-6">
                   <LineChart
                     series={paretoLines}

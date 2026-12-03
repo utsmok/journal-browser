@@ -225,6 +225,9 @@ export function LineChart({
               className="pointer-events-none absolute bottom-full z-10 mb-1 -translate-x-1/2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] px-2 py-1 text-xs shadow-sm"
               style={{ left: `${Math.min(92, Math.max(8, px(active ?? 0)))}%` }}
             >
+              <div className="mb-0.5 font-medium tabular-nums text-[var(--foreground)]">
+                {activeX}
+              </div>
               {series.map((s, si) => (
                 <div key={s.id}>
                   {s.label} {fmt(seriesValues[si][active ?? 0])}
@@ -239,15 +242,18 @@ export function LineChart({
           )}
         </div>
       </div>
-      <div className="mt-1 flex" aria-hidden>
-        {xs.map((x, i) => (
-          <span
-            key={x}
-            className={`min-w-0 flex-1 overflow-hidden text-center text-[11px] tabular-nums text-[var(--muted-foreground)] ${i % 2 === 1 ? "max-sm:invisible" : ""}`}
-          >
-            {x}
-          </span>
-        ))}
+      <div className="mt-1 flex gap-2" aria-hidden>
+        <span className="w-12 shrink-0" />
+        <div className="flex min-w-0 flex-1">
+          {xs.map((x, i) => (
+            <span
+              key={x}
+              className={`min-w-0 flex-1 overflow-hidden text-center text-[11px] tabular-nums text-[var(--muted-foreground)] ${i % 2 === 1 ? "max-sm:invisible" : ""}`}
+            >
+              {x}
+            </span>
+          ))}
+        </div>
       </div>
       <table className="sr-only">
         <caption>

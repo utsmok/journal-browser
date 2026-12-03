@@ -14,7 +14,7 @@ from bibliofabric.openalex import OpenAlexClient
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from conftest import requires_db
+from conftest import journal_factory, requires_db
 from journal_browser.config import get_settings
 from journal_browser.harvest import cited_works
 from journal_browser.ingest import content_hash
@@ -1079,3 +1079,67 @@ async def test_step_publishers_also_projects(db, institution_factory, monkeypatc
     await job_mod.main("ut", "publishers", None, False)
     fact = (await db.execute(select(CitedReferenceFact))).scalars().one()
     assert fact.top_publisher_id == "P2"
+
+
+@requires_db
+async def test_reproject_resolves_bare_source_id_to_journal_issn(db, institution_factory):
+    """reproject() normalizes full https://openalex.org/S... URLs with
+    _bare() before calling _journal_issn_map(), so journals.issn_l wins."""
+    await institution_factory(code="ut")
+    payload = _fixture("journal_article.json")
+    payload["primary_location"]["source"]["issn_l"] = None
+    db.add(journal_factory("2167-8359", openalex_id="S1983995261"))
+    db.add(CitedWork(w_id="W2741809807", status="ok"))
+    run = HarvestRun(
+        source="openalex", entity_type="cited_work", status="completed", config_fingerprint="t"
+    )
+    db.add(run)
+    await db.flush()
+    db.add(
+        SourceRecord(
+            source="openalex",
+            entity_type="cited_work",
+            source_pk="W2741809807",
+            payload=payload,
+            content_hash=content_hash(payload),
+            harvested_at=datetime.now(UTC),
+            harvest_run_id=run.id,
+        )
+    )
+    await db.commit()
+
+    updated = await cited_works.reproject(db)
+    assert updated == 1
+    row = await db.get(CitedWork, "W2741809807")
+    assert row is not None
+    assert row.source_id == "S1983995261"
+    assert row.journal_issn_l == "2167-8359"
+
+
+@requires_db
+async def test_seed_removes_stale_w_id_when_identity_changes(db, institution_factory):
+    """seed() drops stale citing_work_refs when a work's confirmed
+    OpenAlex w_id changes from W1 to W2."""
+    ut = await institution_factory(code="ut")
+    await _make_work(db, ut, "w1", year=2023)
+    await _identify(db, ut, "w1", "https://openalex.org/W1")
+    await cited_works.seed(db, ut, 2020)
+    await db.commit()
+
+    await db.execute(
+        text(
+            "UPDATE work_identity SET source_pk = 'https://openalex.org/W2' "
+            "WHERE institution_id = :iid AND work_id = 'w1'"
+        ),
+        {"iid": ut.id},
+    )
+    stats = await cited_works.seed(db, ut, 2020)
+    await db.commit()
+    assert stats["seeded"] == 1
+    assert stats["removed_refs"] == 1
+    rows = (
+        (await db.execute(select(CitingWorkRef).where(CitingWorkRef.institution_id == ut.id)))
+        .scalars()
+        .all()
+    )
+    assert [r.w_id for r in rows] == ["W2"]

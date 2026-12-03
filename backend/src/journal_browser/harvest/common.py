@@ -11,10 +11,10 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-import httpx
 from bibliofabric import BaseApiClient, BaseApiSettings
 from bibliofabric.exceptions import NotFoundError, ValidationError
 from bibliofabric.ids import normalize_issn as _bf_normalize_issn
+from bibliofabric.openalex import OpenAlexClient, OpenAlexSettings
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -431,13 +431,9 @@ async def openalex_credits_remaining() -> float | None:
     if not api_key:
         return None
     try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.get(
-                "https://api.openalex.org/rate-limit",
-                params={"api_key": api_key} if api_key else None,
-            )
-        bucket = (resp.json() or {}).get("rate_limit") or {}
-        remaining = bucket.get("daily_remaining_usd")
+        async with OpenAlexClient(OpenAlexSettings(api_key=api_key, timeout=10.0)) as client:
+            status = await client.rate_limit()
+        remaining = status.rate_limit.daily_remaining_usd if status.rate_limit else None
         return float(remaining) if remaining is not None else None
     except Exception:
         return None

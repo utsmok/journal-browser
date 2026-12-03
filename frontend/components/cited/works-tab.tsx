@@ -33,6 +33,7 @@ import {
 } from "@/components/ui/table";
 import { useCitedWorks, type CitedPage } from "@/hooks/use-api";
 import { useInstitution } from "@/hooks/use-institution";
+import { useSiteMeta } from "@/hooks/use-site-meta";
 import { citedCsvHref, type CitedWorkRow } from "@/lib/api";
 import { formatInt } from "@/lib/format";
 import { workTypeLabel } from "@/lib/work-type";
@@ -142,6 +143,7 @@ export function WorksTab({ params, update }: { params: CitedParams; update: Upda
   const t = useTranslations("cited");
   const tc = useTranslations("common");
   const inst = useInstitution();
+  const site = useSiteMeta();
   const unitLabels = useCitedUnitLabels();
   const oaLabels = useCitedOaLabels();
 
@@ -255,7 +257,7 @@ export function WorksTab({ params, update }: { params: CitedParams; update: Upda
                             )}
                             {row.is_own && (
                               <Badge variant="muted" className="ml-2 text-[10px] font-normal">
-                                {t("tabs.works.ownBadge")}
+                                {t("tabs.works.ownBadge", { inst: site.short || site.name })}
                               </Badge>
                             )}
                           </TableCell>
@@ -293,7 +295,8 @@ export function WorksTab({ params, update }: { params: CitedParams; update: Upda
                   />
                 )}
                 <p className="mt-2 text-xs text-[var(--muted-foreground)]">
-                  {t("tabs.works.caption", { unit })} {t("tabs.works.authorsNote")}
+                  {t("tabs.works.caption", { unit })}{" "}
+                  {t("tabs.works.authorsNote", { inst: site.short || site.name })}
                 </p>
               </>
             )}

@@ -28,6 +28,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any, cast
 
+from bibliofabric.exceptions import BibliofabricError, ValidationError
 from bibliofabric.openalex import OpenAlexClient
 from sqlalchemy import text
 from sqlalchemy.engine import CursorResult
@@ -357,6 +358,7 @@ _SEED_DELETE_ORPHAN_REFS_SQL = text(
             ON w.institution_id = wi.institution_id AND w.pure_uuid = wi.work_id
           WHERE wi.institution_id = cr.institution_id
             AND wi.work_id = cr.pure_uuid
+            AND split_part(wi.source_pk, '/', -1) = cr.w_id
             AND {_SEED_PREDICATE}
       )
     """
@@ -846,9 +848,20 @@ async def _bulk_fetch(
     out of ``batch_get`` and fails the batch. A merged work answers under
     its new id, which no requested id equals, so it comes back as None
     here; the mop-up pass resolves it."""
+    failures: list[ValidationError] = []
     found = await client.works.batch_get(
-        w_ids, select=CITED_SELECT, batch_size=BULK_PAGE, params={"corpus": "all"}
+        w_ids,
+        select=CITED_SELECT,
+        batch_size=BULK_PAGE,
+        on_error="skip",
+        failures=failures,
+        params={"corpus": "all"},
     )
+    if failures:
+        logger.warning(
+            "cited_works _bulk_fetch: skipped %d invalid records for singleton mop-up",
+            len(failures),
+        )
     payloads: dict[str, Any | None] = dict.fromkeys(w_ids)
     for w_id, result in found.items():
         if w_id in payloads:
@@ -940,13 +953,14 @@ async def cited(
         issn_by_source = await _journal_issn_map(
             session,
             [
-                source_id
+                bare_sid
                 for payload in selected.values()
                 if (
                     source_id := ((payload.get("primary_location") or {}).get("source") or {}).get(
                         "id"
                     )
                 )
+                and (bare_sid := _bare(source_id))
             ],
         )
         for w_id, row_status, row_attempts in batch:
@@ -1045,7 +1059,7 @@ async def cited(
                     payloads, failed = await paced_single_gets(
                         _fetcher(client, CITED_SELECT), [row[0] for row in batch]
                     )
-            except RuntimeError as exc:
+            except (RuntimeError, BibliofabricError) as exc:
                 # The whole batch failed: drop the claim transaction (locks
                 # and the failed stamps) and surface the first error.
                 await session.rollback()
@@ -1071,7 +1085,7 @@ async def cited(
                     payloads, failed = await paced_single_gets(
                         _fetcher(client, CITED_SELECT), [row[0] for row in rows]
                     )
-                except RuntimeError as exc:
+                except (RuntimeError, BibliofabricError) as exc:
                     await session.rollback()
                     raise RuntimeError(f"cited_works cited mop-up: {exc}") from exc
                 run_stats["mop_up"] += len(rows)
@@ -1145,13 +1159,14 @@ async def reproject(session: AsyncSession) -> int:
         issn_by_source = await _journal_issn_map(
             session,
             [
-                source_id
+                bare_sid
                 for _w_id, payload in rows
                 if (
                     source_id := ((payload.get("primary_location") or {}).get("source") or {}).get(
                         "id"
                     )
                 )
+                and (bare_sid := _bare(source_id))
             ],
         )
         ok_rows = []

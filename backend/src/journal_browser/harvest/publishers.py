@@ -27,7 +27,6 @@ from .openalex_journals import payload_dict
 
 logger = logging.getLogger(__name__)
 
-BATCH = 50  # OpenAlex pipe-filter maximum
 
 #: Cached lineage rows older than this re-fetch on the next run, so an
 #: upstream lineage change (a new parent publisher, a renamed root) lands
@@ -128,16 +127,14 @@ async def _store(session: AsyncSession, rows: list[dict[str, Any]]) -> None:
 
 
 async def _fetch(client: OpenAlexClient, ids: list[str]) -> dict[str, dict[str, Any] | None]:
-    """Batched pipe-filter lookups; ids absent from the response map to
-    None (404s are normal for some publisher entities)."""
-    out: dict[str, dict[str, Any] | None] = {}
-    for i in range(0, len(ids), BATCH):
-        batch = ids[i : i + BATCH]
-        found = await client.publishers.batch_get(batch, field="openalex_id")
-        for pid in batch:
-            entity = found.get(pid)
-            out[pid] = payload_dict(entity) if entity is not None else None
-    return out
+    """Batched lookups through bibliofabric; ids absent from the response
+    map to None (404s are normal for some publisher entities)."""
+    if not ids:
+        return {}
+    found = await client.publishers.batch_get(ids)
+    return {
+        pid: payload_dict(entity) if (entity := found.get(pid)) is not None else None for pid in ids
+    }
 
 
 async def backfill_canonical(session: AsyncSession) -> int:

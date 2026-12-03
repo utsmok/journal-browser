@@ -76,12 +76,13 @@ export function AgeTab({ params, update }: { params: CitedParams; update: Update
 
   const heat = age.data?.heatmap;
   const heatValues = heat
-    ? heat.y_years.map((_, r) => [...(heat.cells[r] ?? []), heat.earlier[r] ?? 0])
+    ? heat.y_years.map((_, r) => [heat.earlier[r] ?? 0, ...(heat.cells[r] ?? [])])
     : [];
-  const heatXLabels = heat ? [...heat.x_years.map(String), t("tabs.age.earlier")] : [];
+  const heatXLabels = heat ? [t("tabs.age.earlier"), ...heat.x_years.map(String)] : [];
 
   const overall = age.data?.overall;
   const unit = unitLabels[params.unit];
+  const unitHead = unit.charAt(0).toUpperCase() + unit.slice(1);
 
   // age.csv takes the threshold the slider sets, appended to the filter
   // query the CSV builder makes.
@@ -219,7 +220,7 @@ export function AgeTab({ params, update }: { params: CitedParams; update: Update
                     <TableRow>
                       <TableHead>{t("tabs.age.publisher")}</TableHead>
                       <TableHead className="text-right">
-                        {t("tabs.age.refsHead", { unit })}
+                        {t("tabs.age.refsHead", { unit: unitHead })}
                       </TableHead>
                       <TableHead className="text-right">{t("tabs.age.p25")}</TableHead>
                       <TableHead className="text-right">{t("tabs.age.median")}</TableHead>

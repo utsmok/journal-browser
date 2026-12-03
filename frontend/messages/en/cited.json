@@ -55,7 +55,7 @@
       "chartAria": "Line chart of {unit} per citing year",
       "empty": "No references match these filters.",
       "caption": "One line per publisher; the counting unit is {unit}.",
-      "partialNote": "The last citing year is incomplete because UT works are still arriving.",
+      "partialNote": "The last citing year is incomplete because {inst} works are still arriving.",
       "oaTitle": "Open access share per year",
       "oaChartAria": "Stacked share of references by open access group per citing year",
       "oaCaption": "Share of all references by open access group per citing year; the areas stack to 100%."
@@ -120,10 +120,10 @@
       "licenseHead": "Licence",
       "citingWorksHead": "Citing works",
       "authorsHead": "Citing authors",
-      "ownBadge": "UT work",
+      "ownBadge": "{inst} work",
       "sortTitle": "Sort by {column}",
       "caption": "The counting unit is {unit}.",
-      "authorsNote": "Citing works and citing authors always count distinct UT works and authors.",
+      "authorsNote": "Citing works and citing authors always count distinct {inst} works and authors.",
       "fetchedLabel": "Only works with fetched metadata",
       "fetchedHint": "Works whose metadata OpenAlex has not returned yet are left out while this is on."
     },
@@ -131,6 +131,7 @@
       "title": "Deal scenario",
       "intro": "Pick publishers to see what share of the references that need access a deal with them would cover, before and after the deals the institution already has.",
       "noDealNote": "References with no publisher (mostly repositories, usually free to read) or an unknown publisher cannot be covered by a deal, so no pick can ever cover them.",
+      "nonAdditiveNote": "One citing work or author can cite multiple publishers, so per-publisher {unit} overlap across rows instead of summing to a disjoint total.",
       "searchLabel": "Search publishers",
       "searchPlaceholder": "Search publishers…",
       "noMatches": "No publisher matches this search.",
@@ -272,5 +273,5 @@
     "deals": "openaccess.nl and JCT/ESAC: deals"
   },
   "methodology": "Methodology",
-  "yearsPartial": "The last citing year is incomplete because UT works are still arriving."
+  "yearsPartial": "The last citing year is incomplete because {inst} works are still arriving."
 }

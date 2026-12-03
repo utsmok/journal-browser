@@ -42,10 +42,10 @@ describe("computeScenario", () => {
     expect(s.sizeRank).toBe(0);
   });
 
-  it("builds a monotone Pareto curve over the size-sorted publishers", () => {
+  it("excludes the unknown row and no-publisher bundle from the Pareto curve", () => {
     const s = computeScenario(rows, []);
-    expect(s.pareto.map((p) => p.share)).toEqual([0.5, 0.8, 0.9, 1.0, 1.0]);
-    expect(s.pareto.map((p) => p.n)).toEqual([1, 2, 3, 4, 5]);
+    expect(s.pareto.map((p) => p.share)).toEqual([0.5, 0.8, 0.9, 1.0]);
+    expect(s.pareto.map((p) => p.n)).toEqual([1, 2, 3, 4]);
   });
 
   it("covers one picked publisher", () => {
@@ -104,9 +104,29 @@ describe("computeScenario", () => {
     expect(s.pickedCount).toBe(0);
     expect(s.pickedNeeds).toBe(0);
     expect(s.pickedNeedsShare).toBe(0);
-    // Both rows stay in the totals and the Pareto curve.
+    // Both rows stay in the totals, while staying out of the Pareto curve.
     expect(s.references).toBe(265);
     expect(s.needs).toBe(110);
+    expect(s.pareto).toHaveLength(4);
+  });
+
+  it("accounts for partial deal coverage via in_deal instead of treating all deals as 100%", () => {
+    const partialRows: ScenarioRow[] = [
+      {
+        publisher_id: "P1",
+        publisher_name: "Alpha",
+        references: 100,
+        needs_access: 40,
+        in_deal: 60,
+        deal: { id: 1, name: "Partial Deal", end_year: 2027 },
+      },
+      row("P2", "Beta", 100, 60),
+    ];
+    const s = computeScenario(partialRows, ["P1"]);
+    // 40% of P1 is not covered by its deal -> 16 open needs on P1 + 60 on P2 = 76.
+    expect(s.openNeeds).toBe(76);
+    expect(s.openPickedNeeds).toBe(16);
+    expect(s.openPickedNeedsShare).toBeCloseTo(16 / 76, 10);
   });
 
   it("returns zeros without NaN for an empty list", () => {

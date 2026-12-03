@@ -129,4 +129,17 @@ describe("cited URL params", () => {
     const viewOnly = readCitedParams(new URLSearchParams("tab=trend&measure=share&smooth=3"));
     expect(hasActiveCitedFilters(viewOnly)).toBe(false);
   });
+
+  it("handles clearing pick and negative/open range params without throwing", () => {
+    const cleared = writeCitedParams({ ...CITED_DEFAULTS, tab: "scenario", pick: [] });
+    expect(cleared).toBe("tab=scenario");
+    const clearedUndefinedPick = writeCitedParams({
+      ...CITED_DEFAULTS,
+      tab: "scenario",
+      pick: undefined as unknown as string[],
+    });
+    expect(clearedUndefinedPick).toBe("tab=scenario");
+    expect(readCitedParams(new URLSearchParams("age=-5--1")).filters.age).toBe("-5--1");
+    expect(readCitedParams(new URLSearchParams("py=-2024")).filters.py).toBe("-2024");
+  });
 });

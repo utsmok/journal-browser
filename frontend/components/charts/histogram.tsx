@@ -107,15 +107,18 @@ export function Histogram({ bars, xName, formatValue, marker, ariaLabel }: Histo
           )}
         </div>
       </div>
-      <div className="mt-1 flex" aria-hidden>
-        {bars.map((bar, i) => (
-          <span
-            key={bar.label}
-            className={`min-w-0 flex-1 overflow-hidden text-center text-[11px] tabular-nums text-[var(--muted-foreground)] ${i % 2 === 1 ? "max-sm:invisible" : ""}`}
-          >
-            {bar.label}
-          </span>
-        ))}
+      <div className="mt-1 flex gap-2" aria-hidden>
+        <span className="w-12 shrink-0" />
+        <div className="flex min-w-0 flex-1">
+          {bars.map((bar, i) => (
+            <span
+              key={bar.label}
+              className={`min-w-0 flex-1 overflow-hidden text-center text-[11px] tabular-nums text-[var(--muted-foreground)] ${i % 2 === 1 ? "max-sm:invisible" : ""}`}
+            >
+              {bar.label}
+            </span>
+          ))}
+        </div>
       </div>
       <table className="sr-only">
         <caption>{ariaLabel}</caption>

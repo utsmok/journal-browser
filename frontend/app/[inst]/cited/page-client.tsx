@@ -15,12 +15,13 @@ import { SummaryHeader } from "@/components/cited/summary-header";
 import TrendTab from "@/components/cited/trend-tab";
 import WorksTab from "@/components/cited/works-tab";
 import { useCitedParams } from "@/components/cited/use-cited-params";
-import { CitedError, useCitedOaLabels } from "@/components/cited/shared";
+import { CitedError, sourceTypeLabel, useCitedOaLabels } from "@/components/cited/shared";
 import { FilterLayout } from "@/components/filter-layout";
 import { GapCsvButton } from "@/components/gap-csv-button";
 import { PageTabs } from "@/components/page-tabs";
 import { useCitedSummary } from "@/hooks/use-api";
 import { useInstitution } from "@/hooks/use-institution";
+import { useSiteMeta } from "@/hooks/use-site-meta";
 import { useYearRange } from "@/hooks/use-year-filter";
 import {
   CITED_MULTI_KEYS,
@@ -66,6 +67,10 @@ function buildChips(
   const facetLabel = (key: CitedMultiKey, value: string): string => {
     if (key === "oa" || key === "need") return oaLabels[value] ?? value;
     if (key === "lang") return languageLabel(value);
+    if (key === "stype") return sourceTypeLabel(value, t);
+    if (key === "units" && value === "none") {
+      return t(`filters.unitsNone_${f.level ?? "faculty"}`);
+    }
     if (facets && key in facets) {
       return facets[key]?.find((entry) => entry.value === value)?.label ?? value;
     }
@@ -139,6 +144,7 @@ function CitedPageInner() {
   const t = useTranslations("cited");
   const tc = useTranslations("common");
   const inst = useInstitution();
+  const site = useSiteMeta();
   const { year_from, year_to } = useYearRange();
   const [params, update] = useCitedParams();
   const oaLabels = useCitedOaLabels();
@@ -238,7 +244,9 @@ function CitedPageInner() {
                     update={update}
                     provisional={summary.data ? !summary.data.coverage.backfill_complete : true}
                   />
-                  <p className="mt-2 text-xs text-[var(--muted-foreground)]">{t("yearsPartial")}</p>
+                  <p className="mt-2 text-xs text-[var(--muted-foreground)]">
+                    {t("yearsPartial", { inst: site.short || site.name })}
+                  </p>
                 </div>
               </section>
             ) : params.tab === "trend" ? (

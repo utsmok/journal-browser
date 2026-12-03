@@ -35,10 +35,16 @@ export function PublisherDrawer({
   const detail = useCitedPublisher(publisherId, params.filters, params.unit);
 
   const imprints = detail.data?.imprints ?? [];
-  const journals =
-    (imprintId ? imprints.find((i) => i.id === imprintId)?.journals : undefined) ??
-    detail.data?.journals ??
-    [];
+  const activeImprint = imprintId ? imprints.find((i) => i.id === imprintId) : undefined;
+  const scopeRefs = activeImprint ? activeImprint.references : (detail.data?.references ?? 0);
+  const scopeShare = detail.data
+    ? activeImprint
+      ? detail.data.references > 0
+        ? detail.data.share * (activeImprint.references / detail.data.references)
+        : 0
+      : detail.data.share
+    : 0;
+  const journals = activeImprint?.journals ?? detail.data?.journals ?? [];
   const bars = (detail.data?.age_histogram ?? []).map((bucket) => ({
     label: bucket.label,
     parts: oaParts(bucket.oa, oaLabels),
@@ -49,11 +55,11 @@ export function PublisherDrawer({
     <div className="mt-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--muted)]/40 p-3">
       {detail.data && (
         <p className="text-xs text-[var(--muted-foreground)]">
-          {imprintName ?? publisherName}
+          {imprintId ? (imprintName ?? activeImprint?.name ?? publisherName) : publisherName}
           {" · "}
-          {formatInt(detail.data.references)}
+          {formatInt(scopeRefs)}
           {" · "}
-          {t("drawer.share", { share: pct(detail.data.share) })}
+          {t("drawer.share", { share: pct(scopeShare) })}
         </p>
       )}
       <LoadingBar active={detail.isFetching && !detail.isPending} />

@@ -26,6 +26,7 @@ import { ListSkeletonRows } from "@/components/states";
 import { Card, CardContent } from "@/components/ui/card";
 import { useCitedTrend } from "@/hooks/use-api";
 import { useInstitution } from "@/hooks/use-institution";
+import { useSiteMeta } from "@/hooks/use-site-meta";
 import { citedCsvHref } from "@/lib/api";
 import { formatInt } from "@/lib/format";
 
@@ -72,6 +73,7 @@ function ChartLegend({ items }: { items: { label: string; color: string }[] }) {
 export function TrendTab({ params, update }: { params: CitedParams; update: UpdateCitedParams }) {
   const t = useTranslations("cited");
   const inst = useInstitution();
+  const site = useSiteMeta();
   const unitLabels = useCitedUnitLabels();
   const oaLabels = useCitedOaLabels();
 
@@ -288,7 +290,7 @@ export function TrendTab({ params, update }: { params: CitedParams; update: Upda
           </label>
         </div>
 
-        <Card className="relative mt-3 overflow-hidden">
+        <Card className="relative mt-3">
           <LoadingBar active={trend.isFetching && !trend.isPending} />
           <CardContent className="pt-6">
             {trend.isPending && <ListSkeletonRows rows={6} />}
@@ -332,7 +334,8 @@ export function TrendTab({ params, update }: { params: CitedParams; update: Upda
                 <ChartLegend items={lines.map((l) => ({ label: l.label, color: l.color }))} />
                 <p className="mt-2 text-xs text-[var(--muted-foreground)]">
                   {t("tabs.trend.caption", { unit: unitLabels[params.unit] })}
-                  {partialLastX && ` ${t("tabs.trend.partialNote")}`}
+                  {partialLastX &&
+                    ` ${t("tabs.trend.partialNote", { inst: site.short || site.name })}`}
                   {needsInMeasure &&
                     ` ${t("shared.needDefsPrefix")} ${t(
                       `shared.needDefs.${needsDefKey(params.filters.need)}`,
@@ -349,7 +352,7 @@ export function TrendTab({ params, update }: { params: CitedParams; update: Upda
           <h2 id="cited-trend-oa-title" className="text-base font-semibold">
             {t("tabs.trend.oaTitle")}
           </h2>
-          <Card className="relative mt-3 overflow-hidden">
+          <Card className="relative mt-3">
             <LoadingBar active={trend.isFetching && !trend.isPending} />
             <CardContent className="pt-6">
               <LineChart

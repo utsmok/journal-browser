@@ -8,7 +8,12 @@ import type { components } from "@/lib/api-types";
 import { type CitedMultiKey, type CitedSearchParams } from "@/lib/api";
 
 import type { CitedParams, UpdateCitedParams } from "@/components/cited/cited-params";
-import { needGroups, selectClass, useCitedOaLabels } from "@/components/cited/shared";
+import {
+  needGroups,
+  selectClass,
+  sourceTypeLabel,
+  useCitedOaLabels,
+} from "@/components/cited/shared";
 
 type CitedFacets = components["schemas"]["CitedFacets"];
 type FacetCount = components["schemas"]["FacetCount"];
@@ -176,47 +181,74 @@ function FacetSection({
 
 /** Open-ended year or age range as two number inputs ("2019-" means from
  * 2019 on, "-2024" means up to 2024). */
-function RangeControl({
+/** Parse a range filter string matching the backend `_INT_RANGE` grammar
+ * into `[from, to]` input values, handling single values and negative bounds. */
+export function seedRange(v: string | undefined): [string, string] {
+  if (!v) return ["", ""];
+  const m = /^(?:(-?\d+)?-(-?\d+)?|(-?\d+))$/.exec(v.trim());
+  if (!m) return ["", ""];
+  if (m[3] !== undefined) return [m[3], m[3]];
+  return [m[1] ?? "", m[2] ?? ""];
+}
+
+/** Validate and encode `[from, to]` range inputs. Returns `undefined` when
+ * cleared, `null` when partial or inverted (`from > to`), or the wire string. */
+export function buildRangeValue(
+  nextFrom: string,
+  nextTo: string,
+  { year = false }: { year?: boolean } = {},
+): string | undefined | null {
+  const fRaw = nextFrom.trim();
+  const tRaw = nextTo.trim();
+  if (!fRaw && !tRaw) return undefined;
+  const boundRe = year ? /^\d{4}$/ : /^-?\d+$/;
+  if (fRaw && !boundRe.test(fRaw)) return null;
+  if (tRaw && !boundRe.test(tRaw)) return null;
+  const f = fRaw ? Number.parseInt(fRaw, 10) : undefined;
+  const to2 = tRaw ? Number.parseInt(tRaw, 10) : undefined;
+  if (f !== undefined && to2 !== undefined && f > to2) return null;
+  if (f !== undefined && to2 !== undefined) return `${f}-${to2}`;
+  if (f !== undefined) return `${f}-`;
+  return `-${to2}`;
+}
+
+export function RangeControl({
   label,
   value,
+  year = false,
   onCommit,
 }: {
   label: string;
   value: string | undefined;
+  year?: boolean;
   onCommit: (next: string | undefined) => void;
 }) {
   const t = useTranslations("cited");
-  const seed = (v: string | undefined): [string, string] => {
-    if (!v) return ["", ""];
-    const parts = v.split("-");
-    return [v.startsWith("-") ? "" : (parts[0] ?? ""), parts.length > 1 ? parts[1] : ""];
-  };
-  const [from, setFrom] = React.useState(() => seed(value)[0]);
-  const [to, setTo] = React.useState(() => seed(value)[1]);
+  const [from, setFrom] = React.useState(() => seedRange(value)[0]);
+  const [to, setTo] = React.useState(() => seedRange(value)[1]);
 
   // Re-seed when the URL value changes (Back nav, clear filters).
   const last = React.useRef(value);
   React.useEffect(() => {
     if (value !== last.current) {
       last.current = value;
-      const [nextFrom, nextTo] = seed(value);
+      const [nextFrom, nextTo] = seedRange(value);
       setFrom(nextFrom);
       setTo(nextTo);
     }
   }, [value]);
 
   const commit = (nextFrom: string, nextTo: string) => {
-    const f = nextFrom ? Number.parseInt(nextFrom, 10) : undefined;
-    const to2 = nextTo ? Number.parseInt(nextTo, 10) : undefined;
-    const next =
-      f !== undefined && to2 !== undefined
-        ? `${f}-${to2}`
-        : f !== undefined
-          ? `${f}-`
-          : to2 !== undefined
-            ? `-${to2}`
-            : undefined;
-    onCommit(next);
+    const built = buildRangeValue(nextFrom, nextTo, { year });
+    if (built !== null && built !== value) {
+      onCommit(built);
+    }
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") {
+      commit(from, to);
+    }
   };
 
   const input =
@@ -229,10 +261,9 @@ function RangeControl({
           type="number"
           aria-label={`${label}: ${t("filters.from")}`}
           value={from}
-          onChange={(e) => {
-            setFrom(e.target.value);
-            commit(e.target.value, to);
-          }}
+          onChange={(e) => setFrom(e.target.value)}
+          onBlur={(e) => commit(e.target.value, to)}
+          onKeyDown={onKeyDown}
           className={input}
         />
       </label>
@@ -242,10 +273,9 @@ function RangeControl({
           type="number"
           aria-label={`${label}: ${t("filters.to")}`}
           value={to}
-          onChange={(e) => {
-            setTo(e.target.value);
-            commit(from, e.target.value);
-          }}
+          onChange={(e) => setTo(e.target.value)}
+          onBlur={(e) => commit(from, e.target.value)}
+          onKeyDown={onKeyDown}
           className={input}
         />
       </label>
@@ -411,7 +441,7 @@ export function CitedFilters({
       label: t("filters.stype"),
       defaultOpen: false,
       activeValues: filters.stype ?? [],
-      values: facetOptions(facets?.stype),
+      values: facetOptions(facets?.stype, (f) => sourceTypeLabel(f.value, t)),
     },
     {
       key: "wtype",
@@ -531,6 +561,7 @@ export function CitedFilters({
           <RangeControl
             label={t("filters.py")}
             value={filters.py}
+            year
             onCommit={(next) => setFilter({ py: next })}
           />
         </div>

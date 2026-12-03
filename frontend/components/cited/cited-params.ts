@@ -54,8 +54,8 @@ const TAB_SORTS: Record<CitedTab, readonly string[]> = {
   scenario: [],
 };
 
-/** `2021`, `2021-2023`, `2021-`, `-2024`; also age ranges like `0-10`. */
-const RANGE_RE = /^-?\d+(?:-\d*)?$/;
+/** `2021`, `2021-2023`, `2021-`, `-2024`; also negative/open age ranges like `-3--1` or `0-10`. */
+const RANGE_RE = /^(?:(?:-?\d+)?-(?:-?\d+)?|-?\d+)$/;
 
 /** `top:10` or a pipe-joined list of publisher ids; a broken `top:` form is
  * malformed rather than an id. */
@@ -169,7 +169,7 @@ export function writeCitedParams(p: CitedParams): string {
   if (p.other) sp.set("other", "1");
   if (p.threshold !== undefined && p.threshold !== 10) sp.set("threshold", String(p.threshold));
   if (p.fetched === false) sp.set("fetched", "0");
-  if (p.pick.length) sp.set("pick", p.pick.join("|"));
+  if (p.pick?.length) sp.set("pick", p.pick.join("|"));
   return sp.toString();
 }
 

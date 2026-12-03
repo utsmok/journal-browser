@@ -156,6 +156,7 @@ export function JournalsTab({
   const rows = journals.data?.rows ?? [];
   const total = journals.data?.total ?? 0;
   const unit = unitLabels[params.unit];
+  const unitHead = unit.charAt(0).toUpperCase() + unit.slice(1);
 
   const onSort = (nextSort: SortKey, nextDir: "asc" | "desc") =>
     update({
@@ -165,7 +166,7 @@ export function JournalsTab({
 
   const columns: Column[] = [
     { key: "name", label: t("tabs.journals.nameHead") },
-    { key: "references", label: t("tabs.journals.refsHead", { unit }), numeric: true },
+    { key: "references", label: t("tabs.journals.refsHead", { unit: unitHead }), numeric: true },
     { key: "share", label: t("tabs.journals.shareHead"), numeric: true },
     { key: "needs", label: t("tabs.journals.needsHead"), numeric: true },
     { key: "deal", label: t("tabs.journals.dealHead"), numeric: true },
