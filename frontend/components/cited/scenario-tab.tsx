@@ -1,7 +1,6 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import * as React from "react";
 
 import { LineChart, type LineSeries } from "@/components/charts/line-chart";
@@ -13,6 +12,7 @@ import {
   needsDefKey,
   NO_PUBLISHER_ID,
   pct,
+  publisherRowLabel,
   useCitedUnitLabels,
 } from "@/components/cited/shared";
 import { LoadingBar } from "@/components/loading-bar";
@@ -20,19 +20,11 @@ import { ListSkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { useInstitution } from "@/hooks/use-institution";
-import {
-  fetchCitedPublishers,
-  type CitedPublisherRow,
-  type CitedSearchParams,
-  type CitedUnit,
-} from "@/lib/api";
+import { useCitedScenario } from "@/hooks/use-api";
+import type { CitedScenarioRow } from "@/lib/api";
 import { formatInt } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { X } from "lucide-react";
-
-/** Publishers fetched per request while the scenario assembles the full
- * sorted list; the endpoint caps a page at 200. */
-const SCENARIO_PAGE = 200;
 
 /** The Pareto curve stops here; staff negotiate with the large end, and
  * the exact ranks the text quotes always cover the whole list. */
@@ -50,8 +42,9 @@ export type ScenarioRow = {
   publisher_name?: string | null;
   references: number;
   needs_access: number;
+  needs_access_uncovered: number;
   in_deal: number;
-  deal?: CitedPublisherRow["deal"];
+  deal?: CitedScenarioRow["deal"];
 };
 
 export type ScenarioPoint = { n: number; share: number };
@@ -102,23 +95,18 @@ export function computeScenario(rows: ScenarioRow[], pick: string[]): Scenario {
   let openNeeds = 0;
   let openPickedNeeds = 0;
   for (const row of rows) {
-    const isPicked = isPickableId(row.publisher_id) && picked.has(row.publisher_id);
+    const pickable = isPickableId(row.publisher_id);
+    const isPicked = pickable && picked.has(row.publisher_id);
     if (isPicked) {
       pickedCount++;
       pickedReferences += row.references;
       pickedNeeds += row.needs_access;
       if (row.deal) pickedWithDeal++;
+      openPickedNeeds += row.needs_access_uncovered;
     }
-    const dealFrac = row.deal
-      ? row.in_deal > 0 && row.references > 0
-        ? Math.min(1, row.in_deal / row.references)
-        : 1
-      : 0;
-    const openFrac = Math.max(0, 1 - dealFrac);
-    if (openFrac > 0) {
-      openReferences += row.references * openFrac;
-      openNeeds += row.needs_access * openFrac;
-      if (isPicked) openPickedNeeds += row.needs_access * openFrac;
+    if (pickable) {
+      openNeeds += row.needs_access_uncovered;
+      openReferences += Math.max(0, row.references - row.in_deal);
     }
   }
   const pareto: ScenarioPoint[] = [];
@@ -152,35 +140,6 @@ export function computeScenario(rows: ScenarioRow[], pick: string[]): Scenario {
   };
 }
 
-/** The complete publishers list, paged together, sorted by needs access
- * for the Pareto curve. `hooks/use-api` has no all-pages hook, so the tab
- * pages through `fetchCitedPublishers` itself. */
-function useAllCitedPublishers(filters: CitedSearchParams, unit: CitedUnit) {
-  const inst = useInstitution();
-  return useQuery({
-    queryKey: ["cited-publishers", inst, filters, unit, "all-pages"] as const,
-    queryFn: async ({ signal }) => {
-      const rows: CitedPublisherRow[] = [];
-      let total = Number.POSITIVE_INFINITY;
-      for (let offset = 0; offset < total; offset += SCENARIO_PAGE) {
-        const page = await fetchCitedPublishers(
-          inst,
-          filters,
-          unit,
-          { sort: "needs", dir: "desc", offset, limit: SCENARIO_PAGE },
-          signal,
-        );
-        total = page.total;
-        rows.push(...page.rows);
-        if (page.rows.length === 0) break;
-      }
-      return rows;
-    },
-    enabled: inst !== "",
-    placeholderData: keepPreviousData,
-  });
-}
-
 function StatCard({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <Card>
@@ -208,9 +167,18 @@ export function ScenarioTab({
   const unitLabels = useCitedUnitLabels();
 
   const [query, setQuery] = React.useState("");
-  const all = useAllCitedPublishers(params.filters, params.unit);
-  const rows = React.useMemo(() => all.data ?? [], [all.data]);
+  const all = useCitedScenario(params.filters, params.unit);
+  const rows = React.useMemo(() => all.data?.rows ?? [], [all.data]);
   const scenario = React.useMemo(() => computeScenario(rows, params.pick), [rows, params.pick]);
+
+  const topUncovered = React.useMemo(
+    () =>
+      [...rows]
+        .filter((row) => isPickableId(row.publisher_id) && row.needs_access_uncovered > 0)
+        .sort((a, b) => b.needs_access_uncovered - a.needs_access_uncovered)
+        .slice(0, 15),
+    [rows],
+  );
 
   const nameOf = React.useMemo(() => {
     const map = new Map<string, string>();
@@ -251,12 +219,7 @@ export function ScenarioTab({
         ]
       : [];
 
-  // The marker sits on the curve at the picked publisher count; picks
-  // outside the drawn curve clamp to its last point.
-  const markerPoint =
-    params.pick.length > 0
-      ? scenario.pareto[Math.min(params.pick.length, scenario.pareto.length, PARETO_MAX) - 1]
-      : undefined;
+  const unit = unitLabels[params.unit];
 
   return (
     <div>
@@ -274,6 +237,44 @@ export function ScenarioTab({
           <p className="mt-1 max-w-prose text-xs text-[var(--muted-foreground)]">
             {t("tabs.scenario.nonAdditiveNote", { unit: unitLabels[params.unit] })}
           </p>
+        )}
+
+        {topUncovered.length > 0 && (
+          <div className="mt-3">
+            <p className="text-xs font-medium text-[var(--muted-foreground)]">
+              {t("tabs.scenario.quickPickLabel")}
+            </p>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {topUncovered.map((row) => {
+                const id = row.publisher_id as string;
+                const picked = params.pick.includes(id);
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={picked}
+                    onClick={() => togglePick(id)}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
+                      picked
+                        ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)]"
+                        : "border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] hover:bg-[var(--muted)]",
+                    )}
+                  >
+                    <span>{publisherRowLabel(row.publisher_id, row.publisher_name, t)}</span>
+                    <span
+                      className={cn(
+                        "tabular-nums",
+                        picked ? "opacity-85" : "text-[var(--muted-foreground)]",
+                      )}
+                    >
+                      {formatInt(row.needs_access_uncovered)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         )}
 
         <div className="mt-3 flex flex-wrap items-start gap-x-8 gap-y-3">
@@ -381,6 +382,7 @@ export function ScenarioTab({
                 sub={t("tabs.scenario.afterSub", {
                   count: formatInt(scenario.openPickedNeeds),
                   open: formatInt(scenario.openNeeds),
+                  unit,
                 })}
               />
               <StatCard
@@ -391,7 +393,7 @@ export function ScenarioTab({
             </div>
             {scenario.pickedWithDeal > 0 && (
               <p className="mt-2 text-xs text-[var(--muted-foreground)]">
-                {t("tabs.scenario.withDealNote", { count: scenario.pickedWithDeal })}
+                {t("tabs.scenario.withDealNote", { count: scenario.pickedWithDeal, unit })}
               </p>
             )}
 
@@ -400,16 +402,30 @@ export function ScenarioTab({
                 <CardContent className="pt-6">
                   <LineChart
                     series={paretoLines}
-                    markerAt={markerPoint ? markerPoint.n - 1 : undefined}
+                    scatterMarker={
+                      scenario.pickedCount > 0
+                        ? {
+                            x: Math.min(scenario.pickedCount, PARETO_MAX),
+                            y: scenario.pickedNeedsShare * 100,
+                            label: t("tabs.scenario.paretoPicked", {
+                              count: scenario.pickedCount,
+                              share: pct(scenario.pickedNeedsShare),
+                              unit,
+                            }),
+                          }
+                        : undefined
+                    }
+                    xTickStep={10}
                     yLabel="%"
                     formatValue={(value) => `${value.toFixed(1).replace(/\.0$/, "")}%`}
                     ariaLabel={t("tabs.scenario.paretoAria")}
                   />
-                  {markerPoint && (
+                  {scenario.pickedCount > 0 && (
                     <p className="mt-2 text-xs font-medium text-[var(--foreground)]">
-                      {t("tabs.scenario.paretoMarker", {
-                        count: markerPoint.n,
-                        share: pct(markerPoint.share),
+                      {t("tabs.scenario.paretoPicked", {
+                        count: scenario.pickedCount,
+                        share: pct(scenario.pickedNeedsShare),
+                        unit,
                       })}
                     </p>
                   )}

@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import Link from "next/link";
 import * as React from "react";
 
-import { Pager } from "@/components/collaborations/pager";
+import { CardPager } from "@/components/card-pager";
 import type { CitedParams, UpdateCitedParams } from "@/components/cited/cited-params";
 import { hasActiveCitedFilters } from "@/components/cited/cited-params";
 import {
@@ -14,6 +14,7 @@ import {
   fmtOne,
   needsDefKey,
   OaBar,
+  OaLegend,
   pct,
   publisherRowLabel,
   sourceTypeLabel,
@@ -42,7 +43,27 @@ import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 50;
 
-type SortKey = "needs" | "references" | "share" | "deal" | "breadth" | "age" | "name";
+type SortKey = "uncovered" | "needs" | "references" | "share" | "deal" | "breadth" | "age" | "name";
+
+const SOURCE_TYPE_PILLS: Array<{ id: string; labelKey: string; stype: string[] | undefined }> = [
+  { id: "all", labelKey: "tabs.journals.filterAll", stype: undefined },
+  { id: "journal", labelKey: "tabs.journals.filterJournal", stype: ["journal"] },
+  {
+    id: "books",
+    labelKey: "tabs.journals.filterBooks",
+    stype: ["conference", "book series", "ebook platform"],
+  },
+  { id: "repo", labelKey: "tabs.journals.filterRepo", stype: ["repository"] },
+];
+
+function stypeMatches(current: string[] | undefined, target: string[] | undefined): boolean {
+  if (!target) return !current || current.length === 0;
+  return (
+    current != null &&
+    current.length === target.length &&
+    target.every((value) => current.includes(value))
+  );
+}
 
 /** API default direction for a sort key: name rises, counts fall. */
 function defaultDir(sort: SortKey): "asc" | "desc" {
@@ -143,7 +164,7 @@ export function JournalsTab({
   const unitLabels = useCitedUnitLabels();
   const oaLabels = useCitedOaLabels();
 
-  const sort: SortKey = (params.sort ?? "needs") as SortKey;
+  const sort: SortKey = (params.sort ?? "uncovered") as SortKey;
   const dir = params.dir ?? defaultDir(sort);
   const [offset, setOffset] = React.useState(0);
   React.useEffect(() => {
@@ -160,14 +181,14 @@ export function JournalsTab({
 
   const onSort = (nextSort: SortKey, nextDir: "asc" | "desc") =>
     update({
-      sort: nextSort === "needs" ? undefined : nextSort,
+      sort: nextSort === "uncovered" ? undefined : nextSort,
       dir: nextDir === defaultDir(nextSort) ? undefined : nextDir,
     });
 
   const columns: Column[] = [
     { key: "name", label: t("tabs.journals.nameHead") },
     { key: "references", label: t("tabs.journals.refsHead", { unit: unitHead }), numeric: true },
-    { key: "share", label: t("tabs.journals.shareHead"), numeric: true },
+    { key: "uncovered", label: t("tabs.journals.uncoveredHead"), numeric: true },
     { key: "needs", label: t("tabs.journals.needsHead"), numeric: true },
     { key: "deal", label: t("tabs.journals.dealHead"), numeric: true },
     // The breadth sort key counts distinct citing works.
@@ -188,6 +209,38 @@ export function JournalsTab({
           <GapCsvButton href={journalsCsvHref} />
         </div>
         <p className="mt-1 text-xs text-[var(--muted-foreground)]">{t("tabs.journals.csvNote")}</p>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5" role="group">
+            {SOURCE_TYPE_PILLS.map((pill) => {
+              const active = stypeMatches(params.filters.stype, pill.stype);
+              return (
+                <button
+                  key={pill.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() =>
+                    update({
+                      filters: {
+                        ...params.filters,
+                        stype: pill.stype,
+                      },
+                    })
+                  }
+                  className={cn(
+                    "rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
+                    active
+                      ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)]"
+                      : "border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]",
+                  )}
+                >
+                  {t(pill.labelKey)}
+                </button>
+              );
+            })}
+          </div>
+          <OaLegend compact />
+        </div>
 
         <Card className="relative mt-3 overflow-hidden">
           <LoadingBar active={journals.isFetching && !journals.isPending} />
@@ -210,25 +263,17 @@ export function JournalsTab({
                     <TableRow>
                       <SortHead column={columns[0]} sort={sort} dir={dir} onSort={onSort} />
                       <TableHead>{t("tabs.journals.publisherHead")}</TableHead>
+                      {columns.slice(1, 5).map((column) => (
+                        <SortHead
+                          key={column.key}
+                          column={column}
+                          sort={sort}
+                          dir={dir}
+                          onSort={onSort}
+                        />
+                      ))}
                       <TableHead>{t("tabs.journals.oaHead")}</TableHead>
-                      {columns.slice(1, 4).map((column) => (
-                        <SortHead
-                          key={column.key}
-                          column={column}
-                          sort={sort}
-                          dir={dir}
-                          onSort={onSort}
-                        />
-                      ))}
-                      {columns.slice(4, 6).map((column) => (
-                        <SortHead
-                          key={column.key}
-                          column={column}
-                          sort={sort}
-                          dir={dir}
-                          onSort={onSort}
-                        />
-                      ))}
+                      <SortHead column={columns[5]} sort={sort} dir={dir} onSort={onSort} />
                       <TableHead className="text-right">{t("tabs.journals.authorsHead")}</TableHead>
                       <SortHead column={columns[6]} sort={sort} dir={dir} onSort={onSort} />
                       {!provisional && <TableHead>{t("tabs.journals.trendHead")}</TableHead>}
@@ -259,11 +304,18 @@ export function JournalsTab({
                           <TableCell className="max-w-52 truncate text-[var(--muted-foreground)]">
                             {publisherRowLabel(row.publisher_id, row.publisher_name, t)}
                           </TableCell>
-                          <TableCell className="w-28">
-                            <OaBar split={row.oa} labels={oaLabels} />
+                          <TableCell className={num}>
+                            {formatInt(row.references)}
+                            <span className="ml-1 text-[var(--muted-foreground)]">
+                              {pct(row.share)}
+                            </span>
                           </TableCell>
-                          <TableCell className={num}>{formatInt(row.references)}</TableCell>
-                          <TableCell className={num}>{pct(row.share)}</TableCell>
+                          <TableCell className={num}>
+                            {formatInt(row.needs_access_uncovered)}
+                            <span className="ml-1 text-[var(--muted-foreground)]">
+                              {pct(row.needs_access_uncovered_share)}
+                            </span>
+                          </TableCell>
                           <TableCell className={num}>
                             {formatInt(row.needs_access)}
                             <span className="ml-1 text-[var(--muted-foreground)]">
@@ -275,6 +327,9 @@ export function JournalsTab({
                             <span className="ml-1 text-[var(--muted-foreground)]">
                               {pct(row.in_deal_share)}
                             </span>
+                          </TableCell>
+                          <TableCell className="w-28">
+                            <OaBar split={row.oa} labels={oaLabels} />
                           </TableCell>
                           <TableCell className={num}>{formatInt(row.citing_works)}</TableCell>
                           <TableCell className={num}>{formatInt(row.citing_authors)}</TableCell>
@@ -290,14 +345,16 @@ export function JournalsTab({
                   </TableBody>
                 </Table>
                 {total > PAGE_SIZE && (
-                  <Pager
-                    offset={offset}
-                    shown={rows.length}
-                    total={total}
-                    pageSize={PAGE_SIZE}
-                    onOffset={setOffset}
-                    isFetching={journals.isFetching}
-                  />
+                  <div className="mt-3">
+                    <CardPager
+                      page={Math.floor(offset / PAGE_SIZE) + 1}
+                      pages={Math.max(1, Math.ceil(total / PAGE_SIZE))}
+                      total={total}
+                      onPage={(p) => setOffset((p - 1) * PAGE_SIZE)}
+                      isFetching={journals.isFetching}
+                      label={t("publishers.pagerLabel")}
+                    />
+                  </div>
                 )}
                 <p className="mt-2 text-xs text-[var(--muted-foreground)]">
                   {t("tabs.journals.caption", { unit })} {t("shared.needDefsPrefix")}{" "}

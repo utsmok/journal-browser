@@ -15,7 +15,6 @@ import {
   type CitedOaGroup,
   publisherRowLabel,
   useCitedOaLabels,
-  useCitedUnitLabels,
 } from "@/components/cited/shared";
 import { doiHref } from "@/components/gap-entries";
 import { GapCsvButton } from "@/components/gap-csv-button";
@@ -23,6 +22,7 @@ import { LoadingBar } from "@/components/loading-bar";
 import { ListSkeletonRows } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import {
   Table,
   TableBody,
@@ -40,7 +40,7 @@ import { workTypeLabel } from "@/lib/work-type";
 
 const PAGE_SIZE = 50;
 
-type WorksSortKey = "citing_works" | "year";
+type WorksSortKey = "citing_works" | "year" | "cited_by";
 
 type Column = { key: WorksSortKey; label: string; numeric?: boolean };
 
@@ -144,23 +144,34 @@ export function WorksTab({ params, update }: { params: CitedParams; update: Upda
   const tc = useTranslations("common");
   const inst = useInstitution();
   const site = useSiteMeta();
-  const unitLabels = useCitedUnitLabels();
   const oaLabels = useCitedOaLabels();
 
   const sort = ((params.sort as WorksSortKey) ?? "citing_works") as WorksSortKey;
   const dir = params.dir ?? "desc";
   const fetched = params.fetched !== false;
+  const [searchInput, setSearchInput] = React.useState(params.q ?? "");
+  React.useEffect(() => {
+    setSearchInput(params.q ?? "");
+  }, [params.q]);
+  React.useEffect(() => {
+    const trimmed = searchInput.trim() || undefined;
+    if (trimmed === (params.q ?? undefined)) return;
+    const id = window.setTimeout(() => {
+      update({ q: trimmed });
+    }, 300);
+    return () => window.clearTimeout(id);
+  }, [searchInput, params.q, update]);
+
   const [offset, setOffset] = React.useState(0);
   React.useEffect(() => {
     setOffset(0);
   }, [params]);
 
   const page: CitedPage = { sort, dir, offset, limit: PAGE_SIZE };
-  const works = useCitedWorks(params.filters, params.unit, page, fetched);
+  const works = useCitedWorks(params.filters, "references", page, fetched, params.q);
 
   const rows = works.data?.rows ?? [];
   const total = works.data?.total ?? 0;
-  const unit = unitLabels[params.unit];
 
   const onSort = (nextSort: WorksSortKey, nextDir: "asc" | "desc") =>
     update({
@@ -171,15 +182,16 @@ export function WorksTab({ params, update }: { params: CitedParams; update: Upda
   const columns: Column[] = [
     { key: "citing_works", label: t("tabs.works.citingWorksHead"), numeric: true },
     { key: "year", label: t("tabs.works.yearHead"), numeric: true },
+    { key: "cited_by", label: t("tabs.works.citedByHead"), numeric: true },
   ];
 
-  const worksCsvHref = citedCsvHref(
-    inst,
-    "works.csv",
-    params.filters,
-    params.unit,
+  const worksExtra = [
     fetched ? "fetched=true" : "fetched=false",
-  );
+    params.q ? `q=${encodeURIComponent(params.q)}` : "",
+  ]
+    .filter(Boolean)
+    .join("&");
+  const worksCsvHref = citedCsvHref(inst, "works.csv", params.filters, "references", worksExtra);
   const num = "text-right tabular-nums";
 
   return (
@@ -191,20 +203,30 @@ export function WorksTab({ params, update }: { params: CitedParams; update: Upda
           </h2>
         </div>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs">
-          <label
-            htmlFor="cited-works-fetched"
-            className="flex min-w-0 cursor-pointer items-center gap-1.5 text-[var(--muted-foreground)]"
-            title={t("tabs.works.fetchedHint")}
-          >
-            <input
-              id="cited-works-fetched"
-              type="checkbox"
-              checked={fetched}
-              onChange={(e) => update({ fetched: e.target.checked ? undefined : false })}
-              className="size-3.5 accent-[var(--primary)]"
+          <div className="flex flex-wrap items-center gap-3">
+            <Input
+              type="search"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder={t("tabs.works.searchPlaceholder")}
+              aria-label={t("tabs.works.searchPlaceholder")}
+              className="h-8 w-64 text-xs"
             />
-            {t("tabs.works.fetchedLabel")}
-          </label>
+            <label
+              htmlFor="cited-works-fetched"
+              className="flex min-w-0 cursor-pointer items-center gap-1.5 text-[var(--muted-foreground)]"
+              title={t("tabs.works.fetchedHint")}
+            >
+              <input
+                id="cited-works-fetched"
+                type="checkbox"
+                checked={fetched}
+                onChange={(e) => update({ fetched: e.target.checked ? undefined : false })}
+                className="size-3.5 accent-[var(--primary)]"
+              />
+              {t("tabs.works.fetchedLabel")}
+            </label>
+          </div>
           <GapCsvButton href={worksCsvHref} />
         </div>
         <p className="mt-1 text-xs text-[var(--muted-foreground)]">{t("tabs.works.csvNote")}</p>
@@ -232,9 +254,11 @@ export function WorksTab({ params, update }: { params: CitedParams; update: Upda
                       <TableHead>{t("tabs.works.sourceHead")}</TableHead>
                       <TableHead>{t("tabs.works.publisherHead")}</TableHead>
                       <TableHead>{t("tabs.works.oaHead")}</TableHead>
+                      <TableHead>{t("tabs.works.inDealHead")}</TableHead>
                       <TableHead>{t("tabs.works.licenseHead")}</TableHead>
                       <SortHead column={columns[0]} sort={sort} dir={dir} onSort={onSort} />
                       <TableHead className="text-right">{t("tabs.works.authorsHead")}</TableHead>
+                      <SortHead column={columns[2]} sort={sort} dir={dir} onSort={onSort} />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -274,11 +298,23 @@ export function WorksTab({ params, update }: { params: CitedParams; update: Upda
                           <TableCell>
                             <OaStatus row={row} labels={oaLabels} />
                           </TableCell>
+                          <TableCell>
+                            {row.in_deal ? (
+                              <Badge variant="muted" className="text-[10px] font-normal">
+                                {t("tabs.works.inDealBadge")}
+                              </Badge>
+                            ) : (
+                              <span className="text-[var(--muted-foreground)]">—</span>
+                            )}
+                          </TableCell>
                           <TableCell className="text-[var(--muted-foreground)]">
                             {row.best_oa_license ?? row.primary_license ?? "—"}
                           </TableCell>
                           <TableCell className={num}>{formatInt(row.citing_works)}</TableCell>
                           <TableCell className={num}>{formatInt(row.citing_authors)}</TableCell>
+                          <TableCell className={num}>
+                            {row.cited_by_count != null ? formatInt(row.cited_by_count) : "—"}
+                          </TableCell>
                         </TableRow>
                       );
                     })}
@@ -295,7 +331,6 @@ export function WorksTab({ params, update }: { params: CitedParams; update: Upda
                   />
                 )}
                 <p className="mt-2 text-xs text-[var(--muted-foreground)]">
-                  {t("tabs.works.caption", { unit })}{" "}
                   {t("tabs.works.authorsNote", { inst: site.short || site.name })}
                 </p>
               </>

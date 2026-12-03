@@ -8,12 +8,14 @@ function row(
   references: number,
   needs: number,
   deal: ScenarioRow["deal"] = null,
+  uncovered = deal ? 0 : needs,
 ): ScenarioRow {
   return {
     publisher_id: id,
     publisher_name: name,
     references,
     needs_access: needs,
+    needs_access_uncovered: uncovered,
     in_deal: 0,
     deal,
   };
@@ -110,23 +112,24 @@ describe("computeScenario", () => {
     expect(s.pareto).toHaveLength(4);
   });
 
-  it("accounts for partial deal coverage via in_deal instead of treating all deals as 100%", () => {
+  it("uses exact needs_access_uncovered for partial-deal publishers", () => {
     const partialRows: ScenarioRow[] = [
       {
         publisher_id: "P1",
         publisher_name: "Alpha",
         references: 100,
         needs_access: 40,
+        needs_access_uncovered: 22,
         in_deal: 60,
         deal: { id: 1, name: "Partial Deal", end_year: 2027 },
       },
       row("P2", "Beta", 100, 60),
     ];
     const s = computeScenario(partialRows, ["P1"]);
-    // 40% of P1 is not covered by its deal -> 16 open needs on P1 + 60 on P2 = 76.
-    expect(s.openNeeds).toBe(76);
-    expect(s.openPickedNeeds).toBe(16);
-    expect(s.openPickedNeedsShare).toBeCloseTo(16 / 76, 10);
+    // Exact uncovered counts: 22 on P1 + 60 on P2 = 82 (not 40*(1-0.6)=16).
+    expect(s.openNeeds).toBe(82);
+    expect(s.openPickedNeeds).toBe(22);
+    expect(s.openPickedNeedsShare).toBeCloseTo(22 / 82, 10);
   });
 
   it("returns zeros without NaN for an empty list", () => {
