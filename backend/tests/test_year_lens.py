@@ -396,7 +396,8 @@ async def test_publisher_detail_with_a_deal_survives_a_restart(lens_api, db, db_
         assert entries, "the publisher detail caches its bundle"
         for key, cached in entries:
             epoch, bundle = cached[:2]
-            assert cache._sound(bundle, set()), key[2]
+            fmt, raw = cache._dumps(bundle)
+            assert cache._loads(fmt, raw) == bundle, key[2]
             cache.SWR_CACHE.clear()  # the restart
             fresh, restored = await cache.swr_fetch(cache.SWR_CACHE, key, epoch)
             assert fresh and restored == bundle

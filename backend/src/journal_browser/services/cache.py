@@ -27,7 +27,7 @@ import logging
 import math
 import sys
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from contextvars import ContextVar
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -628,14 +628,14 @@ def _loads(fmt: str, payload: bytes) -> Any:
         return None
 
 
-def _spawn_store_task(coro: Awaitable[None]) -> None:
+def _spawn_store_task(coro: Coroutine[Any, Any, None]) -> None:
     if _store_engine is None:
         return
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         return
-    task = loop.create_task(coro)  # type: ignore[arg-type]
+    task = loop.create_task(coro)
     _store_tasks.add(task)
     task.add_done_callback(_store_tasks.discard)
 
