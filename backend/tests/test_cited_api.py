@@ -892,6 +892,30 @@ async def test_publisher_deal_label_counts_references(cited_api, client, db):
     journal_b = next(r for r in journals if r["source_id"] == S2)
     assert journal_b["deal"]["end_year"] == 2027
 
+    # The deal choice counts references in every counting unit. Per cited
+    # work both deals tie at one and the later one would win.
+    cited = (await client.get("/api/v1/ut/cited/publishers?unit=cited")).json()["rows"]
+    alpha = next(r for r in cited if r["publisher_id"] == P1)
+    assert alpha["deal"]["end_year"] == 2026
+
+
+@requires_db
+async def test_publishers_page_outside_cached_top(cited_api, client, monkeypatch):
+    """Publishers beyond the cached top set get the same enriched row as
+    the ones inside it."""
+    import importlib
+
+    from journal_browser.services import cache
+
+    service = importlib.import_module("journal_browser.services.cited.publishers")
+
+    whole = (await client.get("/api/v1/ut/cited/publishers?sort=name")).json()["rows"]
+    assert len(whole) > 1
+    monkeypatch.setattr(service, "TOP_ENRICHED", 1)
+    cache.FACET_CACHE.clear()
+    split = (await client.get("/api/v1/ut/cited/publishers?sort=name")).json()["rows"]
+    assert split == whole
+
 
 @requires_db
 async def test_no_publisher_bundle(cited_api, client, db):

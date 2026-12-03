@@ -8,7 +8,7 @@ from typing import Any
 
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
-from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy import and_, case, distinct, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...models import (
@@ -449,25 +449,25 @@ def _best_deal_weighted(rows: list[Any]) -> CitedDealBrief | None:
 # --- breadth statements -----------------------------------------------------
 # The author join multiplies rows, so the main aggregates keep it out and
 # the breadth columns (citing authors, faculties) come from these separate
-# grouped queries. Each is a two-level hash group-by: grouping by
-# (row group, value) first keeps the outer count(distinct value) free of
-# the sort a direct count(distinct ...) needs over the joined rows.
+# grouped queries. Each keeps one row per (group, author) before the outer
+# count(distinct ...), so that count never sorts the joined rows.
 
 
 def _distinct_by_group(
     institution: Institution,
     filters: CitedFilters,
     group_col: Any,
-    value_col: Any,
+    value_cols: tuple[Any, ...],
     extra_conds: list[Any] | None = None,
 ) -> Any:
-    """distinct `value_col` per `group_col` over the filtered facts with
-    the author tables; null values (author-less rows) stay uncounted.
-    Columns: 0 group, 1 count. The facts dedupe on (group, citing work)
-    before the join, so the hash aggregate sees about two rows per
-    citing work instead of one per reference; with a units filter, the
-    author side only keeps unit-qualifying authors, matching the counts
-    the units filter selects."""
+    """Per `group_col`: the distinct count of each `Author` column in
+    `value_cols` over the citing works of the filtered facts; null values
+    (author-less rows) stay uncounted. Columns: 0 group, then one count
+    per value column, in order. The facts dedupe on (group, citing work)
+    before the join, so the hash aggregate sees about two rows per citing
+    work instead of one per reference; with a units filter, the author
+    side only keeps unit-qualifying authors, matching the counts the
+    units filter selects."""
     conds = [*conditions(institution, filters), *(extra_conds or [])]
     # OFFSET 0 keeps this a black box: without it the planner flattens
     # the subquery and falls back to a per-row author probe over every
@@ -478,27 +478,52 @@ def _distinct_by_group(
         .group_by(group_col, _F.pure_uuid, _F.institution_id)
         .offset(0)
     ).subquery()
-    group_out = facts_sq.c[0]
-    aw_sq = and_(
-        AuthorWork.institution_id == facts_sq.c.institution_id,
-        AuthorWork.work_pure_uuid == facts_sq.c.pure_uuid,
-    )
+    # The author side is a black box too, for the opposite reason: the
+    # facts subquery hides its row count, so a plain join makes the
+    # planner expect a few thousand rows and probe `authors` once per
+    # author-work row (about 0.5M index scans). A subquery has no index
+    # to probe, so it hash-joins the few thousand authors instead.
     unit_cond = author_unit_condition(filters)
-    ac_sq = and_(
-        Author.institution_id == AuthorWork.institution_id,
-        Author.pure_uuid == AuthorWork.author_pure_uuid,
-        *([Author.confirmed.is_(True)] if institution.require_confirmed_affiliation else []),
-        *([unit_cond] if unit_cond is not None else []),
-    )
-    sq = (
-        select(group_out, value_col.label("val"))
-        .select_from(facts_sq)
-        .join(AuthorWork, aw_sq)
-        .join(Author, ac_sq)
-        .group_by(group_out, value_col)
+    author_sq = (
+        select(
+            Author.institution_id,
+            Author.pure_uuid,
+            *[value.label(f"val{i}") for i, value in enumerate(value_cols)],
+        )
+        .where(
+            Author.institution_id == institution.id,
+            *([Author.confirmed.is_(True)] if institution.require_confirmed_affiliation else []),
+            *([unit_cond] if unit_cond is not None else []),
+        )
+        .offset(0)
         .subquery()
     )
-    return select(sq.c[0], func.count(sq.c.val)).group_by(sq.c[0])
+    vals = [author_sq.c[f"val{i}"] for i in range(len(value_cols))]
+    sq = (
+        select(facts_sq.c[0], *vals)
+        .select_from(facts_sq)
+        .join(
+            AuthorWork,
+            and_(
+                AuthorWork.institution_id == facts_sq.c.institution_id,
+                AuthorWork.work_pure_uuid == facts_sq.c.pure_uuid,
+            ),
+        )
+        .join(
+            author_sq,
+            and_(
+                author_sq.c.institution_id == AuthorWork.institution_id,
+                author_sq.c.pure_uuid == AuthorWork.author_pure_uuid,
+            ),
+        )
+        .group_by(facts_sq.c[0], *vals)
+        .subquery()
+    )
+    # Count through `sq`'s own columns: naming `author_sq` here would add
+    # it to the outer FROM list as an unjoined second table.
+    return select(
+        sq.c[0], *(func.count(distinct(sq.c[f"val{i}"])) for i in range(len(vals)))
+    ).group_by(sq.c[0])
 
 
 def _distinct_facts_count_stmt(group_col: Any, value_col: Any, conds: list[Any]) -> Any:
@@ -510,18 +535,18 @@ def _distinct_facts_count_stmt(group_col: Any, value_col: Any, conds: list[Any])
     return select(sq.c[0], func.count()).group_by(sq.c[0])
 
 
-def _publisher_breadth_stmts(institution: Institution, filters: CitedFilters) -> tuple[Any, Any]:
-    """Per top publisher: distinct citing authors, distinct org units."""
-    return (
-        _distinct_by_group(institution, filters, _F.top_publisher_id, AuthorWork.author_pure_uuid),
-        _distinct_by_group(institution, filters, _F.top_publisher_id, unit_key(filters.level)),
+def _publisher_breadth_stmt(institution: Institution, filters: CitedFilters) -> Any:
+    """Per top publisher: distinct citing authors, then distinct org units
+    at the filter's level."""
+    return _distinct_by_group(
+        institution, filters, _F.top_publisher_id, (Author.pure_uuid, unit_key(filters.level))
     )
 
 
 def _journal_authors_stmt(institution: Institution, filters: CitedFilters) -> Any:
     """Per source: distinct citing authors."""
     return _distinct_by_group(
-        institution, filters, func.coalesce(_F.source_id, "none"), AuthorWork.author_pure_uuid
+        institution, filters, func.coalesce(_F.source_id, "none"), (Author.pure_uuid,)
     )
 
 
