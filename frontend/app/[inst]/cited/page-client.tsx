@@ -194,6 +194,7 @@ function CitedPageInner() {
                 other: undefined,
                 threshold: undefined,
                 fetched: undefined,
+                pick: [],
               })
             }
             items={TABS.map((tab) => ({ value: tab, label: t(`tabs.${tab}.title`) }))}

@@ -94,7 +94,7 @@ export function Heatmap({
                   tabIndex={focused ? 0 : -1}
                   aria-label={cellLabel(x, y, v)}
                   title={cellLabel(x, y, v)}
-                  className="h-7 min-w-0 flex-1 border border-[var(--background)]"
+                  className="h-7 min-w-0 flex-1 border border-[var(--background)] focus-visible:relative focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                   style={{
                     backgroundColor:
                       strength > 0

@@ -506,6 +506,13 @@ async def test_publishers_order_and_numbers(cited_api, client):
         "Beta Books",
         None,
     ]
+    # Descending by name still lists the no-publisher row last.
+    by_name_desc = (await client.get("/api/v1/ut/cited/publishers?sort=name&dir=desc")).json()
+    assert [r["publisher_name"] for r in by_name_desc["rows"]] == [
+        "Beta Books",
+        "Alpha Publishers",
+        None,
+    ]
 
 
 @requires_db

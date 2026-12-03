@@ -3,7 +3,7 @@
   "intro": "What {inst} researchers cite, by publisher, imprint and journal. Reference counts and shares carry the open access split, so closed citations stand out.",
   "proxyNote": "A citation is a proxy for reading. It measures demand for access, not confirmed readership.",
   "coverage": {
-    "line": "Based on {matched} of {pure} {inst} works from {from} onward that OpenAlex matched; {withRefs} of them list references.",
+    "line": "OpenAlex matched {matched} of {pure} {inst} works published from {from} onward. {withRefs} of them list references.",
     "backfill": "Metadata fetched for {fetched} of {total} cited works.",
     "provisional": "Metadata for cited works is still being fetched, oldest works first. Shares, trends and growth will change until the fetch is done."
   },
