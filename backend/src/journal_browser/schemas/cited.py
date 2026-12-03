@@ -68,10 +68,14 @@ class CitedTotals(BaseModel):
     publishers: int
     needs_access: int
     needs_access_share: float
+    needs_access_covered: int = 0
+    needs_access_uncovered: int = 0
+    needs_access_uncovered_share: float = 0.0
     in_deal: int
     in_deal_share: float
     oa: CitedOaSplit
     citing_authors: int
+    citing_works: int = 0
 
 
 class CitedYearRange(BaseModel):
@@ -128,6 +132,8 @@ class CitedPublisherRow(BaseModel):
     cited_works: int
     needs_access: int
     needs_access_share: float
+    needs_access_uncovered: int = 0
+    needs_access_uncovered_share: float = 0.0
     oa: CitedOaSplit
     in_deal: int
     in_deal_share: float
@@ -138,6 +144,7 @@ class CitedPublisherRow(BaseModel):
     trend: CitedTrend
     growth: float | None = None
     imprints: list[CitedImprint] = []
+    imprint_count: int = 0
 
 
 class CitedPublishersResponse(BaseModel):
@@ -187,6 +194,8 @@ class CitedPublisherDetail(BaseModel):
     share: float
     oa: CitedOaSplit
     needs_access: int
+    needs_access_uncovered: int = 0
+    needs_access_uncovered_share: float = 0.0
     in_deal: int
     in_deal_share: float
     trend: CitedTrendParts
@@ -271,6 +280,8 @@ class CitedJournalRow(BaseModel):
     share: float
     needs_access: int
     needs_access_share: float
+    needs_access_uncovered: int = 0
+    needs_access_uncovered_share: float = 0.0
     oa: CitedOaSplit
     in_deal: int
     in_deal_share: float
@@ -308,8 +319,27 @@ class CitedWorkRow(BaseModel):
     citing_works: int
     citing_authors: int
     is_own: bool
+    in_deal: bool = False
+    cited_by_count: int | None = None
 
 
 class CitedWorksResponse(BaseModel):
     total: int
     rows: list[CitedWorkRow]
+
+
+class CitedScenarioRow(BaseModel):
+    publisher_id: str | None = None
+    publisher_name: str | None = None
+    references: int
+    needs_access: int
+    needs_access_uncovered: int
+    in_deal: int
+    deal: CitedDealBrief | None = None
+
+
+class CitedScenarioResponse(BaseModel):
+    total_references: int
+    total_needs_access: int
+    total_needs_access_uncovered: int
+    rows: list[CitedScenarioRow]

@@ -13,6 +13,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     ForeignKey,
@@ -245,4 +246,43 @@ class CitedReferenceFact(Base):
         Index("ix_cited_reference_facts_inst_year", "institution_id", "citing_year"),
         Index("ix_cited_reference_facts_inst_publisher", "institution_id", "top_publisher_id"),
         Index("ix_cited_reference_facts_inst_journal", "institution_id", "journal_issn_l"),
+    )
+
+
+class CitedReferenceRollup(Base):
+    """Pre-aggregated publisher/facet rollup of `cited_reference_facts`.
+
+    Drops `pure_uuid`, `cited_w_id`, `source_id`, `publication_year`, and
+    `age_years` to achieve ~5x row compression for fast reference-level
+    totals, facets, publisher tables, and trends. Rebuilt per institution
+    by `harvest.cited_works.project`.
+    """
+
+    __tablename__ = "cited_reference_rollup"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    institution_id: Mapped[int] = mapped_column(
+        ForeignKey("institutions.id", ondelete="CASCADE"), nullable=False
+    )
+    citing_year: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    citing_work_type: Mapped[str | None] = mapped_column(Text, nullable=True)
+    top_publisher_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    top_publisher_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    host_org_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    host_org_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_type: Mapped[str | None] = mapped_column(Text, nullable=True)
+    work_type: Mapped[str | None] = mapped_column(Text, nullable=True)
+    oa_status: Mapped[str | None] = mapped_column(Text, nullable=True)
+    best_oa_license: Mapped[str | None] = mapped_column(Text, nullable=True)
+    field: Mapped[str | None] = mapped_column(Text, nullable=True)
+    deal_id: Mapped[int | None] = mapped_column(ForeignKey("deals.id"), nullable=True)
+    language: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_retracted: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    is_paratext: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    cited_is_own: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    ref_count: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    __table_args__ = (
+        Index("ix_cited_reference_rollup_inst_year", "institution_id", "citing_year"),
+        Index("ix_cited_reference_rollup_inst_pub", "institution_id", "top_publisher_id"),
     )

@@ -18,7 +18,14 @@ from .app_data import (
 )
 from .authors import Author, AuthorWork
 from .base import Base, _tstamp
-from .cited import NO_PUBLISHER_ID, CitedReferenceFact, CitedWork, CitingWorkRef, WorkReference
+from .cited import (
+    NO_PUBLISHER_ID,
+    CitedReferenceFact,
+    CitedReferenceRollup,
+    CitedWork,
+    CitingWorkRef,
+    WorkReference,
+)
 from .collaborations import FunderAlias, PartnerInstitution, WorkPartner
 from .deals import Deal, DealInstitution, DealJournal
 from .evidence import ApcEvidence, InstitutionTrend, InstitutionWorksStats, JournalApcAggregate
@@ -83,6 +90,7 @@ __all__ = [
     "CacheEpoch",
     "CacheStore",
     "CitedReferenceFact",
+    "CitedReferenceRollup",
     "CitedWork",
     "CitingWorkRef",
     "Deal",

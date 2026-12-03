@@ -16,6 +16,7 @@ from ...models import (
     Author,
     AuthorWork,
     CitedReferenceFact,
+    CitedReferenceRollup,
     CitedWork,
     Deal,
     DealInstitution,
@@ -41,8 +42,16 @@ from .filters import (
     author_joins,
     author_unit_condition,
     conditions,
+    covered_need_condition,
     need_condition,
     oa_split_counts,
+    rollup_conditions,
+    rollup_count,
+    rollup_covered_need_condition,
+    rollup_need_condition,
+    rollup_oa_split_counts,
+    rollup_uncovered_need_condition,
+    uncovered_need_condition,
     unit_count,
 )
 
@@ -199,18 +208,35 @@ def _csv_of(rows: list[Any], model: Any, institution: Institution, name: str) ->
 def _totals_stmt(
     institution: Institution, filters: CitedFilters, unit: str, *, drop: str | None = None
 ) -> Any:
-    """count, needs_access, in_deal and the OA split in one pass over the
-    filtered facts. Column order: 0 count, 1 needs, 2 in_deal, 3.. OA."""
+    """count, needs_access, in_deal, OA split, needs_covered, needs_uncovered
+    in one pass over the filtered facts.
+    Column order: 0 count, 1 needs, 2 in_deal, 3..9 OA, 10 covered, 11 uncovered."""
     join_authors = unit == "authors"
     stmt = select(
         unit_count(unit, author_joined=join_authors),
         unit_count(unit, need_condition(filters), author_joined=join_authors),
         unit_count(unit, _F.deal_id.is_not(None), author_joined=join_authors),
         *oa_split_counts(unit, author_joined=join_authors),
+        unit_count(unit, covered_need_condition(filters), author_joined=join_authors),
+        unit_count(unit, uncovered_need_condition(filters), author_joined=join_authors),
     ).where(*conditions(institution, filters, drop=drop))
     if join_authors:
         stmt = _join_authors(stmt, institution, filters)
     return stmt
+
+
+def _rollup_totals_stmt(
+    institution: Institution, filters: CitedFilters, *, drop: str | None = None
+) -> Any:
+    """Rollup-backed equivalent of `_totals_stmt` (same 12-column layout)."""
+    return select(
+        rollup_count(),
+        rollup_count(rollup_need_condition(filters)),
+        rollup_count(CitedReferenceRollup.deal_id.is_not(None)),
+        *rollup_oa_split_counts(),
+        rollup_count(rollup_covered_need_condition(filters)),
+        rollup_count(rollup_uncovered_need_condition(filters)),
+    ).where(*rollup_conditions(institution, filters, drop=drop))
 
 
 def _rows_sq(institution: Institution, filters: CitedFilters, cols: tuple[Any, ...]) -> Any:
@@ -250,7 +276,37 @@ def _oa_year_stmt(
     )
     if join_authors:
         stmt = _join_authors(stmt, institution, filters)
-    return stmt.group_by(_F.citing_year)
+    return stmt.group_by(_F.citing_year).order_by(_F.citing_year)
+
+
+def _rollup_year_stmt(
+    institution: Institution,
+    filters: CitedFilters,
+    *,
+    drop: str | None = None,
+    needs: bool = False,
+) -> Any:
+    """Rollup-backed per-citing-year counts: (year, count[, needs])."""
+    cols: list[Any] = [CitedReferenceRollup.citing_year, rollup_count()]
+    if needs:
+        cols.append(rollup_count(rollup_need_condition(filters)))
+    return (
+        select(*cols)
+        .where(*rollup_conditions(institution, filters, drop=drop))
+        .group_by(CitedReferenceRollup.citing_year)
+    )
+
+
+def _rollup_oa_year_stmt(
+    institution: Institution, filters: CitedFilters, *, drop: str | None = None
+) -> Any:
+    """Rollup-backed per-citing-year OA split: (year, count per OA group...)."""
+    return (
+        select(CitedReferenceRollup.citing_year, *rollup_oa_split_counts())
+        .where(*rollup_conditions(institution, filters, drop=drop))
+        .group_by(CitedReferenceRollup.citing_year)
+        .order_by(CitedReferenceRollup.citing_year)
+    )
 
 
 def _series_year_stmt(
@@ -543,7 +599,8 @@ def _order_rows(
             return (0, -float(value) if direction == "desc" else float(value), id_of(row))
 
         rows.sort(key=key)
-    rows.sort(key=unknown_of)
+    if sort == "name":
+        rows.sort(key=unknown_of)
 
 
 def _order_publishers(rows: list[CitedPublisherRow], sort: str, direction: str | None) -> None:
@@ -552,10 +609,11 @@ def _order_publishers(rows: list[CitedPublisherRow], sort: str, direction: str |
         sort,
         direction,
         {
+            "uncovered": lambda r: r.needs_access_uncovered,
             "needs": lambda r: r.needs_access,
             "references": lambda r: r.references,
             "share": lambda r: r.share,
-            "deal": lambda r: r.in_deal,
+            "deal": lambda r: r.in_deal_share,
             "breadth": lambda r: r.citing_authors,
             "age": lambda r: r.median_age,
             "growth": lambda r: r.growth,
@@ -575,10 +633,11 @@ def _order_journals(rows: list[dict[str, Any]], sort: str, direction: str | None
         sort,
         direction,
         {
+            "uncovered": lambda r: r["needs_access_uncovered"],
             "needs": lambda r: r["needs_access"],
             "references": lambda r: r["references"],
             "share": lambda r: r["share"],
-            "deal": lambda r: r["in_deal"],
+            "deal": lambda r: r["in_deal_share"],
             "breadth": lambda r: r["citing_works"],
             "age": lambda r: r["median_age"],
             "name": lambda r: r["name"],

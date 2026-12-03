@@ -1121,10 +1121,80 @@ async def project(session: AsyncSession, institution: Institution) -> dict[str, 
         {"iid": institution.id},
     )
     facts = _rowcount(await session.execute(_PROJECT_SQL, {"iid": institution.id}))
+    await session.execute(
+        text("DELETE FROM cited_reference_rollup WHERE institution_id = :iid"),
+        {"iid": institution.id},
+    )
+    rollup = _rowcount(await session.execute(_PROJECT_ROLLUP_SQL, {"iid": institution.id}))
     await bump_cache_epoch(session)
     await session.commit()
-    logger.info("cited_works project[%s]: facts=%d", institution.code, facts)
-    return {"facts": facts}
+    logger.info("cited_works project[%s]: facts=%d rollup=%d", institution.code, facts, rollup)
+    return {"facts": facts, "rollup": rollup}
+
+
+_PROJECT_ROLLUP_SQL = text(
+    """
+    INSERT INTO cited_reference_rollup (
+        institution_id,
+        citing_year,
+        citing_work_type,
+        top_publisher_id,
+        top_publisher_name,
+        host_org_id,
+        host_org_name,
+        source_type,
+        work_type,
+        oa_status,
+        best_oa_license,
+        field,
+        deal_id,
+        language,
+        is_retracted,
+        is_paratext,
+        cited_is_own,
+        ref_count
+    )
+    SELECT
+        institution_id,
+        citing_year,
+        citing_work_type,
+        top_publisher_id,
+        top_publisher_name,
+        host_org_id,
+        host_org_name,
+        source_type,
+        work_type,
+        oa_status,
+        best_oa_license,
+        field,
+        deal_id,
+        language,
+        is_retracted,
+        is_paratext,
+        cited_is_own,
+        COUNT(*)::integer
+    FROM cited_reference_facts
+    WHERE institution_id = :iid
+    GROUP BY
+        institution_id,
+        citing_year,
+        citing_work_type,
+        top_publisher_id,
+        top_publisher_name,
+        host_org_id,
+        host_org_name,
+        source_type,
+        work_type,
+        oa_status,
+        best_oa_license,
+        field,
+        deal_id,
+        language,
+        is_retracted,
+        is_paratext,
+        cited_is_own
+    """
+)
 
 
 _REPROJECT_PAGE_SQL = text(
