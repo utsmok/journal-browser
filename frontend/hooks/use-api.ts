@@ -29,6 +29,7 @@ import {
   fetchCitedPublishers,
   fetchCitedSummary,
   fetchCitedTrend,
+  fetchCitedScenario,
   fetchCitedWorks,
   freshnessRequest,
   funderDirectoryRequest,
@@ -673,11 +674,22 @@ export function useCitedWorks(
   unit: CitedUnit,
   page?: CitedPage,
   fetched = true,
+  q?: string,
 ) {
   const inst = useInstitution();
   return useQuery({
-    queryKey: qk.citedWorks(inst, params, unit, page, fetched),
-    queryFn: ({ signal }) => fetchCitedWorks(inst, params, unit, page, signal, fetched),
+    queryKey: qk.citedWorks(inst, params, unit, page, fetched, q),
+    queryFn: ({ signal }) => fetchCitedWorks(inst, params, unit, page, signal, fetched, q),
+    enabled: inst !== "",
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useCitedScenario(params: CitedSearchParams, unit: CitedUnit) {
+  const inst = useInstitution();
+  return useQuery({
+    queryKey: qk.citedScenario(inst, params, unit),
+    queryFn: ({ signal }) => fetchCitedScenario(inst, params, unit, signal),
     enabled: inst !== "",
     placeholderData: keepPreviousData,
   });

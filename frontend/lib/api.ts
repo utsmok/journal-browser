@@ -964,6 +964,8 @@ export type CitedAgeResponse = Schemas["CitedAgeResponse"];
 export type CitedJournalsResponse = Schemas["CitedJournalsResponse"];
 export type CitedJournalRow = Schemas["CitedJournalRow"];
 export type CitedWorksResponse = Schemas["CitedWorksResponse"];
+export type CitedScenarioResponse = Schemas["CitedScenarioResponse"];
+export type CitedScenarioRow = Schemas["CitedScenarioRow"];
 export type CitedWorkRow = Schemas["CitedWorkRow"];
 
 /** Multi-select filters; the API splits each of them on "|". */
@@ -1113,7 +1115,7 @@ export function citedTrendRequest(
   inst: string,
   p: CitedSearchParams,
   unit: CitedUnit,
-  series = "top:10",
+  series = "top:5",
   measure = "references",
   smooth: 0 | 1 | 2 | 3 = 0,
   split?: string,
@@ -1212,10 +1214,18 @@ export function citedWorksRequest(
     limit?: number;
   } = {},
   fetched = true,
+  q?: string,
 ): ApiRequest {
+  const trimmedQ = q?.trim();
   return {
     path: `/${inst}/cited/works`,
-    query: { ...citedParams(p), unit, ...page, fetched: fetched || undefined },
+    query: {
+      ...citedParams(p),
+      unit,
+      ...page,
+      fetched: fetched || undefined,
+      q: trimmedQ || undefined,
+    },
   };
 }
 
@@ -1226,6 +1236,27 @@ export function fetchCitedWorks(
   page?: { sort?: string; dir?: "asc" | "desc"; offset?: number; limit?: number },
   signal?: AbortSignal,
   fetched = true,
+  q?: string,
 ): Promise<CitedWorksResponse> {
-  return getRequest<CitedWorksResponse>(citedWorksRequest(inst, p, unit, page, fetched), signal);
+  return getRequest<CitedWorksResponse>(citedWorksRequest(inst, p, unit, page, fetched, q), signal);
+}
+
+export function citedScenarioRequest(
+  inst: string,
+  p: CitedSearchParams,
+  unit: CitedUnit = "references",
+): ApiRequest {
+  return {
+    path: `/${inst}/cited/scenario`,
+    query: { ...citedParams(p), unit },
+  };
+}
+
+export function fetchCitedScenario(
+  inst: string,
+  p: CitedSearchParams,
+  unit: CitedUnit = "references",
+  signal?: AbortSignal,
+): Promise<CitedScenarioResponse> {
+  return getRequest<CitedScenarioResponse>(citedScenarioRequest(inst, p, unit), signal);
 }

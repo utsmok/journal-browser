@@ -126,7 +126,10 @@ export const qk = {
     unit: CitedUnit,
     page: { sort?: string; dir?: "asc" | "desc"; offset?: number; limit?: number } = {},
     fetched = true,
-  ) => ["cited-works", i, p, unit, page, fetched] as const,
+    q?: string,
+  ) => ["cited-works", i, p, unit, page, fetched, q?.trim() || ""] as const,
+  citedScenario: (i: string, p: CitedSearchParams, unit: CitedUnit) =>
+    ["cited-scenario", i, p, unit] as const,
   /** Docs reference (markdown served by the backend; the documents are
    * global, the institution code only scopes the cache slot). */
   docs: (i: string) => ["docs", i] as const,
