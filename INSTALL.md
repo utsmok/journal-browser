@@ -385,11 +385,14 @@ touching `db`, and prunes the Docker build cache afterwards (which grew to
 30 GB on the trial after three builds). Pass `./deploy.sh --with-db` only
 when `db/Dockerfile` or the `db` service definition changes.
 
-Avoid updating while a wave runs (Sunday 22:00 into Monday morning UTC, and
-every night from 01:30 UTC for a few hours). Recreating the `scheduler`
-container stops the wave, and the alert webhook reports it at the next
-start. A wave that still runs leaves a `.state` file in
-`backend/landing/waves/`.
+Waves run on Sunday from 22:00 UTC into Monday morning and every night from
+01:30 UTC for a few hours. Recreating the `scheduler` container stops a
+running wave, so `./deploy.sh` checks the wave locks in
+`backend/landing/waves/` after the build. When a wave or backup holds a
+lock, it restarts only `backend` and `frontend` and leaves the scheduler on
+the old image. Run `./deploy.sh` again after the wave to update the
+scheduler. `--force-scheduler` restarts it anyway and stops the wave.
+`--with-db` refuses to run while a wave holds a lock.
 
 ## 10. Data a fresh install lacks
 

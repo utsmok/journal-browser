@@ -18,30 +18,31 @@ set -eu
 cd "$(dirname "$0")"
 
 with_db=0
-force=0
+force_scheduler=0
 prune=1
 while [ $# -gt 0 ]; do
     case "$1" in
         --with-db) with_db=1 ;;
-        --force) force=1 ;;
+        --force-scheduler) force_scheduler=1 ;;
         --no-prune) prune=0 ;;
-        *) echo "usage: $0 [--with-db] [--force] [--no-prune]" >&2; exit 2 ;;
+        *) echo "usage: $0 [--with-db] [--force-scheduler] [--no-prune]" >&2; exit 2 ;;
     esac
     shift
 done
 
-check_active_waves() {
-    [ "$force" = 0 ] || return 0
+# Recreating the scheduler (or the db) kills a running wave. A wave or
+# backup holds its lock in backend/landing/waves/ for as long as it runs.
+wave_running() {
+    [ "$force_scheduler" = 0 ] || return 1
     for lock in backend/landing/waves/*.lock; do
         [ -e "$lock" ] || continue
         if ! flock -n "$lock" true 2>/dev/null; then
-            echo "deploy: active wave lock held: $lock (pass --force to deploy anyway)" >&2
-            exit 1
+            echo "deploy: active wave lock held: $lock" >&2
+            return 0
         fi
     done
+    return 1
 }
-
-check_active_waves
 
 if [ "$with_db" = 0 ] && docker compose ps --status running --quiet db | grep -q .; then
     # App-only deploy. Migrations and the core phase run first, from the
@@ -50,13 +51,26 @@ if [ "$with_db" = 0 ] && docker compose ps --status running --quiet db | grep -q
     # --no-deps on both commands keeps compose from recreating or starting
     # any service outside the named list.
     docker compose build backend frontend
-    check_active_waves
     docker compose run --rm --no-deps bootstrap
-    docker compose up -d --no-deps backend scheduler frontend
+    # Checked after the build: a nightly wave can start while it runs.
+    if wave_running; then
+        echo "deploy: scheduler keeps running on the old image; rerun after the wave," \
+            "or pass --force-scheduler to stop the wave" >&2
+        docker compose up -d --no-deps backend frontend
+    else
+        docker compose up -d --no-deps backend scheduler frontend
+    fi
 else
     # Explicit --with-db, or db is down (fresh host): full up, including
     # db creation/recreation and the normal depends_on bootstrap chain.
-    docker compose up -d --build
+    # Recreating db stops every job, so refuse while a wave runs.
+    docker compose build
+    if wave_running; then
+        echo "deploy: refusing --with-db while a wave runs (pass --force-scheduler" \
+            "to stop it)" >&2
+        exit 1
+    fi
+    docker compose up -d
 fi
 
 # Give healthchecks a moment to settle, then show status. Verify container

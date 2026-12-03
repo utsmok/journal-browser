@@ -1141,7 +1141,10 @@ false);` clears every counter of every database.
   wrapper rebuilds and restarts only the app services: it builds the
   `backend` and `frontend` images, runs the one-shot `bootstrap` service
   first (that applies pending migrations), then recreates `backend`,
-  `scheduler` and `frontend`. It never touches the `db` container: a
+  `scheduler` and `frontend`. While a wave or backup holds a lock in
+  `backend/landing/waves/`, it recreates only `backend` and `frontend`, so
+  the wave keeps running; rerun it afterwards to update the scheduler, or
+  pass `--force-scheduler` to stop the wave. It never touches the `db` container: a
   rebuild of the db image can change its image id, and a plain
   `docker compose up -d --build` would recreate Postgres and drop every
   open connection. Pass `--with-db` after changing `db/Dockerfile` or the
