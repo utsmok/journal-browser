@@ -7,8 +7,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...config import get_settings
 from ...models import (
+    NO_PUBLISHER_ID,
     Author,
     AuthorWork,
+    CitedReferenceRollup,
     CitedWork,
     CitingWorkRef,
     Institution,
@@ -28,8 +30,14 @@ from ...schemas import (
 from ..cache import FACET_CACHE, SNAPSHOT_TTL, cache_fetch, cache_put
 from ..concurrency import together
 from . import facets as cited_facets
-from .common import _F, _oa_split, _ratio, _totals_stmt
-from .filters import CitedFilters, author_unit_condition, conditions
+from .common import _F, _oa_split, _ratio, _rollup_totals_stmt, _totals_stmt
+from .filters import (
+    CitedFilters,
+    author_unit_condition,
+    can_use_rollup,
+    conditions,
+    rollup_conditions,
+)
 
 FACETS = (
     "pub",
@@ -184,27 +192,50 @@ async def summary(
     if coverage is None or parts is None:
 
         async def _q_totals(own: AsyncSession) -> Any:
-            return (await own.execute(_totals_stmt(institution, filters, unit))).one()
+            stmt = (
+                _rollup_totals_stmt(institution, filters)
+                if can_use_rollup(filters, unit)
+                else _totals_stmt(institution, filters, unit)
+            )
+            return (await own.execute(stmt)).one()
 
-        async def _q_counts(own: AsyncSession) -> tuple[int, int]:
+        async def _q_counts(own: AsyncSession) -> tuple[int, int, int]:
             conds = [*conditions(institution, filters)]
             cited_key = func.coalesce(_F.resolved_w_id, _F.cited_w_id)
             by_work = select(cited_key).where(*conds).group_by(cited_key).subquery()
-            by_pub = (
-                select(_F.top_publisher_id)
-                .where(*conds, _F.top_publisher_id.is_not(None))
-                .group_by(_F.top_publisher_id)
-                .subquery()
-            )
+            by_citing = select(_F.pure_uuid).where(*conds).group_by(_F.pure_uuid).subquery()
+            if can_use_rollup(filters, unit):
+                by_pub = (
+                    select(CitedReferenceRollup.top_publisher_id)
+                    .where(
+                        *rollup_conditions(institution, filters),
+                        CitedReferenceRollup.top_publisher_id.is_not(None),
+                        CitedReferenceRollup.top_publisher_id != NO_PUBLISHER_ID,
+                    )
+                    .group_by(CitedReferenceRollup.top_publisher_id)
+                    .subquery()
+                )
+            else:
+                by_pub = (
+                    select(_F.top_publisher_id)
+                    .where(
+                        *conds,
+                        _F.top_publisher_id.is_not(None),
+                        _F.top_publisher_id != NO_PUBLISHER_ID,
+                    )
+                    .group_by(_F.top_publisher_id)
+                    .subquery()
+                )
             row = (
                 await own.execute(
                     select(
                         select(func.count()).select_from(by_work).scalar_subquery(),
                         select(func.count()).select_from(by_pub).scalar_subquery(),
+                        select(func.count()).select_from(by_citing).scalar_subquery(),
                     )
                 )
             ).one()
-            return int(row[0] or 0), int(row[1] or 0)
+            return int(row[0] or 0), int(row[1] or 0), int(row[2] or 0)
 
         async def _q_years(own: AsyncSession) -> Any:
             return (
@@ -218,7 +249,7 @@ async def summary(
         if parts is None:
             (
                 totals,
-                (cited_works, publisher_count),
+                (cited_works, publisher_count, citing_works),
                 years,
                 citing_authors,
                 *facet_rows,
@@ -242,13 +273,19 @@ async def summary(
             )
             facets = CitedFacets(**dict(zip(FACETS, facet_rows, strict=True)))
             count = int(totals[0] or 0)
+            needs_access_covered = int(totals[10] or 0)
+            needs_access_uncovered = int(totals[11] or 0)
             parts = {
                 "totals": CitedTotals(
                     unit=unit,
                     count=count,
                     cited_works=cited_works,
+                    citing_works=citing_works,
                     needs_access=int(totals[1] or 0),
                     needs_access_share=_ratio(totals[1], count),
+                    needs_access_covered=needs_access_covered,
+                    needs_access_uncovered=needs_access_uncovered,
+                    needs_access_uncovered_share=_ratio(needs_access_uncovered, count),
                     in_deal=int(totals[2] or 0),
                     in_deal_share=_ratio(totals[2], count),
                     oa=_oa_split(totals, 3),

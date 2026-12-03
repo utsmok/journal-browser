@@ -12,6 +12,7 @@ from ...models import (
     Author,
     AuthorWork,
     CitedReferenceFact,
+    CitedReferenceRollup,
     OpenalexPublisher,
 )
 from ...queries import work_type_normalized
@@ -21,14 +22,20 @@ from .common import _cw_name_sq, _journal_title_sq
 from .filters import (
     author_joins,
     author_unit_condition,
+    can_use_rollup,
     conditions,
     deal_value_expr,
     lic_value_expr,
     oa_case_expr,
+    rollup_conditions,
 )
 
 #: Facet entries per dimension.
 FACET_CAP = 200
+
+_ROLLUP_DIMS = frozenset(
+    {"pub", "imprint", "stype", "wtype", "oa", "lic", "field", "deal", "lang", "ctype"}
+)
 
 
 def _value_expr(dim: str) -> Any:
@@ -126,6 +133,65 @@ def _units_pairs_sq(institution: Any, filters: Any, *, with_author: bool = False
     )
 
 
+def _rollup_value_expr(dim: str) -> Any:
+    r = CitedReferenceRollup
+    if dim == "pub":
+        return func.coalesce(r.top_publisher_id, "none")
+    if dim == "imprint":
+        return func.coalesce(r.host_org_id, "none")
+    if dim == "stype":
+        return func.coalesce(r.source_type, "none")
+    if dim == "wtype":
+        return func.coalesce(r.work_type, "none")
+    if dim == "oa":
+        return oa_case_expr(r.oa_status)
+    if dim == "lic":
+        return lic_value_expr(r.best_oa_license)
+    if dim == "field":
+        return func.coalesce(r.field, "none")
+    if dim == "deal":
+        return case((r.deal_id.is_not(None), "yes"), else_="no")
+    if dim == "lang":
+        return func.coalesce(r.language, "none")
+    if dim == "ctype":
+        return func.coalesce(work_type_normalized(r.citing_work_type), "none")
+    raise ValueError(f"unknown rollup facet dimension: {dim}")
+
+
+def _rollup_label_expr(dim: str, value: Any) -> Any:
+    r = CitedReferenceRollup
+    op = OpenalexPublisher
+    if dim == "pub":
+        return case(
+            (value == NO_PUBLISHER_ID, "No publisher"),
+            else_=func.coalesce(op.display_name, r.top_publisher_name, "Unknown publisher"),
+        )
+    if dim == "imprint":
+        return case(
+            (r.top_publisher_id == NO_PUBLISHER_ID, func.coalesce(r.host_org_name, value)),
+            else_=func.coalesce(op.display_name, r.host_org_name, "Unknown imprint"),
+        )
+    return value
+
+
+def _rollup_facet_stmt(institution: Any, filters: Any, dim: str) -> Any:
+    """Rollup-backed facet query summing `ref_count`."""
+    r = CitedReferenceRollup
+    conds = rollup_conditions(institution, filters, drop=dim)
+    value = func.coalesce(_rollup_value_expr(dim), "none")
+    label = _rollup_label_expr(dim, value)
+    q = select(
+        value.label("value"),
+        label.label("label"),
+        func.sum(r.ref_count).label("count"),
+    ).select_from(r)
+    if dim == "pub":
+        q = q.outerjoin(OpenalexPublisher, OpenalexPublisher.openalex_id == r.top_publisher_id)
+    elif dim == "imprint":
+        q = q.outerjoin(OpenalexPublisher, OpenalexPublisher.openalex_id == r.host_org_id)
+    return q.where(*conds).group_by(value, label).order_by(desc("count"), "value").limit(FACET_CAP)
+
+
 def facet_select(
     institution: Any,
     filters: Any,
@@ -144,6 +210,8 @@ def facet_select(
     fact = CitedReferenceFact
     if dim == "units":
         return _units_facet_stmt(institution, filters, unit)
+    if dim in _ROLLUP_DIMS and can_use_rollup(filters, unit, drop=dim):
+        return _rollup_facet_stmt(institution, filters, dim)
     cw_name: Any = None
     cw_sq: Any = None
     jn_sq: Any = None
