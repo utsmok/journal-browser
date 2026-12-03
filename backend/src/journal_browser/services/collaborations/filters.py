@@ -709,12 +709,13 @@ def _selected(
     return base
 
 
-def _per_partner(selected: Any) -> Any:
+def _per_partner(selected: Any, ror: str | None = None) -> Any:
     """One row per partner in `selected` with ROR metadata, work counts,
     corresponding-author split and OA counts. The aggregation runs on the
     slim link rows first; the wide partner_institutions row (payload,
     search_text) joins afterwards, so the sort input stays small instead of
-    spilling to disk."""
+    spilling to disk. `ror` keeps only that partner's rows, so a detail
+    lookup without rollup does not also return its child institutions."""
     total_cnt = func.count()
     oa_cnt = func.count().filter(selected.c.oa_status.in_(OA_OPEN_STATUSES))
     agg = (
@@ -731,6 +732,7 @@ def _per_partner(selected: Any) -> Any:
             ),
             func.array_agg(func.distinct(selected.c.source)).label("sources"),
         )
+        .where(*([selected.c.ror == ror] if ror is not None else []))
         .group_by(selected.c.ror)
         .subquery()
     )

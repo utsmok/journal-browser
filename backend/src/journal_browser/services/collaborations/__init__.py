@@ -457,7 +457,7 @@ async def _build_collaboration_detail(
     jisc_map = await _jisc_funder_map(session)
     children = await _rollup_children(session, ror)
     selected = _selected(institution, filters, deal_rors=deal_rors, ror=ror, children=children)
-    row = (await session.execute(_per_partner(selected).where(selected.c.ror == ror))).one_or_none()
+    row = (await session.execute(_per_partner(selected, ror))).one_or_none()
     total_works = int(
         (
             await session.scalar(
