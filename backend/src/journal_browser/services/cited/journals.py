@@ -2,24 +2,33 @@
 
 import asyncio
 from collections import defaultdict
+from collections.abc import AsyncIterator
 from typing import Any
 
 from fastapi.responses import Response
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import and_, distinct, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...models import CitedReferenceFact, Institution, OpenalexPublisher
+from ...models import (
+    Author,
+    AuthorWork,
+    CitedReferenceFact,
+    CitedWork,
+    Institution,
+    Journal,
+    OpenalexPublisher,
+)
 from ...queries import cache_epoch
 from ...schemas import CitedJournalRow, CitedJournalsResponse
 from ..cache import FACET_CACHE, SNAPSHOT_TTL, cache_fetch, cache_put
 from ..concurrency import together
+from ..csv_export import csv_cells, csv_response
 from ..export_cache import export_keep
 from .common import (
     _F,
     _as_float,
     _best_deal,
-    _csv_of,
     _cw_name_sq,
     _distinct_facts_count_stmt,
     _export,
@@ -37,22 +46,360 @@ from .common import (
     _totals_stmt,
     _trend,
     _year_totals,
+    csv_filename,
 )
-from .filters import CitedFilters, conditions, need_condition, oa_split_counts, unit_count
+from .filters import (
+    OA_GROUPS,
+    CitedFilters,
+    author_joins,
+    author_unit_condition,
+    conditions,
+    need_condition,
+    oa_split_counts,
+    uncovered_need_condition,
+    unit_count,
+)
+
+_PAGE_FIRST_SORTS = frozenset({"uncovered", "needs", "references", "share", "deal"})
+
+_JOURNAL_CSV_FIELDS = [
+    "source_id",
+    "issn_l",
+    "name",
+    "source_type",
+    "publisher_id",
+    "publisher_name",
+    "references",
+    "share",
+    "needs_access",
+    "needs_access_share",
+    "needs_access_uncovered",
+    "needs_access_uncovered_share",
+    "in_deal",
+    "in_deal_share",
+    "deal_name",
+    "deal_end_year",
+    "citing_works",
+    "citing_authors",
+    "median_age",
+    "in_app",
+    "oa_gold",
+    "oa_hybrid",
+    "oa_diamond",
+    "oa_bronze",
+    "oa_green",
+    "oa_closed",
+    "oa_unknown",
+]
+
+
+def _oa_group_cond(group: str) -> Any:
+    if group == "unknown":
+        return _F.oa_status.is_(None)
+    return _F.oa_status == group
+
+
+def _lean_journal_agg_stmt(institution: Institution, filters: CitedFilters, unit: str) -> Any:
+    """Lean per-source aggregate over cited_reference_facts with NO joins
+    to journals, cited_works, or openalex_publishers during the full scan.
+    For unit='authors', uses a two-level (sid, pure_uuid) subquery before
+    joining AuthorWork/Author so it finishes in <1s.
+    Columns: 0 sid, 1 source_type, 2 pid, 3 pname, 4 journal_issn_l,
+    5 refs, 6 needs, 7 uncovered, 8 in_deal, 9..15 oa_gold..oa_unknown."""
+    conds = list(conditions(institution, filters))
+    sid = func.coalesce(_F.source_id, "none").label("sid")
+
+    if unit == "authors":
+        l1 = (
+            select(
+                sid,
+                _F.pure_uuid,
+                func.min(_F.source_type).label("stype"),
+                func.min(_F.top_publisher_id).label("pid"),
+                func.min(_F.top_publisher_name).label("pname"),
+                func.min(_F.journal_issn_l).label("jissn"),
+                func.bool_or(need_condition(filters)).label("is_need"),
+                func.bool_or(uncovered_need_condition(filters)).label("is_uncovered"),
+                func.bool_or(_F.deal_id.is_not(None)).label("is_deal"),
+                *[func.bool_or(_oa_group_cond(g)).label(f"oa_{g}") for g in OA_GROUPS],
+            )
+            .select_from(CitedReferenceFact)
+            .where(*conds)
+            .group_by(sid, _F.pure_uuid)
+            .subquery()
+        )
+        _, author_cond = author_joins(institution)
+        aw_cond = and_(
+            AuthorWork.work_pure_uuid == l1.c.pure_uuid,
+            AuthorWork.institution_id == institution.id,
+        )
+        stmt = (
+            select(
+                l1.c.sid,
+                func.min(l1.c.stype),
+                func.min(l1.c.pid),
+                func.min(l1.c.pname),
+                func.min(l1.c.jissn),
+                func.count(distinct(Author.pure_uuid)),
+                func.count(distinct(Author.pure_uuid)).filter(l1.c.is_need),
+                func.count(distinct(Author.pure_uuid)).filter(l1.c.is_uncovered),
+                func.count(distinct(Author.pure_uuid)).filter(l1.c.is_deal),
+                *[
+                    func.count(distinct(Author.pure_uuid)).filter(getattr(l1.c, f"oa_{g}"))
+                    for g in OA_GROUPS
+                ],
+            )
+            .select_from(l1)
+            .outerjoin(AuthorWork, aw_cond)
+            .outerjoin(Author, author_cond)
+        )
+        unit_cond = author_unit_condition(filters)
+        if unit_cond is not None:
+            stmt = stmt.where(unit_cond)
+        return stmt.group_by(l1.c.sid)
+
+    return (
+        select(
+            sid,
+            func.min(_F.source_type),
+            func.min(_F.top_publisher_id),
+            func.min(_F.top_publisher_name),
+            func.min(_F.journal_issn_l),
+            unit_count(unit),
+            unit_count(unit, need_condition(filters)),
+            unit_count(unit, uncovered_need_condition(filters)),
+            unit_count(unit, _F.deal_id.is_not(None)),
+            *oa_split_counts(unit),
+        )
+        .select_from(CitedReferenceFact)
+        .where(*conds)
+        .group_by(sid)
+    )
+
+
+class _LeanJournalsDoc(BaseModel):
+    total_refs: int
+    rows: list[dict[str, Any]]
+
+
+async def _lean_journals_bundle(
+    session: AsyncSession, institution: Institution, filters: CitedFilters, unit: str
+) -> _LeanJournalsDoc:
+    epoch = await cache_epoch(session)
+    key = ("cited_journals_lean", institution.id, filters, unit, epoch)
+    hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
+    if hit is not None:
+        return hit
+
+    async def _q_agg(own: AsyncSession) -> list[Any]:
+        return list((await own.execute(_lean_journal_agg_stmt(institution, filters, unit))).all())
+
+    async def _q_total(own: AsyncSession) -> Any:
+        return (await own.execute(_totals_stmt(institution, filters, unit))).one()
+
+    agg_rows, totals = await together(session, [lambda own: _q_agg(own), lambda own: _q_total(own)])
+    total_refs = int(totals[0] or 0)
+    rows: list[dict[str, Any]] = []
+    for row in agg_rows:
+        refs = int(row[5] or 0)
+        needs = int(row[6] or 0)
+        uncovered = int(row[7] or 0)
+        in_deal = int(row[8] or 0)
+        rows.append(
+            {
+                "source_id": row[0],
+                "source_type": row[1],
+                "publisher_id": row[2],
+                "publisher_name": row[3] if row[2] is not None else None,
+                "journal_issn_l": row[4],
+                "references": refs,
+                "share": _ratio(refs, total_refs),
+                "needs_access": needs,
+                "needs_access_share": _ratio(needs, refs),
+                "needs_access_uncovered": uncovered,
+                "needs_access_uncovered_share": _ratio(uncovered, refs),
+                "in_deal": in_deal,
+                "in_deal_share": _ratio(in_deal, refs),
+                "oa": _oa_split(row, 9).model_dump(),
+            }
+        )
+    hit = _LeanJournalsDoc(total_refs=total_refs, rows=rows)
+    cache_put(FACET_CACHE, key, hit)
+    return hit
+
+
+def _sid_filter(page_sids: list[str]) -> Any:
+    has_none = "none" in page_sids
+    non_none = [s for s in page_sids if s != "none"]
+    if has_none and non_none:
+        return or_(_F.source_id.is_(None), _F.source_id.in_(non_none))
+    if has_none:
+        return _F.source_id.is_(None)
+    return _F.source_id.in_(non_none)
+
+
+async def _enrich_page_journals(
+    session: AsyncSession,
+    institution: Institution,
+    filters: CitedFilters,
+    unit: str,
+    page_rows: list[dict[str, Any]],
+) -> list[CitedJournalRow]:
+    if not page_rows:
+        return []
+    page_sids = [r["source_id"] for r in page_rows]
+    non_none_sids = [s for s in page_sids if s != "none"]
+    page_pids = list({r["publisher_id"] for r in page_rows if r["publisher_id"] is not None})
+    conds = list(conditions(institution, filters))
+    sid_cond = _sid_filter(page_sids)
+    sid_expr = func.coalesce(_F.source_id, "none").label("sid")
+
+    async def _q_journals(own: AsyncSession) -> dict[str | None, tuple[str | None, str | None]]:
+        if not non_none_sids:
+            return {}
+        stmt = select(Journal.openalex_id, Journal.title, Journal.issn_l).where(
+            Journal.openalex_id.in_(non_none_sids)
+        )
+        return {r[0]: (r[1], r[2]) for r in (await own.execute(stmt)).all()}
+
+    async def _q_cw_names(own: AsyncSession) -> dict[str, str | None]:
+        stmt = (
+            select(sid_expr, func.min(CitedWork.source_name))
+            .select_from(CitedReferenceFact)
+            .join(CitedWork, CitedWork.w_id == _F.cited_w_id)
+            .where(*conds, sid_cond)
+            .group_by(sid_expr)
+        )
+        return {r[0]: r[1] for r in (await own.execute(stmt)).all()}
+
+    async def _q_pub_names(own: AsyncSession) -> dict[str, str | None]:
+        if not page_pids:
+            return {}
+        stmt = select(OpenalexPublisher.openalex_id, OpenalexPublisher.display_name).where(
+            OpenalexPublisher.openalex_id.in_(page_pids)
+        )
+        return {r[0]: r[1] for r in (await own.execute(stmt)).all()}
+
+    async def _q_breadth(own: AsyncSession) -> dict[str, int]:
+        stmt = _distinct_facts_count_stmt(sid_expr, _F.pure_uuid, [*conds, sid_cond])
+        return {r[0]: int(r[1] or 0) for r in (await own.execute(stmt)).all()}
+
+    async def _q_authors(own: AsyncSession) -> dict[str, int]:
+        stmt = (
+            _join_authors(
+                select(sid_expr, func.count(distinct(Author.pure_uuid))).select_from(
+                    CitedReferenceFact
+                ),
+                institution,
+                filters,
+            )
+            .where(*conds, sid_cond)
+            .group_by(sid_expr)
+        )
+        return {r[0]: int(r[1] or 0) for r in (await own.execute(stmt)).all()}
+
+    async def _q_medians(own: AsyncSession) -> dict[str, Any]:
+        age_sq = (
+            select(sid_expr, _F.pure_uuid, _F.cited_w_id, _F.age_years)
+            .where(*conds, sid_cond)
+            .distinct(_F.pure_uuid, _F.cited_w_id)
+            .subquery()
+        )
+        stmt = (
+            select(
+                age_sq.c.sid,
+                func.percentile_cont(0.5).within_group(age_sq.c.age_years.asc()),
+            )
+            .where(age_sq.c.age_years.is_not(None))
+            .group_by(age_sq.c.sid)
+        )
+        return {r[0]: r[1] for r in (await own.execute(stmt)).all()}
+
+    async def _q_years(own: AsyncSession) -> dict[int, int]:
+        return await _year_totals(own, institution, filters, unit)
+
+    async def _q_series(own: AsyncSession) -> dict[str, dict[int, int]]:
+        per: dict[str, dict[int, int]] = defaultdict(dict)
+        stmt = _series_year_stmt(institution, filters, unit, sid_expr, None).where(sid_cond)
+        for source, year, n, _needs in await own.execute(stmt):
+            per[source][int(year)] = int(n or 0)
+        return per
+
+    async def _q_deals(own: AsyncSession) -> dict[str, list[Any]]:
+        per: dict[str, list[Any]] = defaultdict(list)
+        for row in await _journal_deal_rows(own, institution, filters, drop=None):
+            per[row[0]].append(row)
+        return per
+
+    (
+        jn_map,
+        cw_map,
+        pub_map,
+        breadth_map,
+        authors_map,
+        medians_map,
+        year_totals,
+        series,
+        deals,
+    ) = await together(
+        session,
+        [
+            lambda own: _q_journals(own),
+            lambda own: _q_cw_names(own),
+            lambda own: _q_pub_names(own),
+            lambda own: _q_breadth(own),
+            lambda own: _q_authors(own),
+            lambda own: _q_medians(own),
+            lambda own: _q_years(own),
+            lambda own: _q_series(own),
+            lambda own: _q_deals(own),
+        ],
+    )
+    years = sorted(year_totals)
+    out: list[CitedJournalRow] = []
+    for r in page_rows:
+        sid = r["source_id"]
+        jn_title, jn_issn = jn_map.get(sid, (None, None))
+        name = jn_title or cw_map.get(sid) or sid
+        pid = r["publisher_id"]
+        pname = (pub_map.get(pid) or r["publisher_name"]) if pid is not None else None
+        jissn = r["journal_issn_l"]
+        deal = _best_deal(deals.get(jissn, [])) if jissn else None
+        out.append(
+            CitedJournalRow(
+                source_id=sid,
+                issn_l=jn_issn,
+                name=name,
+                source_type=r["source_type"],
+                publisher_id=pid,
+                publisher_name=pname,
+                references=r["references"],
+                share=r["share"],
+                needs_access=r["needs_access"],
+                needs_access_share=r["needs_access_share"],
+                needs_access_uncovered=r["needs_access_uncovered"],
+                needs_access_uncovered_share=r["needs_access_uncovered_share"],
+                oa=r["oa"],
+                in_deal=r["in_deal"],
+                in_deal_share=r["in_deal_share"],
+                deal=deal,
+                citing_authors=int(authors_map.get(sid) or 0),
+                median_age=_as_float(medians_map.get(sid)),
+                trend=_trend(years, series.get(sid, {})),
+                in_app=jn_issn is not None,
+                citing_works=int(breadth_map.get(sid) or 0),
+            )
+        )
+    return out
 
 
 def _journal_agg_stmt(institution: Institution, filters: CitedFilters, unit: str) -> Any:
-    """Per-source aggregates without the author join: references counts
-    stay row counts and breadth (distinct citing works) rides in a
-    separate two-level query, so only a units filter or unit=authors
-    pulls the join in. Citing authors come from _journal_authors_stmt.
+    """Full-set per-source aggregates for name/breadth/age sorts and CSV.
     Columns: 0 sid, 1 issn_l, 2 name, 3 source_type, 4 pid, 5 pname,
-    6 journal issn, 7 refs, 8 needs, 9 in_deal, 10.. OA."""
+    6 journal issn, 7 refs, 8 needs, 9 uncovered, 10 in_deal, 11.. OA."""
     join_authors = unit == "authors"
     conds = list(conditions(institution, filters))
     sid = func.coalesce(_F.source_id, "none")
-    # Narrow joins: journals per distinct source id, cited_works as
-    # (w_id, source_name); no full-table hashes.
     jn = _journal_title_sq(conds)
     cw = _cw_name_sq()
     jname = _journal_name_expr(jn.c.title, cw.c.source_name)
@@ -66,6 +413,7 @@ def _journal_agg_stmt(institution: Institution, filters: CitedFilters, unit: str
         _F.journal_issn_l,
         unit_count(unit, author_joined=join_authors),
         unit_count(unit, need_condition(filters), author_joined=join_authors),
+        unit_count(unit, uncovered_need_condition(filters), author_joined=join_authors),
         unit_count(unit, _F.deal_id.is_not(None), author_joined=join_authors),
         *oa_split_counts(unit, author_joined=join_authors),
     ).select_from(CitedReferenceFact)
@@ -89,17 +437,17 @@ def _journal_agg_stmt(institution: Institution, filters: CitedFilters, unit: str
 async def _journal_bundle(
     session: AsyncSession, institution: Institution, filters: CitedFilters, unit: str
 ) -> dict[str, Any]:
-    """Everything one journals answer needs. The aggregate keeps the
-    author join out (see _journal_agg_stmt); citing authors ride in
-    their own grouped query, breadth is a distinct count in the
-    aggregate itself."""
+    """Full-set enrichment for name/breadth/age sorts and CSV export."""
     sid = func.coalesce(_F.source_id, "none").label("sid")
     age_sq = _rows_sq(institution, filters, (sid, _F.pure_uuid, _F.cited_w_id, _F.age_years))
-    medians = select(
-        age_sq.c.sid,
-        func.percentile_cont(0.5).within_group(age_sq.c.age_years.asc()),
-    ).where(age_sq.c.age_years.is_not(None))
-    medians = medians.group_by(age_sq.c.sid)
+    medians = (
+        select(
+            age_sq.c.sid,
+            func.percentile_cont(0.5).within_group(age_sq.c.age_years.asc()),
+        )
+        .where(age_sq.c.age_years.is_not(None))
+        .group_by(age_sq.c.sid)
+    )
 
     async def _q_agg(own: AsyncSession) -> list[Any]:
         return list((await own.execute(_journal_agg_stmt(institution, filters, unit))).all())
@@ -175,9 +523,6 @@ async def _journal_bundle(
 
 
 def _journal_rows(bundle: dict[str, Any]) -> list[dict[str, Any]]:
-    """One dict per source, in CitedJournalRow's field names. The page's
-    rows are validated into the model per request (40 of them): a bundle
-    of 40,000 models cost half a second of validation at every start."""
     total = bundle["total"]
     years: list[int] = bundle["years"]
     rows = []
@@ -185,7 +530,8 @@ def _journal_rows(bundle: dict[str, Any]) -> list[dict[str, Any]]:
         sid = row[0]
         refs = int(row[7] or 0)
         needs = int(row[8] or 0)
-        in_deal = int(row[9] or 0)
+        uncovered = int(row[9] or 0)
+        in_deal = int(row[10] or 0)
         deal = _best_deal(bundle["deals"].get(row[6], [])) if row[6] else None
         rows.append(
             {
@@ -199,7 +545,9 @@ def _journal_rows(bundle: dict[str, Any]) -> list[dict[str, Any]]:
                 "share": _ratio(refs, total),
                 "needs_access": needs,
                 "needs_access_share": _ratio(needs, refs),
-                "oa": _oa_split(row, 10).model_dump(),
+                "needs_access_uncovered": uncovered,
+                "needs_access_uncovered_share": _ratio(uncovered, refs),
+                "oa": _oa_split(row, 11).model_dump(),
                 "in_deal": in_deal,
                 "in_deal_share": _ratio(in_deal, refs),
                 "deal": deal.model_dump() if deal is not None else None,
@@ -214,9 +562,6 @@ def _journal_rows(bundle: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 class _CitedJournalsDoc(BaseModel):
-    """What the journal list caches: its rows as CitedJournalRow's fields
-    in plain dicts, read back at JSON speed."""
-
     total: int
     rows: list[dict[str, Any]]
 
@@ -224,15 +569,10 @@ class _CitedJournalsDoc(BaseModel):
 async def _journals_bundle(
     session: AsyncSession, institution: Institution, filters: CitedFilters, unit: str
 ) -> _CitedJournalsDoc:
-    """The full journal list in the aggregate's natural order, cached
-    once; the JSON endpoint and the CSV sort copies of its rows."""
     epoch = await cache_epoch(session)
-    # A new name with the dict rows: a stored row of the previous build
-    # would come back as the old CitedJournalsResponse.
     key = ("cited_journals_doc", institution.id, filters, unit, epoch)
     hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
     if hit is None:
-        # About a second of Python over 40,000 rows: off the event loop.
         rows = await asyncio.to_thread(
             _journal_rows, await _journal_bundle(session, institution, filters, unit)
         )
@@ -253,11 +593,47 @@ async def journals(
     unit: str,
 ) -> CitedJournalsResponse:
     """Paged source aggregates under the selected unit and filters."""
+    if sort in _PAGE_FIRST_SORTS:
+        lean = await _lean_journals_bundle(session, institution, filters, unit)
+        rows = list(lean.rows)
+        _order_journals(rows, sort, direction)
+        page_rows = rows[offset : offset + limit]
+        page = await _enrich_page_journals(session, institution, filters, unit, page_rows)
+        return CitedJournalsResponse(total=len(rows), rows=page)
+
     bundle = await _journals_bundle(session, institution, filters, unit)
     rows = list(bundle.rows)
     _order_journals(rows, sort, direction)
     page = [CitedJournalRow.model_validate(r) for r in rows[offset : offset + limit]]
     return CitedJournalsResponse(total=bundle.total, rows=page)
+
+
+def _flat_journal_row(r: dict[str, Any]) -> list[Any]:
+    deal = r.get("deal") or {}
+    oa = r.get("oa") or {}
+    return [
+        r["source_id"],
+        r["issn_l"],
+        r["name"],
+        r["source_type"],
+        r["publisher_id"],
+        r["publisher_name"],
+        r["references"],
+        r["share"],
+        r["needs_access"],
+        r["needs_access_share"],
+        r["needs_access_uncovered"],
+        r["needs_access_uncovered_share"],
+        r["in_deal"],
+        r["in_deal_share"],
+        deal.get("name"),
+        deal.get("end_year"),
+        r["citing_works"],
+        r["citing_authors"],
+        r["median_age"],
+        r["in_app"],
+        *(oa.get(g, 0) for g in OA_GROUPS),
+    ]
 
 
 async def journals_csv(
@@ -267,11 +643,19 @@ async def journals_csv(
     *,
     unit: str,
 ) -> Response:
-    """Cached CSV export of all filtered cited journals."""
+    """Cached flat CSV export of all filtered cited journals."""
     key, kept = await _export(session, institution, "cited-journals", filters, unit)
     if kept is not None:
         return kept
     bundle = await _journals_bundle(session, institution, filters, unit)
     rows = list(bundle.rows)
-    _order_journals(rows, "needs", "desc")
-    return export_keep(key, _csv_of(rows, CitedJournalRow, institution, "cited-journals"))
+    _order_journals(rows, "uncovered", "desc")
+
+    async def _lines() -> AsyncIterator[list[str]]:
+        for r in rows:
+            yield csv_cells(_flat_journal_row(r))
+
+    return export_keep(
+        key,
+        csv_response(csv_filename(institution, "cited-journals"), _lines(), _JOURNAL_CSV_FIELDS),
+    )
