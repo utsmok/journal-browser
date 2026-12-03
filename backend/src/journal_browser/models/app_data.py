@@ -7,6 +7,8 @@ from sqlalchemy import (
     CheckConstraint,
     Index,
     Integer,
+    LargeBinary,
+    String,
     Text,
     UniqueConstraint,
     text,
@@ -27,6 +29,27 @@ class CacheEpoch(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     bumped_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=text("now()")
+    )
+
+
+class CacheStore(Base):
+    """Second level of the in-process caches (services/cache.py): one
+    serialized entry per (store, key), so a restart starts warm. A row is
+    read only within the TTL its entry would have had in memory, and rows
+    of another build (a digest of the source tree) are never read."""
+
+    __tablename__ = "cache_store"
+
+    store: Mapped[str] = mapped_column(Text, primary_key=True)
+    key_hash: Mapped[str] = mapped_column(String(40), primary_key=True)
+    key_text: Mapped[str] = mapped_column(Text)
+    build: Mapped[str] = mapped_column(String(12))
+    #: "pickle", or "json:<dotted model class>" for a pydantic response.
+    fmt: Mapped[str] = mapped_column(Text)
+    payload: Mapped[bytes] = mapped_column(LargeBinary)
+    nbytes: Mapped[int] = mapped_column(Integer)
+    stored_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), server_default=text("now()")
     )
 

@@ -43,14 +43,14 @@ from ...models import (
     WorkPartner,
     WorkPureAuthor,
 )
-from ...queries import cache_epoch, work_type_normalized, work_type_not_excluded
+from ...queries import EXCLUDED_WORK_TYPES, cache_epoch, work_type_normalized
 from ...schemas import (
     CollaborationWorkAuthor,
 )
 from ..cache import (
     FACET_CACHE,
     SNAPSHOT_TTL,
-    cache_get,
+    cache_fetch,
     cache_put,
 )
 from ..collaborations_detail import (
@@ -60,7 +60,7 @@ from ..collaborations_detail import (
 )
 from ..works_query import (
     unit_work_conditions,
-    work_window,
+    year_end,
 )
 
 FACET_CAP = 100
@@ -216,7 +216,7 @@ async def _shared_deal_rors(session: AsyncSession, institution: Institution) -> 
     """Bare ROR ids of organisations that participate in at least one OA deal
     shared with `institution`, cached per harvest epoch."""
     key = ("collab_deal_rors", institution.id, await cache_epoch(session))
-    hit = cache_get(FACET_CACHE, key, SNAPSHOT_TTL)
+    hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
     if hit is not None:
         return hit
     home_deals = select(DealInstitution.deal_id).where(
@@ -242,7 +242,7 @@ async def _shared_deal_rors(session: AsyncSession, institution: Institution) -> 
 async def _merged_counts(session: AsyncSession) -> dict[str, int]:
     """Number of rolled-up child/inactive RORs per canonical target ROR."""
     key = ("collab_merged_counts", await cache_epoch(session))
-    hit = cache_get(FACET_CACHE, key, SNAPSHOT_TTL)
+    hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
     if hit is not None:
         return hit
     rows = (
@@ -260,7 +260,7 @@ async def _merged_counts(session: AsyncSession) -> dict[str, int]:
 async def _jisc_funder_map(session: AsyncSession) -> dict[str, int]:
     """Bare OpenAlex funder id -> Jisc OPF funder_id for internal links."""
     key = ("collab_jisc_funder_map", await cache_epoch(session))
-    hit = cache_get(FACET_CACHE, key, SNAPSHOT_TTL)
+    hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
     if hit is not None:
         return hit
     rows = (
@@ -379,7 +379,11 @@ def _credit_sources(institution: Institution) -> list[tuple[_Payload, Any]]:
 
 def _credits(institution: Institution, dimension: str) -> Any:
     """Both payloads' credits of one dimension (funder or project) in one
-    subquery: work, key, name, code, acronym, payload."""
+    subquery: work, key, name, code, acronym, payload. Filtering the
+    branches by the caller's work set was tried and rejected: the openaire
+    branch's set-returning function cannot push an IN-list below it, and
+    the serial Append that results costs more than the parallel scan of
+    the whole credit table plus one hash semi-join."""
     key = f"{dimension}_key"
     return union_all(
         *(
@@ -407,20 +411,39 @@ def _credit_sources_list(credits: Any) -> Any:
     return func.array_agg(distinct(credits.c.payload))
 
 
+def _work_type_gate() -> Any:
+    """work_type_not_excluded with the excluded types inlined as SQL
+    literals. The same constant values every request, but a prepared
+    statement that binds them as parameters flips to Postgres's generic
+    plan after five executions on a pooled connection, and that plan
+    estimates the parameterized NOT IN list at a few hundred works instead
+    of ~70k. The bad estimate turns the partner rollup into nested loops
+    plus a 128 MB disk spill (statement 1 of the 2026-12-02 slow-request
+    list). Literals keep every plan on real values."""
+    return work_type_normalized(Work.work_type).not_in(
+        [literal(value) for value in sorted(EXCLUDED_WORK_TYPES)]
+    )
+
+
+def _year_bounds(institution: Institution, filters: CollaborationFilters) -> tuple[Any, Any]:
+    """Literal publication-year bounds; same rationale as _work_type_gate."""
+    if filters.year_range is None:
+        return literal(institution.data_window_start), literal(year_end(institution))
+    lo, hi = filters.year_range
+    return literal(lo), literal(hi)
+
+
 def _work_conditions(
     institution: Institution, filters: CollaborationFilters, *, drop: str | None = None
 ) -> list[Any]:
     conds: list[Any] = [
         Work.institution_id == institution.id,
         Work.retired_at.is_(None),
-        work_type_not_excluded(Work.work_type),
+        _work_type_gate(),
     ]
     if drop != "years":
-        if filters.year_range is None:
-            conds.extend(work_window(institution))
-        else:
-            lo, hi = filters.year_range
-            conds.extend((Work.year >= lo, Work.year <= hi))
+        lo, hi = _year_bounds(institution, filters)
+        conds.extend((Work.year >= lo, Work.year <= hi))
     if drop != "orgunit" and filters.faculty:
         conds.append(
             select(AuthorWork.work_pure_uuid)
@@ -511,6 +534,21 @@ def _partner_conditions(
     return conds
 
 
+async def _rollup_children(session: AsyncSession, ror: str) -> tuple[str, ...]:
+    """RORs whose rollup_ror is `ror`; links to them fold into `ror`. Cached
+    per harvest epoch so the scoped detail and works queries can keep the
+    partner set as a literal IN-list (one index scan per partner)."""
+    key = ("collab_ror_children", ror, await cache_epoch(session))
+    hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
+    if hit is None:
+        rows = await session.execute(
+            select(PartnerInstitution.ror).where(PartnerInstitution.rollup_ror == ror)
+        )
+        hit = tuple(rows.scalars())
+        cache_put(FACET_CACHE, key, hit)
+    return hit
+
+
 # --- link sets --------------------------------------------------------------
 
 
@@ -520,10 +558,20 @@ def _links(
     *,
     work: str | None = None,
     link: str | None = None,
+    ror: str | None = None,
+    children: Sequence[str] = (),
 ) -> Any:
     """Subquery with one row per (work, effective ror) passing work-level and
     link-level filters. When rollup=True, child/inactive RORs fold into their
-    canonical rollup_ror and multiple rows for the same (work, ror) merge."""
+    canonical rollup_ror and multiple rows for the same (work, ror) merge.
+    `ror` keeps only links of one partner (the detail and works pages), with
+    `children` naming the RORs rolled up into it; pushing the condition under
+    the rollup keeps the grouped set small.
+
+    The work columns ride along because every consumer needs one of them
+    (OA status for the counts, year for the trend, journal for the topic
+    facet); carrying them avoids one works lookup per link row.
+    """
     home_ror = normalize_ror(institution.ror)
     if not filters.rollup:
         stmt = (
@@ -534,6 +582,9 @@ def _links(
                 WorkPartner.corresponding.label("corresponding"),
                 WorkPartner.home_corresponding.label("home_corresponding"),
                 WorkPartner.authorships.label("authorships"),
+                Work.oa_status.label("oa_status"),
+                Work.year.label("year"),
+                Work.journal_issn_l.label("journal_issn_l"),
             )
             .join(
                 Work,
@@ -545,6 +596,7 @@ def _links(
             .where(
                 *_work_conditions(institution, filters, drop=work),
                 *_link_conditions(filters, drop=link),
+                *([WorkPartner.partner_ror == ror] if ror else []),
             )
         )
         if filters.lead == "home":
@@ -559,6 +611,13 @@ def _links(
         *_work_conditions(institution, filters, drop=work),
         *_link_conditions(filters, drop=link),
     ]
+    if ror:
+        # Same set as eff_ror == ror, but written as a partner_ror IN-list so
+        # the (partner_ror, institution_id) index serves the scoped detail
+        # and works queries instead of a full link scan. `children` are the
+        # RORs whose rollup_ror is `ror`; links to a child fold to `ror` in
+        # the grouping below.
+        conds.append(WorkPartner.partner_ror.in_([ror, *children]))
     if home_ror:
         conds.append(func.coalesce(raw_pi.rollup_ror, WorkPartner.partner_ror) != home_ror)
     grouped = (
@@ -570,6 +629,11 @@ def _links(
             func.bool_or(WorkPartner.corresponding).label("corresponding"),
             func.bool_or(WorkPartner.home_corresponding).label("home_corresponding"),
             func.max(WorkPartner.authorships).label("authorships"),
+            # One work means one works row per (work, ror) group, so the
+            # aggregates below are the work's own values.
+            func.max(Work.oa_status).label("oa_status"),
+            func.max(Work.year).label("year"),
+            func.max(Work.journal_issn_l).label("journal_issn_l"),
         )
         .join(
             Work,
@@ -597,10 +661,13 @@ def _selected(
     link: str | None = None,
     partner: str | None = None,
     deal_rors: frozenset[str] = frozenset(),
+    ror: str | None = None,
+    children: Sequence[str] = (),
 ) -> Any:
     """_links reduced to partners passing the partner filters (and optional
-    min_works threshold): the exact link set behind every count on the page."""
-    links = _links(institution, filters, work=work, link=link)
+    min_works threshold): the exact link set behind every count on the page.
+    `ror` scopes it to one partner (the detail and works pages)."""
+    links = _links(institution, filters, work=work, link=link, ror=ror, children=children)
     base = (
         select(
             links.c.work,
@@ -609,6 +676,9 @@ def _selected(
             links.c.corresponding,
             links.c.home_corresponding,
             links.c.authorships,
+            links.c.oa_status,
+            links.c.year,
+            links.c.journal_issn_l,
         )
         .join(PartnerInstitution, PartnerInstitution.ror == links.c.ror)
         .where(*_partner_conditions(filters, drop=partner, deal_rors=deal_rors))
@@ -629,6 +699,9 @@ def _selected(
                 base.c.corresponding,
                 base.c.home_corresponding,
                 base.c.authorships,
+                base.c.oa_status,
+                base.c.year,
+                base.c.journal_issn_l,
             )
             .where(base.c.ror.in_(select(qualifying.c.ror)))
             .subquery()
@@ -636,15 +709,35 @@ def _selected(
     return base
 
 
-def _per_partner(institution: Institution, selected: Any) -> Any:
+def _per_partner(selected: Any) -> Any:
     """One row per partner in `selected` with ROR metadata, work counts,
-    corresponding-author split and OA counts."""
-    oa_cnt = func.count().filter(Work.oa_status.in_(OA_OPEN_STATUSES))
+    corresponding-author split and OA counts. The aggregation runs on the
+    slim link rows first; the wide partner_institutions row (payload,
+    search_text) joins afterwards, so the sort input stays small instead of
+    spilling to disk."""
     total_cnt = func.count()
-    return (
+    oa_cnt = func.count().filter(selected.c.oa_status.in_(OA_OPEN_STATUSES))
+    agg = (
         select(
             selected.c.ror.label("ror"),
-            func.coalesce(PartnerInstitution.name, selected.c.ror).label("name"),
+            total_cnt.label("works"),
+            func.count().filter(selected.c.corresponding).label("corresponding_works"),
+            func.count().filter(selected.c.home_corresponding).label("home_corresponding_works"),
+            func.sum(selected.c.authorships).label("authorships"),
+            oa_cnt.label("oa_works"),
+            func.count().filter(selected.c.oa_status == "closed").label("closed_works"),
+            (sql_cast(oa_cnt, Numeric) / func.nullif(sql_cast(total_cnt, Numeric), 0)).label(
+                "oa_share"
+            ),
+            func.array_agg(func.distinct(selected.c.source)).label("sources"),
+        )
+        .group_by(selected.c.ror)
+        .subquery()
+    )
+    return (
+        select(
+            agg.c.ror,
+            func.coalesce(PartnerInstitution.name, agg.c.ror).label("name"),
             PartnerInstitution.org_type,
             PartnerInstitution.country_code,
             PartnerInstitution.city,
@@ -654,23 +747,17 @@ def _per_partner(institution: Institution, selected: Any) -> Any:
             PartnerInstitution.parent_name,
             PartnerInstitution.acronyms,
             PartnerInstitution.payload.is_not(None).label("in_ror"),
-            total_cnt.label("works"),
-            func.count().filter(selected.c.corresponding).label("corresponding_works"),
-            func.count().filter(selected.c.home_corresponding).label("home_corresponding_works"),
-            func.sum(selected.c.authorships).label("authorships"),
-            oa_cnt.label("oa_works"),
-            func.count().filter(Work.oa_status == "closed").label("closed_works"),
-            (sql_cast(oa_cnt, Numeric) / func.nullif(sql_cast(total_cnt, Numeric), 0)).label(
-                "oa_share"
-            ),
-            func.array_agg(func.distinct(selected.c.source)).label("sources"),
+            agg.c.works,
+            agg.c.corresponding_works,
+            agg.c.home_corresponding_works,
+            agg.c.authorships,
+            agg.c.oa_works,
+            agg.c.closed_works,
+            agg.c.oa_share,
+            agg.c.sources,
         )
-        .join(
-            Work,
-            and_(Work.institution_id == institution.id, Work.pure_uuid == selected.c.work),
-        )
-        .outerjoin(PartnerInstitution, PartnerInstitution.ror == selected.c.ror)
-        .group_by(selected.c.ror, PartnerInstitution.ror)
+        .select_from(agg)
+        .outerjoin(PartnerInstitution, PartnerInstitution.ror == agg.c.ror)
     )
 
 
@@ -711,8 +798,9 @@ def _joint_works(
     filters: CollaborationFilters,
     ror: str,
     deal_rors: frozenset[str] = frozenset(),
+    children: Sequence[str] = (),
 ) -> Any:
-    selected = _selected(institution, filters, deal_rors=deal_rors)
+    selected = _selected(institution, filters, deal_rors=deal_rors, ror=ror, children=children)
     return (
         select(
             selected.c.work.label("work"),
@@ -738,13 +826,30 @@ def _author_names() -> Any:
     )
 
 
-def _works_stmt(institution: Institution, joint: Any) -> Any:
+def _works_stmt(
+    institution: Institution, joint: Any, *, offset: int = 0, limit: int | None = None
+) -> Any:
+    """The partner's works in order (year down, title, id), the page at
+    `offset` first: offset and limit apply to the ordered joint alone, so
+    the journal, deal and author lookups run for the page's rows only (a
+    deep page used to fetch 1,900 works with their journals and authors
+    to return 25)."""
+    page = (
+        select(joint.c.work, joint.c.source, joint.c.corresponding, joint.c.home_corresponding)
+        .select_from(joint)
+        .join(Work, and_(Work.institution_id == institution.id, Work.pure_uuid == joint.c.work))
+        .order_by(Work.year.desc(), Work.title, joint.c.work)
+        .offset(offset)
+    )
+    if limit is not None:
+        page = page.limit(limit)
+    page = page.subquery()
     return (
         select(
-            joint.c.work.label("pure_uuid"),
-            joint.c.source,
-            joint.c.corresponding,
-            joint.c.home_corresponding,
+            page.c.work.label("pure_uuid"),
+            page.c.source,
+            page.c.corresponding,
+            page.c.home_corresponding,
             Work.title,
             Work.year,
             Work.doi_normalized,
@@ -755,8 +860,7 @@ def _works_stmt(institution: Institution, joint: Any) -> Any:
             work_type_normalized(Work.work_type).label("work_type"),
             _author_names().label("authors"),
         )
-        .select_from(joint)
-        .join(Work, and_(Work.institution_id == institution.id, Work.pure_uuid == joint.c.work))
+        .join(Work, and_(Work.institution_id == institution.id, Work.pure_uuid == page.c.work))
         .outerjoin(Journal, Journal.issn_l == Work.journal_issn_l)
         .outerjoin(
             JournalFlags,
@@ -765,7 +869,7 @@ def _works_stmt(institution: Institution, joint: Any) -> Any:
                 JournalFlags.issn_l == Work.journal_issn_l,
             ),
         )
-        .order_by(Work.year.desc(), Work.title, joint.c.work)
+        .order_by(Work.year.desc(), Work.title, page.c.work)
     )
 
 

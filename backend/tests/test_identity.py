@@ -12,10 +12,11 @@ driving private match helpers one branch at a time.
 
 import csv
 import io
+import math
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 
 from conftest import journal_factory, pair_rows, requires_db
 from journal_browser.config import reset_settings_cache
@@ -39,8 +40,10 @@ from journal_browser.models import (
     AuthorIdentity,
     AuthorWork,
     HarvestRun,
+    Journal,
     JournalFlags,
     OpenalexWork,
+    OpenalexWorkAuthor,
     PureOrg,
     PureOrgParent,
     PurePerson,
@@ -800,6 +803,15 @@ async def test_local_roster_identity_edges_roundtrip(db, institution_factory):
     assert authors["p-karl"].openalex_ids == ["a-karl"]
 
 
+def _unit_vec(angle_deg: float) -> list[float]:
+    """2D unit vector in 384 dims; the angle from axis 0 sets the cosine distance."""
+    rad = math.radians(angle_deg)
+    vec = [0.0] * 384
+    vec[0] = math.cos(rad)
+    vec[1] = math.sin(rad)
+    return vec
+
+
 async def _profile_fixture(db, institution_factory):
     ut = await institution_factory(code="ut")
     run = HarvestRun(source="pure", entity_type="works", status="completed", config_fingerprint="t")
@@ -965,6 +977,45 @@ async def test_author_profile_merges_openalex_only(client, db, institution_facto
     assert missed["oa_status"] == "unknown" and missed["ut_authors"] == []
     assert missed["journal_title"] == "Outside Journal" and missed["openalex_url"] is None
     assert (await client.get("/api/v1/ut/authors/nobody")).status_code == 404
+
+
+@requires_db
+async def test_author_profile_serialises_alternatives(client, db, institution_factory):
+    """A hybrid journal with an embedding yields alternatives, each with its options."""
+    ut = await _profile_fixture(db, institution_factory)
+    db.add(
+        journal_factory(
+            "9999-0001",
+            title="Diamond Alternative",
+            publisher_name="Diamond Press",
+            is_oa=True,
+            is_in_doaj=True,
+            doaj_in_doaj=True,
+            doaj_has_apc=False,
+            embedding=_unit_vec(12.0),
+        )
+    )
+    await db.flush()
+    db.add(
+        JournalFlags(
+            institution_id=ut.id,
+            issn_l="9999-0001",
+            works_count=0,
+            works_window_plus=20,
+            deal_covered=True,
+        )
+    )
+    await db.execute(
+        update(Journal).where(Journal.issn_l == "1234-5678").values(embedding=_unit_vec(10.0))
+    )
+    await db.commit()
+
+    r = await client.get("/api/v1/ut/authors/alice-uuid")
+    assert r.status_code == 200
+    alternatives = r.json()["alternatives"]
+    assert [(alt["issn_l"], [o["issn_l"] for o in alt["options"]]) for alt in alternatives] == [
+        ("1234-5678", ["9999-0001"])
+    ]
 
 
 @requires_db
@@ -1694,3 +1745,61 @@ def test_select_author_sweep_slice_rotates_by_day():
     assert day2 == ["A6", "A0", "A1"]
     assert set(day0 + day1 + day2) == set(pool)
     assert len(set(day2)) == 3
+
+
+@requires_db
+async def test_admin_external_author_lists_the_authors_works(admin_client, db, institution_factory):
+    """The works sample holds the works whose edge rows name the author id,
+    newest first, with and without an institution filter."""
+    ut = await institution_factory(code="ut")
+    rug = await institution_factory(code="rug")
+    run = HarvestRun(
+        source="openalex", entity_type="authors", status="completed", config_fingerprint="t"
+    )
+    db.add(run)
+    await db.flush()
+    db.add(
+        SourceRecord(
+            source="openalex",
+            entity_type="authors",
+            source_pk="A-EMMA",
+            payload={"id": "A-EMMA", "display_name": "Emma"},
+            content_hash="h-a-emma",
+            harvest_run_id=run.id,
+        )
+    )
+    works = [
+        (ut, "W2024", 2024, ["a-emma"]),
+        (ut, "W2021", 2021, ["a-emma", "a-other"]),
+        (ut, "W2023", 2023, ["a-other"]),
+        (rug, "W2022", 2022, ["a-emma"]),
+    ]
+    for inst, w_id, year, _ in works:
+        db.add(
+            OpenalexWork(
+                institution_id=inst.id, w_id=w_id, title=f"Work {w_id}", year=year, source="sweep"
+            )
+        )
+    await db.flush()  # the work rows must exist before their edge rows
+    for inst, w_id, _, authors in works:
+        for author_id in authors:
+            db.add(OpenalexWorkAuthor(institution_id=inst.id, author_id=author_id, w_id=w_id))
+    await db.commit()
+
+    login = await admin_client.post("/api/v1/admin/login", json={"password": ADMIN_PW})
+    headers = {"Authorization": f"Bearer {login.json()['token']}"}
+    r = await admin_client.get("/api/v1/admin/external-author/A-EMMA", headers=headers)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["author"]["display_name"] == "Emma"
+    assert [(w["w_id"], w["year"]) for w in body["works"]] == [
+        ("W2024", 2024),
+        ("W2022", 2022),
+        ("W2021", 2021),
+    ]
+    r = await admin_client.get(
+        "/api/v1/admin/external-author/A-EMMA", headers=headers, params={"institution": "rug"}
+    )
+    assert [w["w_id"] for w in r.json()["works"]] == ["W2022"]
+    r = await admin_client.get("/api/v1/admin/external-author/A-NOBODY", headers=headers)
+    assert r.status_code == 404

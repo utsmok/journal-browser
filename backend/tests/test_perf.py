@@ -352,7 +352,43 @@ async def test_lazy_cris_gaps_and_scoped_unit_cache(client, db, institution_fact
     assert gaps_journal["openalex_only"]["total"] == 2
     assert gaps_journal["chapter_rollup"]["chapters_total"] == 1
 
-    # Year-scoped orgunit search populates SNAPSHOT_CACHE under scoped_units.
+    # A year-scoped orgunit search populates SNAPSHOT_CACHE with the walk
+    # counts for every level (one entry per range).
     SNAPSHOT_CACHE.clear()
     await search_orgunits(db, institution=inst, level="faculty", year_range=(2022, 2024))
-    assert any(k[0] == "scoped_units" for k in SNAPSHOT_CACHE)
+    assert any(k[0] == "orgunits_counts" for k in SNAPSHOT_CACHE)
+
+
+@requires_db
+async def test_publisher_page_turns_reuse_the_facet_counts(db, institution_factory, monkeypatch):
+    """The facet counts of a publisher list are computed once per filter
+    set (85 ms over 12,000 publishers), not on every page turn; a changed
+    filter computes its own."""
+    from journal_browser.models import JournalFlags
+    from journal_browser.services import publishers
+
+    inst = await institution_factory(code="ut")
+    db.add(journal_factory("1234-5678", publisher_name="Alpha Press"))
+    db.add(
+        JournalFlags(
+            institution_id=inst.id, issn_l="1234-5678", works_count=10, works_window_plus=10
+        )
+    )
+    if await db.scalar(select(CacheEpoch.id).where(CacheEpoch.id == 1)) is None:
+        db.add(CacheEpoch(id=1))
+    await db.commit()
+    bases: list[list[str]] = []
+    real = publishers.publisher_facets
+
+    def counting(base, preds, **kwargs):
+        bases.append([p.name for p in base])
+        return real(base, preds, **kwargs)
+
+    monkeypatch.setattr(publishers, "publisher_facets", counting)
+    first = await publishers.search_publishers(db, institution_id=inst.id, limit=1)
+    turn = await publishers.search_publishers(db, institution_id=inst.id, offset=1, limit=1)
+    assert first["total"] == 1
+    assert bases == [["Alpha Press"]]
+    assert turn["facets"] == first["facets"]
+    await publishers.search_publishers(db, institution_id=inst.id, has_apc=True)
+    assert len(bases) == 2

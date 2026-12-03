@@ -82,6 +82,41 @@ async def test_upgrade_head_down_base_up_head(mig_db):
 
 
 @requires_db
+async def test_concurrent_index_migration_rebuilds_an_index_a_failed_build_left(
+    mig_db,
+):
+    """0022 builds its indexes CONCURRENTLY while live traffic runs. A build
+    that fails leaves an INVALID index and no version stamp, so the next
+    deploy runs the migration again over the half-built set. It must
+    rebuild that index; IF NOT EXISTS alone would keep it unusable."""
+    _name, url = mig_db
+    await _alembic(command.upgrade, "head")
+    conn = await asyncpg.connect(url.replace("+asyncpg", ""))
+    try:
+        await conn.execute(
+            "UPDATE pg_index SET indisvalid = false"
+            " WHERE indexrelid = 'ix_journals_harvested_at'::regclass"
+        )
+        await conn.execute("UPDATE alembic_version SET version_num = '0021_journals_refresh_stamp'")
+    finally:
+        await conn.close()
+
+    await _alembic(command.upgrade, "0022_query_indexes")  # the deploy's second attempt
+
+    conn = await asyncpg.connect(url.replace("+asyncpg", ""))
+    try:
+        states = await conn.fetch(
+            "SELECT i.indisvalid, i.indisready FROM pg_index i"
+            " JOIN pg_class c ON c.oid = i.indexrelid"
+            " WHERE c.relname LIKE 'ix_journals_%' OR c.relname LIKE 'ix_cited_facts_%'"
+            " OR c.relname LIKE 'ix_ou_%' OR c.relname LIKE 'collab_%'"
+        )
+    finally:
+        await conn.close()
+    assert states and all(r["indisvalid"] and r["indisready"] for r in states)
+
+
+@requires_db
 async def test_apc_list_price_vs_paid_migration_round_trip(mig_db):
     """0005 splits each OpenAPC period by its stored figures, backfills the
     list price and the paid amount, and restores the old figures on the

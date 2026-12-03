@@ -5,6 +5,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...models import Journal
+from . import semantic_index
 from .query import attach_apc_display, base_query
 
 #: Similar-journal list sizes: the Twente/deal-cut lists are teasers, the
@@ -17,18 +18,14 @@ SIMILAR_ALL_LIMIT = 10
 #: totals in the hundreds-to-thousands band across five probe queries,
 #: measured 2026-11-13 on the live corpus (~177k vectors).
 SEMANTIC_MAX_DISTANCE = 0.32
-#: Scan ceiling for the one ordered HNSW scan that serves both the page
-#: and `total`: rows beyond the cap stop the enumeration, so queries with
-#: more than SEMANTIC_TOTAL_CAP matches within SEMANTIC_MAX_DISTANCE
-#: report the cap instead of the exact count. The ordered scan costs
-#: ~0.16 s warm at the cap versus ~1.5 s for the boundless count seq scan
-#: it replaced (live EXPLAIN, 2026-11-19); probe-query totals sit well
-#: under it.
+#: Result ceiling: a query with more matches than this within
+#: SEMANTIC_MAX_DISTANCE reports the cap instead of the exact count, and
+#: the ranking keeps the nearest. Probe-query totals sit well under it.
 SEMANTIC_TOTAL_CAP = 2000
-#: Paging-depth ceiling for the semantic-search cursor. ef_search scales
-#: with the offset, so a client-chosen seven-figure offset would drive a
-#: full iterative HNSW scan per request on an unauthenticated endpoint;
-#: the frontend pages a few dozen rows deep at most.
+#: Paging-depth ceiling for the semantic-search cursor: a client-chosen
+#: seven-figure offset would load thousands of rows per request on an
+#: unauthenticated endpoint; the frontend pages a few dozen rows deep at
+#: most.
 SEMANTIC_MAX_OFFSET = 10_000
 
 
@@ -143,11 +140,12 @@ async def semantic_search(
     vouched: bool = True,
 ) -> dict[str, Any]:
     """Free-text "find journals like this description": encode the query with
-    the embedding model (fastembed ONNX, CPU) and rank by cosine distance.
-    Shares base_query cutoffs and proceedings exclusion; journals without a
-    stored vector are absent. total counts journals within the semantic
-    range (SEMANTIC_MAX_DISTANCE), capped at SEMANTIC_TOTAL_CAP; ranking
-    is unchanged. Response rows match search_journals items so
+    the embedding model (fastembed ONNX, CPU) and rank the institution's
+    corpus (semantic_index.py) by cosine distance. The corpus is
+    base_query's journals, so the cutoffs and the proceedings exclusion
+    apply; journals without a stored vector are absent. total counts
+    journals within the semantic range (SEMANTIC_MAX_DISTANCE), capped at
+    SEMANTIC_TOTAL_CAP. Response rows match search_journals items so
     the frontend table renders them unchanged.
 
     The (distance, issn_l) order is deterministic for a fixed query and
@@ -167,47 +165,33 @@ async def semantic_search(
     # ONNX inference (and the lazy ~130 MB model load) would stall the event
     # loop for every other request; run it in a worker thread.
     query_vec = await asyncio.to_thread(encode_query, q)
-    dist_expr = Journal.embedding.cosine_distance(query_vec)
-    distance = dist_expr.label("dist")
-    subq = (
-        base_query(institution_id=institution_id, active=active, vouched=vouched)
-        .add_columns(distance)
-        .where(
-            Journal.embedding.is_not(None),
-            # Inside the subquery so the scan shares the one bound; also
-            # lets the iterative scan stop at SEMANTIC_TOTAL_CAP passing
-            # rows instead of exhausting the index.
-            dist_expr <= SEMANTIC_MAX_DISTANCE,
-        )
-        .subquery()
+    corpus = await semantic_index.get_corpus(
+        session, institution_id=institution_id, active=active, vouched=vouched
     )
-    # One ordered HNSW scan serves the page and the total: strict_order
-    # keeps distance ordering exact across the flags join, and iterates
-    # past ef_search until enough tuples pass the filter, so the first
-    # SEMANTIC_TOTAL_CAP rows are the exact nearest within the cap and
-    # their count is the exact total below it. The boundless count query
-    # this replaced could not use the index (no ORDER BY/LIMIT) and seq
-    # scanned every embedded journal.
-    await session.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))
-    await session.execute(text(f"SET LOCAL hnsw.ef_search = {min(200, SEMANTIC_TOTAL_CAP)}"))
-    rows = (
-        await session.execute(
-            select(subq).order_by(subq.c.dist.asc(), subq.c.issn_l.asc()).limit(SEMANTIC_TOTAL_CAP)
-        )
-    ).all()
-    total = len(rows)
-    paged = rows[offset : offset + limit + 1]
+    ranked = await asyncio.to_thread(
+        corpus.rank, query_vec, SEMANTIC_MAX_DISTANCE, SEMANTIC_TOTAL_CAP
+    )
+    total = len(ranked[0])
+    paged = list(zip(*ranked, strict=True))[offset : offset + limit + 1]
     has_more = len(paged) > limit
-    rows = paged[:limit]
+    paged = paged[:limit]
     items = []
-    for row in rows:
-        item = dict(row._mapping)
-        item["twoyr_mean_citedness"] = (
-            float(item.pop("twoyr")) if item.get("twoyr") is not None else None
+    if paged:
+        subq = base_query(institution_id=institution_id, active=active, vouched=vouched).subquery()
+        rows = await session.execute(
+            select(subq).where(subq.c.issn_l.in_([issn_l for issn_l, _ in paged]))
         )
-        item.pop("rank", None)
-        item.pop("dist", None)
-        items.append(item)
+        by_issn = {row.issn_l: dict(row._mapping) for row in rows}
+        for issn_l, _dist in paged:
+            item = by_issn.get(issn_l)
+            if item is None:
+                # Left the corpus since it was built (a harvest in flight).
+                continue
+            item["twoyr_mean_citedness"] = (
+                float(item.pop("twoyr")) if item.get("twoyr") is not None else None
+            )
+            item.pop("rank", None)
+            items.append(item)
     if items:
         await attach_apc_display(session, items)
     return {

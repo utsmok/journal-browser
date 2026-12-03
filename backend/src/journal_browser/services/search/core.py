@@ -9,7 +9,7 @@ from ...vocab import GreenOa
 from ..concurrency import together
 from ..funder_fit import JournalFacts, compute_funder_fit
 from .cursors import encode_cursor, parse_cursor
-from .facets import facet_counts
+from .facets import facet_counts, filtered_total
 from .query import NUMERIC_SORTS, SortKey, attach_apc_display, base_query, sort_order
 
 
@@ -113,7 +113,9 @@ async def search_journals(
     page_q = page_q.add_columns(order_col.label("cursor_value"))
 
     total: int | None = None
-    if need_total:
+    if need_total and fuzzy:
+        # The fuzzy retry counts its own, wider set: the cached count is
+        # the exact query's.
 
         async def _fetch_total(own: AsyncSession) -> int:
             return (await own.scalar(select(func.count()).select_from(subq))) or 0
@@ -123,8 +125,11 @@ async def search_journals(
 
         total, rows = await together(session, [_fetch_total, _fetch_rows])
     else:
+        if need_total:
+            # A page turn without facets: the count of the filter set,
+            # cached like its facets instead of counted on every turn.
+            total = await filtered_total(session, funder_struct=funder_struct, **filters)
         rows = (await session.execute(page_q.limit(limit + 1))).all()
-
     next_cursor = None
     if len(rows) > limit:
         rows = rows[:limit]

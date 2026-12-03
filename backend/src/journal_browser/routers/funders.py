@@ -29,7 +29,7 @@ from ..schemas import (
     FunderTopJournal,
 )
 from ..services import funders as funders_service
-from ..services.cache import SWR_CACHE, swr_get, swr_put, swr_schedule
+from ..services.cache import SWR_CACHE, swr_fetch, swr_put, swr_schedule
 from ..services.works_query import clamped_year_range
 from .params import split_multi
 
@@ -268,7 +268,7 @@ async def funder_detail(
     year_range = clamped_year_range(institution, year_from, year_to)
     swr_key = ("funder_detail", institution.id, funder_id, year_range)
     epoch = await cache_epoch(session)
-    fresh, bundle = swr_get(SWR_CACHE, swr_key, epoch)
+    fresh, bundle = await swr_fetch(SWR_CACHE, swr_key, epoch)
     if fresh:
         return bundle
     if bundle is not None:

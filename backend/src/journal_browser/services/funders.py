@@ -11,7 +11,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import func, select, text, tuple_
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import EXCLUDED_WORK_TYPES, get_settings
@@ -27,7 +27,7 @@ from ..models import (
     WorkFunder,
 )
 from ..queries import cache_epoch
-from .cache import SNAPSHOT_CACHE, SNAPSHOT_TTL, cache_get, cache_put
+from .cache import SNAPSHOT_CACHE, SNAPSHOT_TTL, cache_fetch, cache_put, digest
 from .works_query import YEAR_BUCKETS, empty_year_buckets
 
 
@@ -138,7 +138,7 @@ async def canon_links(session: AsyncSession) -> FunderCanon:
         459: ["Dutch Research Council", "NWO"],
     }
     cache_key = ("funder_canon_links", await cache_epoch(session))
-    hit = cache_get(SNAPSHOT_CACHE, cache_key, SNAPSHOT_TTL)
+    hit = await cache_fetch(SNAPSHOT_CACHE, cache_key, SNAPSHOT_TTL)
     if hit is not None:
         return hit
     exists = bool(
@@ -321,7 +321,7 @@ async def ut_work_counts(
     if not await _work_funders_ready(session):
         return {}
     cache_key = ("funder_work_counts", institution.id, await cache_epoch(session), year_range)
-    hit = cache_get(SNAPSHOT_CACHE, cache_key, 3600)
+    hit = await cache_fetch(SNAPSHOT_CACHE, cache_key, 3600)
     if hit is not None:
         return hit
     rows = await session.execute(
@@ -360,9 +360,9 @@ async def ut_funder_work_counts(
         institution.id,
         await cache_epoch(session),
         year_range,
-        hash(tuple(pairs)),
+        digest(pairs),
     )
-    hit = cache_get(SNAPSHOT_CACHE, cache_key, 3600)
+    hit = await cache_fetch(SNAPSHOT_CACHE, cache_key, 3600)
     if hit is not None:
         return hit
     params = _gate_params(institution.id, *_window_bounds(institution, year_range))
@@ -499,15 +499,19 @@ async def funder_awards(
     if not rows:
         return empty
     keys = [(r.funder_openalex_id, r.award) for r in rows]
+    # Count every award line of the funder's OpenAlex ids and keep the ones
+    # in the list: a row-value IN over ~1500 pairs costs seconds per scan,
+    # one equality on the funder id is an index range.
+    wanted = set(keys)
     counts = await session.execute(
         select(WorkFunder.funder_openalex_id, WorkFunder.award, func.count())
         .where(
             WorkFunder.institution_id == institution.id,
-            tuple_(WorkFunder.funder_openalex_id, WorkFunder.award).in_(keys),
+            WorkFunder.funder_openalex_id.in_(sorted({k[0] for k in keys})),
         )
         .group_by(WorkFunder.funder_openalex_id, WorkFunder.award)
     )
-    count_map = {(r[0], r[1]): int(r[2]) for r in counts}
+    count_map = {(r[0], r[1]): int(r[2]) for r in counts if (r[0], r[1]) in wanted}
     items: list[dict[str, Any]] = []
     for r in rows:
         n_works = count_map.get((r.funder_openalex_id, r.award), 0)

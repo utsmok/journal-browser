@@ -12,8 +12,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import and_, case, distinct, func, or_
-from sqlalchemy.sql import tuple_
+from sqlalchemy import and_, case, distinct, func, or_, select
 
 from ...models import Author, AuthorWork, CitedReferenceFact
 from ...queries import work_type_normalized
@@ -143,11 +142,30 @@ def _oa_condition(column: Any, values: tuple[str, ...] | None) -> Any | None:
     return or_(*parts) if parts else None
 
 
-def needs_author_join(filters: CitedFilters, *, drop: str | None = None) -> bool:
-    """True when the query must join author_works + authors: the units
-    filter needs it, unless that is the dimension being dropped. The
-    authors unit needs it too (checked by unit_count)."""
-    return bool(filters.units) and drop != "units"
+def qualifying_works(institution: Any, filters: CitedFilters) -> Any:
+    """The citing works behind the units filter, as a subquery of
+    author_works ids: the works with at least one confirmed author in
+    the selected units. `conditions()` filters facts with
+    `pure_uuid IN (this)`, which keeps author-less references out and
+    needs no author join in the aggregating statement."""
+    unit_cond = unit_key(filters.level).in_(list(filters.units or ()))
+    _, author_cond = author_joins(institution)
+    return (
+        select(AuthorWork.work_pure_uuid)
+        .join(Author, and_(author_cond, unit_cond))
+        .where(AuthorWork.institution_id == institution.id)
+    )
+
+
+def author_unit_condition(filters: CitedFilters) -> Any | None:
+    """The units predicate on the joined authors columns. Statements
+    that still join author_works + authors (the authors unit, and the
+    breadth queries' author counts) apply this so they count only the
+    unit-qualifying author rows, as the pre-rewrite join-side filter
+    did."""
+    if not filters.units:
+        return None
+    return unit_key(filters.level).in_(list(filters.units))
 
 
 def author_joins(institution: Any) -> list[Any]:
@@ -184,7 +202,9 @@ def conditions(institution: Any, filters: CitedFilters, *, drop: str | None = No
     if filters.own == "exclude":
         conds.append(CitedReferenceFact.cited_is_own.is_(False))
     if filters.units and drop != "units":
-        conds.append(unit_key(filters.level).in_(list(filters.units)))
+        conds.append(
+            CitedReferenceFact.pure_uuid.in_(qualifying_works(institution, filters)),
+        )
     if filters.ctypes and drop != "ctype":
         conds.append(
             work_type_normalized(CitedReferenceFact.citing_work_type).in_(list(filters.ctypes))
@@ -241,17 +261,12 @@ def need_condition(filters: CitedFilters) -> Any:
 
 def unit_count(unit: str, cond: Any | None = None, *, author_joined: bool = False) -> Any:
     """Aggregate counting the selected unit, optionally restricted with a
-    FILTER condition. The author join multiplies rows, so `references`
-    deduplicates the row identity there; every other unit is already
-    distinct-based and immune."""
+    FILTER condition. The author join no longer multiplies rows (the
+    units filter rides in conditions() as an IN on qualifying works), so
+    `references` is a plain count; `author_joined` stays in the signature
+    for the authors unit's call sites."""
     if unit == "references":
-        base = (
-            func.count()
-            if not author_joined
-            else func.count(
-                distinct(tuple_(CitedReferenceFact.pure_uuid, CitedReferenceFact.cited_w_id))
-            )
-        )
+        base = func.count()
     elif unit == "cited":
         # A merged work keeps its resolved id; count the merge target.
         base = func.count(

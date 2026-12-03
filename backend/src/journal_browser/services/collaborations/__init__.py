@@ -12,10 +12,12 @@ enabled (default), child/inactive RORs fold into their canonical partner and
 links are deduplicated per (work, canonical partner) before any count runs.
 """
 
+import csv
+import io
 from collections.abc import AsyncIterator, Sequence
 from typing import Any
 
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -39,9 +41,9 @@ from ..cache import (
     FACET_CACHE,
     SNAPSHOT_TTL,
     SWR_CACHE,
-    cache_get,
+    cache_fetch,
     cache_put,
-    swr_get,
+    swr_fetch,
     swr_put,
     swr_schedule,
 )
@@ -57,6 +59,7 @@ from ..collaborations_detail import (
 )
 from ..concurrency import together
 from ..csv_export import csv_cells, csv_response, csv_stream, safe_filename
+from ..export_cache import export_hit, export_keep, export_key
 from .facets import _credit_lists, _Credits, _summary
 from .filters import (
     _ORG_TYPES,
@@ -75,6 +78,7 @@ from .filters import (
     _ordered,
     _payload,
     _per_partner,
+    _rollup_children,
     _selected,
     _shared_deal_rors,
     _sources,
@@ -251,6 +255,25 @@ async def search_collaborations(
     include_facets: bool,
     include_credits: bool = False,
 ) -> CollaborationSearchResponse:
+    """The full list page, cached per filters, paging and harvest epoch.
+    The summary alone was cached before; the partner rows still rebuilt the
+    whole rollup on every warm request (~800 ms)."""
+    epoch = await cache_epoch(session)
+    key = (
+        "collab_search",
+        institution.id,
+        _collab_filters_key(filters),
+        sort,
+        direction,
+        offset,
+        limit,
+        include_facets,
+        include_credits,
+        epoch,
+    )
+    hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
+    if hit is not None:
+        return hit
     deal_rors = await _shared_deal_rors(session, institution)
     merged_counts = await _merged_counts(session) if filters.rollup else {}
     jisc_map = await _jisc_funder_map(session) if (include_facets or include_credits) else {}
@@ -265,9 +288,7 @@ async def search_collaborations(
     )
     rows = (
         await session.execute(
-            _ordered(_per_partner(institution, selected), sort, direction, filters.q)
-            .offset(offset)
-            .limit(limit)
+            _ordered(_per_partner(selected), sort, direction, filters.q).offset(offset).limit(limit)
         )
     ).all()
     if include_credits and rows:
@@ -276,7 +297,7 @@ async def search_collaborations(
         )
     else:
         credits = {r.ror: _Credits([], []) for r in rows}
-    return CollaborationSearchResponse(
+    response = CollaborationSearchResponse(
         items=[
             _partner(
                 r,
@@ -301,6 +322,8 @@ async def search_collaborations(
         trend=summary["trend"],
         facets=CollaborationFacets(**summary["facets"]) if summary["facets"] is not None else None,
     )
+    cache_put(FACET_CACHE, key, response)
+    return response
 
 
 async def collaboration_map(
@@ -314,7 +337,7 @@ async def collaboration_map(
     text, which also skips validating about 9,000 rows per request."""
     epoch = await cache_epoch(session)
     key = ("collab_map", institution.id, *_collab_filters_key(filters), epoch)
-    body = cache_get(FACET_CACHE, key, SNAPSHOT_TTL)
+    body = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
     if body is None:
         deal_rors = await _shared_deal_rors(session, institution)
         body = await _map_body(session, institution, filters, deal_rors)
@@ -328,26 +351,10 @@ async def _map_body(
     filters: CollaborationFilters,
     deal_rors: frozenset[str],
 ) -> str:
-    per_partner = _per_partner(
-        institution, _selected(institution, filters, deal_rors=deal_rors)
-    ).subquery()
-    rows = (
-        await session.execute(
-            select(
-                per_partner.c.ror,
-                per_partner.c.name,
-                per_partner.c.country_code,
-                per_partner.c.city,
-                per_partner.c.org_type,
-                per_partner.c.lat,
-                per_partner.c.lng,
-                per_partner.c.works,
-                per_partner.c.corresponding_works,
-                per_partner.c.home_corresponding_works,
-                per_partner.c.oa_works,
-            )
-        )
-    ).all()
+    per_partner = _per_partner(_selected(institution, filters, deal_rors=deal_rors)).subquery()
+    # Ordered by ror: the body text is cached verbatim and the grouped query
+    # this replaced also came out ror-ascending, so item order is unchanged.
+    rows = (await session.execute(select(per_partner).order_by(per_partner.c.ror))).all()
     items = [_map_row(r) for r in rows if r.lat is not None and r.lng is not None]
     return CollaborationMapResponse(items=items, unmapped=len(rows) - len(items)).model_dump_json()
 
@@ -401,7 +408,7 @@ async def collaboration_detail(
 ) -> CollaborationDetailResponse | None:
     swr_key = ("collab_detail", institution.id, ror, _collab_filters_key(filters), include_works)
     epoch = await cache_epoch(session)
-    fresh, bundle = swr_get(SWR_CACHE, swr_key, epoch)
+    fresh, bundle = await swr_fetch(SWR_CACHE, swr_key, epoch)
     if fresh:
         return bundle
     if bundle is not None:
@@ -448,10 +455,9 @@ async def _build_collaboration_detail(
     deal_rors = await _shared_deal_rors(session, institution)
     merged_counts = await _merged_counts(session) if filters.rollup else {}
     jisc_map = await _jisc_funder_map(session)
-    selected = _selected(institution, filters, deal_rors=deal_rors)
-    row = (
-        await session.execute(_per_partner(institution, selected).where(selected.c.ror == ror))
-    ).one_or_none()
+    children = await _rollup_children(session, ror)
+    selected = _selected(institution, filters, deal_rors=deal_rors, ror=ror, children=children)
+    row = (await session.execute(_per_partner(selected))).one_or_none()
     total_works = int(
         (
             await session.scalar(
@@ -501,7 +507,8 @@ async def _build_collaboration_detail(
             projects=[],
         )
 
-    joint = _joint_works(institution, filters, ror, deal_rors=deal_rors)
+    children = await _rollup_children(session, ror)
+    joint = _joint_works(institution, filters, ror, deal_rors=deal_rors, children=children)
     breakdowns = await detail_breakdowns(
         session,
         institution,
@@ -516,7 +523,7 @@ async def _build_collaboration_detail(
     recent_items: list[CollaborationWork] = []
     if include_works:
         recent_rows = (
-            await session.execute(_works_stmt(institution, joint).limit(RECENT_WORKS))
+            await session.execute(_works_stmt(institution, joint, limit=RECENT_WORKS))
         ).all()
         author_links = await _work_author_links(
             session, institution, [r.pure_uuid for r in recent_rows]
@@ -546,10 +553,11 @@ async def partner_works(
     if not await _linked(session, institution, ror):
         return None
     deal_rors = await _shared_deal_rors(session, institution)
-    joint = _joint_works(institution, filters, ror, deal_rors=deal_rors)
+    children = await _rollup_children(session, ror)
+    joint = _joint_works(institution, filters, ror, deal_rors=deal_rors, children=children)
     total = await session.scalar(select(func.count()).select_from(joint))
     rows = (
-        await session.execute(_works_stmt(institution, joint).offset(offset).limit(limit))
+        await session.execute(_works_stmt(institution, joint, offset=offset, limit=limit))
     ).all()
     author_links = await _work_author_links(session, institution, [r.pure_uuid for r in rows])
     return CollaborationWorksResponse(
@@ -562,24 +570,47 @@ async def collaborations_csv(
     session: AsyncSession,
     institution: Institution,
     filters: CollaborationFilters,
-) -> StreamingResponse:
-    deal_rors = await _shared_deal_rors(session, institution)
-    jisc_map = await _jisc_funder_map(session)
-    selected = _selected(institution, filters, deal_rors=deal_rors)
-    total_works = await session.scalar(
-        select(func.count()).select_from(Work).where(*_work_conditions(institution, filters))
-    )
-    # Credits come from their own aggregate queries: once for every
-    # partner, not once per streamed partition.
-    credits = await _credit_lists(session, institution, selected, None, ITEM_LIST_CAP, jisc_map)
-    no_credits = _Credits([], [])
-    lines = await csv_stream(
-        session,
-        _ordered(_per_partner(institution, selected), "works", None, filters.q),
-        lambda row: _partner_csv_row(row, credits.get(row.ror, no_credits), deal_rors, total_works),
-    )
-    return csv_response(
-        f"{_file_stem(institution, 'collaborations-partners')}.csv", lines, _PARTNER_CSV
+) -> Response:
+    """The filtered partner list as CSV, without paging. The body is built
+    once per filters and harvest epoch: every row carries per-partner
+    credits, so a rebuild costs seconds and the bytes never change until
+    the data does."""
+    epoch = await cache_epoch(session)
+    key = ("collab_csv_partners", institution.id, _collab_filters_key(filters), epoch)
+    body = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
+    if body is None:
+        deal_rors = await _shared_deal_rors(session, institution)
+        jisc_map = await _jisc_funder_map(session)
+        selected = _selected(institution, filters, deal_rors=deal_rors)
+        total_works = await session.scalar(
+            select(func.count()).select_from(Work).where(*_work_conditions(institution, filters))
+        )
+        # Credits come from their own aggregate queries: once for every
+        # partner, not once per streamed partition.
+        credits = await _credit_lists(session, institution, selected, None, ITEM_LIST_CAP, jisc_map)
+        no_credits = _Credits([], [])
+        rows = (
+            await session.execute(_ordered(_per_partner(selected), "works", None, filters.q))
+        ).all()
+        buf = io.StringIO()
+        writer = csv.writer(buf, lineterminator="\n")
+        writer.writerow(_PARTNER_CSV)
+        for row in rows:
+            writer.writerow(
+                csv_cells(
+                    _partner_csv_row(row, credits.get(row.ror, no_credits), deal_rors, total_works)
+                )
+            )
+        body = buf.getvalue()
+        cache_put(FACET_CACHE, key, body)
+    return Response(
+        content=body,
+        media_type="text/csv",
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="{_file_stem(institution, "collaborations-partners")}.csv"'
+            )
+        },
     )
 
 
@@ -613,10 +644,14 @@ async def collaborations_trend_csv(
     session: AsyncSession,
     institution: Institution,
     filters: CollaborationFilters,
-) -> StreamingResponse:
+) -> Response:
     """One row per publication year: all works, collaborative works and their
     domestic, open access and organisation-type split. Each `<type>_share` is
     the share of that year's collaborative works with a partner of that type."""
+    filename = f"{_file_stem(institution, 'collaborations-trend')}.csv"
+    key = await export_key(session, "collab_trend_csv", institution.id, filters)
+    if (hit := await export_hit(key, filename)) is not None:
+        return hit
     summary = await _summary(
         session,
         institution,
@@ -645,11 +680,7 @@ async def collaborations_trend_csv(
             count = y.by_org_type.get(kind, 0)
             row += [count, share(count, y.with_partner)]
         table.append(row)
-    return csv_response(
-        f"{_file_stem(institution, 'collaborations-trend')}.csv",
-        _csv_lines(table),
-        _TREND_CSV,
-    )
+    return export_keep(key, csv_response(filename, _csv_lines(table), _TREND_CSV))
 
 
 async def partner_works_csv(
@@ -657,15 +688,18 @@ async def partner_works_csv(
     institution: Institution,
     ror: str,
     filters: CollaborationFilters,
-) -> StreamingResponse | None:
+) -> Response | None:
     if not await _linked(session, institution, ror):
         return None
+    filename = f"{_file_stem(institution, 'collaborations', ror, 'works')}.csv"
+    key = await export_key(session, "collab_partner_works_csv", institution.id, ror, filters)
+    if (hit := await export_hit(key, filename)) is not None:
+        return hit
     deal_rors = await _shared_deal_rors(session, institution)
-    joint = _joint_works(institution, filters, ror, deal_rors=deal_rors)
+    children = await _rollup_children(session, ror)
+    joint = _joint_works(institution, filters, ror, deal_rors=deal_rors, children=children)
     lines = await csv_stream(session, _works_stmt(institution, joint), _work_csv_row)
-    return csv_response(
-        f"{_file_stem(institution, 'collaborations', ror, 'works')}.csv", lines, _WORK_CSV
-    )
+    return export_keep(key, csv_response(filename, lines, _WORK_CSV))
 
 
 def _work_csv_row(r: Any) -> list[Any]:

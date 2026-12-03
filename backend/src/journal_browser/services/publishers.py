@@ -13,11 +13,12 @@ Per request the service reads one cached snapshot per institution: a
 single SQL statement aggregates the browsable join per publisher (counts,
 quartiles, APC range) and explodes the topics jsonb into works-weighted
 topic mass (harvest.authors.topic_mass semantics) plus the topic label
-set. Filters, sorting, pagination and the drop-own-dimension facets then
-run in Python over the snapshot (facets module); the ~5-min TTL matches
-the facet cache in services/cache.py. An active publication-year range
-serves a separately cached snapshot whose works counts swap to the
-year-scoped pure_canon stats sums (search.base_query convention).
+set. Filters, sorting and pagination then run in Python over the snapshot,
+and so do the drop-own-dimension facets (facets module), cached per filter
+set in the search's facet cache (_facets). The snapshot lives 24 hours, like
+every list snapshot. An active publication-year range serves a separately
+cached snapshot whose works counts swap to the year-scoped pure_canon stats
+sums (search.base_query convention).
 """
 
 import asyncio
@@ -42,6 +43,7 @@ from ..models import (
     Publisher,
 )
 from ..queries import cache_epoch
+from ..schemas import DealOut
 from .authorship import (
     chapter_rollup,
     venue_authorship,
@@ -50,12 +52,14 @@ from .authorship import (
     venue_openalex_only_counts,
 )
 from .cache import (
+    FACET_CACHE,
     SNAPSHOT_CACHE,
     SNAPSHOT_TTL,
     SWR_CACHE,
-    cache_get,
+    cache_fetch,
     cache_put,
-    swr_get,
+    digest,
+    swr_fetch,
     swr_put,
     swr_schedule,
 )
@@ -323,15 +327,15 @@ async def _snapshot(
     cache_key = (
         "publishers_snap",
         institution_id,
-        hash(tuple(sorted(get_settings().ignored_issns))),
+        digest(sorted(get_settings().ignored_issns)),
         await cache_epoch(session),
         years,
     )
-    hit = cache_get(SNAPSHOT_CACHE, cache_key, SNAPSHOT_TTL)
+    hit = await cache_fetch(SNAPSHOT_CACHE, cache_key, SNAPSHOT_TTL)
     if hit is not None:
         return hit
     async with _snapshot_lock(cache_key):
-        hit = cache_get(SNAPSHOT_CACHE, cache_key, SNAPSHOT_TTL)
+        hit = await cache_fetch(SNAPSHOT_CACHE, cache_key, SNAPSHOT_TTL)
         if hit is not None:
             return hit
         snap: dict[str, PublisherRow] = {}
@@ -426,6 +430,39 @@ def _item(
     }
 
 
+async def _facets(
+    session: AsyncSession,
+    institution_id: int,
+    years: tuple[int, int] | None,
+    q: str | None,
+    filters: dict[str, Any],
+    base: list[PublisherRow],
+    preds: dict[str, Any],
+) -> dict[str, dict[str, int]]:
+    """The facet counts over `base` under `preds`, cached like the search's
+    facets: every page turn recomputed them, 85 ms over 12,000 publishers.
+    The snapshot (institution, ignore list, epoch, years), the free-text
+    query and the dimension filters fix the counts, so they are the key. A
+    free-text query expires after an hour, a filter selection after a day
+    (search.facets convention)."""
+    key = (
+        "publisher_facets",
+        institution_id,
+        digest(sorted(get_settings().ignored_issns)),
+        await cache_epoch(session),
+        years,
+        q,
+        digest(filters),
+    )
+    hit = await cache_fetch(FACET_CACHE, key, 3600 if q else 86400)
+    if hit is not None:
+        return hit
+    facets = publisher_facets(base, preds, quartiles=QUARTILES, oa_types=OA_TYPES)
+    facets["topic"] = publisher_topic_facet(base, preds, TOPIC_FACET_LIMIT)
+    cache_put(FACET_CACHE, key, facets)
+    return facets
+
+
 async def search_publishers(
     session: AsyncSession,
     *,
@@ -461,15 +498,16 @@ async def search_publishers(
     # The q filter rides along in facet counts; the dimension filters don't
     # (drop-own-dimension).
     q_base = [p for p in snap.values() if q_hit(p, q_lower)] if q_lower else list(snap.values())
-    preds = publisher_predicates(
-        oa_types=oa_types,
-        deal=deal,
-        quartiles=quartiles,
-        topic=topic,
-        sizes=sizes,
-        has_apc=has_apc,
-        has_works=has_works,
-    )
+    filters: dict[str, Any] = {
+        "oa_types": oa_types,
+        "deal": deal,
+        "quartiles": quartiles,
+        "topic": topic,
+        "sizes": sizes,
+        "has_apc": has_apc,
+        "has_works": has_works,
+    }
+    preds = publisher_predicates(**filters)
     matches = [p for p in q_base if passes(p, preds)]
 
     if sort is None:
@@ -478,21 +516,46 @@ async def search_publishers(
     items = [_item(p, p.topics[:TOPICS_PER_ITEM]) for p in page]
     facets: dict[str, dict[str, int]] = {}
     if include_facets:
-        facets = publisher_facets(q_base, preds, quartiles=QUARTILES, oa_types=OA_TYPES)
-        facets["topic"] = publisher_topic_facet(q_base, preds, TOPIC_FACET_LIMIT)
+        facets = await _facets(session, institution_id, years, q, filters, q_base, preds)
     return {"items": items, "total": len(matches), "facets": facets}
 
 
 async def group_issns(session: AsyncSession, institution_id: int, name: str) -> list[str] | None:
     """The browsable journal ISSN set under one canonical publisher key;
-    sub-brand names resolve through the snapshot like publisher_detail.
+    sub-brand names resolve with one narrow journals lookup instead of the
+    per-publisher snapshot (the snapshot rebuild would gate every cold
+    CSV/gap request on the browsable list's multi-second topic pipeline).
     None = no browsable journal under this key (404 upstream)."""
-    snapshot = await _snapshot(session, institution_id)
-    if snapshot.get(name) is None:
-        group = next((g for g, p in snapshot.items() if name.lower() in p.members_lower), None)
-        if group is None:
-            return None
-        name = group
+    F = JournalFlags
+    key = grouping_key()
+    ignored = get_settings().ignored_issns
+    resolved = (
+        await session.execute(
+            select(key)
+            .join(F, (F.institution_id == institution_id) & (F.issn_l == Journal.issn_l))
+            .where(
+                or_(key == name, Journal.publisher_name == name),
+                # Browsable cutoffs, mirroring the snapshot's rows CTE.
+                or_(
+                    and_(Journal.type == "journal", F.works_window_plus > 3),
+                    and_(
+                        Journal.type.is_not(None),
+                        Journal.type != "journal",
+                        F.works_count > 0,
+                    ),
+                ),
+                Journal.issn_l.is_not(None),
+                F.browse_excluded.is_not(True),
+                Journal.publisher_name.is_not(None),
+                Journal.publisher_name != "",
+                *([Journal.issn_l.not_in(sorted(set(ignored)))] if ignored else []),
+            )
+            .limit(1)
+        )
+    ).scalar()
+    if resolved is None:
+        return None
+    name = resolved
     subq = (
         base_query(institution_id=institution_id)
         .where(
@@ -529,7 +592,7 @@ async def publisher_detail(
         include_gaps,
     )
     epoch = await cache_epoch(session)
-    fresh, bundle = swr_get(SWR_CACHE, swr_key, epoch)
+    fresh, bundle = await swr_fetch(SWR_CACHE, swr_key, epoch)
     if fresh:
         return bundle
     if bundle is not None:
@@ -735,13 +798,15 @@ async def _build_publisher_bundle(
         deals = sorted(
             (
                 {
-                    "deal": d,
+                    # Plain fields, not the ORM row: the bundle outlives the
+                    # session and is persisted for the next process to serve.
+                    "deal": {f: getattr(d, f) for f in DealOut.model_fields if hasattr(d, f)},
                     "publisher_name": matched[d.id]["publisher"],
                     "n_covered": matched[d.id]["n"],
                 }
                 for d in deal_rows
             ),
-            key=lambda row: row["deal"].id,
+            key=lambda row: row["deal"]["id"],
         )
     # One deal per journal: the latest contract (max id) wins, the rest are
     # duplicates of the same flip.
@@ -851,7 +916,7 @@ async def publisher_cris_gaps(
     iid = institution.id
     swr_key = ("publisher_cris_gaps", iid, name, years, tuple(parts or ()))
     epoch = await cache_epoch(session)
-    fresh, bundle = swr_get(SWR_CACHE, swr_key, epoch)
+    fresh, bundle = await swr_fetch(SWR_CACHE, swr_key, epoch)
     if fresh:
         return bundle
     if bundle is not None:

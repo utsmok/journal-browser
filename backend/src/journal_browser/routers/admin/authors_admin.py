@@ -15,7 +15,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, func, select
+from sqlalchemy import desc, func, select, tuple_
 
 from ...models import (
     Author,
@@ -27,7 +27,7 @@ from ...models import (
     StatusChangeLog,
 )
 from ...schemas import AdminExternalAuthorOut, AuthorIdentityAdminOut, AuthorIdentityPageOut
-from ...services.authorship import attributed_to_any
+from ...services.authorship import work_keys_of_any
 from .auth import AdminDep, SessionDep
 from .settings_admin import get_institution_or_404
 
@@ -80,7 +80,14 @@ async def list_author_identities(
     total = await session.scalar(select(func.count()).select_from(filtered.subquery()))
     rows = (
         await session.execute(
-            filtered.order_by(desc(AuthorIdentity.updated_at)).offset(offset).limit(limit)
+            filtered.order_by(
+                desc(AuthorIdentity.updated_at),
+                AuthorIdentity.author_pure_uuid,
+                AuthorIdentity.source,
+                AuthorIdentity.external_id,
+            )
+            .offset(offset)
+            .limit(limit)
         )
     ).all()
     return AuthorIdentityPageOut(
@@ -215,12 +222,21 @@ async def stored_external_author(
     if record is None:
         raise HTTPException(404, f"no stored OpenAlex profile for {external_id}")
 
-    # Same indexed attribution probe as the gap queries (edge-table rows
-    # store lower-cased bare ids).
-    conditions = [attributed_to_any([external_id])]
+    # Drive from the author's edge rows (institution-first PK, one index
+    # range per institution), then fetch those works by key: the correlated
+    # EXISTS form made the planner seq-scan the 551 MB edge table.
     if institution is not None:
         inst = await get_institution_or_404(session, institution)
-        conditions.append(OpenalexWork.institution_id == inst.id)
+        institution_ids = [inst.id]
+        conditions = [OpenalexWork.institution_id == inst.id]
+    else:
+        institution_ids = list((await session.scalars(select(Institution.id))).all())
+        conditions = []
+    conditions.append(
+        tuple_(OpenalexWork.institution_id, OpenalexWork.w_id).in_(
+            work_keys_of_any([external_id], institution_ids)
+        )
+    )
     works = (
         (
             await session.execute(

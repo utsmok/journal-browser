@@ -7,6 +7,7 @@ import json
 from typing import Any
 
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,6 +28,7 @@ from ...models import (
 from ...schemas import (
     CitedDealBrief,
     CitedOaSplit,
+    CitedPublisherRow,
     CitedTrend,
 )
 from ..csv_export import csv_cells, csv_response, safe_filename
@@ -36,9 +38,9 @@ from .filters import (
     OA_GROUPS,
     CitedFilters,
     author_joins,
+    author_unit_condition,
     conditions,
     need_condition,
-    needs_author_join,
     oa_split_counts,
     unit_count,
 )
@@ -60,46 +62,73 @@ def _publisher_name_expr() -> Any:
     return func.coalesce(OpenalexPublisher.display_name, _F.top_publisher_name)
 
 
-def _imprint_name_expr() -> Any:
+def _imprint_name_expr(source_name: Any = None) -> Any:
     """Imprint display name from the imprint facet's own value
     (host_org_id): the publisher table for P-ids, the cited work's
     source display name for the no-publisher bundle, whose host_org_id
     is a source id and whose host_org_name copy is the raw OpenAlex
     host organization (often an institution, not the repository).
-    Statements using this must outerjoin CitedWork."""
+    `source_name` is the CitedWork.source_name column of the joined
+    table or narrow subquery; statements using this must outerjoin that
+    column."""
+    name = source_name if source_name is not None else CitedWork.source_name
     return case(
-        (_F.top_publisher_id == NO_PUBLISHER_ID, CitedWork.source_name),
+        (_F.top_publisher_id == NO_PUBLISHER_ID, name),
         else_=func.coalesce(OpenalexPublisher.display_name, _F.host_org_name),
     )
 
 
-def _journal_name_expr() -> Any:
-    return func.coalesce(Journal.title, CitedWork.source_name, _F.source_id)
+def _journal_name_expr(title: Any = None, source_name: Any = None) -> Any:
+    """Journal display name, preferring the journals table. `title` and
+    `source_name` are the joined (possibly narrow-subquery) columns."""
+    t = title if title is not None else Journal.title
+    name = source_name if source_name is not None else CitedWork.source_name
+    return func.coalesce(t, name, _F.source_id)
 
 
-def _join_authors(stmt: Any, institution: Institution, *, outer: bool = False) -> Any:
+def _cw_name_sq() -> Any:
+    """(w_id, source_name) from cited_works, narrowed: the full row is
+    ~400 bytes and a hash join over all of it costs seconds. OFFSET 0
+    keeps the subquery a black box; without it the planner flattens it
+    into a merge join that walks the whole cited_works index."""
+    return select(CitedWork.w_id, CitedWork.source_name).offset(0).subquery()
+
+
+def _journal_title_sq(conds: list[Any]) -> Any:
+    """(openalex_id, title, issn_l) for the journals the filtered facts
+    point at, via the distinct source ids; probing the journals index
+    ~25k times beats hash-building the 709 MB table."""
+    sids = select(_F.source_id).where(*conds).distinct().offset(0).subquery()
+    # OFFSET 0 keeps the black-box shape: flattened, this degenerates
+    # into a merge scan over the whole 709 MB journals table.
+    return (
+        select(Journal.openalex_id, Journal.title, Journal.issn_l)
+        .join(sids, sids.c.source_id == Journal.openalex_id)
+        .offset(0)
+        .subquery()
+    )
+
+
+def _join_authors(
+    stmt: Any,
+    institution: Institution,
+    filters: CitedFilters | None = None,
+    *,
+    outer: bool = False,
+) -> Any:
     """Join author_works + authors for one institution. `outer` keeps the
     facts whose citing work has no linked author; a statement that adds
     breadth columns (citing authors, faculties) to a whole population
-    needs it, or author-less references drop out of its counts."""
+    needs it, or author-less references drop out of its counts. With
+    `filters`, the units predicate rides on the joined authors columns,
+    so a joined statement counts only the unit-qualifying author rows."""
     aw_cond, author_cond = author_joins(institution)
     if outer:
-        return stmt.outerjoin(AuthorWork, aw_cond).outerjoin(Author, author_cond)
-    return stmt.join(AuthorWork, aw_cond).join(Author, author_cond)
-
-
-def _authors_if_needed(
-    stmt: Any, institution: Institution, filters: CitedFilters, *, drop: str | None = None
-) -> Any:
-    """Join author_works + authors when the remaining filters read the
-    citing work's org unit: `conditions()` names `authors` columns then,
-    and a statement that selects from the facts without the join gets a
-    cross join against the whole authors table. Only statements whose
-    aggregate is distinct-based (or grouped) may take the multiplying
-    join; a plain count() would inflate."""
-    if needs_author_join(filters, drop=drop):
-        return _join_authors(stmt, institution)
-    return stmt
+        stmt = stmt.outerjoin(AuthorWork, aw_cond).outerjoin(Author, author_cond)
+    else:
+        stmt = stmt.join(AuthorWork, aw_cond).join(Author, author_cond)
+    unit_cond = author_unit_condition(filters) if filters is not None else None
+    return stmt.where(unit_cond) if unit_cond is not None else stmt
 
 
 def _ratio(part: Any, total: Any) -> float:
@@ -147,17 +176,20 @@ def _cells(dump: dict[str, Any], fields: list[str]) -> list[Any]:
 
 
 async def _model_lines(rows: list[Any], fields: list[str]):
+    """CSV lines for model rows or for dicts in the model's field names."""
     for row in rows:
-        yield csv_cells(_cells(row.model_dump(), fields))
+        dump = row.model_dump() if isinstance(row, BaseModel) else row
+        yield csv_cells(_cells(dump, fields))
+
+
+def csv_filename(institution: Institution, name: str) -> str:
+    """The download name of one cited CSV export."""
+    return f"{safe_filename(institution.code or 'cited')}-{name}.csv"
 
 
 def _csv_of(rows: list[Any], model: Any, institution: Institution, name: str) -> StreamingResponse:
     fields = list(model.model_fields)
-    return csv_response(
-        f"{safe_filename(institution.code or 'cited')}-{name}.csv",
-        _model_lines(rows, fields),
-        fields,
-    )
+    return csv_response(csv_filename(institution, name), _model_lines(rows, fields), fields)
 
 
 # --- shared aggregates ------------------------------------------------------
@@ -168,7 +200,7 @@ def _totals_stmt(
 ) -> Any:
     """count, needs_access, in_deal and the OA split in one pass over the
     filtered facts. Column order: 0 count, 1 needs, 2 in_deal, 3.. OA."""
-    join_authors = needs_author_join(filters, drop=drop) or unit == "authors"
+    join_authors = unit == "authors"
     stmt = select(
         unit_count(unit, author_joined=join_authors),
         unit_count(unit, need_condition(filters), author_joined=join_authors),
@@ -176,16 +208,15 @@ def _totals_stmt(
         *oa_split_counts(unit, author_joined=join_authors),
     ).where(*conditions(institution, filters, drop=drop))
     if join_authors:
-        stmt = _join_authors(stmt, institution)
+        stmt = _join_authors(stmt, institution, filters)
     return stmt
 
 
 def _rows_sq(institution: Institution, filters: CitedFilters, cols: tuple[Any, ...]) -> Any:
-    """The filtered facts as unique rows: DISTINCT only when the author
-    join multiplied them. Medians and percentiles read this subquery."""
+    """The filtered facts as rows for medians and percentiles. The facts
+    are unique on (institution, pure_uuid, cited_w_id), and the units
+    filter no longer joins the author tables, so no DISTINCT is needed."""
     stmt = select(*cols).where(*conditions(institution, filters))
-    if needs_author_join(filters):
-        stmt = _join_authors(stmt, institution).distinct()
     return stmt.subquery()
 
 
@@ -198,13 +229,13 @@ def _year_stmt(
     needs: bool = False,
 ) -> Any:
     """Per-citing-year counts: (year, count[, needs])."""
-    join_authors = needs_author_join(filters, drop=drop) or unit == "authors"
+    join_authors = unit == "authors"
     cols = [_F.citing_year, unit_count(unit, author_joined=join_authors)]
     if needs:
         cols.append(unit_count(unit, need_condition(filters), author_joined=join_authors))
     stmt = select(*cols).where(*conditions(institution, filters, drop=drop))
     if join_authors:
-        stmt = _join_authors(stmt, institution)
+        stmt = _join_authors(stmt, institution, filters)
     return stmt.group_by(_F.citing_year)
 
 
@@ -212,12 +243,12 @@ def _oa_year_stmt(
     institution: Institution, filters: CitedFilters, unit: str, *, drop: str | None = None
 ) -> Any:
     """Per-citing-year OA split: (year, count per OA group...)."""
-    join_authors = needs_author_join(filters, drop=drop) or unit == "authors"
+    join_authors = unit == "authors"
     stmt = select(_F.citing_year, *oa_split_counts(unit, author_joined=join_authors)).where(
         *conditions(institution, filters, drop=drop)
     )
     if join_authors:
-        stmt = _join_authors(stmt, institution)
+        stmt = _join_authors(stmt, institution, filters)
     return stmt.group_by(_F.citing_year)
 
 
@@ -235,7 +266,7 @@ def _series_year_stmt(
     total row per year; `pids` keeps the selected publishers and
     `exclude_pids` keeps everything else, publishers without an id
     included, which is the trend's "other publishers" line."""
-    join_authors = needs_author_join(filters) or unit == "authors"
+    join_authors = unit == "authors"
     stmt = select(
         *([] if dimension is None else [dimension]),
         _F.citing_year,
@@ -249,28 +280,56 @@ def _series_year_stmt(
             or_(_F.top_publisher_id.is_(None), _F.top_publisher_id.not_in(exclude_pids))
         )
     if join_authors:
-        stmt = _join_authors(stmt, institution)
+        stmt = _join_authors(stmt, institution, filters)
     return stmt.group_by(*([] if dimension is None else [dimension]), _F.citing_year)
 
 
-def _publisher_imprint_stmt(institution: Institution, filters: CitedFilters, unit: str) -> Any:
-    """Per (publisher, imprint) aggregates for the list rows. Columns:
-    0 pid, 1 imprint id, 2 name, 3 refs, 4 needs, 5.. OA."""
-    join_authors = needs_author_join(filters) or unit == "authors"
-    iname = _imprint_name_expr()
-    stmt = select(
-        _F.top_publisher_id,
-        _F.host_org_id,
-        iname,
+def _imprint_stmts(institution: Institution, filters: CitedFilters, unit: str) -> list[Any]:
+    """Per (publisher, imprint) aggregates for the list rows, as two
+    statements: one for facts with a real top publisher (no cited_works
+    lookup needed) and one for the unknown-publisher facts, whose name
+    comes from the cited work's source. Columns in each: 0 pid, 1 imprint
+    id, 2 name, 3 refs, 4 needs, 5.. OA. The cited_works join stays in
+    the unknown-publisher statement only: it is one row per work (w_id is
+    the key), but the 320 MB table is expensive to hash-build and the
+    other facts never need it."""
+    join_authors = unit == "authors"
+    cw = _cw_name_sq()
+    counts = [
         unit_count(unit, author_joined=join_authors),
         unit_count(unit, need_condition(filters), author_joined=join_authors),
         *oa_split_counts(unit, author_joined=join_authors),
-    ).where(*conditions(institution, filters))
-    stmt = stmt.outerjoin(OpenalexPublisher, OpenalexPublisher.openalex_id == _F.host_org_id)
-    stmt = stmt.outerjoin(CitedWork, CitedWork.w_id == _F.cited_w_id)
-    if join_authors:
-        stmt = _join_authors(stmt, institution)
-    return stmt.group_by(_F.top_publisher_id, _F.host_org_id, iname)
+    ]
+
+    def _build(unknown: bool) -> Any:
+        # Facts with a NULL top publisher belong to the unknown side:
+        # `pid != 'no-publisher'` is not true for them, so statement A
+        # would silently drop the whole NULL bundle without the OR.
+        pub_cond = (
+            or_(_F.top_publisher_id == NO_PUBLISHER_ID, _F.top_publisher_id.is_(None))
+            if unknown
+            else and_(_F.top_publisher_id != NO_PUBLISHER_ID, _F.top_publisher_id.is_not(None))
+        )
+        # Statement A never reads the cited-work source name (its facts
+        # all have a real publisher), so its label is the coalesce only;
+        # statement B gets the full case with the narrow join's column.
+        iname = (
+            func.coalesce(OpenalexPublisher.display_name, _F.host_org_name)
+            if not unknown
+            else _imprint_name_expr(cw.c.source_name)
+        )
+        stmt = select(_F.top_publisher_id, _F.host_org_id, iname, *counts).where(
+            *conditions(institution, filters),
+            pub_cond,
+        )
+        stmt = stmt.outerjoin(OpenalexPublisher, OpenalexPublisher.openalex_id == _F.host_org_id)
+        if unknown:
+            stmt = stmt.outerjoin(cw, cw.c.w_id == _F.cited_w_id)
+        if join_authors:
+            stmt = _join_authors(stmt, institution, filters)
+        return stmt.group_by(_F.top_publisher_id, _F.host_org_id, iname)
+
+    return [_build(False), _build(True)]
 
 
 async def _journal_deal_rows(
@@ -279,13 +338,8 @@ async def _journal_deal_rows(
     """(issn_l, deal_id, name, consortium, status, start_year, end_year)
     per current deal covering a journal of the filtered facts. Names come
     from the deal's publisher, as the deals register shows them."""
-    issn_sq = _authors_if_needed(
-        select(_F.journal_issn_l).where(
-            *conditions(institution, filters, drop=drop), _F.journal_issn_l.is_not(None)
-        ),
-        institution,
-        filters,
-        drop=drop,
+    issn_sq = select(_F.journal_issn_l).where(
+        *conditions(institution, filters, drop=drop), _F.journal_issn_l.is_not(None)
     )
     issn_sq = issn_sq.distinct().subquery()
     stmt = (
@@ -310,6 +364,10 @@ async def _journal_deal_rows(
             dj_scope(institution.id),
         )
     )
+    # Deterministic order: _best_deal keeps the first row among ties on
+    # end_year, so the deal a journal reports must not depend on the
+    # query plan.
+    stmt = stmt.order_by(issn_sq.c.journal_issn_l, Deal.id)
     return list((await session.execute(stmt)).all())
 
 
@@ -347,40 +405,42 @@ def _distinct_by_group(
     extra_conds: list[Any] | None = None,
 ) -> Any:
     """distinct `value_col` per `group_col` over the filtered facts with
-    the author join; null values (author-less rows) stay uncounted.
-    Columns: 0 group, 1 count. Without a units filter the facts dedupe
-    on (group, citing work) before the join, so the hash aggregate sees
-    about two rows per citing work instead of one per reference."""
+    the author tables; null values (author-less rows) stay uncounted.
+    Columns: 0 group, 1 count. The facts dedupe on (group, citing work)
+    before the join, so the hash aggregate sees about two rows per
+    citing work instead of one per reference; with a units filter, the
+    author side only keeps unit-qualifying authors, matching the counts
+    the units filter selects."""
     conds = [*conditions(institution, filters), *(extra_conds or [])]
-    if needs_author_join(filters):
-        # The units filter reads the authors tables; the join multiplies
-        # rows, so the (group, value) groups form after the join.
-        sq = select(group_col, value_col.label("val")).where(*conds).group_by(group_col, value_col)
-        sq = _join_authors(sq, institution, outer=True).subquery()
-    else:
-        facts_sq = (
-            select(group_col, _F.pure_uuid, _F.institution_id)
-            .where(*conds)
-            .group_by(group_col, _F.pure_uuid, _F.institution_id)
-        ).subquery()
-        group_out = facts_sq.c[0]
-        aw_sq = and_(
-            AuthorWork.institution_id == facts_sq.c.institution_id,
-            AuthorWork.work_pure_uuid == facts_sq.c.pure_uuid,
-        )
-        ac_sq = and_(
-            Author.institution_id == AuthorWork.institution_id,
-            Author.pure_uuid == AuthorWork.author_pure_uuid,
-            *([Author.confirmed.is_(True)] if institution.require_confirmed_affiliation else []),
-        )
-        sq = (
-            select(group_out, value_col.label("val"))
-            .select_from(facts_sq)
-            .join(AuthorWork, aw_sq)
-            .join(Author, ac_sq)
-            .group_by(group_out, value_col)
-            .subquery()
-        )
+    # OFFSET 0 keeps this a black box: without it the planner flattens
+    # the subquery and falls back to a per-row author probe over every
+    # citing-work row (2M+ index scans, seconds each run).
+    facts_sq = (
+        select(group_col, _F.pure_uuid, _F.institution_id)
+        .where(*conds)
+        .group_by(group_col, _F.pure_uuid, _F.institution_id)
+        .offset(0)
+    ).subquery()
+    group_out = facts_sq.c[0]
+    aw_sq = and_(
+        AuthorWork.institution_id == facts_sq.c.institution_id,
+        AuthorWork.work_pure_uuid == facts_sq.c.pure_uuid,
+    )
+    unit_cond = author_unit_condition(filters)
+    ac_sq = and_(
+        Author.institution_id == AuthorWork.institution_id,
+        Author.pure_uuid == AuthorWork.author_pure_uuid,
+        *([Author.confirmed.is_(True)] if institution.require_confirmed_affiliation else []),
+        *([unit_cond] if unit_cond is not None else []),
+    )
+    sq = (
+        select(group_out, value_col.label("val"))
+        .select_from(facts_sq)
+        .join(AuthorWork, aw_sq)
+        .join(Author, ac_sq)
+        .group_by(group_out, value_col)
+        .subquery()
+    )
     return select(sq.c[0], func.count(sq.c.val)).group_by(sq.c[0])
 
 
@@ -412,11 +472,115 @@ def _work_authors_stmt(
     institution: Institution, filters: CitedFilters, w_ids: list[str] | None = None
 ) -> Any:
     """Per cited work: distinct citing authors, optionally restricted to
-    `w_ids` (a page)."""
-    return _distinct_by_group(
-        institution,
-        filters,
-        _F.cited_w_id,
-        AuthorWork.author_pure_uuid,
-        [_F.cited_w_id.in_(w_ids)] if w_ids is not None else None,
+    `w_ids` (a page). The author side is deduped to (work, author) pairs
+    first, then joined to the facts; the OFFSET 0 in the facts subquery
+    stops the planner from flattening it and falling back to a
+    row-by-row index probe per author-work row."""
+    unit_cond = author_unit_condition(filters)
+    au_sq = (
+        select(AuthorWork.work_pure_uuid, AuthorWork.author_pure_uuid)
+        .join(
+            Author,
+            and_(
+                Author.institution_id == AuthorWork.institution_id,
+                Author.pure_uuid == AuthorWork.author_pure_uuid,
+                *(
+                    [Author.confirmed.is_(True)]
+                    if institution.require_confirmed_affiliation
+                    else []
+                ),
+                *([unit_cond] if unit_cond is not None else []),
+            ),
+        )
+        .subquery()
+    )
+    facts_sq = (
+        select(_F.cited_w_id, _F.pure_uuid)
+        .where(
+            *conditions(institution, filters),
+            *([_F.cited_w_id.in_(w_ids)] if w_ids is not None else []),
+        )
+        .offset(0)
+        .subquery()
+    )
+    pairs = (
+        select(facts_sq.c.cited_w_id, au_sq.c.author_pure_uuid.label("val"))
+        .join(au_sq, au_sq.c.work_pure_uuid == facts_sq.c.pure_uuid)
+        .group_by(facts_sq.c.cited_w_id, au_sq.c.author_pure_uuid)
+        .subquery()
+    )
+    return select(pairs.c.cited_w_id, func.count()).group_by(pairs.c.cited_w_id)
+
+
+def _order_rows(
+    rows: list[Any],
+    sort: str,
+    direction: str | None,
+    keys: dict[str, Any],
+    name_of: Any,
+    unknown_of: Any,
+    id_of: Any,
+) -> None:
+    """In-place sort: value key first (nulls last either way), then a
+    stable pass that keeps the unknown-publisher/source row at the end.
+    id_of breaks ties, so rows with equal keys always come out in the same
+    order (the rows arrive in whatever order the database produced)."""
+    direction = direction or ("asc" if sort == "name" else "desc")
+    if sort == "name":
+        rows.sort(
+            key=lambda r: (name_of(r) is None, name_of(r) or "", id_of(r)),
+            reverse=direction == "desc",
+        )
+    else:
+
+        def key(row: Any) -> tuple[int, float, Any]:
+            value = keys[sort](row)
+            if value is None:
+                return (1, 0.0, id_of(row))
+            return (0, -float(value) if direction == "desc" else float(value), id_of(row))
+
+        rows.sort(key=key)
+    rows.sort(key=unknown_of)
+
+
+def _order_publishers(rows: list[CitedPublisherRow], sort: str, direction: str | None) -> None:
+    _order_rows(
+        rows,
+        sort,
+        direction,
+        {
+            "needs": lambda r: r.needs_access,
+            "references": lambda r: r.references,
+            "share": lambda r: r.share,
+            "deal": lambda r: r.in_deal,
+            "breadth": lambda r: r.citing_authors,
+            "age": lambda r: r.median_age,
+            "growth": lambda r: r.growth,
+            "name": lambda r: r.publisher_name,
+        },
+        lambda r: r.publisher_name,
+        lambda r: r.publisher_id is None,
+        lambda r: r.publisher_id or "",
+    )
+
+
+def _order_journals(rows: list[dict[str, Any]], sort: str, direction: str | None) -> None:
+    """In-place sort of the journal list's rows, plain dicts in
+    CitedJournalRow's field names (_journal_rows)."""
+    _order_rows(
+        rows,
+        sort,
+        direction,
+        {
+            "needs": lambda r: r["needs_access"],
+            "references": lambda r: r["references"],
+            "share": lambda r: r["share"],
+            "deal": lambda r: r["in_deal"],
+            "breadth": lambda r: r["citing_works"],
+            "age": lambda r: r["median_age"],
+            "name": lambda r: r["name"],
+        },
+        lambda r: r["name"],
+        lambda r: r["source_id"] == "none",
+        lambda r: r["source_id"] or "",
     )

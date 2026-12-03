@@ -35,6 +35,17 @@ from .routers import (
     publishers,
     usage,
 )
+from .services.cache import (
+    disable_store,
+    enable_store,
+    mark_revalidating,
+    revalidating,
+    schedule_revalidation,
+    stale_served,
+    start_request,
+    truncate_store,
+)
+from .services.export_cache import clear_exports
 
 logger = logging.getLogger(__name__)
 
@@ -153,6 +164,53 @@ class SecurityHeadersMiddleware:
         await self.app(scope, receive, send_with_security_headers)
 
 
+class RevalidateStaleResponses:
+    """ASGI middleware for the cache store (services/cache.py, "rows of
+    another build"). A GET answered from entries that the previous
+    deployment built is re-run in the background with those entries
+    bypassed, so the new code rebuilds them where nobody waits for it.
+    The re-run goes through the inner app only: no access log line, no
+    rate-limit charge, and it never schedules a re-run of its own."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope.get("method") != "GET" or revalidating():
+            await self.app(scope, receive, send)
+            return
+        start_request()
+        status: int | None = None
+
+        async def send_noting_status(message: Message) -> None:
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+            await send(message)
+
+        await self.app(scope, receive, send_noting_status)
+        if status is not None and status < 400 and stale_served():
+            key = (scope.get("path", ""), scope.get("query_string", b""))
+            schedule_revalidation(key, lambda: self._rerun(scope))
+
+    async def _rerun(self, scope: Scope) -> None:
+        """The request again with nobody listening: it exists for the
+        cache_put() calls its handlers make."""
+        blocked = asyncio.Event()
+
+        async def receive_nothing() -> Message:
+            # A streaming response waits for a disconnect while it sends.
+            # None ever comes, so it sends everything.
+            await blocked.wait()
+            return {"type": "http.disconnect"}
+
+        async def send_nowhere(_message: Message) -> None:
+            return None
+
+        again = {**scope, "state": dict(scope.get("state") or {})}
+        await self.app(again, receive_nothing, send_nowhere)
+
+
 def _warm_embedding_model() -> None:
     """Load the ~130 MB ONNX query encoder off the request path, so the
     first semantic search after a restart does not pay the model load.
@@ -179,6 +237,9 @@ async def _warm_snapshots_task() -> None:
     # Boot warmers skip wholesale in CI and offline dumps.
     if os.environ.get("JB_SKIP_EMBEDDING_WARMUP") == "1":
         return
+    # Entries the previous deployment built are served to visitors and
+    # rebuilt in the background; the warmer builds them itself instead.
+    mark_revalidating()
     await asyncio.sleep(SNAPSHOT_WARM_DELAY_S)
     while True:
         try:
@@ -186,7 +247,7 @@ async def _warm_snapshots_task() -> None:
 
             from .models import Author, Institution
             from .services import authors, collaborations, deals, funders, orgunits, publishers
-            from .services.search import search_journals
+            from .services.search import search_journals, semantic_index
             from .services.works_query import clamped_year_range
 
             maker = async_sessionmaker(get_engine(), expire_on_commit=False)
@@ -205,7 +266,7 @@ async def _warm_snapshots_task() -> None:
                         session,
                         inst.id,
                         None,
-                        limit=20,
+                        limit=authors.DEFAULT_LIMIT,
                         require_confirmed=inst.require_confirmed_affiliation,
                     )
                     await search_journals(session, institution_id=inst.id, limit=1)
@@ -288,6 +349,16 @@ async def _warm_snapshots_task() -> None:
                                 )
                         except Exception:
                             logger.exception("warm publisher detail %s failed", pname)
+            # The semantic search ranks this corpus in memory; build it here
+            # so no visitor waits for it.
+            for inst in insts:
+                try:
+                    async with maker() as session:
+                        await semantic_index.get_corpus(
+                            session, institution_id=inst.id, active=True, vouched=True
+                        )
+                except Exception:
+                    logger.exception("warm semantic corpus failed for %s", inst.id)
 
             logger.info("snapshot warm: %d institution(s)", len(insts))
         except Exception:
@@ -339,6 +410,12 @@ async def _usage_ip_retention_loop(days: int) -> None:
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
     days = get_settings().usage_retention_days
+    # Before the warmers: their builds land in the persistent cache too.
+    enable_store(get_engine())
+    if os.environ.get("JB_CACHE_STORE_RESET") == "1":
+        # A deployment that must change answers at once starts cold.
+        await truncate_store()
+        await clear_exports()
     task = asyncio.create_task(_usage_ip_retention_loop(days)) if days > 0 else None
     warm_task = asyncio.create_task(_warm_vector_index_task())
     snapshot_task = asyncio.create_task(_warm_snapshots_task())
@@ -348,16 +425,19 @@ async def _lifespan(app: FastAPI):
             t.cancel()
             with suppress(asyncio.CancelledError):
                 await t
+    await disable_store()
 
 
 def create_app() -> "FastAPI":
     settings = get_settings()
     configure_logging()
     app = FastAPI(title="Journal Browser API", version=__version__, lifespan=_lifespan)
-    # Rate limit innermost, then CORS, then observability: add_middleware
+    # Snapshot revalidation innermost (it re-runs the inner app), then
+    # rate limit, then CORS, then observability: add_middleware
     # prepends, so the request-id middleware runs before them, even
     # CORS-rejected requests get a request id, and 429s still carry CORS
     # headers. Security headers come last, so they wrap every response.
+    app.add_middleware(RevalidateStaleResponses)
     app.add_middleware(RateLimitMiddleware)
     app.add_middleware(
         CORSMiddleware,

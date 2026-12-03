@@ -3,7 +3,7 @@
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response
 from pydantic import BeforeValidator
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -153,7 +153,7 @@ async def publisher_openalex_only_csv(
         ),
     ] = None,
     parts: PartsFilter = None,
-) -> StreamingResponse:
+) -> Response:
     """Uncapped CSV of the publisher group's CRIS-gap (OpenAlex-only) list."""
     return await exports.publisher_openalex_only_csv(
         session,
@@ -246,11 +246,11 @@ async def publisher_detail(
         journals=[JournalListItem(**item) for item in detail["journals"]],
         deals=[
             DealOut(
-                **{f: getattr(d, f) for f in DealOut.model_fields if hasattr(d, f)},
+                **{f: deal[f] for f in DealOut.model_fields if f in deal},
                 publisher_name=publisher_name,
                 covers_in_group=n_covered,
             )
-            for d, publisher_name, n_covered in detail["deals"]
+            for deal, publisher_name, n_covered in detail["deals"]
         ],
         deal_discrepancies=[DealDiscrepancyRow(**row) for row in detail["deal_discrepancies"]],
         n_discrepancies=detail["n_discrepancies"],

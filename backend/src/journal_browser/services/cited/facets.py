@@ -1,9 +1,10 @@
 """Cited-works facet counts: one aggregate per dimension, each leaving
 its own filter out, capped at FACET_CAP entries, most counted first."""
 
+from dataclasses import replace
 from typing import Any
 
-from sqlalchemy import case, desc, func, select
+from sqlalchemy import and_, case, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...models import (
@@ -11,21 +12,19 @@ from ...models import (
     Author,
     AuthorWork,
     CitedReferenceFact,
-    CitedWork,
-    Journal,
     OpenalexPublisher,
 )
 from ...queries import work_type_normalized
 from ...schemas import FacetCount
 from ...services.works_query import unit_key
+from .common import _cw_name_sq, _journal_title_sq
 from .filters import (
     author_joins,
+    author_unit_condition,
     conditions,
     deal_value_expr,
     lic_value_expr,
-    needs_author_join,
     oa_case_expr,
-    unit_count,
 )
 
 #: Facet entries per dimension.
@@ -59,11 +58,13 @@ def _value_expr(dim: str) -> Any:
     raise ValueError(f"unknown facet dimension: {dim}")
 
 
-def _label_expr(dim: str, value: Any) -> Any:
+def _label_expr(dim: str, value: Any, cw_name: Any, jn_title: Any) -> Any:
     """Display name of a facet value; publisher and imprint names come
     from the lineage cache when the facts copy is null, journal names
     from the journals table. The no-publisher bundle and the null-id
-    unknown row get their fixed labels."""
+    unknown row get their fixed labels. `cw_name` and `jn_title` are the
+    columns of the narrow cited-work / journal subqueries the statement
+    joins, not the base tables."""
     fact = CitedReferenceFact
     if dim == "pub":
         op = OpenalexPublisher
@@ -79,13 +80,49 @@ def _label_expr(dim: str, value: Any) -> Any:
         return case(
             (
                 fact.top_publisher_id == NO_PUBLISHER_ID,
-                func.coalesce(CitedWork.source_name, fact.host_org_name, value),
+                func.coalesce(cw_name, fact.host_org_name, value),
             ),
             else_=func.coalesce(op.display_name, fact.host_org_name, "Unknown imprint"),
         )
     if dim == "src":
-        return func.coalesce(Journal.title, CitedWork.source_name, value)
+        return func.coalesce(jn_title, cw_name, value)
     return value
+
+
+def _facet_target(unit: str) -> Any | None:
+    """The per-row identity a unit count must stay distinct on, or None
+    for `references` (the facts are already unique rows)."""
+    fact = CitedReferenceFact
+    if unit == "references":
+        return None
+    if unit == "cited":
+        return func.coalesce(fact.resolved_w_id, fact.cited_w_id)
+    if unit == "citing":
+        return fact.pure_uuid
+    if unit == "authors":
+        return Author.pure_uuid
+    raise ValueError(f"unknown unit: {unit}")
+
+
+def _units_pairs_sq(institution: Any, filters: Any, *, with_author: bool = False) -> Any:
+    """Distinct (citing work, unit) pairs of the confirmed authors,
+    restricted to the units filter when one is active (the dimension's
+    own filter is dropped by the caller for the units facet). With
+    `with_author`, one row per (work, unit, author): the authors unit
+    counts the author behind each pair."""
+    unit_cond = author_unit_condition(filters)
+    _, author_cond = author_joins(institution)
+    cols = [AuthorWork.work_pure_uuid, unit_key(filters.level).label("uv")]
+    groups = [AuthorWork.work_pure_uuid, unit_key(filters.level)]
+    if with_author:
+        cols.append(Author.pure_uuid.label("av"))
+        groups.append(Author.pure_uuid)
+    return (
+        select(*cols)
+        .join(Author, and_(author_cond, *([unit_cond] if unit_cond is not None else [])))
+        .group_by(*groups)
+        .subquery()
+    )
 
 
 def facet_select(
@@ -95,37 +132,98 @@ def facet_select(
     unit: str = "references",
 ) -> Any:
     """The GROUP BY statement behind one facet: filtered facts with the
-    dimension's own filter dropped, counts in the selected unit."""
-    join_authors = needs_author_join(filters, drop=dim) or dim == "units" or unit == "authors"
-    raw_value = unit_key(filters.level) if dim == "units" else _value_expr(dim)
-    value = func.coalesce(raw_value, "none")
-    label = _label_expr(dim, value)
-    q = select(
-        value.label("value"),
-        label.label("label"),
-        unit_count(unit, author_joined=join_authors).label("count"),
-    ).select_from(CitedReferenceFact)
-    if dim == "pub":
-        q = q.outerjoin(
-            OpenalexPublisher, OpenalexPublisher.openalex_id == CitedReferenceFact.top_publisher_id
-        )
-    if dim == "imprint":
-        # The imprint's own value decides the label, not the top
-        # publisher; the source name for the no-publisher bundle comes
-        # from cited_works (a 1:1 join, so no row multiplication).
-        q = q.outerjoin(
-            OpenalexPublisher, OpenalexPublisher.openalex_id == CitedReferenceFact.host_org_id
-        )
-        q = q.outerjoin(CitedWork, CitedWork.w_id == CitedReferenceFact.cited_w_id)
+    dimension's own filter dropped, counts in the selected unit.
+
+    `references` counts rows directly (the facts are unique and no
+    author join multiplies them). Every other unit counts a distinct
+    target in two levels: group by (value, target) first, then count the
+    groups, because a direct count(DISTINCT ...) sorts the whole scan.
+    The units dimension reads (work, unit) pairs instead of joining the
+    author tables per fact row."""
+    fact = CitedReferenceFact
+    if dim == "units":
+        return _units_facet_stmt(institution, filters, unit)
+    cw_name: Any = None
+    cw_sq: Any = None
+    jn_sq: Any = None
+    jn_title = None
+    if dim in ("imprint", "src"):
+        cw_sq = _cw_name_sq()
+        cw_name = cw_sq.c.source_name
     if dim == "src":
-        q = q.outerjoin(Journal, Journal.openalex_id == CitedReferenceFact.source_id)
-        q = q.outerjoin(CitedWork, CitedWork.w_id == CitedReferenceFact.cited_w_id)
-    if join_authors:
+        jn_sq = _journal_title_sq(list(conditions(institution, filters)))
+        jn_title = jn_sq.c.title
+    value = func.coalesce(_value_expr(dim), "none")
+    label = _label_expr(dim, value, cw_name, jn_title)
+    conds = conditions(institution, filters, drop=dim)
+    q = select(value.label("value"), label.label("label")).select_from(fact)
+    if dim == "pub":
+        q = q.outerjoin(OpenalexPublisher, OpenalexPublisher.openalex_id == fact.top_publisher_id)
+    if dim == "imprint":
+        q = q.outerjoin(OpenalexPublisher, OpenalexPublisher.openalex_id == fact.host_org_id)
+        q = q.outerjoin(cw_sq, cw_sq.c.w_id == fact.cited_w_id)
+    if dim == "src":
+        q = q.outerjoin(jn_sq, jn_sq.c.openalex_id == fact.source_id)
+        q = q.outerjoin(cw_sq, cw_sq.c.w_id == fact.cited_w_id)
+    target = _facet_target(unit)
+    if target is None:
+        return (
+            q.add_columns(func.count().label("count"))
+            .where(*conds)
+            .group_by(value, label)
+            .order_by(desc("count"), "value")
+            .limit(FACET_CAP)
+        )
+    two = q.add_columns(target.label("target")).where(*conds)
+    if unit == "authors":
         aw_cond, author_cond = author_joins(institution)
-        q = q.join(AuthorWork, aw_cond).join(Author, author_cond)
+        two = two.join(AuthorWork, aw_cond).join(Author, author_cond)
+    sq = two.group_by(value, label, target).subquery()
     return (
-        q.where(*conditions(institution, filters, drop=dim))
-        .group_by(value, label)
+        select(sq.c.value, sq.c.label, func.count().label("count"))
+        .group_by(sq.c.value, sq.c.label)
+        .order_by(desc("count"), "value")
+        .limit(FACET_CAP)
+    )
+
+
+def _units_facet_stmt(institution: Any, filters: Any, unit: str) -> Any:
+    """The units facet: distinct (citing work, unit) pairs of the
+    confirmed authors joined to the filtered facts, so author-less
+    references drop out exactly as the per-fact author join did.
+    `references` counts rows (a fact meets each unit of its work once);
+    other units count their distinct target over (unit, target)
+    groups."""
+    fact = CitedReferenceFact
+    # The units facet drops its own filter, so the (work, unit) pairs
+    # must not carry the units restriction either. The authors unit needs
+    # the author behind each pair as its count target.
+    by_author = unit == "authors"
+    wf = _units_pairs_sq(institution, replace(filters, units=None), with_author=by_author)
+    conds = conditions(institution, filters, drop="units")
+    uval = func.coalesce(wf.c.uv, "none")
+    target = wf.c.av if by_author else _facet_target(unit)
+    if target is None:
+        return (
+            select(uval.label("value"), uval.label("label"), func.count().label("count"))
+            .select_from(fact)
+            .join(wf, wf.c.work_pure_uuid == fact.pure_uuid)
+            .where(*conds)
+            .group_by(uval)
+            .order_by(desc("count"), "value")
+            .limit(FACET_CAP)
+        )
+    sq = (
+        select(uval.label("value"), target.label("target"))
+        .select_from(fact)
+        .join(wf, wf.c.work_pure_uuid == fact.pure_uuid)
+        .where(*conds)
+        .group_by(uval, target)
+        .subquery()
+    )
+    return (
+        select(sq.c.value, sq.c.value.label("label"), func.count().label("count"))
+        .group_by(sq.c.value)
         .order_by(desc("count"), "value")
         .limit(FACET_CAP)
     )

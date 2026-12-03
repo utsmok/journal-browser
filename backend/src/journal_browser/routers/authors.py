@@ -3,7 +3,7 @@
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db import get_session
@@ -134,7 +134,7 @@ async def author_profile(
         ),
         alternatives=[
             AuthorAlternative(
-                **alt,
+                **{key: value for key, value in alt.items() if key != "options"},
                 options=[AuthorSimilarJournal(**option) for option in alt["options"]],
             )
             for alt in profile["alternatives"]
@@ -187,7 +187,7 @@ async def author_works_csv(
             "institution's data window; default: the full window)",
         ),
     ] = None,
-) -> StreamingResponse:
+) -> Response:
     """Uncapped CSV of the author's works: scope=missed (default) serves
     the openalex-only list, scope=canon the Pure works; 400 otherwise."""
     return await exports_service.author_works_csv(

@@ -14,22 +14,30 @@ ranges answer 400. The facet cache key carries the active range, so a
 ranged call never poisons the default entry.
 """
 
+import asyncio
 from urllib.parse import quote
 
 import pytest
+from sqlalchemy import select
 
 from conftest import journal_factory, requires_db
 from journal_browser.models import (
     Author,
     AuthorWork,
+    Deal,
+    DealInstitution,
+    DealJournal,
     FunderLink,
     HarvestRun,
+    Institution,
     InstitutionWorksStats,
     JiscFunder,
     JournalFlags,
+    Publisher,
     Work,
     WorkFunder,
 )
+from journal_browser.services import cache
 
 WINDOW_START = 2020
 WINDOW_END = 2024
@@ -357,3 +365,41 @@ async def test_publisher_trend_sums_over_its_journals(lens_api):
     }
     # BetaPress is BBBB (2021: 4, 2023: 3) plus CCCC (2021: 1).
     assert trend == {2021: (5, "pure_canon"), 2023: (3, "pure_canon")}
+
+
+@requires_db
+async def test_publisher_detail_with_a_deal_survives_a_restart(lens_api, db, db_engine):
+    """The publisher detail used to keep its Deal rows as ORM objects in
+    the cached bundle. The persistent cache level wrote them and refused
+    every load, so each restart paid the whole build again (18 s on live)."""
+    pub = Publisher(name="BetaPress")
+    db.add(pub)
+    await db.flush()
+    deal = Deal(esac_id="lens-1", status="current", publisher_id=pub.id, duration_text="2024-2027")
+    db.add(deal)
+    await db.flush()
+    ut_id = (await db.execute(select(Institution.id).where(Institution.code == "ut"))).scalar_one()
+    db.add_all(
+        [
+            DealInstitution(deal_id=deal.id, institution_id=ut_id),
+            DealJournal(deal_id=deal.id, issn="BBBB-BBBB", issn_l="BBBB-BBBB", source="manual"),
+        ]
+    )
+    await db.commit()
+    cache.enable_store(db_engine)
+    try:
+        r = await lens_api.get("/api/v1/ut/publishers/BetaPress?include_gaps=false")
+        assert r.status_code == 200, r.text
+        assert [d["esac_id"] for d in r.json()["deals"]] == ["lens-1"]
+        await asyncio.wait(list(cache._store_tasks), timeout=10)
+        entries = [(k, v) for k, v in cache.SWR_CACHE.items() if k[0] == "publisher_detail"]
+        assert entries, "the publisher detail caches its bundle"
+        for key, cached in entries:
+            epoch, bundle = cached[:2]
+            assert cache._sound(bundle, set()), key[2]
+            cache.SWR_CACHE.clear()  # the restart
+            fresh, restored = await cache.swr_fetch(cache.SWR_CACHE, key, epoch)
+            assert fresh and restored == bundle
+    finally:
+        cache.SWR_CACHE.clear()
+        await cache.disable_store()

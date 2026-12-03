@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..models import Deal, DealJournal, Institution, Publisher
 from ..queries import cache_epoch
 from ..schemas import DealOut
-from .cache import SWR_CACHE, swr_get, swr_put, swr_schedule
+from .cache import SWR_CACHE, swr_fetch, swr_put, swr_schedule
 from .deal_coverage import DEAL_FIELDS, apc_agg, covered_join, portal_agg
 
 
@@ -46,7 +46,7 @@ async def deals_list(session: AsyncSession, institution: Institution, status: st
     background rebuild, and a cold one built on the caller's session."""
     swr_key = ("deals_list", institution.id, status)
     epoch = await cache_epoch(session)
-    fresh, bundle = swr_get(SWR_CACHE, swr_key, epoch)
+    fresh, bundle = await swr_fetch(SWR_CACHE, swr_key, epoch)
     if fresh:
         return bundle
     if bundle is not None:

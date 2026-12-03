@@ -107,11 +107,23 @@ class OpenalexWork(Base):
             "doi_normalized",
             postgresql_where=text("doi_normalized IS NOT NULL"),
         ),
+        # Covers the venue-scoped gap and chapter counts (is_part,
+        # parent_works, work_type, year) without a heap fetch; migration
+        # 0022 replaced the partial (institution_id, venue_issn_l) index
+        # with it.
         Index(
-            "ix_openalex_works_inst_issn",
+            "ix_openalex_works_inst_venue_cover",
             "institution_id",
             "venue_issn_l",
-            postgresql_where=text("venue_issn_l IS NOT NULL"),
+            postgresql_include=[
+                "is_part",
+                "parent_works",
+                "source",
+                "source_type",
+                "work_type",
+                "year",
+                "doi_normalized",
+            ],
         ),
         Index(
             "ix_openalex_works_inst_year",

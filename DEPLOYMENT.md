@@ -104,6 +104,7 @@ in citation links on journal pages. Set it in `.env` before the first
 | `JB_CORS_ORIGINS` | JSON list of the origins the API accepts cross-origin requests from (CORS) | `["http://localhost:3000"]` |
 | `JB_STATEMENT_TIMEOUT_MS` | Longest API statement, in ms, before it fails instead of holding a pool connection | `60000` |
 | `JB_CACHE_MAX_MB` | RAM the three in-process caches (search facets, list snapshots, stale detail bundles) may hold together, estimated from the cached objects. Above it the least recently used entry goes first, whichever cache holds it. One orgunit snapshot holds about 100 MB, so leave room for it inside the backend's 2 GB container limit | `256` |
+| `JB_CACHE_STORE_RESET` | `1` empties the response cache table (`cache_store`) when the backend starts. Set it for one deployment that must change answers at once; leave it empty otherwise. See [Response caches](#response-caches) | empty |
 | `JB_WORK_FUNDERS_TTL_DAYS` | Days before `harvest_work_funders` re-fetches a work's funder records. The job reads it from the environment; it is not part of the admin settings schema | `30` |
 | `JB_WORK_CITATIONS_TTL_DAYS` | Days before `harvest_work_citations` asks a DOI's citation count again | `30` |
 | `JB_WORK_FULLTEXT_TTL_DAYS` | Days before `harvest_work_fulltext` asks Europe PMC about a DOI again; an empty answer also counts | `90` |
@@ -128,6 +129,23 @@ in citation links on journal pages. Set it in `.env` before the first
 | `JB_ALERT_HOST` | Name of this deployment in those alerts | container hostname |
 | `JB_HEARTBEAT_URL` | Fallback URL that each wave and the backup ping once after ending well (healthchecks.io style) | unset |
 | `JB_HEARTBEAT_REFRESH_URL` / `_SOURCE_URL` / `_BACKUP_URL` | Optional per-job heartbeat URLs for `refresh_wave.sh`, `source_wave.sh`, and `backup.sh` (each falls back to `JB_HEARTBEAT_URL`) | unset |
+
+### Response caches
+
+The API answers list, facet and detail requests from three caches in the backend's memory: search facets, list snapshots and stale detail bundles. Their keys carry the data epoch, so a harvest bump invalidates them, and each entry also expires on its own (after an hour or 24 hours). A search facet set lives 24 hours when it is a filter selection and an hour when the request carries a free-text query. Every entry the caches accept is also written to the `cache_store` table, and a backend that starts with empty memory reads its entries back. A restart therefore costs no rebuilds: the first request after a restart is as fast as a warm one.
+
+A deployment changes the code but keeps the table. Until an entry is built again, the table holds the previous build's answer for its key, and the backend serves that answer rather than make a visitor wait for a rebuild:
+
+- A detail bundle is served at once and rebuilt in the background, the same way as after a harvest bump.
+- A facet or snapshot entry is served at once, and the backend re-runs the same GET in the background with that entry bypassed, so the new code builds it. One of these re-runs runs at a time. A request that finds it busy keeps the stale answer, and the next request to that URL schedules the re-run again. The boot warmer rebuilds the default views the same way.
+
+So the first request to each URL after a deployment can return the previous build's answer. That is fine for most deployments. For one that must change answers at once (a response that has to stop showing some data, say), deploy with `JB_CACHE_STORE_RESET=1 ./deploy.sh`: the backend empties the table when it starts, and every first request is a cold build.
+
+New writes delete rows older than two days. The table holds at most 2 GB in 20,000 rows, and an entry above 32 MB stays in memory only. A restored backup brings its `cache_store` rows along; the backend rebuilds the ones the previous build wrote.
+
+CSV exports are kept the same way, as files under `landing/cache/exports/`. The large ones (a publisher's OpenAlex-only list, the cited works) run to 150 MB and take half a minute to render, so the first download of an export after a data change renders the file and every later download sends it, also after a restart and across deployments. A file older than a day is rendered again, files older than two days are deleted, and the folder holds at most 4 GB (the oldest files go first). `JB_CACHE_STORE_RESET=1` empties it too.
+
+The semantic search does not query Postgres. The backend holds the embeddings of every journal in the search's scope in memory (about 95 MB per institution, at most four such sets at a time), builds each set at boot and again when the data epoch moves (the previous set answers meanwhile), and ranks a query against it in a few milliseconds whatever the cache state. The build copies the embeddings out of `journals` through the covering index `journals_semantic_corpus` (`issn_l` with `embedding` included), which takes 2 s (Postgres sending 62,000 vectors is the cost, not the scan) and up to 6 s on a cold cache. A built set is therefore also kept as a file under `landing/cache/corpus/`, named after its scope, the data epoch, the ignore list and the build, and the next start loads that file in 0.1 to 0.4 s instead. The journal recommender takes its candidate pool from the same set: the 240 nearest journals by cosine distance, ranked exactly, where an HNSW search took 2 s on a cold cache and missed some of the nearer journals. The HNSW index still serves the similar-journal lists.
 
 ## First boot
 

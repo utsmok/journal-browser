@@ -5,8 +5,11 @@ loudly unless JB_SKIP_DB_TESTS=1 explicitly opts out.
 """
 
 import asyncio
+import atexit
 import os
 import secrets
+import shutil
+import tempfile
 from datetime import UTC, datetime
 
 import asyncpg
@@ -42,6 +45,13 @@ TEST_URL = f"postgresql+asyncpg://journal:journal@localhost:5433/{TEST_DB}"
 # the fixture rows), so force the throwaway URL and drop any Settings
 # object the journal_browser imports above cached from that preset value.
 os.environ["JB_DATABASE_URL"] = TEST_URL
+# CSV exports are kept as files under the landing directory
+# (services/export_cache.py): a throwaway directory, never the checkout's
+# backend/landing, which the compose stack bind-mounts. The admin settings
+# overlay would override it, and CI has none, so tests get no overlay.
+os.environ["JB_LANDING_DIR"] = tempfile.mkdtemp(prefix="jb-test-landing-")
+os.environ["JB_SETTINGS_YAML"] = os.path.join(os.environ["JB_LANDING_DIR"], "settings.yaml")
+atexit.register(shutil.rmtree, os.environ["JB_LANDING_DIR"], True)
 reset_settings_cache()
 
 # Keyless OpenAlex semantics for every test: no test may depend on a real
@@ -142,13 +152,23 @@ def _test_db():
 
 @pytest.fixture
 async def db_engine(_test_db):
-    from journal_browser.services import cache, repo_links, source_health
+    from journal_browser.services import cache, export_cache, repo_links, source_health
+    from journal_browser.services.search import semantic_index
 
     cache.FACET_CACHE.clear()
     cache.SNAPSHOT_CACHE.clear()
     cache.SWR_CACHE.clear()
+    cache._stale_keys.clear()
+    # Kept exports of an earlier test would answer a same-keyed request
+    # here: a fresh database starts from the same institution ids and epoch.
+    await export_cache.clear_exports()
+    # A kept corpus of an earlier test would be loaded here for the same
+    # reason.
+    await semantic_index.clear_kept()
     repo_links.reset_canon_cache()
     source_health.clear_all()
+    # Journals of an earlier test would still be ranked here.
+    await semantic_index.reset()
     # Fresh database per test at truncate cost instead of drop/create +
     # create_all: the schema is identical every run, only the rows differ.
     # A failed request can leak an app session that stays idle in

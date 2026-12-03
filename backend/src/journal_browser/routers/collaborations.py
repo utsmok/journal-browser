@@ -8,7 +8,6 @@ coordinates come from partner_institutions (the ROR records).
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from fastapi.responses import StreamingResponse
 from pydantic import BeforeValidator
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -194,7 +193,7 @@ async def collaborations_csv(
     session: SessionDep,
     institution: InstitutionDep,
     filters: FiltersDep,
-) -> StreamingResponse:
+) -> Response:
     """The filtered partner list as CSV, without paging."""
     return await collaborations_service.collaborations_csv(session, institution, filters)
 
@@ -204,7 +203,7 @@ async def collaborations_trend_csv(
     session: SessionDep,
     institution: InstitutionDep,
     filters: FiltersDep,
-) -> StreamingResponse:
+) -> Response:
     """Collaborative works per publication year, split by partner organisation
     type, location and open access status, as CSV."""
     return await collaborations_service.collaborations_trend_csv(session, institution, filters)
@@ -249,7 +248,7 @@ async def partner_works_csv(
     institution: InstitutionDep,
     filters: FiltersDep,
     ror: str,
-) -> StreamingResponse:
+) -> Response:
     """The joint works of one partner as CSV, without paging."""
     response = await collaborations_service.partner_works_csv(session, institution, ror, filters)
     if response is None:

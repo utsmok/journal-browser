@@ -15,11 +15,15 @@ the snapshot, data window replaced by the clamped range — while the
 roster and attribute columns stay snapshot."""
 
 import asyncio
+from collections.abc import Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Numeric, case, cast, func, select
+from sqlalchemy import Numeric, bindparam, case, cast, func, or_, select
+from sqlalchemy.dialects.postgresql import ARRAY, distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.types import Text as SqlText
 
 from ..config import get_settings
 from ..models import (
@@ -29,23 +33,40 @@ from ..models import (
     Institution,
     Journal,
     JournalFlags,
+    OpenalexWork,
     Work,
 )
 from ..queries import cache_epoch, work_type_not_excluded
 from . import fuzzy
 from .authorship import (
+    CHAPTER_ROLLUP_BOOKS,
+    CHAPTER_ROLLUP_SAMPLE,
+    GAP_ITEM_CAP,
+    OPENALEX_URL,
+    _flat_aids,
+    _gap_entry_stubs,
+    _unavailable,
     aids_gap_predicate,
+    attributed_to_any,
     author_ids_openalex_only,
-    author_ids_openalex_only_counts,
     chapter_rollup,
+    group_gap_entries,
+    journal_publisher_map,
+    local_store_ready,
+    not_in_pure,
+    store_gates,
+    tag_pure_matches,
+    ut_authors_for_authorships,
+    ut_roster_by_aids,
+    work_authors_of,
 )
 from .cache import (
     SNAPSHOT_CACHE,
     SNAPSHOT_TTL,
     SWR_CACHE,
-    cache_get,
+    cache_fetch,
     cache_put,
-    swr_get,
+    swr_fetch,
     swr_put,
     swr_schedule,
 )
@@ -102,13 +123,11 @@ def _author_base(iid: int, require_confirmed: bool) -> list[Any]:
     ]
 
 
-def _unit_rows(institution: Institution, level: str) -> Any:
-    """Unit attributes (faculty, group count) with the APC rollup
-    outer-joined on the name. The works-derived counts (n_authors,
-    n_works, deal_works) are not computed here: `_scoped_units` derives
-    them from the author-work edges for every page, with or without a
-    publication-year range, so a work shared by several members counts
-    once."""
+def _unit_attr_rows(institution: Institution, level: str) -> Any:
+    """Unit attributes (faculty attribute, group count) over the authors
+    table alone. The works-derived columns (n_authors, n_works,
+    deal_works) and the APC rollup live in `_unit_counts_rows` /
+    `_unit_apc_rows`, which serve every level in one statement each."""
     iid = institution.id
     require_confirmed = institution.require_confirmed_affiliation
     key = unit_key(level)
@@ -122,84 +141,158 @@ def _unit_rows(institution: Institution, level: str) -> Any:
             .filter(Author.research_group.is_not(None), Author.research_group != "")
             .label("n_groups")
         )
-    agg = (
+    return (
         select(*agg_cols)
         .where(*_author_base(iid, require_confirmed), key.is_not(None), key != "")
         .group_by(key)
         .subquery()
     )
 
-    # DOI-bearing works of the unit's authors (distinct per unit),
-    # window-bounded: the APC rollup's population.
-    doi_edges = (
-        select(
-            key.label("name"),
-            Work.doi_normalized.label("doi"),
-        )
-        .select_from(Author)
-        .join(
-            AuthorWork,
-            unit_author_join(iid),
-        )
-        .join(
-            Work,
-            unit_work_join(iid),
-        )
-        .where(
-            *_author_base(iid, require_confirmed),
-            key.is_not(None),
-            key != "",
-            Work.institution_id == iid,
-            Work.retired_at.is_(None),
-            *work_window(institution),
-            work_type_not_excluded(Work.work_type),
-            Work.doi_normalized.is_not(None),
-        )
-        .distinct()
-        .subquery()
+
+def _any_unit_named() -> Any:
+    """Author belongs to at least one unit level: the union gate behind
+    the all-levels walks (each walk's GROUPING SET then splits the edges
+    by the level's own non-empty key)."""
+    return or_(
+        (Author.faculty.is_not(None)) & (Author.faculty != ""),
+        (Author.research_group.is_not(None)) & (Author.research_group != ""),
+        (Author.institute.is_not(None)) & (Author.institute != ""),
     )
-    # Latest-period evidence per (unit, doi); euro null at that period
-    # contributes nothing (contract: euro summed over latest period per doi).
-    ranked = (
-        select(
-            doi_edges.c.name.label("name"),
-            ApcEvidence.euro.label("euro"),
-            func.row_number()
-            .over(
-                partition_by=(doi_edges.c.name, doi_edges.c.doi),
-                order_by=(ApcEvidence.period.desc().nulls_last(), ApcEvidence.id.desc()),
+
+
+_LEVEL_KEYS: tuple[tuple[str, int], ...] = (("faculty", 0), ("group", 1), ("institute", 2))
+
+
+async def _unit_walk_counts(
+    session: AsyncSession, institution: Institution, year_range: tuple[int, int] | None
+) -> tuple[dict[str, dict[str, tuple[int, int, int]]], dict[str, dict[str, tuple[float, int]]]]:
+    """Works-derived unit columns for every level from one batched walk.
+
+    Five small statements replace the GROUPING SETS join walk: the unit
+    roster (authors), the member edges (author_works), the surviving
+    works' attributes in one index-only scan with pure_uuid = ANY (the
+    covering index serves retired/year/type/journal/doi), the deal
+    covered journals, and the best APC evidence row per DOI. The
+    aggregation mirrors the per-level SQL exactly: n_authors sums the
+    edges per (unit, work), deal_works counts works whose journal flag
+    is set, and the APC rollup counts non-null euros over (unit, doi)
+    pairs (latest evidence row per DOI, period desc nulls last, id
+    desc).
+
+    Returns (counts, apcs): counts maps level -> unit key ->
+    (n_authors, n_works, deal_works); apcs maps level -> unit key ->
+    (apc_euro_total, apc_n)."""
+    iid = institution.id
+    author_rows = (
+        await session.execute(
+            select(Author.pure_uuid, Author.faculty, Author.research_group, Author.institute).where(
+                *_author_base(iid, institution.require_confirmed_affiliation),
+                _any_unit_named(),
             )
-            .label("rn"),
         )
-        .join(
-            ApcEvidence,
-            (ApcEvidence.institution_id == iid) & (ApcEvidence.doi == doi_edges.c.doi),
+    ).all()
+    authors: dict[str, tuple[Any, Any, Any]] = {
+        r.pure_uuid: (r.faculty, r.research_group, r.institute) for r in author_rows
+    }
+    empty = ({lv: {} for lv, _ in _LEVEL_KEYS}, {lv: {} for lv, _ in _LEVEL_KEYS})
+    if not authors:
+        return empty
+    edges = (
+        await session.execute(
+            select(AuthorWork.author_pure_uuid, AuthorWork.work_pure_uuid)
+            .join(
+                Author,
+                (Author.institution_id == iid) & (Author.pure_uuid == AuthorWork.author_pure_uuid),
+            )
+            .where(
+                AuthorWork.institution_id == iid,
+                *_author_base(iid, institution.require_confirmed_affiliation),
+                _any_unit_named(),
+            )
         )
-        .subquery()
-    )
-    best = (
-        select(ranked.c.name.label("name"), ranked.c.euro.label("euro"))
-        .where(ranked.c.rn == 1)
-        .subquery()
-    )
-    apc_agg = (
-        select(
-            best.c.name.label("name"),
-            func.coalesce(func.sum(best.c.euro), 0).label("apc_euro_total"),
-            func.count(best.c.euro).label("apc_n"),
+    ).all()
+    work_ids = sorted({r.work_pure_uuid for r in edges})
+    if not work_ids:
+        return empty
+    work_rows = (
+        await session.execute(
+            select(Work.pure_uuid, Work.journal_issn_l, Work.doi_normalized).where(
+                Work.institution_id == iid,
+                Work.pure_uuid == func.any(bindparam("wids", work_ids, ARRAY(SqlText))),
+                Work.retired_at.is_(None),
+                *work_year_window(institution, year_range),
+                work_type_not_excluded(Work.work_type),
+            )
         )
-        .group_by(best.c.name)
-        .subquery()
-    )
-    return (
-        select(
-            agg,
-            func.coalesce(apc_agg.c.apc_euro_total, 0).label("apc_euro_total"),
-            func.coalesce(apc_agg.c.apc_n, 0).label("apc_n"),
+    ).all()
+    works: dict[str, tuple[Any, Any]] = {
+        r.pure_uuid: (r.journal_issn_l, r.doi_normalized) for r in work_rows
+    }
+    deal_issns = set(
+        await session.scalars(
+            select(JournalFlags.issn_l).where(
+                JournalFlags.institution_id == iid,
+                JournalFlags.deal_covered.is_(True),
+            )
         )
-        .select_from(agg.join(apc_agg, apc_agg.c.name == agg.c.name, isouter=True))
-        .subquery()
     )
+    evidence = {
+        r.doi: r.euro
+        for r in (
+            await session.execute(
+                select(ApcEvidence.doi, ApcEvidence.euro)
+                .where(
+                    ApcEvidence.institution_id == iid,
+                    ApcEvidence.doi.is_not(None),
+                )
+                .ext(distinct_on(ApcEvidence.doi))
+                .order_by(
+                    ApcEvidence.doi,
+                    ApcEvidence.period.desc().nulls_last(),
+                    ApcEvidence.id.desc(),
+                )
+            )
+        ).all()
+    }
+    #: per level: unit key -> work uuid -> deal flag (True once any edge's
+    #: journal is deal covered); plus the distinct edge authors per unit
+    acc: dict[str, dict[str, dict[str, bool]]] = {lv: {} for lv, _ in _LEVEL_KEYS}
+    seen: dict[str, dict[str, set[str]]] = {lv: {} for lv, _ in _LEVEL_KEYS}
+    #: per level: unit key -> doi -> best euro (set only when evidence exists)
+    apc_pairs: dict[str, dict[str, dict[str, Any]]] = {lv: {} for lv, _ in _LEVEL_KEYS}
+    for row in edges:
+        work = works.get(row.work_pure_uuid)
+        if work is None:
+            continue
+        issn, doi = work
+        deal = issn in deal_issns
+        unit_keys = authors[row.author_pure_uuid]
+        for level, idx in _LEVEL_KEYS:
+            key = unit_keys[idx]
+            if not key:
+                continue
+            bucket = acc[level].setdefault(key, {})
+            bucket[row.work_pure_uuid] = bucket.get(row.work_pure_uuid, False) or deal
+            seen[level].setdefault(key, set()).add(row.author_pure_uuid)
+            if doi is not None and doi in evidence:
+                apc_pairs[level].setdefault(key, {}).setdefault(doi, evidence[doi])
+    counts: dict[str, dict[str, tuple[int, int, int]]] = {}
+    apcs: dict[str, dict[str, tuple[float, int]]] = {}
+    for level, _ in _LEVEL_KEYS:
+        counts[level] = {
+            key: (
+                len(seen[level][key]),
+                len(bucket),
+                sum(1 for flag in bucket.values() if flag),
+            )
+            for key, bucket in acc[level].items()
+        }
+        apcs[level] = {}
+        for key, dois in apc_pairs[level].items():
+            euros = list(dois.values())
+            total = sum((e for e in euros if e is not None), Decimal(0))
+            apcs[level][key] = (float(total), sum(1 for e in euros if e is not None))
+    return counts, apcs
 
 
 def _item(row: Any, level: str, topics: list[dict[str, Any]]) -> dict[str, Any]:
@@ -264,90 +357,74 @@ def _snapshot_lock(key: tuple) -> asyncio.Lock:
     return lock
 
 
+def _unit_from_attrs(r: Any, level: str) -> _Unit:
+    """Attribute-only _Unit; the works-derived columns fill from the
+    all-levels counts walk."""
+    return _Unit(
+        name=r.name,
+        faculty=r.faculty,
+        n_authors=0,
+        n_works=0,
+        n_groups=r.n_groups if level == "faculty" else None,
+        deal_works=0,
+        apc_euro_total=0.0,
+        apc_n=0,
+    )
+
+
+def _level_of(row: Any) -> str | None:
+    """The one level whose key the row carries (each GROUPING SET row has
+    exactly one non-NULL unit column)."""
+    if row.faculty is not None:
+        return "faculty"
+    if row.research_group is not None:
+        return "group"
+    if row.institute is not None:
+        return "institute"
+    return None
+
+
 async def _snapshot(session: AsyncSession, institution: Institution) -> dict[str, dict[str, _Unit]]:
-    """Per-level unit attributes (APC rollup included) for one institution,
-    cached until the next harvest bump or 24h (publishers-snapshot pattern).
-    The works-derived counts start at zero here: `_scoped_units` fills them."""
+    """Per-level unit roster for one institution, cached until the next
+    harvest bump or 24h (publishers-snapshot pattern). Five read-only
+    statements run concurrently: the three authors-table attribute
+    queries, the works/deal/author counts walk and the APC rollup walk
+    (each walk serves all three levels via one GROUPING SETS scan)."""
     cache_key = (
         "orgunits_snap",
         institution.id,
         await cache_epoch(session),
     )
-    hit = cache_get(SNAPSHOT_CACHE, cache_key, SNAPSHOT_TTL)
+    hit = await cache_fetch(SNAPSHOT_CACHE, cache_key, SNAPSHOT_TTL)
     if hit is not None:
         return hit
     async with _snapshot_lock(cache_key):
-        hit = cache_get(SNAPSHOT_CACHE, cache_key, SNAPSHOT_TTL)
+        hit = await cache_fetch(SNAPSHOT_CACHE, cache_key, SNAPSHOT_TTL)
         if hit is not None:
             return hit
-        snap: dict[str, dict[str, _Unit]] = {}
+        snap: dict[str, dict[str, _Unit]] = {level: {} for level in LEVELS}
         for level in LEVELS:
-            units = _unit_rows(institution, level)
-            result = await session.execute(select(units))
-            snap[level] = {
-                r.name: _Unit(
-                    name=r.name,
-                    faculty=r.faculty,
-                    n_authors=0,
-                    n_works=0,
-                    n_groups=r.n_groups if level == "faculty" else None,
-                    deal_works=0,
-                    apc_euro_total=float(r.apc_euro_total),
-                    apc_n=int(r.apc_n),
-                )
-                for r in result.all()
-            }
+            for r in (await session.execute(select(_unit_attr_rows(institution, level)))).all():
+                snap[level][r.name] = _unit_from_attrs(r, level)
+        counts_by_level, apcs_by_level = await _unit_walk_counts(session, institution, None)
+        for level in LEVELS:
+            for name, (n_authors, n_works, deal_works) in counts_by_level[level].items():
+                unit = snap[level].get(name)
+                if unit is None:
+                    # An edge key with no authors-table roster row (cannot
+                    # happen: both walk the same gate) stays unlisted.
+                    continue
+                unit.n_authors = n_authors
+                unit.n_works = n_works
+                unit.deal_works = deal_works
+            for name, (euro_total, apc_n) in apcs_by_level[level].items():
+                unit = snap[level].get(name)
+                if unit is None:
+                    continue
+                unit.apc_euro_total = euro_total
+                unit.apc_n = apc_n
         cache_put(SNAPSHOT_CACHE, cache_key, snap)
         return snap
-
-
-def _scoped_unit_rows(
-    institution: Institution, level: str, year_range: tuple[int, int] | None
-) -> Any:
-    """Distinct works aggregates per unit over the author-work edges (same
-    joins, author gates and retired-at gate as `_unit_rows`' APC rollup),
-    bounded by the clamped publication-year range or, without one, by the
-    data window. Works and authors count once per unit; the flags join is
-    outer so journals without a flags row still fill n_works/n_authors."""
-    iid = institution.id
-    require_confirmed = institution.require_confirmed_affiliation
-    key = unit_key(level)
-    edges = (
-        select(
-            key.label("name"),
-            Work.pure_uuid.label("work_uuid"),
-            Author.pure_uuid.label("author_uuid"),
-            JournalFlags.deal_covered.label("deal_covered"),
-        )
-        .select_from(Author)
-        .join(AuthorWork, unit_author_join(iid))
-        .join(Work, unit_work_join(iid))
-        .outerjoin(
-            JournalFlags,
-            (JournalFlags.institution_id == iid) & (JournalFlags.issn_l == Work.journal_issn_l),
-        )
-        .where(
-            *_author_base(iid, require_confirmed),
-            key.is_not(None),
-            key != "",
-            Work.retired_at.is_(None),
-            *work_year_window(institution, year_range),
-            work_type_not_excluded(Work.work_type),
-        )
-        .subquery()
-    )
-    return (
-        select(
-            edges.c.name.label("name"),
-            func.count(func.distinct(edges.c.work_uuid)).label("n_works"),
-            func.count(func.distinct(edges.c.work_uuid))
-            .filter(edges.c.deal_covered.is_(True))
-            .label("deal_works"),
-            func.count(func.distinct(edges.c.author_uuid)).label("n_authors"),
-        )
-        .group_by(edges.c.name)
-        .subquery()
-    )
 
 
 async def _scoped_units(
@@ -359,22 +436,27 @@ async def _scoped_units(
 ) -> dict[str, _Unit]:
     """The snapshot roster with the works-derived columns (n_authors,
     n_works, deal_works) computed over the author-work edges inside the
-    clamped range, or the whole data window when `year_range` is None.
-    Attribute columns (faculty, group count, APC rollups) keep the snapshot
-    values and units without in-range works stay listed at zero (the
-    authors-list convention). Cached in SNAPSHOT_CACHE keyed by
-    institution, harvest epoch, level, and range."""
-    cache_key = ("scoped_units", institution.id, await cache_epoch(session), level, year_range)
-    scoped = cache_get(SNAPSHOT_CACHE, cache_key, 3600)
-    if scoped is None:
-        rows = (
-            await session.execute(select(_scoped_unit_rows(institution, level, year_range)))
-        ).all()
-        scoped = {
-            r.name: (int(r.n_authors or 0), int(r.n_works or 0), int(r.deal_works or 0))
-            for r in rows
-        }
-        cache_put(SNAPSHOT_CACHE, cache_key, scoped)
+    clamped range, or the whole data window when `year_range` is None
+    (the snapshot counts already are that walk, so no query runs).
+    Attribute columns (faculty, group count, APC rollups) keep the
+    snapshot values and units without in-range works stay listed at zero
+    (the authors-list convention). Cached in SNAPSHOT_CACHE keyed by
+    institution, harvest epoch, and range; the walk serves all levels at
+    once, so one cache entry covers every caller."""
+    if year_range is None:
+        counts_by_level = None
+    else:
+        cache_key = ("orgunits_counts", institution.id, await cache_epoch(session), year_range)
+        counts_by_level = await cache_fetch(SNAPSHOT_CACHE, cache_key, 3600)
+        if counts_by_level is None:
+            full_counts, _apcs = await _unit_walk_counts(session, institution, year_range)
+            counts_by_level = full_counts
+            cache_put(SNAPSHOT_CACHE, cache_key, counts_by_level)
+    scoped = (
+        counts_by_level[level]
+        if counts_by_level is not None
+        else {name: (u.n_authors, u.n_works, u.deal_works) for name, u in units.items()}
+    )
     out: dict[str, _Unit] = {}
     for name, u in units.items():
         counts = scoped.get(name)
@@ -545,7 +627,7 @@ async def orgunit_detail(
     iid = institution.id
     swr_key = ("unit_detail", iid, level, name, year_range, sort, include_gaps)
     epoch = await cache_epoch(session)
-    fresh, bundle = swr_get(SWR_CACHE, swr_key, epoch)
+    fresh, bundle = await swr_fetch(SWR_CACHE, swr_key, epoch)
     if fresh:
         return bundle
     if bundle is not None:
@@ -592,6 +674,308 @@ def _unit_bundle_factory(iid, level, name, year_range, sort, include_gaps):
             )
 
     return _factory
+
+
+def _gap_predicates(
+    institution: Institution, aids: list[str], year_range: tuple[int, int] | None
+) -> list[Any]:
+    """Store-gap population for one unit's member OpenAlex ids: the
+    attribution EXISTS, the store gates (window, work type, source kind)
+    and the Pure DOI anti-join — authorship.aids_gap_predicate's exact
+    population, minus the parts filter (parts=None only)."""
+    return [
+        OpenalexWork.institution_id == institution.id,
+        attributed_to_any(_flat_aids(aids)),
+        *store_gates(institution, year_range),
+        not_in_pure(),
+    ]
+
+
+def _gap_pop_ids(session: AsyncSession, predicate: list[Any]):
+    return session.scalars(select(OpenalexWork.w_id).where(*predicate))
+
+
+def _has_volume_parent(parent_works: Any) -> bool:
+    """True when the parent_works array names at least one volume parent
+    (the JSONB containment `[{"rel": "volume"}]` twin: extra element keys
+    allowed, non-object entries ignored)."""
+    return any(isinstance(p, dict) and p.get("rel") == "volume" for p in (parent_works or []) or [])
+
+
+def _gap_parts_counts(stub_rows: Sequence[Any]) -> dict[str, int]:
+    """all/standalone/chapter/part counts over the stub rows. The stub
+    fetch without a parts filter returns the whole gap population, so
+    these equal `_store_gap_counts`' numbers: is_part is NOT NULL, so
+    standalone = all - parts and part = parts - chapter."""
+    all_ = len(stub_rows)
+    parts = sum(1 for r in stub_rows if r.is_part)
+    chapter = sum(1 for r in stub_rows if r.is_part and _has_volume_parent(r.parent_works))
+    return {
+        "all": all_,
+        "standalone": all_ - parts,
+        "chapter": chapter,
+        "part": parts - chapter,
+    }
+
+
+def _chapter_rollup_from_stubs(stub_rows: Sequence[Any]) -> dict[str, Any]:
+    """chapter_rollup twin computed over the stub rows: chapters_total is
+    the chapter-kind row count, books group chapters by every volume
+    parent entry (distinct titles), ordered by chapter count, name, id
+    with a sample of titles."""
+    books: dict[tuple[str, str], tuple[int, set[str]]] = {}
+    chapters_total = 0
+    for r in stub_rows:
+        if not r.is_part or not _has_volume_parent(r.parent_works):
+            continue
+        chapters_total += 1
+        for p in (r.parent_works or []) or []:
+            if not (isinstance(p, dict) and p.get("rel") == "volume"):
+                continue
+            key = (str(p.get("id") or ""), str(p.get("name") or ""))
+            chapters_, titles = books.setdefault(key, (0, set()))
+            titles.add(r.title or "")
+            books[key] = (chapters_ + 1, titles)
+    aggregated = [
+        (chapters_, parent_id, name, titles)
+        for (parent_id, name), (chapters_, titles) in books.items()
+    ]
+    aggregated.sort(key=lambda t: (-t[0], t[2].lower(), t[1] or ""))
+    ordered: list[dict[str, Any]] = [
+        {
+            "parent_id": parent_id or None,
+            "name": str(name),
+            "chapters": chapters_,
+            "titles": sorted(t for t in titles if t),
+        }
+        for chapters_, parent_id, name, titles in aggregated
+    ]
+    return {
+        "chapters_total": chapters_total,
+        "books_total": len(ordered),
+        "books": [
+            {
+                "parent_id": b["parent_id"],
+                "name": b["name"],
+                "chapters": b["chapters"],
+                "sample": b["titles"][:CHAPTER_ROLLUP_SAMPLE],
+            }
+            for b in ordered[:CHAPTER_ROLLUP_BOOKS]
+        ],
+    }
+
+
+async def _gap_stub_rows(
+    session: AsyncSession,
+    institution: Institution,
+    aids: list[str],
+    year_range: tuple[int, int] | None,
+) -> Sequence[Any]:
+    """Gap-population stub rows in exact serving order. The population
+    discovery rides the orgunits covering index (index-only, no heap);
+    only the surviving rows fetch title and parent_works from the heap."""
+    pop = await _gap_pop_ids(session, _gap_predicates(institution, aids, year_range))
+    pop_ids = sorted(pop.all())
+    if not pop_ids:
+        return []
+    return (
+        await session.execute(
+            select(
+                OpenalexWork.w_id,
+                OpenalexWork.title,
+                OpenalexWork.year,
+                OpenalexWork.parent_works,
+                OpenalexWork.is_part,
+            )
+            .where(
+                OpenalexWork.institution_id == institution.id,
+                # op("="), not ==: the generic eq commutes function calls,
+                # which puts any() on the operator's left — a syntax error.
+                OpenalexWork.w_id.op("=")(
+                    func.any(bindparam("gap_pop", value=pop_ids, type_=ARRAY(SqlText)))
+                ),
+            )
+            .order_by(
+                OpenalexWork.year.desc().nulls_last(),
+                func.lower(OpenalexWork.title).collate("C"),
+            )
+        )
+    ).all()
+
+
+async def _orgunit_gap_counts(
+    session: AsyncSession,
+    institution: Institution,
+    aids: list[str],
+    year_range: tuple[int, int] | None,
+) -> dict[str, Any]:
+    """Count-only gap card (`author_ids_openalex_only_counts` shape):
+    lightweight stub columns instead of the four-filter count over the
+    store, so the covering index does the population discovery and only
+    part-kind rows' parents reach the heap."""
+    if not _flat_aids(aids):
+        return {
+            "total": 0,
+            "entries_total": 0,
+            "items": [],
+            "available": await local_store_ready(session, institution),
+            "parts_counts": {},
+        }
+    if not await local_store_ready(session, institution):
+        return _unavailable()
+    pop = await _gap_pop_ids(session, _gap_predicates(institution, aids, year_range))
+    pop_ids = sorted(pop.all())
+    if not pop_ids:
+        return {
+            "total": 0,
+            "entries_total": 0,
+            "items": [],
+            "available": True,
+            "parts_counts": _gap_parts_counts([]),
+        }
+    stub_rows = (
+        await session.execute(
+            select(OpenalexWork.is_part, OpenalexWork.parent_works).where(
+                OpenalexWork.institution_id == institution.id,
+                OpenalexWork.w_id.op("=")(
+                    func.any(bindparam("gap_pop", value=pop_ids, type_=ARRAY(SqlText)))
+                ),
+            )
+        )
+    ).all()
+    parts_counts = _gap_parts_counts(stub_rows)
+    return {
+        "total": parts_counts["all"],
+        "entries_total": 0,
+        "items": [],
+        "available": True,
+        "parts_counts": parts_counts,
+    }
+
+
+async def _orgunit_gap_payload(
+    session: AsyncSession,
+    institution: Institution,
+    aids: list[str],
+    year_range: tuple[int, int] | None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """(openalex_only card, chapter rollup) for the unfiltered unit gap
+    payloads: one stub fetch replaces the separate counts statement, the
+    chapters count and the parents SQL rollup — the stub rows carry
+    is_part and parent_works, so Python derives the same numbers and the
+    books rollup over the chapter rows."""
+    zero_chapters: dict[str, Any] = {"chapters_total": 0, "books_total": 0, "books": []}
+    if not _flat_aids(aids):
+        return (
+            {
+                "total": 0,
+                "entries_total": 0,
+                "items": [],
+                "available": await local_store_ready(session, institution),
+                "parts_counts": {},
+            },
+            zero_chapters,
+        )
+    if not await local_store_ready(session, institution):
+        return _unavailable(), zero_chapters
+    stub_rows = await _gap_stub_rows(session, institution, aids, year_range)
+    if not stub_rows:
+        return (
+            {
+                "total": 0,
+                "entries_total": 0,
+                "items": [],
+                "available": True,
+                "parts_counts": _gap_parts_counts([]),
+            },
+            zero_chapters,
+        )
+    parts_counts = _gap_parts_counts(stub_rows)
+    chapters = _chapter_rollup_from_stubs(stub_rows)
+    top_stubs, entries_total = _gap_entry_stubs(list(stub_rows))
+    served_wids = sorted(
+        {
+            wid
+            for stub in top_stubs
+            for wid in ([stub["w_id"]] if stub["kind"] == "single" else stub["w_ids"])
+        }
+    )
+    rows = (
+        await session.execute(
+            select(
+                OpenalexWork.w_id,
+                OpenalexWork.title,
+                OpenalexWork.year,
+                OpenalexWork.doi_normalized,
+                OpenalexWork.oa_status,
+                OpenalexWork.work_type,
+                OpenalexWork.venue_issn_l,
+                OpenalexWork.venue_name,
+                OpenalexWork.authorships,
+                OpenalexWork.parent_works,
+                OpenalexWork.is_part,
+            )
+            .where(
+                OpenalexWork.institution_id == institution.id, OpenalexWork.w_id.in_(served_wids)
+            )
+            .order_by(
+                OpenalexWork.year.desc().nulls_last(), func.lower(OpenalexWork.title).collate("C")
+            )
+        )
+    ).all()
+    publishers = await journal_publisher_map(session, [r.venue_issn_l for r in rows])
+    roster = await ut_roster_by_aids(
+        session,
+        institution,
+        {
+            aid.lower()
+            for r in rows
+            for entry in r.authorships or []
+            if (aid := str((entry or {}).get("a") or ""))
+        },
+    )
+    items = [
+        {
+            "title": r.title,
+            "year": r.year,
+            "doi": r.doi_normalized,
+            "oa_status": r.oa_status,
+            "work_type": r.work_type,
+            "venue": r.venue_name,
+            "openalex_id": r.w_id,
+            "openalex_url": f"{OPENALEX_URL}/{r.w_id}",
+            "authors": work_authors_of(r.authorships),
+            "ut_authors": ut_authors_for_authorships(r.authorships, roster),
+            "journal_issn_l": r.venue_issn_l,
+            "journal_title": r.venue_name,
+            "publisher_name": publishers.get(r.venue_issn_l),
+            "parent_works": r.parent_works or [],
+            "is_part": bool(r.is_part),
+        }
+        for r in rows
+    ]
+    await tag_pure_matches(
+        session,
+        institution,
+        items,
+        [
+            {
+                m["pure_uuid"]
+                for entry in r.authorships or []
+                if (m := roster.get(str((entry or {}).get("a") or "").lower()))
+            }
+            for r in rows
+        ],
+        check_own_doi=False,
+    )
+    entries, _ = await group_gap_entries(session, institution, items)
+    return {
+        "total": parts_counts["all"],
+        "entries_total": entries_total,
+        "items": entries[:GAP_ITEM_CAP],
+        "available": True,
+        "parts_counts": parts_counts,
+    }, chapters
 
 
 async def _build_unit_bundle(
@@ -646,47 +1030,45 @@ async def _build_unit_bundle(
         .where(JournalFlags.institution_id == iid)
         .subquery()
     )
-    journal_rows = (
-        await session.execute(
-            select(
-                Work.journal_issn_l.label("issn_l"),
-                Journal.title.label("title"),
-                func.count(func.distinct(Work.pure_uuid)).label("n_works"),
-                flags.c.deal_covered,
-                oa_type_case(flags.c.deal_covered, flags.c.openaire_diamond).label("oa_type"),
-                Journal.latest_quartile.label("quartile"),
-            )
-            .select_from(Author)
-            .join(
-                AuthorWork,
-                unit_author_join(iid),
-            )
-            .join(
-                Work,
-                unit_work_join(iid),
-            )
-            .join(Journal, Journal.issn_l == Work.journal_issn_l)
-            .join(flags, flags.c.issn_l == Journal.issn_l)
-            .where(
-                *membership,
-                Work.retired_at.is_(None),
-                *work_year_window(institution, year_range),
-                work_type_not_excluded(Work.work_type),
-                *([Journal.issn_l.not_in(sorted(set(ignored)))] if ignored else []),
-            )
-            .group_by(
-                Work.journal_issn_l,
-                Journal.issn_l,
-                Journal.title,
-                Journal.is_in_doaj,
-                Journal.latest_quartile,
-                flags.c.deal_covered,
-                flags.c.openaire_diamond,
-            )
-            .order_by(func.count(func.distinct(Work.pure_uuid)).desc(), Work.journal_issn_l)
-            .limit(JOURNAL_CAP)
+    journal_stmt = (
+        select(
+            Work.journal_issn_l.label("issn_l"),
+            Journal.title.label("title"),
+            func.count(func.distinct(Work.pure_uuid)).label("n_works"),
+            flags.c.deal_covered,
+            oa_type_case(flags.c.deal_covered, flags.c.openaire_diamond).label("oa_type"),
+            Journal.latest_quartile.label("quartile"),
         )
-    ).all()
+        .select_from(Author)
+        .join(
+            AuthorWork,
+            unit_author_join(iid),
+        )
+        .join(
+            Work,
+            unit_work_join(iid),
+        )
+        .join(Journal, Journal.issn_l == Work.journal_issn_l)
+        .join(flags, flags.c.issn_l == Journal.issn_l)
+        .where(
+            *membership,
+            Work.retired_at.is_(None),
+            *work_year_window(institution, year_range),
+            work_type_not_excluded(Work.work_type),
+            *([Journal.issn_l.not_in(sorted(set(ignored)))] if ignored else []),
+        )
+        .group_by(
+            Work.journal_issn_l,
+            Journal.issn_l,
+            Journal.title,
+            Journal.is_in_doaj,
+            Journal.latest_quartile,
+            flags.c.deal_covered,
+            flags.c.openaire_diamond,
+        )
+        .order_by(func.count(func.distinct(Work.pure_uuid)).desc(), Work.journal_issn_l)
+        .limit(JOURNAL_CAP)
+    )
 
     # Member rows: the denormalized n_works answers by default; an active
     # range recomputes it from the stored work edges (the authors-list
@@ -763,31 +1145,44 @@ async def _build_unit_bundle(
             func.lower(Author.name),
             Author.pure_uuid,
         )
-    author_rows = (
-        await session.execute(author_stmt.order_by(*author_order).limit(AUTHOR_CAP))
-    ).all()
+    author_stmt = author_stmt.order_by(*author_order).limit(AUTHOR_CAP)
 
-    year_rows = (
-        await session.execute(
-            select(Work.year, Work.oa_status, func.count().label("n"))
-            .select_from(Author)
-            .join(
-                AuthorWork,
-                unit_author_join(iid),
-            )
-            .join(
-                Work,
-                unit_work_join(iid),
-            )
-            .where(
-                *membership,
-                Work.retired_at.is_(None),
-                *work_window(institution),
-                work_type_not_excluded(Work.work_type),
-            )
-            .group_by(Work.year, Work.oa_status)
+    year_stmt = (
+        select(Work.year, Work.oa_status, func.count().label("n"))
+        .select_from(Author)
+        .join(
+            AuthorWork,
+            unit_author_join(iid),
         )
-    ).all()
+        .join(
+            Work,
+            unit_work_join(iid),
+        )
+        .where(
+            *membership,
+            Work.retired_at.is_(None),
+            *work_window(institution),
+            work_type_not_excluded(Work.work_type),
+        )
+        .group_by(Work.year, Work.oa_status)
+    )
+
+    async def _q_journals(own: AsyncSession):
+        return (await own.execute(journal_stmt)).all()
+
+    async def _q_authors(own: AsyncSession):
+        return (await own.execute(author_stmt)).all()
+
+    async def _q_years(own: AsyncSession):
+        return (await own.execute(year_stmt)).all()
+
+    async def _q_aids(own: AsyncSession):
+        return (await own.execute(select(Author.openalex_ids).where(*membership))).all()
+
+    journal_rows, author_rows, year_rows, aid_rows = await together(
+        session, [_q_journals, _q_authors, _q_years, _q_aids]
+    )
+    member_aids = [aid for (ids,) in aid_rows for aid in (ids or [])]
     by_year: dict[int, dict[str, int]] = {}
     for row in year_rows:
         bucket = by_year.setdefault(
@@ -885,26 +1280,19 @@ async def _build_unit_bundle(
     async def _q_partners(own: AsyncSession):
         return await top_partners_for_orgunit(own, institution, level, name, year_range)
 
-    aid_rows = (await session.execute(select(Author.openalex_ids).where(*membership))).all()
-    member_aids = [aid for (ids,) in aid_rows for aid in (ids or [])]
-
-    async def _q_gaps_counts(own: AsyncSession):
-        return await author_ids_openalex_only_counts(own, institution, member_aids, year_range)
-
     if include_gaps:
 
         async def _q_gaps(own: AsyncSession):
-            return await author_ids_openalex_only(own, institution, member_aids, year_range)
+            return await _orgunit_gap_payload(own, institution, member_aids, year_range)
 
-        async def _q_chapters(own: AsyncSession):
-            return await chapter_rollup(
-                own, institution, aids_gap_predicate(institution, member_aids, year_range)
-            )
-
-        usage_rows, partners, openalex_only, chapters = await together(
-            session, [_q_deal_usage, _q_partners, _q_gaps, _q_chapters]
+        usage_rows, partners, (openalex_only, chapters) = await together(
+            session, [_q_deal_usage, _q_partners, _q_gaps]
         )
     else:
+
+        async def _q_gaps_counts(own: AsyncSession):
+            return await _orgunit_gap_counts(own, institution, member_aids, year_range)
+
         usage_rows, partners, openalex_only = await together(
             session, [_q_deal_usage, _q_partners, _q_gaps_counts]
         )
@@ -959,7 +1347,7 @@ async def orgunit_cris_gaps(
     iid = institution.id
     swr_key = ("orgunit_cris_gaps", iid, level, name, year_range, tuple(parts or ()))
     epoch = await cache_epoch(session)
-    fresh, bundle = swr_get(SWR_CACHE, swr_key, epoch)
+    fresh, bundle = await swr_fetch(SWR_CACHE, swr_key, epoch)
     if fresh:
         return bundle
     if bundle is not None:
@@ -1008,17 +1396,27 @@ async def _build_unit_gaps(
     aid_rows = (await session.execute(select(Author.openalex_ids).where(*membership))).all()
     member_aids = [aid for (ids,) in aid_rows for aid in (ids or [])]
 
-    async def _q_gaps(own: AsyncSession):
-        return await author_ids_openalex_only(
-            own, institution, member_aids, year_range, parts=parts
-        )
+    if parts:
+        # Parts-filtered CSV keeps the shared helpers: the parts predicate
+        # touches parent_works, which the fast stub path does not filter.
+        async def _q_gaps(own: AsyncSession):
+            return await author_ids_openalex_only(
+                own, institution, member_aids, year_range, parts=parts
+            )
 
-    async def _q_chapters(own: AsyncSession):
-        return await chapter_rollup(
-            own, institution, aids_gap_predicate(institution, member_aids, year_range), parts=None
-        )
+        async def _q_chapters(own: AsyncSession):
+            return await chapter_rollup(
+                own,
+                institution,
+                aids_gap_predicate(institution, member_aids, year_range),
+                parts=None,
+            )
 
-    openalex_only, chapters = await together(session, [_q_gaps, _q_chapters])
+        openalex_only, chapters = await together(session, [_q_gaps, _q_chapters])
+    else:
+        openalex_only, chapters = await _orgunit_gap_payload(
+            session, institution, member_aids, year_range
+        )
     return await cache_epoch(session), {
         "openalex_only": openalex_only,
         "chapter_rollup": chapters,

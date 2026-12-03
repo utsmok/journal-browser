@@ -467,6 +467,15 @@ async def test_summary_filters(cited_api, client):
 
 
 @requires_db
+async def test_units_facet_authors_unit_counts_the_author_behind_each_pair(cited_api, client):
+    """unit=authors counts the distinct authors behind the (work, unit)
+    pairs of the citing works, not every author of the institution."""
+    data = (await client.get("/api/v1/ut/cited?level=faculty&unit=authors")).json()
+    units = {f["label"]: f["count"] for f in data["facets"]["units"]}
+    assert units == {"Science": 2, "Health": 1}
+
+
+@requires_db
 async def test_publishers_order_and_numbers(cited_api, client):
     data = (await client.get("/api/v1/ut/cited/publishers")).json()
     assert data["total"] == 3

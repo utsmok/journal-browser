@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import desc, func, select, text
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import (
@@ -45,6 +45,7 @@ from ..vocab import ApcSource, OaType
 from . import embeddings
 from .deal_coverage import deal_institution_join, dj_scope
 from .funder_fit import FunderFit, JournalFacts, compute_funder_fit, policy_structured
+from .search import semantic_index
 from .search.query import attach_apc_display, base_query
 from .search.recommendable import active_since
 
@@ -816,6 +817,21 @@ async def recommend_journals(
     query_text = build_query_text(req.title, req.abstract)
     query_vec = await asyncio.to_thread(embeddings.encode_query, query_text)
 
+    # The pool is the CANDIDATE_POOL_LIMIT nearest journals by cosine
+    # distance, ranked exactly in memory on the semantic search's corpus.
+    # The HNSW search that answered the same pool took 2 s on a cold cache
+    # and, with ef_search equal to the pool size, missed nearer journals.
+    corpus = await semantic_index.get_corpus(
+        session, institution_id=institution.id, active=True, vouched=True
+    )
+    nearest, _ = await asyncio.to_thread(
+        corpus.rank,
+        query_vec,
+        RECOMMEND_MAX_DISTANCE,
+        CANDIDATE_POOL_LIMIT,
+        journals_only=not req.include_non_journals,
+    )
+
     dist_expr = Journal.embedding.cosine_distance(query_vec)
     subq = (
         base_query(
@@ -841,15 +857,10 @@ async def recommend_journals(
         .subquery()
     )
 
-    await session.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))
-    await session.execute(text(f"SET LOCAL hnsw.ef_search = {CANDIDATE_POOL_LIMIT}"))
-    rows = (
-        await session.execute(
-            select(subq)
-            .order_by(subq.c.dist.asc(), subq.c.issn_l.asc())
-            .limit(CANDIDATE_POOL_LIMIT)
-        )
-    ).all()
+    fetched = (await session.execute(select(subq).where(subq.c.issn_l.in_(nearest)))).all()
+    # The pipeline walks the pool nearest first, as the index search
+    # returned it; the distance comes from Postgres, as before.
+    rows = sorted(fetched, key=lambda row: (row._mapping["dist"], row._mapping["issn_l"]))
 
     items: list[dict[str, Any]] = []
     for row in rows:

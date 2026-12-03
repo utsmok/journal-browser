@@ -69,6 +69,10 @@ x-backend-env: &backend-env
   JB_CITED_WORKS_NIGHTLY_LIMIT: ${JB_CITED_WORKS_NIGHTLY_LIMIT:-}
   # "json" for one JSON object per log line; any other value is text.
   JB_LOG_FORMAT: ${JB_LOG_FORMAT:-}
+  # "1" empties the response cache table when the backend next starts, for
+  # a deployment that must change answers at once (DEPLOYMENT.md, Response
+  # caches). Leave empty otherwise.
+  JB_CACHE_STORE_RESET: ${JB_CACHE_STORE_RESET:-}
   # Admin-editable settings overlay, seeded by the entrypoint on first
   # boot (see backend/settings.yaml.example and DEPLOYMENT.md).
   JB_SETTINGS_YAML: /app/state/settings.yaml

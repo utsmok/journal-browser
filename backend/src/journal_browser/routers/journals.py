@@ -4,7 +4,7 @@ import re
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response
 from pydantic import BeforeValidator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -58,7 +58,7 @@ from ..schemas import (
 )
 from ..services import authorship, detail_enrichment, exports, recommend, repo_links
 from ..services import search as search_service
-from ..services.cache import SWR_CACHE, swr_get, swr_put, swr_schedule
+from ..services.cache import SWR_CACHE, digest, swr_fetch, swr_put, swr_schedule
 from ..services.concurrency import together
 from ..services.deal_coverage import DEAL_FIELDS, deal_institution_join, dj_scope
 from ..services.funder_fit import JournalFacts, compute_funder_fit
@@ -518,7 +518,7 @@ async def journal_openalex_only_csv(
             "institution's data window; default: the full window)",
         ),
     ] = None,
-) -> StreamingResponse:
+) -> Response:
     """Uncapped CSV of the journal's CRIS-gap (OpenAlex-only) list."""
     return await exports.journal_openalex_only_csv(
         session,
@@ -564,7 +564,7 @@ async def journal_cris_gaps(
     parts_list = [str(p) for p in parts] if parts else None
     swr_key = ("journal_cris_gaps", institution.id, known, year_range, tuple(parts_list or ()))
     epoch = await cache_epoch(session)
-    fresh, bundle = swr_get(SWR_CACHE, swr_key, epoch)
+    fresh, bundle = await swr_fetch(SWR_CACHE, swr_key, epoch)
     if fresh:
         return bundle
     if bundle is not None:
@@ -656,11 +656,11 @@ async def journal_detail(
         funder,
         year_range,
         include_gaps,
-        hash(tuple(sorted(settings.ignored_issns))),
+        digest(sorted(settings.ignored_issns)),
         settings.research_portal_url,
     )
     epoch = await cache_epoch(session)
-    fresh, bundle = swr_get(SWR_CACHE, swr_key, epoch)
+    fresh, bundle = await swr_fetch(SWR_CACHE, swr_key, epoch)
     if fresh:
         return bundle
     if bundle is not None:
@@ -860,8 +860,14 @@ async def _build_journal_detail(
             routes=routes,
             internal_moniker=policy.get("internal_moniker"),
             urls=policy.get("urls") or [],
+            # Sorted, because the order of a set changes from one process
+            # to the next and becomes the key order of this response.
             repository_links=await repo_links.repository_links(
-                session, {name for route in routes.values() for name in route.repositories}
+                session,
+                sorted(
+                    {name for route in routes.values() for name in route.repositories},
+                    key=str.lower,
+                ),
             ),
             policy_uri=policy.get("policy_uri"),
             harvested_at=journal.jisc_harvested_at,

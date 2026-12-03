@@ -29,7 +29,7 @@ from ...schemas import (
 from ..cache import (
     FACET_CACHE,
     SNAPSHOT_TTL,
-    cache_get,
+    cache_fetch,
     cache_put,
 )
 from ..collaborations_detail import (
@@ -125,14 +125,12 @@ async def _facet_oa_status(
 ) -> list[FacetCount]:
     selected = _selected(institution, filters, work="oa_status", deal_rors=deal_rors)
     rows = await session.execute(
-        select(func.lower(Work.oa_status), func.count(func.distinct(selected.c.work)))
-        .select_from(selected)
-        .join(
-            Work,
-            and_(Work.institution_id == institution.id, Work.pure_uuid == selected.c.work),
+        select(
+            func.lower(selected.c.oa_status),
+            func.count(func.distinct(selected.c.work)),
         )
-        .where(Work.oa_status.is_not(None))
-        .group_by(func.lower(Work.oa_status))
+        .where(selected.c.oa_status.is_not(None))
+        .group_by(func.lower(selected.c.oa_status))
     )
     return _facet_counts(rows.all())
 
@@ -145,14 +143,21 @@ async def _facet_topic(
 ) -> list[FacetCount]:
     selected = _selected(institution, filters, work="topic", deal_rors=deal_rors)
     topic = _primary_topic()
-    rows = await session.execute(
-        select(topic, func.count(func.distinct(selected.c.work)))
-        .select_from(selected)
-        .join(
-            Work,
-            and_(Work.institution_id == institution.id, Work.pure_uuid == selected.c.work),
+    # Topic is a per-journal attribute, so count distinct works per journal
+    # first and join the (wide) journal rows once per journal instead of
+    # once per link row.
+    per_journal = (
+        select(
+            selected.c.journal_issn_l.label("issn"),
+            func.count(func.distinct(selected.c.work)).label("works"),
         )
-        .join(Journal, Journal.issn_l == Work.journal_issn_l)
+        .group_by(selected.c.journal_issn_l)
+        .subquery()
+    )
+    rows = await session.execute(
+        select(topic, func.sum(per_journal.c.works))
+        .select_from(per_journal)
+        .join(Journal, Journal.issn_l == per_journal.c.issn)
         .where(topic.is_not(None), topic != "")
         .group_by(topic)
     )
@@ -265,6 +270,8 @@ async def _overview_trend(
     )
     # Collapse selected links to one row per collaborative work so domestic/
     # international and OA counts never double-count multi-partner works.
+    # Year and oa_status ride along (they are per-work constants), which
+    # drops the per-link works lookup below.
     if home_cc:
         is_dom = func.bool_or(func.upper(PartnerInstitution.country_code) == home_cc)
         is_intl = func.bool_or(
@@ -280,43 +287,41 @@ async def _overview_trend(
     per_work = (
         select(
             selected.c.work.label("work"),
+            selected.c.year.label("year"),
+            selected.c.oa_status.label("oa_status"),
             is_dom.label("has_domestic"),
             is_intl.label("has_intl"),
         )
         .select_from(selected)
         .join(PartnerInstitution, PartnerInstitution.ror == selected.c.ror)
-        .group_by(selected.c.work)
+        .group_by(selected.c.work, selected.c.year, selected.c.oa_status)
         .subquery()
     )
     rows = (
         await session.execute(
             select(
-                Work.year,
+                per_work.c.year,
                 func.count().label("with_partner"),
                 func.count().filter(per_work.c.has_domestic).label("domestic"),
                 func.count().filter(per_work.c.has_intl).label("international"),
                 *(
-                    func.count().filter(func.lower(Work.oa_status) == st).label(f"oa_{st}")
+                    func.count().filter(func.lower(per_work.c.oa_status) == st).label(f"oa_{st}")
                     for st in YEAR_BUCKETS
                 ),
             )
             .select_from(per_work)
-            .join(
-                Work, and_(Work.institution_id == institution.id, Work.pure_uuid == per_work.c.work)
-            )
-            .group_by(Work.year)
-            .order_by(Work.year)
+            .group_by(per_work.c.year)
+            .order_by(per_work.c.year)
         )
     ).all()
     by_year = {int(r.year): r for r in rows}
     org_type = func.coalesce(func.lower(PartnerInstitution.org_type), "unknown")
     type_counts: dict[int, dict[str, int]] = defaultdict(dict)
     for yr, kind, count in await session.execute(
-        select(Work.year, org_type, func.count(func.distinct(selected.c.work)))
+        select(selected.c.year, org_type, func.count(func.distinct(selected.c.work)))
         .select_from(selected)
         .join(PartnerInstitution, PartnerInstitution.ror == selected.c.ror)
-        .join(Work, and_(Work.institution_id == institution.id, Work.pure_uuid == selected.c.work))
-        .group_by(Work.year, org_type)
+        .group_by(selected.c.year, org_type)
     ):
         type_counts[int(yr)][kind] = int(count)
     all_years = sorted({int(y) for y in total_by_year if y is not None} | set(by_year))
@@ -396,10 +401,18 @@ async def _summary(
         include_facets,
         await cache_epoch(session),
     )
-    hit = cache_get(FACET_CACHE, key, SNAPSHOT_TTL)
+    hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
     if hit is not None:
         return hit
     selected = _selected(institution, filters, deal_rors=deal_rors)
+    # One statement for the three totals; counting links once instead of
+    # once per scalar subquery rebuilds the rollup one time fewer.
+    link_totals = (
+        select(
+            func.count(func.distinct(selected.c.work)).label("works"),
+            func.count(func.distinct(selected.c.ror)).label("partners"),
+        )
+    ).subquery()
     total_works, with_partner, total_partners = (
         await session.execute(
             select(
@@ -407,17 +420,18 @@ async def _summary(
                 .select_from(Work)
                 .where(*_work_conditions(institution, filters))
                 .scalar_subquery(),
-                select(func.count(func.distinct(selected.c.work))).scalar_subquery(),
-                select(func.count(func.distinct(selected.c.ror))).scalar_subquery(),
-            )
+                link_totals.c.works,
+                link_totals.c.partners,
+            ).select_from(link_totals)
         )
     ).one()
     by_source: dict[_Payload, int] = {"openalex": 0, "openaire": 0}
-    for source, count in await session.execute(
+    source_rows = await session.execute(
         select(selected.c.source, func.count(func.distinct(selected.c.work))).group_by(
             selected.c.source
         )
-    ):
+    )
+    for source, count in source_rows:
         by_source[_payload(source)] = int(count)
     year_from, year_to = (
         await session.execute(
@@ -451,6 +465,10 @@ async def _summary(
             ),
             ("source", lambda own: _facet_source(own, institution, filters, deal_rors)),
         ]
+        if not filters.sources:
+            # Without a source filter the facet equals the by_source counts
+            # just computed, so the duplicate statement is skipped.
+            facet_jobs = [job for job in facet_jobs if job[0] != "source"]
 
         def wrap(name: str, fn: Callable[[AsyncSession], Awaitable[Any]]):
             async def run(own: AsyncSession) -> tuple[str, Any]:
@@ -459,6 +477,10 @@ async def _summary(
             return run
 
         facets_dict = dict(await together(session, [wrap(n, fn) for n, fn in facet_jobs]))
+        if not filters.sources:
+            facets_dict["source"] = _facet_counts(
+                sorted(by_source.items(), key=lambda item: (-item[1], item[0]))
+            )
 
     summary: dict[str, Any] = {
         "total_works": int(total_works),

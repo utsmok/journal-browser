@@ -43,7 +43,7 @@ from .authorship import (
     ut_authors_for_authorships,
     ut_roster_by_aids,
 )
-from .cache import SWR_CACHE, swr_get, swr_put, swr_schedule
+from .cache import FACET_CACHE, SWR_CACHE, cache_fetch, cache_put, swr_fetch, swr_put, swr_schedule
 from .facets import author_facets
 from .search import base_query, escape_like, oa_type_case
 from .work_sources import authorships_by_wid, openalex_only_works_for_author
@@ -183,6 +183,72 @@ SORT_KEYS = ("works_desc", "name_asc", "name_desc", "last_pub_desc")
 
 
 async def search_authors(
+    session: AsyncSession,
+    institution_id: int,
+    q: str | None,
+    limit: int,
+    require_confirmed: bool,
+    faculty: list[str] | None = None,
+    org: list[str] | None = None,
+    has_orcid: str | None = None,
+    works: list[str] | None = None,
+    last_pub: list[str] | None = None,
+    topic: list[str] | None = None,
+    sort: str = "works_desc",
+    offset: int = 0,
+    year_range: tuple[int, int] | None = None,
+) -> dict[str, Any]:
+    """The roster page of one selection (_author_search), cached like the
+    journal facets (search.facets._facet_key): a filter selection lasts a
+    day, a free-text q an hour, and the harvest epoch in the key drops it
+    at the next bump. Uncached, every request ran the page's seven
+    statements again: 80 ms, and 300 ms with a publication-year range."""
+    q_key = q.strip() if q and q.strip() else None
+
+    def _sel(values: list[str] | None) -> tuple[str, ...] | None:
+        return tuple(sorted(values)) if values else None
+
+    key = (
+        "authors",
+        institution_id,
+        require_confirmed,
+        q_key,
+        limit,
+        offset,
+        sort,
+        _sel(faculty),
+        _sel(org),
+        has_orcid,
+        _sel(works),
+        _sel(last_pub),
+        _sel(topic),
+        year_range,
+        await cache_epoch(session),
+    )
+    hit = await cache_fetch(FACET_CACHE, key, 3600 if q_key else 86400)
+    if hit is not None:
+        return hit
+    result = await _author_search(
+        session,
+        institution_id,
+        q,
+        limit,
+        require_confirmed,
+        faculty=faculty,
+        org=org,
+        has_orcid=has_orcid,
+        works=works,
+        last_pub=last_pub,
+        topic=topic,
+        sort=sort,
+        offset=offset,
+        year_range=year_range,
+    )
+    cache_put(FACET_CACHE, key, result)
+    return result
+
+
+async def _author_search(
     session: AsyncSession,
     institution_id: int,
     q: str | None,
@@ -828,7 +894,7 @@ async def author_profile(
         institution.research_portal_url,
     )
     epoch = await cache_epoch(session)
-    fresh, bundle = swr_get(SWR_CACHE, swr_key, epoch)
+    fresh, bundle = await swr_fetch(SWR_CACHE, swr_key, epoch)
     if fresh:
         return bundle
     if bundle is not None:

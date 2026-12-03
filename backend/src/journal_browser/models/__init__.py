@@ -8,6 +8,7 @@ store; `manual_overrides` survives every re-ingestion.
 
 from .app_data import (
     CacheEpoch,
+    CacheStore,
     DocEdit,
     Feedback,
     Limitation,
@@ -80,6 +81,7 @@ __all__ = [
     "AuthorWork",
     "Base",
     "CacheEpoch",
+    "CacheStore",
     "CitedReferenceFact",
     "CitedWork",
     "CitingWorkRef",

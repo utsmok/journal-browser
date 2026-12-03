@@ -11,7 +11,7 @@ import json
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import event, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from conftest import journal_factory, requires_db
@@ -557,6 +557,50 @@ async def test_fuzzy_fallback_sets_flag(api):
     # A clean hit does not set the flag.
     r = await api.get("/api/v1/ut/journals", params={"q": "bioinformatics"})
     assert r.json()["fuzzy"] is False
+
+
+@requires_db
+async def test_page_turn_without_facets_uses_the_cached_total(api, db_engine):
+    """include_facets=false (a page turn) answers the total of its filter
+    set from the cache after the first count; it used to run count(*) over
+    the base on every turn. The fuzzy retry still counts its own set."""
+    browse = (await api.get("/api/v1/ut/journals")).json()
+    params = {"include_facets": "false", "limit": "2"}
+    turn = (await api.get("/api/v1/ut/journals", params=params)).json()
+    assert turn["total"] == browse["total"]
+    assert turn["facets"] == {}
+
+    statements: list[str] = []
+
+    def _record(conn, cursor, statement, parameters, context, executemany):
+        if statement.lstrip().upper().startswith("SELECT"):
+            statements.append(statement)
+
+    bind = db_engine.sync_engine
+    event.listen(bind, "before_cursor_execute", _record)
+    try:
+        turn = (await api.get("/api/v1/ut/journals", params=params)).json()
+    finally:
+        event.remove(bind, "before_cursor_execute", _record)
+    assert turn["total"] == browse["total"]
+    assert not any("count(" in statement for statement in statements)
+
+    # A filtered set is counted once too, and says what its facets say.
+    body = (
+        await api.get("/api/v1/ut/journals", params={"has_apc": "true", "include_facets": "false"})
+    ).json()
+    assert body["total"] == 6
+    assert body["facets"] == {}
+    # The fuzzy retry counts its own, wider set.
+    body = (
+        await api.get(
+            "/api/v1/ut/journals",
+            params={"q": "bioinformatiks quaterly", "include_facets": "false"},
+        )
+    ).json()
+    assert body["fuzzy"] is True
+    assert body["total"] == 1
+    assert _issns(body) == {"1111-1111"}
 
 
 @requires_db

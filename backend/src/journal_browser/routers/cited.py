@@ -9,7 +9,7 @@ from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response
 from pydantic import BeforeValidator
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -213,7 +213,7 @@ async def cited_publishers_csv(
     institution: InstitutionDep,
     filters: FiltersDep,
     unit: UnitDep = "references",
-) -> StreamingResponse:
+) -> Response:
     """The filtered publisher list as CSV, without paging."""
     return await cited_service.publishers_csv(session, institution, filters, unit=unit)
 
@@ -279,7 +279,7 @@ async def cited_trend_csv(
     unit: UnitDep = "references",
     split: Annotated[str | None, Query(max_length=100)] = None,
     other: Annotated[bool, Query()] = False,
-) -> StreamingResponse:
+) -> Response:
     """The trend series as CSV, without paging."""
     return await cited_service.trend_csv(
         session,
@@ -313,7 +313,7 @@ async def cited_age_csv(
     filters: FiltersDep,
     threshold: Annotated[int, Query(ge=0)] = 10,
     unit: UnitDep = "references",
-) -> StreamingResponse:
+) -> Response:
     """The age histogram as CSV."""
     return await cited_service.age_csv(
         session, institution, filters, threshold=threshold, unit=unit
@@ -353,7 +353,7 @@ async def cited_journals_csv(
     institution: InstitutionDep,
     filters: FiltersDep,
     unit: UnitDep = "references",
-) -> StreamingResponse:
+) -> Response:
     """The filtered journal list as CSV, without paging."""
     return await cited_service.journals_csv(session, institution, filters, unit=unit)
 
@@ -396,6 +396,6 @@ async def cited_works_csv(
     filters: FiltersDep,
     unit: UnitDep = "references",
     fetched: Annotated[bool, Query(description="Only fetched (status ok) cited works")] = False,
-) -> StreamingResponse:
+) -> Response:
     """Every filtered cited work as CSV, streamed without paging."""
     return await cited_service.works_csv(session, institution, filters, unit=unit, fetched=fetched)

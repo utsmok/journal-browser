@@ -6,7 +6,8 @@ matches no Pure work, author-sweep rows excluded) and the author page's
 missed/canon works split. Store rows carry their payload-derived CSV
 fields as openalex_works columns (0068), so the row query touches no
 source_records payloads; the roster attribution plus journal/publisher
-joins batch over the whole result before streaming.
+joins batch over the whole result before streaming. Every export here is
+kept as a file after its first download (export_cache.py).
 """
 
 from collections.abc import AsyncIterator, Iterable
@@ -14,7 +15,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from fastapi import HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import column, func, select, true
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -45,6 +46,7 @@ from .authorship import (
     work_authors_of,
 )
 from .csv_export import FLUSH_EVERY, csv_response, csv_safe, safe_filename
+from .export_cache import export_hit, export_keep, export_key
 from .publishers import group_issns
 from .work_sources import authorships_by_wid
 from .works_query import author_works_join, work_year_window
@@ -426,24 +428,28 @@ async def journal_openalex_only_csv(
     institution: Institution,
     issn_l: str,
     year_range: tuple[int, int] | None = None,
-) -> StreamingResponse:
+) -> Response:
     """Uncapped CSV of the journal's CRIS-gap list (same gates as the
-    on-screen card)."""
+    on-screen card), kept as a file after the first download
+    (export_cache.py)."""
     issn = issn_l.upper()
     if (await session.scalar(select(Journal.issn_l).where(Journal.issn_l == issn))) is None:
         raise HTTPException(status_code=404, detail="journal not found")
+    filename = f"{safe_filename(issn)}-openalex-only.csv"
+    key = await export_key(session, "journal_openalex_only", institution.id, issn, year_range)
+    if (hit := await export_hit(key, filename)) is not None:
+        return hit
     predicate = [
         OpenalexWork.venue_issn_l.in_([issn]),
         OpenalexWork.source != AUTHOR_SWEEP_PREFIX,
         *store_gates(institution, year_range),
         not_in_pure(),
     ]
-    return await _store_csv_response(
-        session,
-        institution,
-        _export_stmt(institution, predicate),
-        predicate,
-        f"{safe_filename(issn)}-openalex-only.csv",
+    return export_keep(
+        key,
+        await _store_csv_response(
+            session, institution, _export_stmt(institution, predicate), predicate, filename
+        ),
     )
 
 
@@ -453,13 +459,20 @@ async def publisher_openalex_only_csv(
     name: str,
     year_range: tuple[int, int] | None = None,
     parts: list[str] | None = None,
-) -> StreamingResponse:
+) -> Response:
     """Uncapped CSV of the publisher group's CRIS-gap list (same issn
-    resolution and gates as the on-screen card). parts (pipe-joined
+    resolution and gates as the on-screen card), kept as a file after the
+    first download (export_cache.py). parts (pipe-joined
     standalone|chapter|part) filters the rows."""
     issns = await group_issns(session, institution.id, name)
     if not issns:
         raise HTTPException(status_code=404, detail="publisher not found")
+    filename = f"{safe_filename(name)}-openalex-only.csv"
+    key = await export_key(
+        session, "publisher_openalex_only", institution.id, sorted(set(issns)), year_range, parts
+    )
+    if (hit := await export_hit(key, filename)) is not None:
+        return hit
     predicate = [
         OpenalexWork.venue_issn_l.in_(sorted(set(issns))),
         OpenalexWork.source != AUTHOR_SWEEP_PREFIX,
@@ -468,12 +481,11 @@ async def publisher_openalex_only_csv(
     ]
     if (parts_sql := parts_predicate(parts)) is not None:
         predicate.append(parts_sql)
-    return await _store_csv_response(
-        session,
-        institution,
-        _export_stmt(institution, predicate),
-        predicate,
-        f"{safe_filename(name)}-openalex-only.csv",
+    return export_keep(
+        key,
+        await _store_csv_response(
+            session, institution, _export_stmt(institution, predicate), predicate, filename
+        ),
     )
 
 
@@ -483,7 +495,7 @@ async def author_works_csv(
     pure_uuid: str,
     scope: str,
     year_range: tuple[int, int] | None = None,
-) -> StreamingResponse:
+) -> Response:
     """The author's works as an uncapped CSV: scope=missed serves the
     openalex-only list (same gates as the profile section), scope=canon
     the Pure works."""
@@ -504,7 +516,7 @@ async def _missed_csv(
     institution: Institution,
     author: Author,
     year_range: tuple[int, int] | None = None,
-) -> StreamingResponse:
+) -> Response:
     """The author's likely-missing works as an uncapped CSV: exactly the
     rows behind the profile's likely_missing count. authors.author_gap_works
     is the one gap definition (window + work-type gates + the Pure-record
@@ -512,9 +524,14 @@ async def _missed_csv(
     same population; the old raw not_in_pure anti-join served a wider set
     that matched neither number."""
     filename = f"{safe_filename(author.pure_uuid)}-works-missed.csv"
+    key = await export_key(
+        session, "author_works_missed", institution.id, author.pure_uuid, year_range
+    )
+    if (hit := await export_hit(key, filename)) is not None:
+        return hit
     gap = await author_gap_works(session, institution, author, year_range)
     if gap is None or not gap[1]:
-        return csv_response(filename, _empty_rows(), CSV_COLUMNS)
+        return export_keep(key, csv_response(filename, _empty_rows(), CSV_COLUMNS))
     missing = gap[1]
     # The profile fetch keeps authorships scalar; the authors/ut_authors
     # columns need them. One keyed query over the author-bounded set.
@@ -576,7 +593,7 @@ async def _missed_csv(
         for r in rows:
             yield _store_csv_row(r, roster, publishers, rors, signals)
 
-    return csv_response(filename, rows_iter(), CSV_COLUMNS)
+    return export_keep(key, csv_response(filename, rows_iter(), CSV_COLUMNS))
 
 
 async def _canon_csv(
@@ -584,7 +601,13 @@ async def _canon_csv(
     institution: Institution,
     author: Author,
     year_range: tuple[int, int] | None = None,
-) -> StreamingResponse:
+) -> Response:
+    filename = f"{safe_filename(author.pure_uuid)}-works-canon.csv"
+    key = await export_key(
+        session, "author_works_canon", institution.id, author.pure_uuid, year_range
+    )
+    if (hit := await export_hit(key, filename)) is not None:
+        return hit
     where = [
         Work.institution_id == institution.id,
         Work.retired_at.is_(None),
@@ -636,4 +659,4 @@ async def _canon_csv(
             for r in partition:
                 yield _canon_csv_row(r, author, publishers, rors, signals)
 
-    return csv_response(f"{safe_filename(author.pure_uuid)}-works-canon.csv", rows(), CSV_COLUMNS)
+    return export_keep(key, csv_response(filename, rows(), CSV_COLUMNS))

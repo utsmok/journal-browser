@@ -11,7 +11,7 @@ from ...models import Journal
 from ...queries import cache_epoch
 from ...vocab import GreenOa
 from .. import funder_fit as funder_fit_mod
-from ..cache import FACET_CACHE, cache_get, cache_put
+from ..cache import FACET_CACHE, cache_fetch, cache_put, digest
 from ..concurrency import together
 from .classify import OA_TYPES
 from .query import BaseQueryFilters, as_filter_list, base_query
@@ -27,6 +27,97 @@ def oa_facet(counts: dict[str, int] | None) -> dict[str, int]:
     order); values the filtered set never observed stay absent."""
     src = counts or {}
     return {t.value: src[t.value] for t in OA_TYPES if src.get(t.value)}
+
+
+def _filtered_sig(p: dict[str, Any]) -> tuple:
+    """The filters of a facet set as a hashable signature: what base_query
+    receives, with defaults dropped and sequences sorted."""
+    return tuple(
+        sorted(
+            (
+                ("q", p.get("q") or None),
+                (
+                    "search_in",
+                    p.get("search_in", "all") if p.get("search_in", "all") != "all" else None,
+                ),
+                ("deal", p.get("deal", "any") if p.get("deal", "any") != "any" else None),
+                ("deal_id", p.get("deal_id")),
+                ("oa", p.get("oa")),
+                ("doaj", p.get("doaj")),
+                ("quartile", _norm_seq(p.get("quartile"))),
+                ("topic", _norm_seq(p.get("topic"))),
+                ("publisher", _norm_seq(p.get("publisher"))),
+                ("has_apc", p.get("has_apc")),
+                ("has_works", p.get("has_works")),
+                ("oa_types", tuple(sorted(p["oa_types"])) if p.get("oa_types") else None),
+                ("green_oa", _norm_seq(p.get("green_oa"))),
+                ("pub_type", _norm_seq(p.get("pub_type"))),
+                ("languages", tuple(sorted(p["languages"])) if p.get("languages") else None),
+                ("license", _norm_seq(p.get("license"))),
+                ("preserved", p.get("preserved")),
+                (
+                    "funder_struct",
+                    json.dumps(p["funder_struct"], sort_keys=True)
+                    if p.get("funder_struct")
+                    else None,
+                ),
+                ("funder_fit_value", _norm_seq(p.get("funder_fit_value"))),
+                # Global eligibility toggles, not facets: counts only change
+                # when one is off, so the key carries them only then.
+                ("active", None if p.get("active", True) else p.get("active")),
+                ("vouched", None if p.get("vouched", True) else p.get("vouched")),
+            )
+        )
+    )
+
+
+async def _facet_key(session: AsyncSession, params: dict[str, Any], name: str) -> tuple[tuple, int]:
+    """(cache key, TTL in seconds) of the entry `name` ("facets" or
+    "total") for facet_counts' keyword parameters. An active publication-year
+    range joins the key (inactive: (None, None) leaves the landing-view key
+    untouched); the router clamps both bounds to the institution window, so
+    the pair fully identifies the counts.
+
+    A filter selection lasts a day like the landing view: the chips are a
+    finite population, and a set that expired was rebuilt (0.8 to 1.4 s) at
+    the first cold request every hour. A free-text query expires after an
+    hour; that TTL is what bounds growth from arbitrary q combinations."""
+    # Deferred get_settings keeps the search-module monkeypatch seam
+    # (tests/test_admin_deals.py) live.
+    from journal_browser.services import search
+
+    sig = _filtered_sig(params)
+    default_view = all(v is None for _, v in sig)
+    key = (
+        name,
+        params["institution_id"],
+        digest(sorted(search.get_settings().ignored_issns)),
+        await cache_epoch(session),
+        params.get("year_from"),
+        params.get("year_to"),
+        None if default_view else sig,
+    )
+    return key, 3600 if params.get("q") else 86400
+
+
+async def filtered_total(
+    session: AsyncSession,
+    *,
+    funder_struct: dict[str, Any] | None = None,
+    **filters: Any,
+) -> int:
+    """The number of journals `filters` (base_query's parameters) pass,
+    cached like their facet set: a page turn without facets used to count
+    the whole base every time (0.7 s) for a number the harvest epoch
+    already fixes."""
+    key, ttl = await _facet_key(session, {**filters, "funder_struct": funder_struct}, "total")
+    hit = await cache_fetch(FACET_CACHE, key, ttl)
+    if hit is None:
+        hit = (
+            await session.scalar(select(func.count()).select_from(base_query(**filters).subquery()))
+        ) or 0
+        cache_put(FACET_CACHE, key, hit)
+    return hit
 
 
 async def facet_counts(
@@ -69,60 +160,14 @@ async def facet_counts(
     Only facets with an active own filter cost a second variant pass."""
     # Cache every facet set, not just the landing view: a fresh filtered
     # key costs ~1.5 s of aggregates per click. The harvest epoch sits in
-    # the key, so a harvest invalidates every entry immediately; the
-    # shorter TTL on filtered keys only bounds memory growth from
-    # arbitrary q/filter combinations (the corpus itself is read-mostly
-    # between harvests).
-    # Deferred get_settings keeps the search-module monkeypatch seam
-    # (tests/test_admin_deals.py) live.
-    from journal_browser.services import search
-
-    filtered_sig = tuple(
-        sorted(
-            (
-                ("q", q or None),
-                ("search_in", search_in if search_in != "all" else None),
-                ("deal", deal if deal != "any" else None),
-                ("deal_id", deal_id),
-                ("oa", oa),
-                ("doaj", doaj),
-                ("quartile", _norm_seq(quartile)),
-                ("topic", _norm_seq(topic)),
-                ("publisher", _norm_seq(publisher)),
-                ("has_apc", has_apc),
-                ("has_works", has_works),
-                ("oa_types", tuple(sorted(oa_types)) if oa_types else None),
-                ("green_oa", _norm_seq(green_oa)),
-                ("pub_type", _norm_seq(pub_type)),
-                ("languages", tuple(sorted(languages)) if languages else None),
-                ("license", _norm_seq(license)),
-                ("preserved", preserved),
-                (
-                    "funder_struct",
-                    json.dumps(funder_struct, sort_keys=True) if funder_struct else None,
-                ),
-                ("funder_fit_value", _norm_seq(funder_fit_value)),
-                # Global eligibility toggles, not facets: counts only change
-                # when one is off, so the key carries them only then.
-                ("active", None if active else active),
-                ("vouched", None if vouched else vouched),
-            )
-        )
-    )
-    is_default_view = all(v is None for _, v in filtered_sig)
-    # An active publication-year range joins the key (inactive: (None, None)
-    # leaves the landing-view key untouched); the router clamps both bounds
-    # to the institution window, so the pair fully identifies the counts.
-    cache_key = (
-        "facets",
-        institution_id,
-        hash(tuple(sorted(search.get_settings().ignored_issns))),
-        await cache_epoch(session),
-        year_from,
-        year_to,
-        None if is_default_view else filtered_sig,
-    )
-    hit = cache_get(FACET_CACHE, cache_key, 86400 if is_default_view else 3600)
+    # the key, so a harvest invalidates every entry immediately (_facet_key
+    # sets the TTL: a day for a filter selection, an hour for a free-text
+    # query; the corpus itself is read-mostly between harvests).
+    # Every keyword parameter shapes the counts, so the key is built from
+    # all of them: a parameter added later joins it by itself.
+    params = {name: value for name, value in locals().items() if name != "session"}
+    cache_key, ttl = await _facet_key(session, params, "facets")
+    hit = await cache_fetch(FACET_CACHE, cache_key, ttl)
     if hit is not None:
         return hit
     defaults: BaseQueryFilters = {

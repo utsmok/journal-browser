@@ -404,6 +404,30 @@ def attributed_to_any(aids: list[str]) -> Any:
     )
 
 
+def work_keys_of_any(aids: list[str], institution_ids: list[int]) -> Any:
+    """(institution_id, w_id) of every stored work of the institutions that
+    names one of the given bare OpenAlex author ids (case-insensitive),
+    as a subquery.
+
+    The edge table's primary key (institution, author, work) answers it as
+    one index range per institution, so a works query for a handful of
+    authors drives from here and fetches the works by key; without the
+    institution predicate the planner seq-scans the whole edge table.
+    `attributed_to_any` stays the probe form for filters over a work set
+    the planner already has a cheap way to reach."""
+    lowered = sorted({aid.lower() for aid in aids if aid})
+    stmt = select(OpenalexWorkAuthor.institution_id, OpenalexWorkAuthor.w_id).where(
+        OpenalexWorkAuthor.institution_id.in_(institution_ids)
+    )
+    if not lowered:
+        return stmt.where(false())
+    return stmt.where(
+        OpenalexWorkAuthor.author_id.op("=")(
+            func.any(bindparam("keys_aids", value=lowered, type_=ARRAY(Text)))
+        )
+    )
+
+
 async def ut_roster_by_aids(
     session: AsyncSession, institution: Institution, aids: Iterable[str]
 ) -> dict[str, dict[str, Any]]:
