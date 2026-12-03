@@ -1,91 +1,66 @@
-# Collaboration partners: ROR identifiers, OpenAlex first, OpenAIRE fallback
+# Collaboration partners
 
-The Partners page lists the organisations a university published with, where they are, which funders and projects appear on the shared works, and the works themselves. This page explains how the pipeline finds a partner, how it counts, and where the data stops.
+The Partners page lists the organisations a university has published with, shows where they are on a map, links shared funders and projects, and lists the shared works. The sections below explain how partners are matched, how counts work, and where the data stops.
 
 ## What counts as a partner
 
-A partner is an organisation with a ROR identifier that is named as an institution on one of the university's works. Matching uses identifiers only. The job `derive_work_partners` reads the newest stored payload of every confirmed work identity (see [pure.md](pure.md) for the identity match on DOI and other identifiers) and builds the links in two passes:
+A partner is an organisation with a ROR identifier named as an institution on one of the university's confirmed publications (see [How data is processed](how-data-is-processed.md) for how publications match on DOIs and persistent identifiers). Links are built in two passes:
 
-1. **OpenAlex first.** Every institution on the work's OpenAlex authorships that carries a ROR id becomes a partner of the work. The university itself and the organisations in its OpenAlex lineage are left out, so the university is never its own partner. The corresponding-author flag comes from the same authorships.
-2. **OpenAIRE fallback.** A work that the first pass gave no partner takes its partners from its OpenAIRE Graph record: the linked organisations that carry a ROR id, again without the university's own ROR ids.
+1. **OpenAlex first**: Every institution on the work's OpenAlex authorships that carries a ROR identifier becomes a partner of the work. The university itself and organisations in its OpenAlex lineage are excluded so the university never appears as its own partner. Corresponding-author indicators come from the same authorships.
+2. **OpenAIRE fallback**: Any work that receives no partner in the first pass takes its partners from its OpenAIRE Graph record, using linked organisations with a ROR identifier and excluding the university's own ROR identifiers.
 
-An affiliation that resolves to no ROR id produces no partner. The page therefore shows fewer partners for works whose affiliations are incomplete or whose organisation has no ROR record. Name matching is not used.
+An affiliation that resolves to no ROR identifier produces no partner. Name matching is not used, so the page shows fewer partners for works with incomplete affiliation metadata or partners without a ROR record.
 
-## Where names, countries and map positions come from
+## Where names, countries, and map positions come from
 
-The job `harvest_ror` downloads the ROR record (https://ror.org, data under CC0) of every partner that the pipeline only knows from a work payload, and fetches each record again once it is 30 days old, because ROR publishes a new release about once a month. A partner that ROR does not know is tried again after the same 30 days. The record supplies the name, organisation type, country, city, coordinates, parent organisation, other names, profile links and related organisations. When ROR gives an organisation several types, the page shows the most specific one, so a university hospital that also funds research counts as healthcare, not as a funder. The request names the configured contact address in its User-Agent, and the pace stays under ROR's limit of 2000 requests per 5 minutes. A partner without a ROR record keeps the name from the work payload and has no type, country or map position. The map counts those partners separately below itself.
+Partner profiles come from the Research Organization Registry (ROR, https://ror.org, data under CC0) and refresh periodically to pick up monthly ROR updates. Each record supplies the canonical name, organisation type, country, city, coordinates, parent organisation, aliases, profile links, and related organisations.
 
-The map tiles come from OpenFreeMap (https://openfreemap.org), which serves OpenStreetMap data without a key or cookies.
+When ROR lists several types for an organisation, the browser shows the most specific type. For example, a university hospital that also funds research counts as healthcare rather than a funder. A partner without a ROR record keeps the name from the work payload and has no type, country, or map position, appearing in a separate count below the map.
+
+Map tiles come from OpenFreeMap (https://openfreemap.org), which serves OpenStreetMap data without an API key or cookies.
 
 ## How the numbers are built
 
-The server counts over the whole filter set on every request. Paging and sorting never change the numbers.
+Counts are calculated over the full active filter set on every request, so paging and sorting never change totals. Shared works use whole counting, meaning every listed partner receives full credit for the shared publication, alongside author-position counts.
 
 | Number on the page | Definition |
 |---|---|
-| Shared works | Works of the university in the selected years that name the partner |
+| Shared works | Publications of the university in the selected years that name the partner |
 | Corresponding author | Shared works where the partner lists a corresponding author |
-| Author positions | Author positions affiliated with the partner, added over the shared works |
+| Author positions | Author positions affiliated with the partner, summed across the shared works |
 | Share | Shared works divided by all works of the university in the selected years |
-| Partners, works with a partner | Distinct partners, and distinct works with at least one partner, in the filter set |
-| Circle size on the map | Grows with the logarithm of the shared works, so one very large partner does not shrink all others to dots |
+| Partners and works with a partner | Distinct partners and distinct works with at least one partner in the filter set |
+| Circle size on the map | Scales with the logarithm of shared works so very large partners do not shrink smaller ones to dots |
 | Circle colour on the map | The partner's organisation type from its ROR record |
-| Number in a group on the map | Partners whose circles would overlap at the current zoom. The ring around the number shows their organisation types in proportion. Partners at one place (ROR often gives a city's coordinates) stay one group at every zoom and list their members when selected |
-| Partners in view | Mapped partners inside the visible part of the map, in total and per organisation type; it changes as you pan and zoom |
+| Number in a map cluster | Partners whose circles overlap at the current zoom, with a ring showing organisation-type proportions. Partners sharing coordinates stay grouped at every zoom and list their members when selected |
+| Partners in view | Mapped partners inside the visible map area, updating as you pan and zoom |
 
-A partner linked only by OpenAIRE carries a note in the list, because its works have no OpenAlex institution to confirm the link.
+A partner linked only through OpenAIRE carries a note in the list because its works have no OpenAlex institution to confirm the link.
 
 ## Funders and projects
 
-Two sources supply the credits on the shared works:
+Two sources supply funding credits on shared works:
 
-- **OpenAlex grants.** The funders and awards that OpenAlex lists on a work. OpenAlex records a grant only when it knows the funder or the award id, so a funded work can show no funder.
-- **OpenAIRE projects.** The projects of the OpenAIRE Graph linked to a work, with their code, acronym and funder.
+- **OpenAlex grants**: Funders and award identifiers listed on a work in OpenAlex. OpenAlex records a grant only when it knows the funder or award identifier, so a funded work can still show no funder.
+- **OpenAIRE projects**: Projects from the OpenAIRE Graph linked to a work, including project code, acronym, and funder name.
 
-OpenAIRE names a project's funder in free text and gives no funder id, while OpenAlex gives an id. The job `derive_funder_aliases` resolves each OpenAIRE funder name to an OpenAlex funder by two rules. The first rule takes the OpenAlex funder whose display name equals the OpenAIRE name, ignoring case. When no name matches, the second rule looks for grant numbers that both sources credit on the same work. The OpenAlex funder with the most such grants wins when it has at least three of them and at least half of all the name's matches. On the UT works the two rules resolve 43 of the 61 OpenAIRE funder names, among them the European Commission by name and NWO through its grant numbers.
+Because OpenAIRE names project funders in free text without an identifier while OpenAlex assigns funder identifiers, the pipeline resolves OpenAIRE funder names to OpenAlex funders using two rules. First, it matches exact display names ignoring case. Second, when no name matches, it checks grant numbers credited by both sources on the same work and links the OpenAlex funder with the most shared grants when it accounts for at least three shared grants and at least half of that name's matches.
 
-A resolved funder is one entry. It shows the OpenAlex name, lists both sources, and counts each work once, even when both sources credit it. An OpenAIRE name that neither rule resolves stays a separate entry marked as OpenAIRE. Projects stay one entry per source. The funder and project filters narrow the shared works to those carrying the selected credit, so opening a partner under a selected funder shows only the works that funder paid for.
+A resolved funder appears as one combined entry showing the OpenAlex name, both sources, and deduplicated work counts. Unresolved OpenAIRE names remain separate entries marked as OpenAIRE, and projects stay one entry per source. Funder and project filters narrow shared works to those carrying the selected credit.
 
-## Years, collaboration size and entity roll-up
+## Years, collaboration size, and entity roll-up
 
-The Partners page follows the global year selector in the top bar (no separate default cutoff).
+The Partners page follows the global year selector in the top bar without a separate default cutoff.
 
-- **Collaboration size (`size`):** Defaults to **Standard (≤20 partners per work)** so mega-consortia (such as Global Burden of Disease papers with hundreds of co-authoring institutions) do not inflate partner counts. Switch to **Small teams (≤5 partners)** or **All incl. mega-collabs** at any time.
-- **Entity roll-up (`rollup`):** Defaults to **on**. Conservatively combines inactive/withdrawn ROR records into their single active ROR successor, and folds same-city hospital locations or embedded university facilities (such as Amsterdam UMC site locations or the Donders Institute) into their parent organisation while keeping distinct universities and multi-institute research societies (such as UCL, ETH Zurich, or Max Planck institutes) separate. Toggle off for raw ROR rows.
-- **Search:** Matches partner display names, ROR acronyms and aliases (e.g. `TU Delft`, `UMCG`, `MST`, `WUR`), cities, and ROR identifiers.
-- **Project deduplication:** Filters out sentinel/placeholder codes (such as OpenAIRE `unidentified`) and merges OpenAlex awards and OpenAIRE projects sharing a resolved funder and grant code.
-
-## Tables and jobs
-
-| Object | Role |
-|---|---|
-| `work_partners` | One row per work and partner: institution, work, partner ROR id, source payload, corresponding flag, author positions |
-| `partner_institutions` | One row per partner ROR id: stub from the payload, completed by the ROR record |
-| `funder_aliases` | One row per OpenAIRE funder name that resolves to an OpenAlex funder, with the rule that resolved it |
-| `derive_work_partners` | Nightly refresh wave. Rebuilds `work_partners` from the stored payloads for every hosted institution. A rerun gives the same rows |
-| `derive_funder_aliases` | Nightly refresh wave, after the partner derive. Rebuilds `funder_aliases` from the stored OpenAlex grants and OpenAIRE projects. Makes no API calls |
-| `harvest_ror` | Nightly refresh wave, after the derive jobs. Fetches the ROR records of new partners and refreshes records older than 30 days. `--refresh` re-fetches every record. `--dump` first loads the records from a ROR data dump (https://zenodo.org/communities/ror-data), so a first fill needs no API call per partner |
-
-The nightly wave ends with the usual prewarm requests, which include the partner list and map so the first visit finds the counts cached.
+- **Collaboration size**: Defaults to standard teams (20 or fewer partners per work) so mega-consortia with hundreds of co-authoring institutions do not inflate partner counts. You can switch to small teams (5 or fewer partners) or include mega-collaborations at any time.
+- **Entity roll-up**: Enabled by default. Conservatively merges inactive or withdrawn ROR records into their single active successor and folds same-city hospital locations or embedded university facilities (such as shared medical centres or embedded institutes) into their parent organisation, while keeping distinct universities and multi-institute research societies separate. Toggle this off to inspect raw ROR records.
+- **Search**: Matches partner display names, ROR acronyms and aliases, cities, and ROR identifiers.
+- **Project deduplication**: Filters out placeholder codes (such as `unidentified`) and merges OpenAlex awards with OpenAIRE projects that share a resolved funder and grant code.
 
 ## Known limits
 
-The limitations registry lists these caveats, and the page shows each one with its source.
-
-| Code | Limit |
-|---|---|
-| `collaboration-partners` | Works whose affiliations name no ROR id have no partner |
-| `openaire-partners` | OpenAIRE supplies partners only for works without an OpenAlex institution |
-| `ror-record` | A partner without a ROR record has no type, country or map position |
-| `openalex-awards` | OpenAlex records a grant only when it knows the funder or the award id |
-| `openaire-projects` | Codes and acronyms are shown as OpenAIRE gives them |
-
-## Adding a facet, filter or column
-
-The list, the map, the partner page and the CSV exports share one filter object, so a new facet needs three small changes:
-
-1. A facet function in `FACETS` in `backend/src/journal_browser/services/collaborations.py`, and the matching field on the filters object and the API parameters. A facet function counts under the other filters but not under its own, so the user can widen the selection.
-2. A message with the facet label in `frontend/messages/en/collaborations.json`.
-3. One entry in `groups` in `frontend/components/collaborations/facets.tsx`.
-
-A new number on the partner follows the same path: compute it in the service, add it to the `CollaborationPartner` schema, run the API type pipeline described in AGENTS.md, and add the column in `partner-list.tsx`.
+- Works whose affiliations carry no ROR identifier produce no collaboration partner.
+- OpenAIRE supplies partners only for works that have no OpenAlex institution link.
+- A partner without a ROR record has no organisation type, country, or map position.
+- OpenAlex records a grant only when it knows either the funder or the award identifier.
+- Project codes and acronyms appear as provided by OpenAIRE.

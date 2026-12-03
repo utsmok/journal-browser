@@ -26,8 +26,12 @@
 # OpenAlex API key (free tier) for cursor-paged harvests.
 #openalex_api_key: ""
 
-# JISC API key (feature scaffold, currently off).
+# Credentials for the Jisc Open Policy Finder sweeps.
 #jisc_api_key: ""
+
+# ORCID public API token for a registered client; lifts daily read quota from
+# 25,000 (keyless) to 100,000. Optional; the ORCID harvest runs without one.
+#orcid_api_token: ""
 
 # ut-metadata Postgres DSN (canonical Twente publications, read-only).
 # Empty = feature off; ut-works endpoints degrade to works_stats-only.
@@ -59,8 +63,24 @@
 #pure_oai_base_url: https://ris.utwente.nl/ws/oai
 #pure_oai_min_spacing: 1.0
 
+# Author data source ("local" for own harvests, or "utmd" for ut-metadata).
+#author_source: local
+
+# Per-author OpenAlex works enrichment sweep budget per run (0 disables).
+#openalex_author_sweep_max_authors: 2000
+
 # Feature scaffold; leave off until explicitly enabled.
 #enable_journal_citations: false
+
+# Anonymous usage-event intake; off = batches are accepted and dropped.
+#enable_usage_tracking: true
+
+# Record raw client IPs on usage events for country enrichment; off keeps
+# visits, searches, and errors without storing IPs.
+#enable_usage_ip_tracking: false
+
+# Cited-works dashboard (/cited/...); off = /cited endpoints answer 404.
+#enable_cited_works: false
 
 # ── Institution (seed for the default institutions row) ─────────────────
 

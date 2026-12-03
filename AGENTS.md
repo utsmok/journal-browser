@@ -15,17 +15,19 @@ harvest internals, operations).
 - `openapi.json` — committed API schema (repo root); CI verifies it has not
   drifted from the routes.
 - `docs/` — Markdown documentation. The docs page at `/{inst}/docs` serves
-  the files under `docs/data-pipeline/` (read-only mount at `/app/docs` in
-  compose; database edits persist independently). Eight files are tracked in
-  git: `docs/multi-institute.md` (multi-institution design),
-  `docs/data-pipeline/jisc-opf.md` (JISC Open Policy Finder),
-  `docs/data-pipeline/collaborations.md` (collaborations pipeline & RORs),
-  `docs/data-pipeline/cited-works.md` (cited-works pipeline & reference lists),
-  `docs/data-pipeline/source-issues.md` (upstream source quirks),
+  the six curated user-facing guides under `docs/data-pipeline/` (read-only
+  mount at `/app/docs` in compose; database edits persist independently):
+  `docs/data-pipeline/OVERVIEW.md` (introduction and source overview),
+  `docs/data-pipeline/how-data-is-processed.md` (works, matching, search, exclusions),
+  `docs/data-pipeline/deals.md` (publishing deals, matching, caps, curation),
+  `docs/data-pipeline/open-access-and-policies.md` (OA classification, APCs, Scimago, Jisc green policies),
+  `docs/data-pipeline/collaborations.md` (partners, ROR, funders, map), and
+  `docs/data-pipeline/cited-works.md` (cited literature and deal coverage).
+  Also tracked in git (not served): `docs/multi-institute.md` (multi-institution design),
   `docs/plans/compare-journals.md`, `docs/plans/cited-works.md`, and
-  `docs/plans/cited-works-dashboard.md`. The plan documents are kept in git
-  but not served. The harvest architecture is documented in DEPLOYMENT.md
-  ("What the harvests build").
+  `docs/plans/cited-works-dashboard.md`. Internal developer notes live in
+  gitignored `docs/dev/`. The harvest architecture is documented in
+  DEPLOYMENT.md ("What the harvests build").
 - `db/` — the pgvector Postgres image (`db/Dockerfile`) that compose and
   the `jb-test-pg` test container both build from.
 - `dev/` — pre-commit hook scripts (`dev/hooks/`).

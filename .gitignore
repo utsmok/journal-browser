@@ -9,8 +9,11 @@ build/
 
 *.xlsx
 
-# docs/ = doc content volume at repo root (frontend code dirs named docs stay tracked)
-/docs/
+# docs/ = internal dev, pitch, and research docs stay ignored; public data-pipeline docs track normally
+/docs/*
+!/docs/data-pipeline/
+!/docs/plans/
+!/docs/multi-institute.md
 
 # Node
 node_modules/

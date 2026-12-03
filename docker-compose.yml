@@ -15,29 +15,44 @@ x-backend-env: &backend-env
   # way at runtime. Inside compose, localhost is the container — point
   # this at a container-reachable address (e.g. host.docker.internal:5434).
   JB_UT_METADATA_DSN: ${JB_UT_METADATA_DSN:-}
+  # CORS origins allowed to call the API (JSON list; default localhost:3000).
+  JB_CORS_ORIGINS: ${JB_CORS_ORIGINS:-}
   # Deployment levers (see .env.example); defaults fit a Twente instance.
   JB_INSTITUTION_CODE: ${JB_INSTITUTION_CODE:-ut}
   JB_INSTITUTION_NAME: ${JB_INSTITUTION_NAME:-University of Twente}
   JB_INSTITUTION_SHORT: ${JB_INSTITUTION_SHORT:-Twente}
   JB_INSTITUTION_ROR: ${JB_INSTITUTION_ROR:-https://ror.org/006hf6230}
+  JB_INSTITUTION_OPENALEX_ID: ${JB_INSTITUTION_OPENALEX_ID:-}
   JB_LIBRARY_URL: ${JB_LIBRARY_URL:-https://www.utwente.nl/library}
   JB_OA_GUIDE_URL: ${JB_OA_GUIDE_URL:-https://www.utwente.nl/en/service-portal/university-library/publication-archiving/open-access}
   JB_SUPPORT_EMAIL: ${JB_SUPPORT_EMAIL:-open-access@utwente.nl}
   JB_ADMIN_CONTACT: ${JB_ADMIN_CONTACT:-}
   JB_RESEARCH_PORTAL_URL: ${JB_RESEARCH_PORTAL_URL:-https://research.utwente.nl}
   JB_PURE_OAI_BASE_URL: ${JB_PURE_OAI_BASE_URL:-https://ris.utwente.nl/ws/oai}
+  JB_PURE_OAI_MIN_SPACING: ${JB_PURE_OAI_MIN_SPACING:-}
   JB_OPENAIRE_ORG_ID: ${JB_OPENAIRE_ORG_ID:-}
   JB_CONTACT_EMAIL: ${JB_CONTACT_EMAIL:-}
   JB_DATA_WINDOW_START: ${JB_DATA_WINDOW_START:-2020}
   JB_DATA_WINDOW_END: ${JB_DATA_WINDOW_END:-0}
+  JB_BOOTSTRAP: ${JB_BOOTSTRAP:-auto}
+  JB_AUTHOR_SOURCE: ${JB_AUTHOR_SOURCE:-}
+  JB_OPENALEX_AUTHOR_SWEEP_MAX_AUTHORS: ${JB_OPENALEX_AUTHOR_SWEEP_MAX_AUTHORS:-}
+  JB_CURATION_REPORT_PATH: ${JB_CURATION_REPORT_PATH:-}
   JB_ENABLE_JOURNAL_CITATIONS: ${JB_ENABLE_JOURNAL_CITATIONS:-false}
   # Cited-works dashboard (/cited/...): off 404s the whole surface.
   JB_ENABLE_CITED_WORKS: ${JB_ENABLE_CITED_WORKS:-false}
   JB_JISC_API_KEY: ${JB_JISC_API_KEY:-}
   JB_ADMIN_PASSWORD: ${JB_ADMIN_PASSWORD:-}
   OPENALEX_API_KEY: ${OPENALEX_API_KEY:-}
-  # Usage tracking and the ISSN ignore list (README documents both).
+  # OpenAlex client pacing: JB_OPENALEX_MIN_INTERVAL_S maps to 1/interval rps
+  # unless OPENALEX_MAX_REQUESTS_PER_SECOND is set. Bare key passes through
+  # only when set (empty string fails OpenAlexSettings float validation).
+  JB_OPENALEX_MIN_INTERVAL_S: ${JB_OPENALEX_MIN_INTERVAL_S:-}
+  OPENALEX_MAX_REQUESTS_PER_SECOND:
+  # Usage tracking, IP privacy, proxy trust, and the ISSN ignore list.
   JB_ENABLE_USAGE_TRACKING: ${JB_ENABLE_USAGE_TRACKING:-}
+  JB_ENABLE_USAGE_IP_TRACKING: ${JB_ENABLE_USAGE_IP_TRACKING:-false}
+  JB_TRUST_CF_HEADER: ${JB_TRUST_CF_HEADER:-false}
   JB_USAGE_RETENTION_DAYS: ${JB_USAGE_RETENTION_DAYS:-}
   JB_IGNORED_ISSNS: ${JB_IGNORED_ISSNS:-}
   # API limits, statement timeout and OpenAlex budget floor (DEPLOYMENT.md,
@@ -50,6 +65,10 @@ x-backend-env: &backend-env
   JB_CACHE_MAX_MB: ${JB_CACHE_MAX_MB:-}
   JB_OPENALEX_RESERVE_USD: ${JB_OPENALEX_RESERVE_USD:-}
   JB_WORK_FUNDERS_TTL_DAYS: ${JB_WORK_FUNDERS_TTL_DAYS:-}
+  JB_WORK_CITATIONS_TTL_DAYS: ${JB_WORK_CITATIONS_TTL_DAYS:-}
+  JB_WORK_FULLTEXT_TTL_DAYS: ${JB_WORK_FULLTEXT_TTL_DAYS:-}
+  JB_FUNDER_AWARDS_TTL_DAYS: ${JB_FUNDER_AWARDS_TTL_DAYS:-}
+  JB_WORK_RETRACTIONS_TTL_DAYS: ${JB_WORK_RETRACTIONS_TTL_DAYS:-}
   # ORCID author harvest (DEPLOYMENT.md, What the harvests build). Empty
   # token means the keyless public pool.
   JB_ORCID_API_TOKEN: ${JB_ORCID_API_TOKEN:-}
@@ -73,6 +92,7 @@ x-backend-env: &backend-env
   # a deployment that must change answers at once (DEPLOYMENT.md, Response
   # caches). Leave empty otherwise.
   JB_CACHE_STORE_RESET: ${JB_CACHE_STORE_RESET:-}
+  JB_SKIP_EMBEDDING_WARMUP: ${JB_SKIP_EMBEDDING_WARMUP:-}
   # Admin-editable settings overlay, seeded by the entrypoint on first
   # boot (see backend/settings.yaml.example and DEPLOYMENT.md).
   JB_SETTINGS_YAML: /app/state/settings.yaml
@@ -81,6 +101,7 @@ x-backend-env: &backend-env
   JB_REFRESH_WAVE_CRON: ${JB_REFRESH_WAVE_CRON:-30 1 * * *}
   JB_BACKUP_CRON: ${JB_BACKUP_CRON:-0 4 * * *}
   JB_BACKUP_KEEP: ${JB_BACKUP_KEEP:-7}
+  JB_BACKUP_LOCK_WAIT: ${JB_BACKUP_LOCK_WAIT:-}
   # A wave (and the enrich phase) that starts while another wave still
   # runs waits this long for it, checking every JB_WAVE_POLL_SECONDS, then
   # alerts and starts anyway (backend/scripts/lib.sh, wait_for_waves).
@@ -248,47 +269,7 @@ services:
     # uid 1000 and drops privileges, so even `compose run` one-offs never
     # write root-owned files into the host mounts.
     user: root
-    environment:
-      JB_DATABASE_URL: postgresql+asyncpg://journal:${JB_DB_PASSWORD:?set JB_DB_PASSWORD in .env}@db:5432/journalbrowser
-      # Author ingest (jobs/ingest_authors.py) reads the same read-only
-      # ut-metadata DSN the backend serves from; unset keeps the job skipping.
-      JB_UT_METADATA_DSN: ${JB_UT_METADATA_DSN:-}
-      JB_INSTITUTION_CODE: ${JB_INSTITUTION_CODE:-ut}
-      JB_INSTITUTION_NAME: ${JB_INSTITUTION_NAME:-University of Twente}
-      JB_INSTITUTION_SHORT: ${JB_INSTITUTION_SHORT:-Twente}
-      JB_INSTITUTION_ROR: ${JB_INSTITUTION_ROR:-https://ror.org/006hf6230}
-      JB_LIBRARY_URL: ${JB_LIBRARY_URL:-https://www.utwente.nl/library}
-      JB_OA_GUIDE_URL: ${JB_OA_GUIDE_URL:-https://www.utwente.nl/en/service-portal/university-library/publication-archiving/open-access}
-      JB_SUPPORT_EMAIL: ${JB_SUPPORT_EMAIL:-open-access@utwente.nl}
-      JB_ADMIN_CONTACT: ${JB_ADMIN_CONTACT:-}
-      JB_RESEARCH_PORTAL_URL: ${JB_RESEARCH_PORTAL_URL:-https://research.utwente.nl}
-      JB_PURE_OAI_BASE_URL: ${JB_PURE_OAI_BASE_URL:-https://ris.utwente.nl/ws/oai}
-      JB_OPENAIRE_ORG_ID: ${JB_OPENAIRE_ORG_ID:-}
-      JB_CONTACT_EMAIL: ${JB_CONTACT_EMAIL:-}
-      JB_DATA_WINDOW_START: ${JB_DATA_WINDOW_START:-2020}
-      JB_DATA_WINDOW_END: ${JB_DATA_WINDOW_END:-0}
-      JB_BOOTSTRAP: ${JB_BOOTSTRAP:-auto}
-      JB_JISC_API_KEY: ${JB_JISC_API_KEY:-}
-      JB_WORK_FUNDERS_TTL_DAYS: ${JB_WORK_FUNDERS_TTL_DAYS:-}
-      JB_ORCID_API_TOKEN: ${JB_ORCID_API_TOKEN:-}
-      JB_ORCID_REFRESH_DAYS: ${JB_ORCID_REFRESH_DAYS:-}
-      JB_ORCID_MAX_AUTHORS_PER_RUN: ${JB_ORCID_MAX_AUTHORS_PER_RUN:-}
-      JB_ORCID_DISCOVERY_MAX_AUTHORS: ${JB_ORCID_DISCOVERY_MAX_AUTHORS:-}
-      JB_ORCID_MAX_CANDIDATES_PER_AUTHOR: ${JB_ORCID_MAX_CANDIDATES_PER_AUTHOR:-}
-      JB_SCHOLIX_LIMIT: ${JB_SCHOLIX_LIMIT:-}
-      JB_SCHOLIX_TTL_DAYS: ${JB_SCHOLIX_TTL_DAYS:-}
-      JB_CITED_WORKS_FROM_YEAR: ${JB_CITED_WORKS_FROM_YEAR:-}
-      JB_CITED_WORKS_REFS_TTL_DAYS: ${JB_CITED_WORKS_REFS_TTL_DAYS:-}
-      JB_CITED_WORKS_TTL_DAYS: ${JB_CITED_WORKS_TTL_DAYS:-}
-      JB_CITED_WORKS_CLOSED_TTL_DAYS: ${JB_CITED_WORKS_CLOSED_TTL_DAYS:-}
-      JB_CITED_WORKS_RPS: ${JB_CITED_WORKS_RPS:-}
-      JB_CITED_WORKS_NIGHTLY_LIMIT: ${JB_CITED_WORKS_NIGHTLY_LIMIT:-}
-      JB_LOG_FORMAT: ${JB_LOG_FORMAT:-}
-      JB_SETTINGS_YAML: /app/state/settings.yaml
-      OPENALEX_API_KEY: ${OPENALEX_API_KEY:-}
-      # The first boot's credit-priced stages stop at the same reserve.
-      JB_OPENALEX_RESERVE_USD: ${JB_OPENALEX_RESERVE_USD:-}
-      TZ: ${TZ:-UTC}
+    environment: *backend-env
     volumes:
       - ./backend/landing:/app/landing
       - ./backend/state:/app/state
@@ -320,7 +301,7 @@ services:
     command:
       - "/bin/sh"
       - "-c"
-      - "export JB_LANDING_DIR=/app/landing && mkdir -p /app/landing/waves && . /app/scripts/lib.sh && wait_for_waves enrich refresh_wave source_wave && exec 9>>/app/landing/waves/enrich.lock && if flock -n 9; then exec uv run --no-dev python jobs/bootstrap.py --phase enrich; else echo \"enrich: another enrich run holds /app/landing/waves/enrich.lock; exiting\" >&2; exit 1; fi"
+      - "export JB_LANDING_DIR=/app/landing && mkdir -p /app/landing/waves && . /app/scripts/lib.sh && wait_for_waves enrich refresh_wave source_wave backup && exec 9>>/app/landing/waves/enrich.lock && if flock -n 9; then exec uv run --no-dev python jobs/bootstrap.py --phase enrich; else echo \"enrich: another enrich run holds /app/landing/waves/enrich.lock; exiting\" >&2; exit 1; fi"
     depends_on:
       db:
         condition: service_healthy
@@ -331,7 +312,7 @@ services:
     build:
       context: ./frontend
       args:
-        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-https://journalbrowser.samuelmok.cc}
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}
     restart: unless-stopped
     mem_limit: 512m
     logging: *default-logging

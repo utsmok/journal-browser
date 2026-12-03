@@ -14,6 +14,6 @@
 # it runs into Monday morning, and the nightly wave queues behind it
 # (scripts/lib.sh, wait_for_waves) instead of overlapping it.
 0 22 * * 0 /bin/bash /app/scripts/source_wave.sh
-# Dump (~6.5 GB on a full instance) after the wave's priced stages are
-# normally done; backup.sh prunes to the newest JB_BACKUP_KEEP archives.
+# Dump (3.5 to 4 GB compressed on the ~36 GB live instance, ~2 h 10 min)
+# after the wave's priced stages finish; backup.sh prunes to JB_BACKUP_KEEP.
 0 4 * * * /bin/sh /app/scripts/backup.sh

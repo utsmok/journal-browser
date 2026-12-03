@@ -1,21 +1,22 @@
 # Install a fresh instance on an Ubuntu VM
 
-This guide takes you from an empty Ubuntu server to a running Open Journal
-Browser for one institution, served over HTTPS. It assumes a server that
-runs nothing else. You install Docker, and a reverse proxy runs on the
-same server. Follow the steps in order; each one ends with a check.
+Follow this guide to take an empty Ubuntu server to a running Open Journal
+Browser for one institution, served over HTTPS. The guide assumes a server
+that runs nothing else. You install Docker, and a reverse proxy runs on the
+same server. Follow the steps in order, and run the check at the end of
+each one.
 
-The configuration reference, the harvest internals and day-to-day
+The configuration reference, the harvest internals, and day-to-day
 operations live in [DEPLOYMENT.md](DEPLOYMENT.md). The examples below use
-the University of Twente values; another institution changes the values in
+the University of Twente values. Another institution changes the values in
 step 3.
 
 The guide was last run end to end on 2026-12-01 and again on 2026-12-02,
 from a fresh clone, with the data window 2025 to 2025, first on a server
-limited to 4 CPUs and then on the same server with all 16 CPUs. That
-trial used Docker Desktop instead of Docker Engine (step 1) and ran Caddy
-on another server instead of the same one (step 7); every other command
-ran as written.
+limited to 4 CPUs and then on the same server with all 16 CPUs. The trial
+used Docker Desktop instead of Docker Engine (step 1) and ran Caddy on
+another server instead of the same one (step 7). Every other command ran as
+written.
 
 ## What you need
 
@@ -25,20 +26,27 @@ ran as written.
 | Disk | A 150 GB data disk next to the OS disk. A Twente-only database with the data window 2025 to 2025 is 5.1 GB after its first boot and 5.7 GB after its first weekly source wave; the live instance with Twente from 2010 is 36 GB. Each nightly backup is 3 to 4 GB, the images about 4 GB |
 | Software | Docker Engine with the Compose plugin, version 2.24 or later, and git |
 | Network in | A DNS name for the site (for example `journalbrowser.utwente.nl`) pointing at the server, and ports 80 and 443 open |
-| Network out | HTTPS to the harvest sources listed below, plus Docker Hub, ghcr.io, PyPI, npm, apt.postgresql.org and github.com for the image builds |
+| Network out | HTTPS to the build, harvest, and runtime hosts listed below |
 | Keys | A free OpenAlex API key used by this server only (required, see below). A Jisc Open Policy Finder API key and an ORCID public API token are optional |
 
-Open outbound HTTPS is the simplest setup. If the firewall needs a list,
-these are the hosts that the harvest code calls in this version:
-api.openalex.org, api.crossref.org, api.datacite.org, doi.org, doaj.org,
-api.openaire.eu, services.openaire.eu, api.scholexplorer.openaire.eu,
-api.ror.org, pub.orcid.org, api.openpolicyfinder.jisc.ac.uk,
-portal.issn.org, query.wikidata.org, www.ebi.ac.uk, api.opencitations.net,
-export.arxiv.org, api.biorxiv.org, zenodo.org,
-www.openaccess.nl, docs.google.com (the JCT and OA Forward sheets),
-raw.githubusercontent.com (OpenAPC), download.dbip.com, and the
-institution's own websites (for Twente: ris.utwente.nl, research.utwente.nl,
-people.utwente.nl and www.utwente.nl).
+Open outbound HTTPS is the simplest setup. If your firewall needs an
+allowlist, image builds require outbound HTTPS to these hosts:
+
+- `hub.docker.com` (Docker Hub) and `ghcr.io`
+- `pypi.org` (PyPI) and `registry.npmjs.org` (npm)
+- `apt.postgresql.org`, `deb.debian.org`, and `dl-cdn.alpinelinux.org`
+- `github.com` and `objects.githubusercontent.com`
+- `huggingface.co` plus its LFS and xethub CDN redirects for `fastembed`
+
+At runtime, the harvest jobs and API call these hosts:
+
+- OpenAlex, Crossref, DataCite, DOAJ, and DOI resolution: `api.openalex.org`, `api.crossref.org`, `data.crossref.org`, `api.datacite.org`, `data.datacite.org`, `doi.org`, `citation.doi.org` (called inside the `backend` API container on visitor citation requests), and `doaj.org`
+- OpenAIRE, ROR, ORCID, Jisc, ISSN, Wikidata, Europe PMC, OpenCitations, preprints, and Zenodo: `api.openaire.eu`, `services.openaire.eu`, `api.scholexplorer.openaire.eu`, `api.ror.org`, `pub.orcid.org`, `api.openpolicyfinder.jisc.ac.uk`, `portal.issn.org`, `query.wikidata.org`, `www.ebi.ac.uk`, `api.opencitations.net`, `export.arxiv.org`, `api.biorxiv.org`, and `zenodo.org`
+- Deal sheets, OpenAPC, and GeoIP: `www.openaccess.nl`, `docs.google.com` and `doc-*.googleusercontent.com` (the JCT and OA Forward sheets), `raw.githubusercontent.com` (OpenAPC), and `download.dbip.com`
+- Institution websites (for Twente): `ris.utwente.nl`, `research.utwente.nl`, `people.utwente.nl`, and `www.utwente.nl`
+
+Visitors' browsers also require outbound HTTPS to `tiles.openfreemap.org`
+for the collaborations partner map.
 
 The OpenAlex key comes with a daily budget of $1, which resets at
 00:00 UTC. The first boot spends a large part of it. The journals sweep
@@ -101,6 +109,13 @@ The database password must stay URL-safe, which hex output is. Postgres
 reads it only when the database volume is first created; changing it later
 needs `ALTER ROLE journal PASSWORD '...'` inside the database as well.
 
+Restrict `.env` to owner read and write permissions because it holds
+passwords and API keys:
+
+```bash
+chmod 600 .env
+```
+
 Then open `.env` in an editor and set these lines:
 
 | Variable | Twente value | How to find it |
@@ -122,7 +137,9 @@ one.
 Leave `backend/settings.yaml.example` alone. The `bootstrap` container
 copies it to `backend/state/settings.yaml` on its first start, and the
 other containers read it from there. Every key in it is commented out,
-so `.env` decides until an admin saves a value in the admin panel.
+so `.env` decides until an admin saves a value in the admin panel. The
+backend saves `backend/state/settings.yaml` with `0600` permissions when
+updating secrets or configuration.
 
 Check that Compose accepts the file:
 
@@ -137,20 +154,22 @@ docker compose build
 ```
 
 The build downloads the base images and every dependency, then produces
-three images: the backend (about 2.5 GB, shared by the `backend`,
-`scheduler`, `bootstrap` and `enrich` services), the frontend (about 1.5 GB),
-the database (about 0.4 GB). On the 16-core trial server a first build took
-about three minutes; a 4 vCPU server takes longer. The build ends with one
-`Built` line per image and exits with code 0.
+three images. The backend image (about 2.5 GB) serves `backend`,
+`scheduler`, `bootstrap`, and `enrich`. The frontend image is about 1.5 GB,
+and the database image is about 0.4 GB. On the 16-core trial server a
+first build took about three minutes; a 4 vCPU server takes longer. The
+build ends with one `Built` line per image and exits with code 0.
 
 ## 5. Run the first harvest
 
 The first boot fills an empty database in two phases. The core phase
-harvests what the site needs to open: the journal universe, the deal
-register, OpenAPC, Scimago and the Jisc policies, and the institution's works
-with their statistics. The enrichment phase adds the author roster, funders,
-citation and retraction signals, the collaboration partners, and journal gap
-fills, while the site already runs.
+harvests what the site needs to open, including the journal universe, the
+deal register, OpenAPC, Scimago and Jisc policies, and the institution's
+works with their statistics. The enrichment phase adds the author roster,
+funders, citation and retraction signals, the collaboration partners, and
+journal gap fills while the site already runs. (The `cited-works` step
+inside `enrich` runs a 50,000-work seed only when
+`JB_ENABLE_CITED_WORKS=true`; keep it `false` during initial rollout.)
 
 Start only the database and the one-shot `bootstrap` service, which runs
 the core phase, then follow its log:
@@ -169,10 +188,10 @@ journals sweep is still going and end with a line like
 `bootstrap[doaj]: caught up after 10 runs in 5793s`.
 
 On the 4-CPU trial with the data window 2025 to 2025, the core phase took
-about two hours: the journals sweep took 88 minutes, the steps that follow
-it finished two minutes after it, and the deal-register steps, the
-OpenAIRE harvest and the institution statistics took about 35 minutes more.
-A wider data window makes the repository and statistics steps longer.
+about two hours. The journals sweep took 88 minutes, and its follower steps
+finished two minutes later. The deal-register steps, the OpenAIRE harvest,
+and the institution statistics took about 35 minutes more. A wider data
+window makes the repository and statistics steps longer.
 
 The core phase is finished when the log prints `bootstrap: complete in
 <N>m`, and the service then exits with code 0:
@@ -219,10 +238,10 @@ Wait until `backend` and `frontend` show `(healthy)`; the wait takes about
 a minute. `bootstrap` shows `Exited (0)`, because once its phase is complete
 it exits in seconds. `scheduler` shows `Up`, and `db` shows
 `Up (healthy)`. The `enrich` service now runs the enrichment phase while
-the site runs; on the trial it took about an hour on 4 CPUs, and a rerun
-on 16 CPUs took two hours, of which the Wikidata journals step took
-1 h 54 min, so expect one to two hours. Follow it, or check later that it
-shows `Exited (0)`:
+the site runs. Expect one to two hours. The trial took about an hour on
+4 CPUs, and a rerun on 16 CPUs took two hours (including 1 h 54 min for
+the Wikidata journals step). Follow it, or check later that it shows
+`Exited (0)`:
 
 ```bash
 docker compose logs -f enrich | grep --line-buffered 'bootstrap\['
@@ -268,8 +287,15 @@ sudo systemctl reload caddy
 Caddy requests a Let's Encrypt certificate on the first request, which
 needs ports 80 and 443 reachable from the internet. If the university
 issues the certificate instead, add `tls /path/to/cert.pem /path/to/key.pem`
-inside the block. Any reverse proxy works as long as it forwards to
-`127.0.0.1:3000` and passes the `Host` header.
+inside the block.
+
+Any reverse proxy works as long as it forwards to `127.0.0.1:3000`, passes
+the `Host` header, strips any client-supplied `CF-Connecting-IP` header, and
+sets a trusted `X-Forwarded-For` header with the real client IP. Leave
+`JB_TRUST_CF_HEADER=false` (the default) unless Cloudflare terminates TLS
+in front of your server. Without these header rules, callers can forge
+`CF-Connecting-IP` or `X-Forwarded-For` to bypass rate limits and admin
+login lockouts.
 
 Open `https://journalbrowser.utwente.nl/` in a browser. The landing page
 redirects to `/ut`.
@@ -277,7 +303,18 @@ redirects to `/ut`.
 ## 8. Set up the admin panel, alerts and backups
 
 Log in at `https://journalbrowser.utwente.nl/admin` with the
-`JB_ADMIN_PASSWORD` from `.env`. The dashboard lists the recent harvest
+`JB_ADMIN_PASSWORD` from `.env`. For University of Twente production, the
+target authentication setup places SURFconext SSO (for example through
+`oauth2-proxy` or an OIDC reverse proxy) in front of `/admin` and
+`/api/v1/admin`. Restricting `/admin` to the UT VPN plus
+`JB_ADMIN_PASSWORD` serves as the interim stopgap.
+
+Anonymous usage tracking (`JB_ENABLE_USAGE_TRACKING`) defaults to `true`
+to log page paths, searches, dwell time, and client errors without cookies.
+IP collection (`JB_ENABLE_USAGE_IP_TRACKING`) defaults to `false`, so no
+raw client IP addresses are stored unless you explicitly turn it on.
+`jobs/harvest_people_utwente.py` stays optional and outside `bootstrap` and
+scheduled waves pending UT privacy officer review. The dashboard lists the recent harvest
 runs and counts failed runs and deals flagged for curation; its Operations
 card shows the latest wave, the next scheduled jobs, the latest backup and
 any steps paused at the OpenAlex budget. A fresh install starts with flagged
@@ -337,26 +374,61 @@ backup (or another copy job) includes `/opt/journal-browser/backups`.
 ```bash
 cd /opt/journal-browser
 git pull
-docker compose up -d --build
+./deploy.sh
 docker compose ps
 ```
 
-The `bootstrap` service applies new database migrations and exits; the
-other services restart on the new images. `./deploy.sh` wraps the
-`up -d --build` step and prunes the Docker build cache afterwards, which
-otherwise grows with every update (30 GB on the trial after three
-builds). Avoid updating while a wave runs
-(Sunday 22:00 into Monday morning, and every night from 01:30 for a few
-hours). Recreating the `scheduler` container stops the wave, and the
-alert webhook reports it at the next start. A wave that still runs leaves
-a `.state` file in `backend/landing/waves/`.
+Use `./deploy.sh` instead of raw `docker compose up -d --build`. It
+builds `backend` and `frontend`, runs `bootstrap` first to apply pending
+migrations, recreates `backend`, `scheduler`, and `frontend` without
+touching `db`, and prunes the Docker build cache afterwards (which grew to
+30 GB on the trial after three builds). Pass `./deploy.sh --with-db` only
+when `db/Dockerfile` or the `db` service definition changes.
+
+Avoid updating while a wave runs (Sunday 22:00 into Monday morning UTC, and
+every night from 01:30 UTC for a few hours). Recreating the `scheduler`
+container stops the wave, and the alert webhook reports it at the next
+start. A wave that still runs leaves a `.state` file in
+`backend/landing/waves/`.
 
 ## 10. Data a fresh install lacks
 
 Everything the harvests can read from a public API arrives by itself. A
-few things on the University of Twente instance came from a person, and a
-new instance has to add them by hand once the site runs. Each item below
-names where the live data came from.
+few things on the live University of Twente instance came from manual
+curation, one-off exports, or separate configuration, and a new instance
+has to handle them once the site runs.
+
+Data window depth. An initial fresh bootstrap uses `2020` to present
+(`JB_DATA_WINDOW_START=2020`, `JB_DATA_WINDOW_END=0`). Live Twente runs
+from `2010` onward via an earlier `ut-metadata` import. Older pre-2020
+years can be backfilled gradually after the initial deployment.
+
+Curation migration with `curation_bundle.py`. Rather than re-entering manual
+decisions in `/admin`, run `jobs/curation_bundle.py` (`export --out` and
+`import --in` with `uv run --no-dev python`) to transfer manual deal lists,
+deal caps, `ManualOverride` rows, `ignored_issns`, confirmed and rejected
+work and author identities, and `doc_edits` between instances.
+
+Ignored ISSNs (`ignored_issns`). Entries such as arXiv reappear on a fresh
+install until included in the curation bundle, set in `JB_IGNORED_ISSNS`,
+or excluded again in `/admin`.
+
+Dedicated API keys. Give each server its own `OPENALEX_API_KEY`, plus an
+optional `JB_JISC_API_KEY` and `JB_ORCID_API_TOKEN`.
+
+Cited-works backfill. `JB_ENABLE_CITED_WORKS` defaults to `false`. During
+`bootstrap --phase enrich`, the `cited-works` step runs a 50,000-work seed
+only when `JB_ENABLE_CITED_WORKS=true`. A full 2020-onward backfill (about
+1.17 million reference edges and 760,000 cited works) takes 10 to 13 hours
+of `$0` singleton GETs or about 1 hour ($0.80) with `--bulk`.
+
+Usage geo enrichment. `jobs/enrich_usage_geo.py` is unscheduled, so
+`usage_events.country` stays empty unless `JB_ENABLE_USAGE_IP_TRACKING` is
+`true` and you run the job by hand or add it to cron.
+
+Manual UT scrapers. `jobs/harvest_people_utwente.py` (optional pending UT
+privacy officer review), `jobs/harvest_portal_persons.py`, and
+`jobs/harvest_pure_portal.py` stay outside `bootstrap` and scheduled waves.
 
 Deals without a journal sheet in the registries. JCT, openaccess.nl and OA
 Forward carry most deals. The live instance added these through

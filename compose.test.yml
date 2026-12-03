@@ -17,7 +17,7 @@ services:
       - ./backend/state:/app/state
       - test-backups:/backups
     environment:
-      JB_DATABASE_URL: postgresql+asyncpg://journal:journal@db:5432/journalbrowser
+      JB_DATABASE_URL: postgresql+asyncpg://journal:${JB_DB_PASSWORD:-journal}@db:5432/journalbrowser
       JB_DATA_WINDOW_START: "2025"
       JB_DATA_WINDOW_END: "2025"
       # Prove self-sufficiency: no ut-metadata DB behind a fresh deploy.
@@ -34,7 +34,17 @@ services:
       - ./backend/landing-test:/app/landing
       - ./backend/state:/app/state
     environment:
-      JB_DATABASE_URL: postgresql+asyncpg://journal:journal@db:5432/journalbrowser
+      JB_DATABASE_URL: postgresql+asyncpg://journal:${JB_DB_PASSWORD:-journal}@db:5432/journalbrowser
+      JB_UT_METADATA_DSN: ""
+      JB_DATA_WINDOW_START: "2025"
+      JB_DATA_WINDOW_END: "2025"
+
+  enrich:
+    volumes: !override
+      - ./backend/landing-test:/app/landing
+      - ./backend/state:/app/state
+    environment:
+      JB_DATABASE_URL: postgresql+asyncpg://journal:${JB_DB_PASSWORD:-journal}@db:5432/journalbrowser
       JB_UT_METADATA_DSN: ""
       JB_DATA_WINDOW_START: "2025"
       JB_DATA_WINDOW_END: "2025"
@@ -47,7 +57,7 @@ services:
       - ./backend/state:/app/state
       - test-backups:/backups
     environment:
-      JB_DATABASE_URL: postgresql+asyncpg://journal:journal@db:5432/journalbrowser
+      JB_DATABASE_URL: postgresql+asyncpg://journal:${JB_DB_PASSWORD:-journal}@db:5432/journalbrowser
       JB_SETTINGS_YAML: /app/state/settings.yaml
       JB_UT_METADATA_DSN: ""
       JB_DATA_WINDOW_START: "2025"
