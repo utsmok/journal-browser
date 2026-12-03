@@ -90,7 +90,7 @@ export function AgeTab({ params, update }: { params: CitedParams; update: Update
 
   const age = useCitedAge(params.filters, params.unit, urlThreshold);
 
-  const buckets = age.data?.histogram ?? [];
+  const buckets = React.useMemo(() => age.data?.histogram ?? [], [age.data?.histogram]);
   const hasNegBucket = buckets.some((b) => b.max_age != null && b.max_age < 0);
   const bars = buckets.map((bucket) => ({
     label: bucket.label,

@@ -71,7 +71,7 @@ const WORK_TYPE_FALLBACKS: Record<string, string> = {
 
 function formatWorkType(tc: ReturnType<typeof useTranslations>, value: string): string {
   const mapped = workTypeLabel(tc, value);
-  if (mapped !== value) return mapped;
+  if (mapped && mapped !== value) return mapped;
   if (WORK_TYPE_FALLBACKS[value]) return WORK_TYPE_FALLBACKS[value];
   const spaced = value.replace(/-/g, " ");
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);

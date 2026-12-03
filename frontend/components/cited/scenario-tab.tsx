@@ -96,7 +96,7 @@ export function computeScenario(rows: ScenarioRow[], pick: string[]): Scenario {
   let openPickedNeeds = 0;
   for (const row of rows) {
     const pickable = isPickableId(row.publisher_id);
-    const isPicked = pickable && picked.has(row.publisher_id);
+    const isPicked = pickable && row.publisher_id != null && picked.has(row.publisher_id);
     if (isPicked) {
       pickedCount++;
       pickedReferences += row.references;

@@ -212,7 +212,7 @@ export function PublisherTable({
                     <SortButton
                       column="name"
                       activeSort={activeSort}
-                      dir={params.dir}
+                      dir={params.dir ?? (activeSort === "name" ? "asc" : "desc")}
                       label={columnLabel("name")}
                       onSort={onSort}
                     />
@@ -221,7 +221,7 @@ export function PublisherTable({
                     <SortButton
                       column="references"
                       activeSort={activeSort}
-                      dir={params.dir}
+                      dir={params.dir ?? (activeSort === "name" ? "asc" : "desc")}
                       label={columnLabel("references")}
                       onSort={onSort}
                     />
@@ -230,7 +230,7 @@ export function PublisherTable({
                     <SortButton
                       column="uncovered"
                       activeSort={activeSort}
-                      dir={params.dir}
+                      dir={params.dir ?? (activeSort === "name" ? "asc" : "desc")}
                       label={columnLabel("uncovered")}
                       onSort={onSort}
                     />
@@ -239,7 +239,7 @@ export function PublisherTable({
                     <SortButton
                       column="needs"
                       activeSort={activeSort}
-                      dir={params.dir}
+                      dir={params.dir ?? (activeSort === "name" ? "asc" : "desc")}
                       label={columnLabel("needs")}
                       onSort={onSort}
                     />
@@ -248,7 +248,7 @@ export function PublisherTable({
                     <SortButton
                       column="deal"
                       activeSort={activeSort}
-                      dir={params.dir}
+                      dir={params.dir ?? (activeSort === "name" ? "asc" : "desc")}
                       label={columnLabel("deal")}
                       onSort={onSort}
                     />
@@ -258,7 +258,7 @@ export function PublisherTable({
                     <SortButton
                       column="breadth"
                       activeSort={activeSort}
-                      dir={params.dir}
+                      dir={params.dir ?? (activeSort === "name" ? "asc" : "desc")}
                       label={columnLabel("breadth")}
                       onSort={onSort}
                     />
@@ -267,7 +267,7 @@ export function PublisherTable({
                     <SortButton
                       column="age"
                       activeSort={activeSort}
-                      dir={params.dir}
+                      dir={params.dir ?? (activeSort === "name" ? "asc" : "desc")}
                       label={columnLabel("age")}
                       onSort={onSort}
                     />
@@ -277,7 +277,7 @@ export function PublisherTable({
                       <SortButton
                         column="growth"
                         activeSort={activeSort}
-                        dir={params.dir}
+                        dir={params.dir ?? (activeSort === "name" ? "asc" : "desc")}
                         label={columnLabel("growth")}
                         onSort={onSort}
                       />

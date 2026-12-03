@@ -33,7 +33,10 @@ export default async function CitedPage({ params, searchParams }: CitedRoute) {
   const publishersPromise =
     cited.tab === "publishers"
       ? fetchForRender<CitedPublishersResponse>(
-          citedPublishersRequest(inst, cited.filters, cited.unit, 1, cited.sort, cited.dir),
+          citedPublishersRequest(inst, cited.filters, cited.unit, {
+            sort: cited.sort,
+            dir: cited.dir,
+          }),
         )
       : Promise.resolve(undefined);
 
@@ -43,7 +46,10 @@ export default async function CitedPage({ params, searchParams }: CitedRoute) {
   ];
   if (cited.tab === "publishers" && publishers !== undefined) {
     entries.push({
-      queryKey: qk.citedPublishers(inst, cited.filters, cited.unit, 1, cited.sort, cited.dir),
+      queryKey: qk.citedPublishers(inst, cited.filters, cited.unit, {
+        sort: cited.sort,
+        dir: cited.dir,
+      }),
       data: publishers,
     });
   }

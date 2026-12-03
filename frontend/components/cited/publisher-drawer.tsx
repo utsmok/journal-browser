@@ -4,7 +4,15 @@ import { useTranslations } from "next-intl";
 import * as React from "react";
 
 import type { CitedParams } from "@/components/cited/cited-params";
-import { OaBar, OaLegend, oaParts, pct, useCitedOaLabels } from "@/components/cited/shared";
+import {
+  CITED_OA_GROUPS,
+  citedOaColor,
+  OaBar,
+  OaLegend,
+  oaParts,
+  pct,
+  useCitedOaLabels,
+} from "@/components/cited/shared";
 import { Histogram } from "@/components/charts/histogram";
 import { LoadingBar } from "@/components/loading-bar";
 import { formatInt } from "@/lib/format";
@@ -49,12 +57,20 @@ export function PublisherDrawer({
     label: bucket.label,
     parts: oaParts(bucket.oa, oaLabels),
   }));
-  const trendBars = (detail.data?.trend ?? []).map((point) => ({
-    label: String(point.year),
-    parts: oaParts(point.oa, oaLabels),
-  }));
+  const trend = detail.data?.trend;
+  const trendBars = trend
+    ? trend.years.map((year, k) => ({
+        label: String(year),
+        parts: CITED_OA_GROUPS.map((group) => ({
+          id: group,
+          label: oaLabels[group],
+          color: citedOaColor(group),
+          value: trend.parts[group]?.[k] ?? 0,
+        })),
+      }))
+    : [];
   const faculties = detail.data?.faculties ?? [];
-  const maxFaculty = Math.max(1, ...faculties.map((f) => f.references));
+  const maxFaculty = Math.max(1, ...faculties.map((f) => f.count));
   const deals = detail.data?.deals ?? [];
 
   return (
@@ -147,19 +163,19 @@ export function PublisherDrawer({
               <h5 className="text-sm font-semibold">{t("drawer.faculties")}</h5>
               <ul className="mt-1.5 space-y-1.5">
                 {faculties.map((fac) => (
-                  <li key={fac.org_id} className="space-y-0.5 text-xs">
+                  <li key={fac.value} className="space-y-0.5 text-xs">
                     <div className="flex items-baseline justify-between gap-2">
                       <span className="truncate font-medium text-[var(--foreground)]">
-                        {fac.name ?? fac.org_id}
+                        {fac.label ?? fac.value}
                       </span>
                       <span className="shrink-0 tabular-nums text-[var(--muted-foreground)]">
-                        {formatInt(fac.references)}
+                        {formatInt(fac.count)}
                       </span>
                     </div>
                     <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--muted)]">
                       <div
                         className="h-full rounded-full bg-[var(--primary)]"
-                        style={{ width: `${Math.round((fac.references / maxFaculty) * 100)}%` }}
+                        style={{ width: `${Math.round((fac.count / maxFaculty) * 100)}%` }}
                       />
                     </div>
                   </li>

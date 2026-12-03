@@ -125,7 +125,7 @@ it("renders nothing without bars", () => {
 it("clamps marker label position near left and right edges", () => {
   const manyBars = Array.from({ length: 31 }, (_, i) => ({
     label: i === 30 ? "30+" : String(i),
-    parts: [{ id: "a", color: "#111", value: 10 }],
+    parts: [{ id: "a", label: "a", color: "#111", value: 10 }],
   }));
   const { unmount } = renderChart({ index: 0, label: "median 0" }, manyBars);
   expect(screen.getByTestId("histogram-marker")).toHaveStyle({ left: "12%" });
@@ -137,7 +137,7 @@ it("clamps marker label position near left and right edges", () => {
 it("auto-thins x-axis labels when bars.length > 16", () => {
   const manyBars = Array.from({ length: 31 }, (_, i) => ({
     label: i === 30 ? "30+" : String(i),
-    parts: [{ id: "a", color: "#111", value: 10 }],
+    parts: [{ id: "a", label: "a", color: "#111", value: 10 }],
   }));
   const { container } = renderChart(undefined, manyBars);
   const tickRow = container.querySelector(".mt-1.flex.gap-2 .flex.min-w-0.flex-1");

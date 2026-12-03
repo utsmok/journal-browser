@@ -141,7 +141,7 @@ export function TrendTab({ params, update }: { params: CitedParams; update: Upda
   const scenario = useCitedScenario(params.filters, params.unit);
   const allPublishers = React.useMemo(
     () =>
-      (scenario.data?.publishers ?? []).filter(
+      (scenario.data?.rows ?? []).filter(
         (p) => p.publisher_id != null && p.publisher_id !== "no-publisher",
       ),
     [scenario.data],
