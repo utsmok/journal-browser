@@ -9,10 +9,12 @@ import { formatInt } from "@/lib/format";
 import type { CitedSummaryResponse, CitedUnit } from "@/lib/api";
 import { useSiteMeta } from "@/hooks/use-site-meta";
 
-const UNITS: readonly CitedUnit[] = ["references", "cited", "citing", "authors"];
+const UNITS: readonly CitedUnit[] = ["references", "cited"];
 
 const groupClass =
   "rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] px-3 py-2";
+const emphasisGroupClass =
+  "rounded-[var(--radius)] border border-[var(--primary)]/50 bg-[var(--primary)]/5 px-3 py-2";
 const unitLabel = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
 /** The proxy note, the harvest coverage line, the five headline numbers,
@@ -36,13 +38,24 @@ export function SummaryHeader({
   const provisional = coverage?.backfill_complete === false;
   const needDef = t(`shared.needDefs.${needsDefKey(params.filters.need)}`);
 
-  const stats: { label: string; value: string; title?: string }[] = totals
+  const cyRange =
+    params.filters.cy ??
+    (summary?.year_range ? `${summary.year_range.min}–${summary.year_range.max}` : "—");
+  const coveredShare =
+    totals && totals.needs_access > 0 ? totals.needs_access_covered / totals.needs_access : 0;
+
+  const stats: {
+    label: string;
+    value: string;
+    sub?: string;
+    title?: string;
+    emphasis?: boolean;
+  }[] = totals
     ? [
         {
           label: unitLabel(unitLabels[totals.unit]),
           value: formatInt(totals.count),
         },
-        { label: t("summary.citedWorks"), value: formatInt(totals.cited_works) },
         { label: t("summary.publishers"), value: formatInt(totals.publishers) },
         {
           label: t("summary.needsAccess"),
@@ -50,15 +63,37 @@ export function SummaryHeader({
           title: needDef,
         },
         {
-          label: t("summary.inDeal"),
-          value: `${formatInt(totals.in_deal)} (${pct(totals.in_deal_share)})`,
+          label: t("summary.needsCovered"),
+          value: formatInt(totals.needs_access_covered),
+          sub: t("summary.needsCoveredSub", { share: pct(coveredShare) }),
+        },
+        {
+          label: t("summary.uncovered"),
+          value: formatInt(totals.needs_access_uncovered),
+          sub: t("summary.uncoveredSub", {
+            share: pct(totals.needs_access_uncovered_share),
+            unit: unitLabels[totals.unit],
+          }),
+          emphasis: true,
         },
       ]
     : [];
 
   return (
     <div className="mt-3">
-      <p className="max-w-prose text-sm text-[var(--muted-foreground)]">{t("proxyNote")}</p>
+      {coverage && totals && (
+        <p className="max-w-prose text-sm text-[var(--foreground)]">
+          {t("explainer", {
+            citingWorks: formatInt(coverage.citing_works_with_refs),
+            inst: site.short || site.name,
+            years: cyRange,
+            references: formatInt(totals.count),
+            citedWorks: formatInt(totals.cited_works),
+            publishers: formatInt(totals.publishers),
+          })}
+        </p>
+      )}
+      <p className="mt-1 max-w-prose text-sm text-[var(--muted-foreground)]">{t("proxyNote")}</p>
       {coverage && (
         <p className="mt-1 max-w-prose text-xs text-[var(--muted-foreground)]">
           {t("coverage.line", {
@@ -96,18 +131,28 @@ export function SummaryHeader({
           }`}
         >
           {stats.map((stat) => (
-            <div key={stat.label} className={groupClass} title={stat.title}>
+            <div
+              key={stat.label}
+              className={stat.emphasis ? emphasisGroupClass : groupClass}
+              title={stat.title}
+            >
               <dt className="text-xs text-[var(--muted-foreground)]">{stat.label}</dt>
               <dd className="mt-0.5 text-xl font-semibold tabular-nums">{stat.value}</dd>
+              {stat.sub && (
+                <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">{stat.sub}</p>
+              )}
             </div>
           ))}
         </dl>
       )}
+      <p className="mt-2 max-w-prose text-xs text-[var(--muted-foreground)]">
+        {t("dealRegisterCaveat")}
+      </p>
 
       <div
         role="group"
         aria-label={t("shared.unitLabel")}
-        className="mt-4 flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 text-xs min-[1024px]:min-h-0"
+        className="mt-4 flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 text-xs min-[1024px]:min-h-0"
       >
         <span className="font-medium text-[var(--muted-foreground)]">{t("shared.unitLabel")}</span>
         <div className="flex max-w-full flex-wrap overflow-hidden rounded-[var(--radius)] border border-[var(--input)]">
@@ -127,6 +172,7 @@ export function SummaryHeader({
             </button>
           ))}
         </div>
+        <span className="text-[var(--muted-foreground)]">{t("unitHint")}</span>
       </div>
     </div>
   );

@@ -112,10 +112,39 @@ export function pct(share: number | null | undefined): string {
   return `${value.toFixed(1).replace(/\.0$/, "")}%`;
 }
 
+/** Horizontal dot legend of the seven OA groups. */
+export function OaLegend({ compact = false }: { compact?: boolean }) {
+  const labels = useCitedOaLabels();
+  return (
+    <div
+      className={`flex flex-wrap items-center ${compact ? "gap-x-3 gap-y-1 text-[11px]" : "gap-x-4 gap-y-1.5 text-xs"} text-[var(--muted-foreground)]`}
+    >
+      {CITED_OA_GROUPS.map((group) => (
+        <span key={group} className="inline-flex items-center gap-1.5">
+          <span
+            aria-hidden="true"
+            className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
+            style={{ backgroundColor: citedOaColor(group) }}
+          />
+          <span>{labels[group]}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
 /** Float to "4.5" / "4" (median age, per-1,000 values). */
 export function fmtOne(value: number | null | undefined): string {
   if (value == null) return "—";
   return value.toFixed(1).replace(/\.0$/, "");
+}
+
+/** Percentage-point delta: "+1.7 pp", "-0.9 pp", "0.0 pp", "—" for null. */
+export function fmtGrowthPp(value: number | null | undefined): string {
+  if (value == null || Number.isNaN(value)) return "—";
+  const rounded = Math.round(value * 10) / 10;
+  if (Object.is(rounded, -0) || rounded === 0) return "0.0 pp";
+  return `${rounded > 0 ? "+" : ""}${rounded.toFixed(1)} pp`;
 }
 
 /** The OA groups the current `need` switch counts as needing access, in
@@ -144,6 +173,14 @@ export function needsDefKey(need: string[] | undefined): string {
  * the backend's NO_PUBLISHER_ID. */
 export const NO_PUBLISHER_ID = "no-publisher";
 
+const CITED_PUBLISHER_ALIASES: Record<string, string> = {
+  "Institute of Electrical and Electronics Engineers": "IEEE",
+  "Multidisciplinary Digital Publishing Institute": "MDPI",
+  Informa: "Informa (Taylor & Francis)",
+  "Elsevier BV": "Elsevier",
+  "Association for Computing Machinery": "ACM",
+};
+
 /** Label of one publisher row: "No publisher" for the repository
  * bundle, the display name when the row has one, the raw id when only
  * the id is known, and the unknown-publisher message when neither
@@ -155,7 +192,7 @@ export function publisherRowLabel(
 ): string {
   if (id === NO_PUBLISHER_ID) return t("shared.noPublisher");
   const display = displayPublisherName(name);
-  if (display) return display;
+  if (display) return CITED_PUBLISHER_ALIASES[display] ?? display;
   if (id && id !== "none") return id;
   return t("shared.unknownPublisher");
 }

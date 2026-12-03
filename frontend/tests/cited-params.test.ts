@@ -121,7 +121,7 @@ describe("cited URL params", () => {
     expect(ok.sort).toBe("growth");
     expect(ok.dir).toBe("asc");
     expect(readCitedParams(new URLSearchParams("tab=works&sort=year")).sort).toBe("year");
-    expect(readCitedParams(new URLSearchParams("tab=works&sort=cited_by")).sort).toBeUndefined();
+    expect(readCitedParams(new URLSearchParams("tab=works&sort=cited_by")).sort).toBe("cited_by");
     expect(readCitedParams(new URLSearchParams("tab=works&sort=growth")).sort).toBeUndefined();
   });
 

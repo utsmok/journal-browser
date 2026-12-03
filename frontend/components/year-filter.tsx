@@ -41,6 +41,7 @@ function useYearScope() {
  * row of the menu drawer, and the bar shows `YearFilterChip` instead.
  */
 export function YearFilterControl() {
+  const pathname = usePathname() ?? "/";
   const { t, inst, mounted, yearScoped, active, last5From, isLast5 } = useYearScope();
   const { setRange } = useYearRange();
   const { start, end } = useYearBounds();
@@ -49,9 +50,10 @@ export function YearFilterControl() {
 
   const preset = customOpen ? "custom" : !active ? "all" : isLast5 ? "last5" : "custom";
 
-  // Selectable years span the data window; before it resolves, fall back to
-  // a wide list so the control still works.
-  const fromYear = start ?? 1900;
+  // Selectable years span the data window; on the cited page, floor at 2020
+  // so users cannot pick 2010–2019 and blank the page.
+  const isCited = pathname.startsWith(`/${inst}/cited`);
+  const fromYear = isCited ? Math.max(start ?? 1900, 2020) : (start ?? 1900);
   const toYear = end ?? new Date().getFullYear();
   const years: number[] = [];
   for (let y = toYear; y >= fromYear; y--) years.push(y);

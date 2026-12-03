@@ -25,6 +25,7 @@ export type CitedParams = {
   /** Works tab: leave out cited works whose metadata is not fetched yet;
    * unset reads as true. */
   fetched?: boolean;
+  q?: string;
   pick: string[]; // scenario tab: publisher ids
 };
 
@@ -46,11 +47,21 @@ const NEED_VALUES = ["closed", "bronze", "green"] as const;
 /** Sort values the API accepts, per tab; anything else falls back to the
  * endpoint's own default. */
 const TAB_SORTS: Record<CitedTab, readonly string[]> = {
-  publishers: ["needs", "references", "share", "deal", "breadth", "age", "growth", "name"],
+  publishers: [
+    "uncovered",
+    "needs",
+    "references",
+    "share",
+    "deal",
+    "breadth",
+    "age",
+    "growth",
+    "name",
+  ],
   trend: [],
   age: [],
-  journals: ["needs", "references", "share", "deal", "breadth", "age", "name"],
-  works: ["citing_works", "year"],
+  journals: ["uncovered", "needs", "references", "share", "deal", "breadth", "age", "name"],
+  works: ["citing_works", "cited_by", "year"],
   scenario: [],
 };
 
@@ -126,6 +137,8 @@ export function readCitedParams(sp: URLSearchParams): CitedParams {
     threshold = parsed >= 0 && parsed !== 10 ? parsed : undefined;
   }
   const fetched = sp.get("fetched") === "0" ? false : undefined;
+  const qRaw = sp.get("q")?.trim();
+  const q = qRaw || undefined;
 
   const pick = (sp.get("pick") ?? "").split("|").filter(Boolean);
 
@@ -142,6 +155,7 @@ export function readCitedParams(sp: URLSearchParams): CitedParams {
     other,
     threshold,
     fetched,
+    q,
     pick,
   };
 }
@@ -169,6 +183,7 @@ export function writeCitedParams(p: CitedParams): string {
   if (p.other) sp.set("other", "1");
   if (p.threshold !== undefined && p.threshold !== 10) sp.set("threshold", String(p.threshold));
   if (p.fetched === false) sp.set("fetched", "0");
+  if (p.q) sp.set("q", p.q);
   if (p.pick?.length) sp.set("pick", p.pick.join("|"));
   return sp.toString();
 }
