@@ -21,6 +21,7 @@ from ..schemas import (
     CitedJournalsResponse,
     CitedPublisherDetail,
     CitedPublishersResponse,
+    CitedScenarioResponse,
     CitedSummaryResponse,
     CitedTrendResponse,
     CitedWorksResponse,
@@ -184,9 +185,19 @@ async def cited_publishers(
     filters: FiltersDep,
     unit: UnitDep = "references",
     sort: Annotated[
-        Literal["needs", "references", "share", "deal", "breadth", "age", "growth", "name"],
+        Literal[
+            "uncovered",
+            "needs",
+            "references",
+            "share",
+            "deal",
+            "breadth",
+            "age",
+            "growth",
+            "name",
+        ],
         Query(description="Result sort key"),
-    ] = "needs",
+    ] = "uncovered",
     dir: Annotated[
         Literal["asc", "desc"] | None,
         Query(description="Sort direction; default desc for counts, asc for name"),
@@ -205,6 +216,17 @@ async def cited_publishers(
         offset=offset,
         limit=limit,
     )
+
+
+@router.get("/scenario", response_model=CitedScenarioResponse)
+async def cited_scenario(
+    session: SessionDep,
+    institution: InstitutionDep,
+    filters: FiltersDep,
+    unit: UnitDep = "references",
+) -> CitedScenarioResponse:
+    """Publisher deal scenario: ranked publishers with cumulative deal-coverage impact."""
+    return await cited_service.scenario(session, institution, filters, unit=unit)
 
 
 @router.get("/publishers.csv")
@@ -326,7 +348,9 @@ async def cited_journals(
     institution: InstitutionDep,
     filters: FiltersDep,
     unit: UnitDep = "references",
-    sort: Literal["needs", "references", "share", "deal", "breadth", "age", "name"] = "needs",
+    sort: Literal[
+        "uncovered", "needs", "references", "share", "deal", "breadth", "age", "name"
+    ] = "uncovered",
     dir: Annotated[
         Literal["asc", "desc"] | None,
         Query(description="Sort direction; default desc for counts, asc for name"),
@@ -374,6 +398,10 @@ async def cited_works(
     fetched: Annotated[
         bool, Query(description="Only cited works whose metadata was fetched (status ok)")
     ] = False,
+    q: Annotated[
+        str | None,
+        Query(max_length=200, description="Substring match on title or DOI"),
+    ] = None,
 ) -> CitedWorksResponse:
     """Individual cited works with how often and by whom they are cited."""
     return await cited_service.works(
@@ -386,6 +414,7 @@ async def cited_works(
         offset=offset,
         limit=limit,
         fetched=fetched,
+        q=q,
     )
 
 
@@ -396,6 +425,12 @@ async def cited_works_csv(
     filters: FiltersDep,
     unit: UnitDep = "references",
     fetched: Annotated[bool, Query(description="Only fetched (status ok) cited works")] = False,
+    q: Annotated[
+        str | None,
+        Query(max_length=200, description="Substring match on title or DOI"),
+    ] = None,
 ) -> Response:
     """Every filtered cited work as CSV, streamed without paging."""
-    return await cited_service.works_csv(session, institution, filters, unit=unit, fetched=fetched)
+    return await cited_service.works_csv(
+        session, institution, filters, unit=unit, fetched=fetched, q=q
+    )

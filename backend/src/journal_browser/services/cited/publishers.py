@@ -254,9 +254,8 @@ async def _publisher_pieces(
 
     authors_stmt, faculties_stmt = _publisher_breadth_stmts(institution, filters)
     if pids is not None:
-        pid_c = _pid_cond(_F.top_publisher_id, pids)
-        authors_stmt = authors_stmt.where(pid_c)
-        faculties_stmt = faculties_stmt.where(pid_c)
+        authors_stmt = authors_stmt.where(_pid_cond(authors_stmt.selected_columns[0], pids))
+        faculties_stmt = faculties_stmt.where(_pid_cond(faculties_stmt.selected_columns[0], pids))
 
     async def _q_citing_works(own: AsyncSession) -> dict[Any, int]:
         return {r[0]: int(r[1] or 0) for r in await own.execute(citing_works_stmt)}

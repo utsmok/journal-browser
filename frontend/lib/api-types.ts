@@ -1211,6 +1211,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/{institution_code}/cited/scenario": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cited Scenario
+         * @description Publisher deal scenario: ranked publishers with cumulative deal-coverage impact.
+         */
+        get: operations["cited_scenario_api_v1__institution_code__cited_scenario_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/{institution_code}/cited/publishers.csv": {
         parameters: {
             query?: never;
@@ -2737,6 +2757,16 @@ export interface components {
             needs_access: number;
             /** Needs Access Share */
             needs_access_share: number;
+            /**
+             * Needs Access Uncovered
+             * @default 0
+             */
+            needs_access_uncovered: number;
+            /**
+             * Needs Access Uncovered Share
+             * @default 0
+             */
+            needs_access_uncovered_share: number;
             oa: components["schemas"]["CitedOaSplit"];
             /** In Deal */
             in_deal: number;
@@ -2823,6 +2853,16 @@ export interface components {
             oa: components["schemas"]["CitedOaSplit"];
             /** Needs Access */
             needs_access: number;
+            /**
+             * Needs Access Uncovered
+             * @default 0
+             */
+            needs_access_uncovered: number;
+            /**
+             * Needs Access Uncovered Share
+             * @default 0
+             */
+            needs_access_uncovered_share: number;
             /** In Deal */
             in_deal: number;
             /** In Deal Share */
@@ -2878,6 +2918,16 @@ export interface components {
             needs_access: number;
             /** Needs Access Share */
             needs_access_share: number;
+            /**
+             * Needs Access Uncovered
+             * @default 0
+             */
+            needs_access_uncovered: number;
+            /**
+             * Needs Access Uncovered Share
+             * @default 0
+             */
+            needs_access_uncovered_share: number;
             oa: components["schemas"]["CitedOaSplit"];
             /** In Deal */
             in_deal: number;
@@ -2898,6 +2948,11 @@ export interface components {
              * @default []
              */
             imprints: components["schemas"]["CitedImprint"][];
+            /**
+             * Imprint Count
+             * @default 0
+             */
+            imprint_count: number;
         };
         /** CitedPublishersResponse */
         CitedPublishersResponse: {
@@ -2905,6 +2960,33 @@ export interface components {
             total: number;
             /** Rows */
             rows: components["schemas"]["CitedPublisherRow"][];
+        };
+        /** CitedScenarioResponse */
+        CitedScenarioResponse: {
+            /** Total References */
+            total_references: number;
+            /** Total Needs Access */
+            total_needs_access: number;
+            /** Total Needs Access Uncovered */
+            total_needs_access_uncovered: number;
+            /** Rows */
+            rows: components["schemas"]["CitedScenarioRow"][];
+        };
+        /** CitedScenarioRow */
+        CitedScenarioRow: {
+            /** Publisher Id */
+            publisher_id?: string | null;
+            /** Publisher Name */
+            publisher_name?: string | null;
+            /** References */
+            references: number;
+            /** Needs Access */
+            needs_access: number;
+            /** Needs Access Uncovered */
+            needs_access_uncovered: number;
+            /** In Deal */
+            in_deal: number;
+            deal?: components["schemas"]["CitedDealBrief"] | null;
         };
         /** CitedSummaryResponse */
         CitedSummaryResponse: {
@@ -2930,6 +3012,21 @@ export interface components {
             needs_access: number;
             /** Needs Access Share */
             needs_access_share: number;
+            /**
+             * Needs Access Covered
+             * @default 0
+             */
+            needs_access_covered: number;
+            /**
+             * Needs Access Uncovered
+             * @default 0
+             */
+            needs_access_uncovered: number;
+            /**
+             * Needs Access Uncovered Share
+             * @default 0
+             */
+            needs_access_uncovered_share: number;
             /** In Deal */
             in_deal: number;
             /** In Deal Share */
@@ -2937,6 +3034,11 @@ export interface components {
             oa: components["schemas"]["CitedOaSplit"];
             /** Citing Authors */
             citing_authors: number;
+            /**
+             * Citing Works
+             * @default 0
+             */
+            citing_works: number;
         };
         /**
          * CitedTrend
@@ -3025,6 +3127,13 @@ export interface components {
             citing_authors: number;
             /** Is Own */
             is_own: boolean;
+            /**
+             * In Deal
+             * @default false
+             */
+            in_deal: boolean;
+            /** Cited By Count */
+            cited_by_count?: number | null;
         };
         /** CitedWorksResponse */
         CitedWorksResponse: {
@@ -9277,7 +9386,7 @@ export interface operations {
                 /** @description Counting unit for every number in the answer */
                 unit?: "references" | "cited" | "citing" | "authors";
                 /** @description Result sort key */
-                sort?: "needs" | "references" | "share" | "deal" | "breadth" | "age" | "growth" | "name";
+                sort?: "uncovered" | "needs" | "references" | "share" | "deal" | "breadth" | "age" | "growth" | "name";
                 /** @description Sort direction; default desc for counts, asc for name */
                 dir?: ("asc" | "desc") | null;
                 offset?: number;
@@ -9335,6 +9444,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CitedPublishersResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cited_scenario_api_v1__institution_code__cited_scenario_get: {
+        parameters: {
+            query?: {
+                /** @description Counting unit for every number in the answer */
+                unit?: "references" | "cited" | "citing" | "authors";
+                /** @description Citing-work publication years or range, e.g. 2021 or 2021-2023 */
+                cy?: string | null;
+                level?: "faculty" | "group" | "institute";
+                /** @description Org unit names at `level` (pipe-joined multi-select) */
+                units?: string[] | null;
+                /** @description Citing work types (pipe-joined multi-select) */
+                ctype?: string[] | null;
+                /** @description Cited work OA statuses (pipe-joined multi-select) */
+                oa?: string[] | null;
+                /** @description Cited work fields of science (pipe-joined multi-select) */
+                field?: string[] | null;
+                /** @description Cited work languages (pipe-joined multi-select) */
+                lang?: string[] | null;
+                /** @description Cited work source types (pipe-joined multi-select) */
+                stype?: string[] | null;
+                /** @description Cited work types (pipe-joined multi-select) */
+                wtype?: string[] | null;
+                /** @description Cited-work publisher IDs (pipe-joined multi-select) */
+                pub?: string[] | null;
+                /** @description Cited-work imprint IDs (pipe-joined multi-select) */
+                imprint?: string[] | null;
+                /** @description Cited-work source IDs (pipe-joined multi-select) */
+                src?: string[] | null;
+                /** @description Best OA licences (pipe-joined multi-select) */
+                lic?: string[] | null;
+                /** @description Cited-work publication years or range */
+                py?: string | null;
+                /** @description Citation age in years, e.g. 2 or 0-5 */
+                age?: string | null;
+                /** @description Cited works inside an applicable deal: yes or no */
+                deal?: ("yes" | "no") | null;
+                /** @description Only metadata-complete cited works */
+                clean?: boolean;
+                /** @description Self-citations: include or exclude */
+                own?: "include" | "exclude";
+                /** @description Access-needed categories (pipe-joined multi-select) */
+                need?: ("closed" | "bronze" | "green")[] | null;
+            };
+            header?: never;
+            path: {
+                institution_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CitedScenarioResponse"];
                 };
             };
             /** @description Validation Error */
@@ -9796,7 +9976,7 @@ export interface operations {
             query?: {
                 /** @description Counting unit for every number in the answer */
                 unit?: "references" | "cited" | "citing" | "authors";
-                sort?: "needs" | "references" | "share" | "deal" | "breadth" | "age" | "name";
+                sort?: "uncovered" | "needs" | "references" | "share" | "deal" | "breadth" | "age" | "name";
                 /** @description Sort direction; default desc for counts, asc for name */
                 dir?: ("asc" | "desc") | null;
                 offset?: number;
@@ -9950,6 +10130,8 @@ export interface operations {
                 limit?: number;
                 /** @description Only cited works whose metadata was fetched (status ok) */
                 fetched?: boolean;
+                /** @description Substring match on title or DOI */
+                q?: string | null;
                 /** @description Citing-work publication years or range, e.g. 2021 or 2021-2023 */
                 cy?: string | null;
                 level?: "faculty" | "group" | "institute";
@@ -10023,6 +10205,8 @@ export interface operations {
                 unit?: "references" | "cited" | "citing" | "authors";
                 /** @description Only fetched (status ok) cited works */
                 fetched?: boolean;
+                /** @description Substring match on title or DOI */
+                q?: string | null;
                 /** @description Citing-work publication years or range, e.g. 2021 or 2021-2023 */
                 cy?: string | null;
                 level?: "faculty" | "group" | "institute";

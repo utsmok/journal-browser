@@ -12,10 +12,11 @@ Scenario (institution ut, window 2020+, citing years 2021/2022):
 from datetime import datetime
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from conftest import journal_factory, requires_db
 from journal_browser.config import get_settings, reset_settings_cache
+from journal_browser.harvest.cited_works import _PROJECT_ROLLUP_SQL
 from journal_browser.models import (
     NO_PUBLISHER_ID,
     Author,
@@ -56,6 +57,14 @@ def _cited(w_id, **kw):
     }
     base.update(kw)
     return CitedWork(**base)
+
+
+async def _rebuild_rollup(db, iid: int) -> None:
+    await db.execute(
+        text("DELETE FROM cited_reference_rollup WHERE institution_id = :iid"),
+        {"iid": iid},
+    )
+    await db.execute(_PROJECT_ROLLUP_SQL, {"iid": iid})
 
 
 def _fact(
@@ -376,6 +385,7 @@ async def cited_api(client, db, institution_factory, monkeypatch):
         ]
     )
     await db.flush()
+    await _rebuild_rollup(db, ut.id)
 
     monkeypatch.setenv("JB_ENABLE_CITED_WORKS", "true")
     reset_settings_cache()
@@ -550,6 +560,8 @@ async def test_authorless_citing_work_counts_in_every_table(cited_api, client, d
             _fact(ut.id, "w0", "W5", 2021, 2015, work_type="article", language="en"),
         ]
     )
+    await db.flush()
+    await _rebuild_rollup(db, ut.id)
     await db.commit()
 
     totals = (await client.get("/api/v1/ut/cited")).json()["totals"]
@@ -688,7 +700,7 @@ async def test_age(cited_api, client):
     assert overall["median"] == pytest.approx(6.0)
     assert overall["p25"] == pytest.approx(3.0)
     assert overall["p75"] == pytest.approx(7.0)
-    assert overall["older_share"] == pytest.approx(1 / 6)  # age 12 over all 6 refs
+    assert overall["older_share"] == pytest.approx(1 / 5)  # age 12 over 5 refs with known age
     assert overall["window_closed_share"] == pytest.approx(0.5)  # 2 closed of 4 <=10
 
     hist = {b["label"]: (b["max_age"], b["oa"]) for b in data["histogram"]}
@@ -719,16 +731,17 @@ async def test_age(cited_api, client):
 
 @requires_db
 async def test_journals(cited_api, client):
-    data = (await client.get("/api/v1/ut/cited/journals")).json()
+    data = (await client.get("/api/v1/ut/cited/journals?sort=needs")).json()
     assert data["total"] == 3
-    s2, s1, none = data["rows"]  # needs desc, unknown source last
+    s2, none, s1 = data["rows"]  # needs desc, unknown source ranks naturally on numeric sorts
     assert (s2["name"], s2["in_app"], s2["needs_access"]) == ("Journal B", False, 2)
+    assert none["source_id"] == "none" and none["needs_access"] == 1
     assert (s1["issn_l"], s1["in_app"]) == (ISSN_A, True)
     assert (s1["citing_works"], s2["citing_works"], none["citing_works"]) == (2, 2, 1)
     assert s1["deal"]["end_year"] == 2026
     assert s1["trend"]["years"] == [2021, 2022]
     assert s1["trend"]["values"] == [1.0, 2.0]  # f1 in 2021; f3 + f4 in 2022
-    assert none["source_id"] == "none" and none["name"] is None
+    assert none["source_id"] == "none"
     assert (none["references"], none["needs_access"]) == (1, 1)
 
     by_breadth = (await client.get("/api/v1/ut/cited/journals?sort=breadth")).json()["rows"]
@@ -862,6 +875,8 @@ async def test_publisher_deal_label_counts_references(cited_api, client, db):
             language="en",
         )
     )
+    await db.flush()
+    await _rebuild_rollup(db, ut.id)
     await db.commit()
 
     rows = (await client.get("/api/v1/ut/cited/publishers")).json()["rows"]
@@ -910,6 +925,7 @@ async def test_no_publisher_bundle(cited_api, client, db):
             2020,
             top_publisher_id=NO_PUBLISHER_ID,
             host_org_id=S3,
+            host_org_name="arXiv q-bio",
             source_id=S3,
             oa_status="green",
             # An institution-hosted journal can sit in a deal sheet; the
@@ -919,6 +935,8 @@ async def test_no_publisher_bundle(cited_api, client, db):
             language="en",
         )
     )
+    await db.flush()
+    await _rebuild_rollup(db, ut.id)
     await db.commit()
 
     rows = (await client.get("/api/v1/ut/cited/publishers")).json()["rows"]
@@ -997,8 +1015,8 @@ async def test_csv_cells_guard_and_bools(cited_api, client):
     works = await client.get("/api/v1/ut/cited/works.csv")
     lines = works.text.strip().splitlines()
     by_wid = {line.split(",")[0]: line for line in lines[1:]}
-    assert by_wid["W1000000000"].endswith(",false")
-    assert by_wid["W4000000000"].endswith(",true")  # C4 is the own work
+    assert by_wid["W1000000000"].endswith(",false,true,100")
+    assert by_wid["W4000000000"].endswith(",true,false,")  # C4 is the own work
 
 
 @requires_db
@@ -1079,6 +1097,8 @@ async def test_cited_regression_fixes(cited_api, client, db, institution_factory
             language="en",
         )
     )
+    await db.flush()
+    await _rebuild_rollup(db, ut.id)
     await db.commit()
 
     sum_sci = (await client.get("/api/v1/ut/cited?unit=authors&units=Science")).json()
@@ -1114,3 +1134,110 @@ async def test_cited_regression_fixes(cited_api, client, db, institution_factory
     works_asc = (await client.get("/api/v1/ut/cited/works?sort=year&dir=asc")).json()["rows"]
     years_asc = [r["publication_year"] for r in works_asc]
     assert years_asc == [2010, 2015, 2018, 2020, None]
+
+
+@requires_db
+async def test_unit_authors_excludes_unconfirmed(cited_api, client, db):
+    """unit=authors must not count unconfirmed/external co-authors on citing works."""
+    ut = cited_api
+    db.add(
+        Author(
+            institution_id=ut.id,
+            pure_uuid="a-unconf",
+            name="External Coauthor",
+            confirmed=False,
+        )
+    )
+    await db.flush()
+    db.add(AuthorWork(institution_id=ut.id, author_pure_uuid="a-unconf", work_pure_uuid="w1"))
+    await db.commit()
+
+    summary = (await client.get("/api/v1/ut/cited?unit=authors")).json()
+    pubs = (await client.get("/api/v1/ut/cited/publishers?unit=authors")).json()
+    assert summary["totals"]["count"] == 3
+    for row in pubs["rows"]:
+        assert row["references"] <= summary["totals"]["count"]
+        assert row["share"] <= 1.0
+
+
+@requires_db
+async def test_overhaul_uncovered_and_scenario(cited_api, client):
+    """Verify needs_access_covered, needs_access_uncovered, citing_works, and /scenario."""
+    summary = (await client.get("/api/v1/ut/cited")).json()
+    totals = summary["totals"]
+    assert totals["needs_access"] == 3
+    assert totals["needs_access_covered"] == 0
+    assert totals["needs_access_uncovered"] == 3
+    assert totals["needs_access_uncovered_share"] == pytest.approx(0.5)
+
+    pubs = (await client.get("/api/v1/ut/cited/publishers")).json()
+    assert pubs["rows"][0]["publisher_id"] == P2
+    assert pubs["rows"][0]["needs_access_uncovered"] == 2
+    assert pubs["rows"][0]["citing_works"] == 2
+
+    journals = (await client.get("/api/v1/ut/cited/journals")).json()
+    assert journals["rows"][0]["source_id"] == S2
+    assert journals["rows"][0]["needs_access_uncovered"] == 2
+    assert journals["rows"][0]["citing_works"] == 2
+
+    scen = (await client.get("/api/v1/ut/cited/scenario")).json()
+    assert scen["total_references"] == 6
+    assert scen["total_needs_access"] == 3
+    assert len(scen["rows"]) >= 1
+    assert scen["rows"][0]["publisher_id"] == P2
+    assert scen["rows"][0]["needs_access_uncovered"] <= scen["total_needs_access"]
+
+
+@requires_db
+async def test_works_q_filter_and_fields(cited_api, client):
+    """Verify /cited/works?q=... substring filter on title/DOI + in_deal + cited_by_count."""
+    by_title = (await client.get("/api/v1/ut/cited/works?q=Cited+One")).json()
+    assert by_title["total"] == 1
+    row = by_title["rows"][0]
+    assert row["w_id"] == C1
+    assert row["in_deal"] is True
+    assert row["cited_by_count"] == 100
+
+    by_doi = (await client.get("/api/v1/ut/cited/works?q=10.1/cited-two")).json()
+    assert by_doi["total"] == 1
+    assert by_doi["rows"][0]["w_id"] == C2
+    assert by_doi["rows"][0]["in_deal"] is False
+
+
+@requires_db
+async def test_age_negative_bucket_and_threshold(cited_api, client, db):
+    """Negative age (citing_year < publication_year) appears in the '<0' bucket."""
+    ut = cited_api
+    db.add(_cited("W_FUTURE", publication_year=2025))
+    await db.flush()
+    db.add(
+        _fact(
+            ut.id,
+            "w1",
+            "W_FUTURE",
+            2021,
+            2025,
+            top_publisher_id=P1,
+            oa_status="closed",
+            work_type="article",
+            language="en",
+        )
+    )
+    await db.flush()
+    await _rebuild_rollup(db, ut.id)
+    await db.commit()
+
+    age_data = (await client.get("/api/v1/ut/cited/age?threshold=5")).json()
+    buckets = {b["label"]: b["oa"] for b in age_data["histogram"]}
+    assert buckets["<0"]["closed"] >= 1
+    assert age_data["threshold"] == 5
+
+
+@requires_db
+async def test_rollup_vs_facts_parity(cited_api, client):
+    """Rollup-backed query (no non-rollup filter) matches facts-backed query."""
+    rollup_summary = (await client.get("/api/v1/ut/cited")).json()
+    # Passing py=2000-2030 forces facts-table path while covering all dated works
+    facts_summary = (await client.get("/api/v1/ut/cited?cy=2020-2025")).json()
+    assert rollup_summary["totals"]["count"] == facts_summary["totals"]["count"]
+    assert rollup_summary["totals"]["needs_access"] == facts_summary["totals"]["needs_access"]
