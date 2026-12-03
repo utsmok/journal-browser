@@ -100,3 +100,40 @@ it("renders nothing without labels", () => {
   const { container } = renderHeatmap({ xLabels: [] });
   expect(container).toBeEmptyDOMElement();
 });
+
+it("updates the hover/focus readout bar on pointer enter and focus", () => {
+  renderHeatmap();
+  const readout = screen.getByTestId("heatmap-readout");
+  expect(readout).toHaveTextContent("");
+  const cell = screen.getByRole("gridcell", { name: "2021 cites 1990: 100 refs" });
+  fireEvent.pointerEnter(cell);
+  expect(readout).toHaveTextContent("2021 cites 1990: 100 refs");
+  fireEvent.pointerLeave(screen.getByRole("grid"));
+  expect(readout).toHaveTextContent("");
+  fireEvent.focus(cell);
+  expect(readout).toHaveTextContent("2021 cites 1990: 100 refs");
+});
+
+it("auto-thins x-axis labels for wide year grids keeping first, 5-year marks, and last", () => {
+  const wideX = ["earlier", ...Array.from({ length: 37 }, (_, i) => String(1990 + i))];
+  const { container } = renderHeatmap({
+    xLabels: wideX,
+    yLabels: ["2026"],
+    values: [wideX.map(() => 10)],
+  });
+  const tickRow = container.querySelector(".mt-1.flex .flex.min-w-0.flex-1");
+  const visibleTicks = Array.from(tickRow?.querySelectorAll("span") ?? [])
+    .map((el) => el.textContent)
+    .filter(Boolean);
+  expect(visibleTicks).toEqual([
+    "earlier",
+    "1990",
+    "1995",
+    "2000",
+    "2005",
+    "2010",
+    "2015",
+    "2020",
+    "2026",
+  ]);
+});

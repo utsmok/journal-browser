@@ -124,3 +124,64 @@ it("renders nothing without series", () => {
   const { container } = renderChart({ series: [] });
   expect(container).toBeEmptyDOMElement();
 });
+
+it("omits hiddenIds from the plot and tooltip", () => {
+  const { container } = renderChart({ hiddenIds: new Set(["closed"]) });
+  expect(container.querySelectorAll("polyline")).toHaveLength(1);
+  const plot = screen.getByRole("img", { name: "References per citing year" });
+  fireEvent.focus(plot);
+  expect(screen.getByText("Gold —")).toBeInTheDocument();
+  expect(screen.queryByText("Closed 2")).not.toBeInTheDocument();
+});
+
+it("highlights one series and dims the rest with highlightId", () => {
+  const { container } = renderChart({ highlightId: "gold" });
+  const lines = Array.from(container.querySelectorAll("polyline"));
+  const goldLine = lines.find((el) => el.getAttribute("stroke") === gold.color);
+  const closedLine = lines.find((el) => el.getAttribute("stroke") === closed.color);
+  expect(goldLine).toHaveAttribute("stroke-width", "3");
+  expect(goldLine).toHaveAttribute("stroke-opacity", "1");
+  expect(closedLine).toHaveAttribute("stroke-opacity", "0.25");
+});
+
+it("sorts tooltip rows by value descending with nulls last", () => {
+  renderChart();
+  const plot = screen.getByRole("img", { name: "References per citing year" });
+  fireEvent.focus(plot);
+  const tooltip = screen.getByTestId("line-chart-tooltip");
+  // At 2023: Closed = 2, Gold = null -> Closed must appear before Gold
+  expect(tooltip.textContent).toMatch(/Closed 2.*Gold —/);
+  fireEvent.keyDown(plot, { key: "ArrowLeft" });
+  // At 2022: Gold = 8, Closed = 3 -> Gold must appear before Closed
+  expect(tooltip.textContent).toMatch(/Gold 8.*Closed 3/);
+});
+
+it("renders scatterMarker at exact interpolated coordinates", () => {
+  renderChart({
+    scatterMarker: { x: 2021.5, y: 4, label: "Picked set", color: "#ff0000" },
+  });
+  const marker = screen.getByTestId("scatter-marker");
+  // xs = [2020, 2021, 2022, 2023] -> px(1)=37.5%, px(2)=62.5%, midpoint=50%
+  // max = 8 -> py(4) = 50%
+  expect(marker).toHaveStyle({ left: "50%", top: "50%" });
+  expect(marker).toHaveAttribute("title", "Picked set");
+});
+
+it("auto-thins x-axis ticks when xs.length > 14", () => {
+  const longSeries = [
+    {
+      id: "s",
+      label: "Curve",
+      color: "#111",
+      points: Array.from({ length: 20 }, (_, i) => ({ x: i + 1, y: i * 2 })),
+    },
+  ];
+  const { container } = renderChart({ series: longSeries });
+  const tickRow = container.querySelector(".mt-1.flex.gap-2 .flex.min-w-0.flex-1");
+  const visibleTicks = Array.from(tickRow?.querySelectorAll("span") ?? [])
+    .map((el) => el.textContent)
+    .filter(Boolean);
+  expect(visibleTicks[0]).toBe("1");
+  expect(visibleTicks.at(-1)).toBe("20");
+  expect(visibleTicks.length).toBeLessThan(10);
+});

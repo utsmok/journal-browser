@@ -12,6 +12,8 @@ export type HeatmapProps = {
   yName: string;
   formatValue: (value: number) => string;
   cellLabel: (x: string, y: string, value: number | null) => string;
+  /** Explicit step for thinning x-axis tick labels. */
+  xTickStep?: number;
 };
 
 /** Citing-year x publication-year grid (no chart library). Cell darkness
@@ -27,9 +29,11 @@ export function Heatmap({
   yName,
   formatValue,
   cellLabel,
+  xTickStep,
 }: HeatmapProps) {
   const t = useTranslations("charts");
   const [active, setActive] = React.useState<{ r: number; c: number } | null>(null);
+  const [hovered, setHovered] = React.useState<{ r: number; c: number } | null>(null);
   const cellRefs = React.useRef(new Map<string, HTMLDivElement>());
   let min = Infinity;
   let max = -Infinity;
@@ -68,9 +72,43 @@ export function Heatmap({
   };
   if (yLabels.length === 0 || xLabels.length === 0) return null;
   const fmt = (v: number | null) => (v === null ? "—" : formatValue(v));
+  const readoutCell = hovered ?? active;
+  const readoutText = readoutCell
+    ? cellLabel(
+        xLabels[readoutCell.c],
+        yLabels[readoutCell.r],
+        values[readoutCell.r]?.[readoutCell.c] ?? null,
+      )
+    : "";
+  const thinnedTicks = (xTickStep !== undefined && xTickStep > 0) || xLabels.length > 15;
+  const isVisibleXTick = (x: string, c: number) => {
+    const total = xLabels.length;
+    if (xTickStep !== undefined && xTickStep > 0) {
+      return (
+        c === 0 ||
+        c === total - 1 ||
+        (c % xTickStep === 0 && total - 1 - c >= Math.ceil(xTickStep / 2))
+      );
+    }
+    if (total <= 15) return true;
+    if (c === 0 || c === total - 1) return true;
+    if (/^\d{4}$/.test(x)) {
+      const year = Number(x);
+      return year % 5 === 0 && total - 1 - c >= 2;
+    }
+    const autoStep = total > 30 ? 5 : 3;
+    return c % autoStep === 0 && total - 1 - c >= Math.ceil(autoStep / 2);
+  };
   return (
     <div>
-      <div role="grid">
+      <div
+        data-testid="heatmap-readout"
+        aria-live="polite"
+        className="mb-1.5 min-h-5 text-xs tabular-nums text-[var(--muted-foreground)]"
+      >
+        {readoutText}
+      </div>
+      <div role="grid" onPointerLeave={() => setHovered(null)}>
         {yLabels.map((y, r) => (
           <div role="row" key={y} className="flex gap-px">
             <span
@@ -83,6 +121,7 @@ export function Heatmap({
               const v = values[r]?.[c] ?? null;
               const strength = shade(v);
               const focused = active ? active.r === r && active.c === c : r === 0 && c === 0;
+              const isHovered = hovered?.r === r && hovered?.c === c;
               return (
                 <div
                   key={`${r}-${c}`}
@@ -94,13 +133,16 @@ export function Heatmap({
                   tabIndex={focused ? 0 : -1}
                   aria-label={cellLabel(x, y, v)}
                   title={cellLabel(x, y, v)}
-                  className="h-7 min-w-0 flex-1 border border-[var(--background)] focus-visible:relative focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                  className={`h-7 min-w-0 flex-1 border border-[var(--background)] focus-visible:relative focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
+                    isHovered ? "relative z-10 ring-2 ring-[var(--ring)]" : ""
+                  }`}
                   style={{
                     backgroundColor:
                       strength > 0
                         ? `color-mix(in srgb, var(--primary) ${strength}%, var(--card))`
                         : "var(--card)",
                   }}
+                  onPointerEnter={() => setHovered({ r, c })}
                   onFocus={() => setActive({ r, c })}
                   onBlur={() => setActive((a) => (a?.r === r && a?.c === c ? null : a))}
                   onKeyDown={(e) => onKeyDown(e, r, c)}
@@ -113,14 +155,21 @@ export function Heatmap({
       <div className="mt-1 flex" aria-hidden>
         <span className="w-16 shrink-0" />
         <div className="flex min-w-0 flex-1 gap-px">
-          {xLabels.map((x, c) => (
-            <span
-              key={x}
-              className={`min-w-0 flex-1 overflow-hidden text-center text-[11px] tabular-nums text-[var(--muted-foreground)] ${c % 2 === 1 ? "max-sm:invisible" : ""}`}
-            >
-              {x}
-            </span>
-          ))}
+          {xLabels.map((x, c) => {
+            const visible = isVisibleXTick(x, c);
+            return (
+              <span
+                key={x}
+                className={`min-w-0 flex-1 text-center text-[11px] tabular-nums text-[var(--muted-foreground)] ${
+                  thinnedTicks
+                    ? "overflow-visible whitespace-nowrap"
+                    : `overflow-hidden ${c % 2 === 1 ? "max-sm:invisible" : ""}`
+                }`}
+              >
+                {visible ? x : ""}
+              </span>
+            );
+          })}
         </div>
       </div>
       {hasScale && (
