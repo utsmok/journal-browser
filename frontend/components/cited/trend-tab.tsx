@@ -24,7 +24,7 @@ import { GapCsvButton } from "@/components/gap-csv-button";
 import { LoadingBar } from "@/components/loading-bar";
 import { ListSkeletonRows } from "@/components/states";
 import { Card, CardContent } from "@/components/ui/card";
-import { useCitedTrend } from "@/hooks/use-api";
+import { useCitedScenario, useCitedTrend } from "@/hooks/use-api";
 import { useInstitution } from "@/hooks/use-institution";
 import { useSiteMeta } from "@/hooks/use-site-meta";
 import { citedCsvHref } from "@/lib/api";
@@ -33,36 +33,84 @@ import { formatInt } from "@/lib/format";
 const MEASURES = ["references", "share", "per1000", "needs", "needs_share"] as const;
 type TrendMeasure = (typeof MEASURES)[number];
 
-/** Cycle for publisher lines, drawn from the theme palettes. */
+/** 20-color categorical palette distinct from the `--oa-*` spectrum. */
 const SERIES_COLORS = [
-  "var(--primary)",
-  "var(--oa-gold)",
-  "var(--oa-hybrid)",
-  "var(--oa-diamond)",
-  "var(--oa-bronze)",
-  "var(--oa-green)",
-  "var(--org-education)",
-  "var(--org-facility)",
-  "var(--org-healthcare)",
-  "var(--org-company)",
-  "var(--org-government)",
-  "var(--org-nonprofit)",
+  "#2563eb",
+  "#dc2626",
+  "#059669",
+  "#7c3aed",
+  "#db2777",
+  "#0891b2",
+  "#ea580c",
+  "#4f46e5",
+  "#0d9488",
+  "#b91c1c",
+  "#6d28d9",
+  "#0284c7",
+  "#c026d3",
+  "#15803d",
+  "#be123c",
+  "#4338ca",
+  "#0f766e",
+  "#9333ea",
+  "#0369a1",
+  "#a21caf",
 ];
 
-/** Dot legend matching the OaCompositionLegend style. */
-function ChartLegend({ items }: { items: { label: string; color: string }[] }) {
+/** Dot legend; interactive when `onToggle` is provided. */
+function ChartLegend({
+  items,
+  hiddenIds,
+  highlightId,
+  onToggle,
+  onHover,
+}: {
+  items: { id?: string; label: string; color: string }[];
+  hiddenIds?: ReadonlySet<string>;
+  highlightId?: string | null;
+  onToggle?: (id: string) => void;
+  onHover?: (id: string | null) => void;
+}) {
   return (
     <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--muted-foreground)]">
-      {items.map((item) => (
-        <li key={item.label} className="flex items-center gap-1.5">
-          <span
-            aria-hidden
-            className="inline-block size-2.5 shrink-0 rounded-full"
-            style={{ backgroundColor: item.color }}
-          />
-          {item.label}
-        </li>
-      ))}
+      {items.map((item) => {
+        const id = item.id ?? item.label;
+        const hidden = hiddenIds?.has(id) ?? false;
+        const dimmed = hidden || (highlightId != null && highlightId !== id);
+        if (onToggle) {
+          return (
+            <li key={id}>
+              <button
+                type="button"
+                aria-pressed={!hidden}
+                onClick={() => onToggle(id)}
+                onMouseEnter={() => onHover?.(id)}
+                onMouseLeave={() => onHover?.(null)}
+                className={`inline-flex items-center gap-1.5 rounded-[var(--radius)] px-1 py-0.5 transition-opacity hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] ${
+                  dimmed ? "opacity-40" : "opacity-100"
+                } ${hidden ? "line-through" : ""}`}
+              >
+                <span
+                  aria-hidden
+                  className="inline-block size-2.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: item.color }}
+                />
+                {item.label}
+              </button>
+            </li>
+          );
+        }
+        return (
+          <li key={id} className="flex items-center gap-1.5">
+            <span
+              aria-hidden
+              className="inline-block size-2.5 shrink-0 rounded-full"
+              style={{ backgroundColor: item.color }}
+            />
+            {item.label}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -77,14 +125,52 @@ export function TrendTab({ params, update }: { params: CitedParams; update: Upda
   const unitLabels = useCitedUnitLabels();
   const oaLabels = useCitedOaLabels();
 
-  const seriesValue = params.series ?? "top:10";
+  const seriesValue = params.series ?? "top:5";
   const rawMeasure = params.measure ?? "references";
   const measure: TrendMeasure = (MEASURES as readonly string[]).includes(rawMeasure)
     ? (rawMeasure as TrendMeasure)
     : "references";
-  const smoothValue = params.smooth ?? 0;
+  const smoothValue = params.smooth === 1 ? 1 : 0;
   const seriesIsPicked = !seriesValue.startsWith("top:");
   const showPickedOption = params.pick.length > 0 || seriesIsPicked;
+
+  const [pubSearch, setPubSearch] = React.useState("");
+  const [hiddenIds, setHiddenIds] = React.useState<Set<string>>(() => new Set());
+  const [highlightId, setHighlightId] = React.useState<string | null>(null);
+
+  const scenario = useCitedScenario(params.filters, params.unit);
+  const allPublishers = React.useMemo(
+    () =>
+      (scenario.data?.publishers ?? []).filter(
+        (p) => p.publisher_id != null && p.publisher_id !== "no-publisher",
+      ),
+    [scenario.data],
+  );
+  const searchMatches = React.useMemo(() => {
+    const q = pubSearch.trim().toLowerCase();
+    if (!q) return [];
+    return allPublishers
+      .filter((p) => {
+        const label = publisherRowLabel(p.publisher_id, p.publisher_name, t).toLowerCase();
+        return label.includes(q);
+      })
+      .slice(0, 8);
+  }, [allPublishers, pubSearch, t]);
+
+  const addPublisherToChart = (id: string) => {
+    const nextPick = params.pick.includes(id) ? params.pick : [...params.pick, id];
+    update({ pick: nextPick, series: nextPick.join("|") });
+    setPubSearch("");
+  };
+
+  const toggleSeriesId = (id: string) => {
+    setHiddenIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   const trend = useCitedTrend(
     params.filters,
@@ -190,7 +276,7 @@ export function TrendTab({ params, update }: { params: CitedParams; update: Upda
                 const v = e.target.value;
                 update({
                   series:
-                    v === "top:10"
+                    v === "top:5"
                       ? undefined
                       : v === "picked"
                         ? params.pick.join("|") || undefined
@@ -209,6 +295,39 @@ export function TrendTab({ params, update }: { params: CitedParams; update: Upda
             </select>
           </div>
 
+          <div className="relative min-w-0">
+            <input
+              type="search"
+              value={pubSearch}
+              onChange={(e) => setPubSearch(e.target.value)}
+              placeholder={t("tabs.trend.searchPlaceholder")}
+              aria-label={t("tabs.trend.searchPlaceholder")}
+              className={`${selectClass} w-44`}
+            />
+            {searchMatches.length > 0 && (
+              <ul className="absolute left-0 top-full z-20 mt-1 max-h-52 w-60 overflow-auto rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] py-1 shadow-md">
+                {searchMatches.map((p) => {
+                  const id = p.publisher_id ?? "";
+                  const label = publisherRowLabel(p.publisher_id, p.publisher_name, t);
+                  return (
+                    <li key={id}>
+                      <button
+                        type="button"
+                        onClick={() => addPublisherToChart(id)}
+                        className="flex w-full items-center justify-between px-2.5 py-1.5 text-left text-xs hover:bg-[var(--muted)]"
+                      >
+                        <span className="truncate">{label}</span>
+                        <span className="ml-2 shrink-0 tabular-nums text-[var(--muted-foreground)]">
+                          {formatInt(p.references)}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+
           <div className="flex min-w-0 items-center gap-1.5">
             <label htmlFor="cited-trend-measure" className="text-[var(--muted-foreground)]">
               {t("tabs.trend.measureLabel")}
@@ -221,11 +340,23 @@ export function TrendTab({ params, update }: { params: CitedParams; update: Upda
                 update({ measure: e.target.value === "references" ? undefined : e.target.value })
               }
             >
-              {MEASURES.map((m) => (
-                <option key={m} value={m}>
-                  {t(`tabs.trend.measures.${m}`)}
-                </option>
-              ))}
+              {MEASURES.map((m) => {
+                const unitWord = unitLabels[params.unit];
+                const unitCap = unitWord.charAt(0).toUpperCase() + unitWord.slice(1);
+                const label =
+                  m === "references"
+                    ? t("tabs.trend.measures.count", { unit: unitCap })
+                    : m === "share"
+                      ? t("tabs.trend.measures.shareUnit", { unit: unitWord })
+                      : m === "per1000"
+                        ? t("tabs.trend.measures.per1000Unit", { unit: unitCap })
+                        : t(`tabs.trend.measures.${m}`);
+                return (
+                  <option key={m} value={m}>
+                    {label}
+                  </option>
+                );
+              })}
             </select>
           </div>
 
@@ -239,13 +370,11 @@ export function TrendTab({ params, update }: { params: CitedParams; update: Upda
               value={String(smoothValue)}
               onChange={(e) => {
                 const v = Number.parseInt(e.target.value, 10);
-                update({ smooth: v === 1 || v === 2 || v === 3 ? v : undefined });
+                update({ smooth: v === 1 ? 1 : undefined });
               }}
             >
               <option value="0">{t("tabs.trend.smoothNone")}</option>
               <option value="1">{t("tabs.trend.smoothThree")}</option>
-              <option value="2">{t("tabs.trend.smoothFive")}</option>
-              <option value="3">{t("tabs.trend.smoothSeven")}</option>
             </select>
           </div>
 
@@ -321,6 +450,8 @@ export function TrendTab({ params, update }: { params: CitedParams; update: Upda
                 <LineChart
                   series={lines}
                   partialLastX={partialLastX}
+                  hiddenIds={hiddenIds}
+                  highlightId={highlightId}
                   yLabel={unitLabels[params.unit]}
                   formatValue={(value) =>
                     measure === "share" || measure === "needs_share"
@@ -331,7 +462,16 @@ export function TrendTab({ params, update }: { params: CitedParams; update: Upda
                   }
                   ariaLabel={t("tabs.trend.chartAria", { unit: unitLabels[params.unit] })}
                 />
-                <ChartLegend items={lines.map((l) => ({ label: l.label, color: l.color }))} />
+                <ChartLegend
+                  items={lines.map((l) => ({ id: l.id, label: l.label, color: l.color }))}
+                  hiddenIds={hiddenIds}
+                  highlightId={highlightId}
+                  onToggle={toggleSeriesId}
+                  onHover={setHighlightId}
+                />
+                <p className="mt-1 text-[11px] text-[var(--muted-foreground)]">
+                  {t("tabs.trend.legendHint")}
+                </p>
                 <p className="mt-2 text-xs text-[var(--muted-foreground)]">
                   {t("tabs.trend.caption", { unit: unitLabels[params.unit] })}
                   {partialLastX &&

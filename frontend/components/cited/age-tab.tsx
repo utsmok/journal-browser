@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowDown, ArrowUp } from "lucide-react";
 import { useTranslations } from "next-intl";
 import * as React from "react";
 
@@ -11,6 +12,8 @@ import {
   CitedEmpty,
   CitedError,
   fmtOne,
+  needGroups,
+  OaLegend,
   oaParts,
   pct,
   publisherRowLabel,
@@ -47,6 +50,8 @@ function StatCard({ label, value }: { label: string; value: string }) {
   );
 }
 
+type AgeSortKey = "publisher" | "references" | "median" | "older" | "window";
+
 /** Age tab: how old the cited works are. Three views of `age_years`: a
  * histogram split by OA group with a backfile threshold slider, a citing
  * year x publication-year heatmap, and per-publisher percentiles. The
@@ -57,22 +62,77 @@ export function AgeTab({ params, update }: { params: CitedParams; update: Update
   const unitLabels = useCitedUnitLabels();
   const oaLabels = useCitedOaLabels();
 
-  const threshold = params.threshold ?? 10;
-  const age = useCitedAge(params.filters, params.unit, threshold);
+  const urlThreshold = params.threshold ?? 10;
+  const [localThreshold, setLocalThreshold] = React.useState(urlThreshold);
+  React.useEffect(() => {
+    setLocalThreshold(urlThreshold);
+  }, [urlThreshold]);
+
+  const debounceRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handleThresholdChange = (v: number) => {
+    setLocalThreshold(v);
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => {
+      update({ threshold: v === 10 ? undefined : v });
+    }, 300);
+  };
+
+  const [sortKey, setSortKey] = React.useState<AgeSortKey>("references");
+  const [sortDir, setSortDir] = React.useState<"asc" | "desc">("desc");
+  const toggleSort = (key: AgeSortKey) => {
+    if (sortKey === key) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(key);
+      setSortDir(key === "publisher" ? "asc" : "desc");
+    }
+  };
+
+  const age = useCitedAge(params.filters, params.unit, urlThreshold);
 
   const buckets = age.data?.histogram ?? [];
+  const hasNegBucket = buckets.some((b) => b.max_age != null && b.max_age < 0);
   const bars = buckets.map((bucket) => ({
     label: bucket.label,
     parts: oaParts(bucket.oa, oaLabels),
   }));
   // The first bucket beyond the threshold marks where "older than N" starts.
   const markerIndex = buckets.findIndex(
-    (bucket) => bucket.max_age == null || bucket.max_age > threshold,
+    (bucket) => bucket.max_age == null || bucket.max_age > localThreshold,
   );
   const marker =
     markerIndex >= 0
-      ? { index: markerIndex, label: t("tabs.age.markerLabel", { count: threshold }) }
+      ? { index: markerIndex, label: t("tabs.age.markerLabel", { count: localThreshold }) }
       : undefined;
+
+  const activeNeedGroups = React.useMemo(
+    () => needGroups(params.filters.need),
+    [params.filters.need],
+  );
+  const liveStats = React.useMemo(() => {
+    if (buckets.length === 0) return null;
+    let totalAll = 0;
+    let olderAll = 0;
+    let windowAll = 0;
+    let windowNeed = 0;
+    for (const b of buckets) {
+      const bTotal = Object.values(b.oa).reduce((acc, v) => acc + (v ?? 0), 0);
+      totalAll += bTotal;
+      const isOlder = b.max_age == null || b.max_age > localThreshold;
+      if (isOlder) {
+        olderAll += bTotal;
+      } else {
+        windowAll += bTotal;
+        for (const g of activeNeedGroups) {
+          windowNeed += b.oa[g] ?? 0;
+        }
+      }
+    }
+    return {
+      olderShare: totalAll > 0 ? olderAll / totalAll : 0,
+      windowNeedShare: windowAll > 0 ? windowNeed / windowAll : 0,
+    };
+  }, [buckets, localThreshold, activeNeedGroups]);
 
   const heat = age.data?.heatmap;
   const heatValues = heat
@@ -84,10 +144,32 @@ export function AgeTab({ params, update }: { params: CitedParams; update: Update
   const unit = unitLabels[params.unit];
   const unitHead = unit.charAt(0).toUpperCase() + unit.slice(1);
 
+  const sortedPublishers = React.useMemo(() => {
+    const rows = [...(age.data?.publishers ?? [])];
+    rows.sort((a, b) => {
+      let cmp = 0;
+      if (sortKey === "publisher") {
+        cmp = publisherRowLabel(a.publisher_id, a.publisher_name, t).localeCompare(
+          publisherRowLabel(b.publisher_id, b.publisher_name, t),
+        );
+      } else if (sortKey === "references") {
+        cmp = a.references - b.references;
+      } else if (sortKey === "median") {
+        cmp = (a.median ?? -1) - (b.median ?? -1);
+      } else if (sortKey === "older") {
+        cmp = (a.older_share ?? -1) - (b.older_share ?? -1);
+      } else {
+        cmp = (a.window_closed_share ?? -1) - (b.window_closed_share ?? -1);
+      }
+      return sortDir === "asc" ? cmp : -cmp;
+    });
+    return rows;
+  }, [age.data?.publishers, sortKey, sortDir, t]);
+
   // age.csv takes the threshold the slider sets, appended to the filter
   // query the CSV builder makes.
   const base = citedCsvHref(inst, "age.csv", params.filters, params.unit);
-  const ageCsvHref = `${base}${base.includes("?") ? "&" : "?"}threshold=${threshold}`;
+  const ageCsvHref = `${base}${base.includes("?") ? "&" : "?"}threshold=${localThreshold}`;
 
   const states = (
     <>
@@ -105,6 +187,27 @@ export function AgeTab({ params, update }: { params: CitedParams; update: Update
 
   return (
     <div>
+      {overall && (
+        <section aria-labelledby="cited-age-overall-title" className="mb-8">
+          <h2 id="cited-age-overall-title" className="text-base font-semibold">
+            {t("tabs.age.overallTitle")}
+          </h2>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+            <StatCard label={t("tabs.age.median")} value={fmtOne(overall.median)} />
+            <StatCard label={t("tabs.age.p25")} value={fmtOne(overall.p25)} />
+            <StatCard label={t("tabs.age.p75")} value={fmtOne(overall.p75)} />
+            <StatCard
+              label={t("tabs.age.olderShareLabel")}
+              value={pct(liveStats?.olderShare ?? overall.older_share)}
+            />
+            <StatCard
+              label={t("tabs.age.windowNeedLabel")}
+              value={pct(liveStats?.windowNeedShare ?? overall.window_closed_share)}
+            />
+          </div>
+        </section>
+      )}
+
       <section aria-labelledby="cited-age-hist-title">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="cited-age-hist-title" className="text-base font-semibold">
@@ -126,20 +229,22 @@ export function AgeTab({ params, update }: { params: CitedParams; update: Update
               min={0}
               max={30}
               step={1}
-              value={threshold}
+              value={localThreshold}
               onChange={(e) => {
                 const v = Number.parseInt(e.target.value, 10);
-                update({ threshold: Number.isNaN(v) || v === 10 ? undefined : v });
+                if (!Number.isNaN(v)) handleThresholdChange(v);
               }}
               className="w-40 accent-[var(--primary)]"
             />
             <span className="font-medium tabular-nums text-[var(--foreground)]">
-              {t("tabs.age.thresholdValue", { count: threshold })}
+              {t("tabs.age.thresholdValue", { count: localThreshold })}
             </span>
           </label>
-          {overall && (
+          {(liveStats || overall) && (
             <span className="text-[var(--muted-foreground)]">
-              {t("tabs.age.olderLine", { share: pct(overall.older_share) })}
+              {t("tabs.age.olderLine", {
+                share: pct(liveStats?.olderShare ?? overall?.older_share),
+              })}
             </span>
           )}
         </div>
@@ -150,6 +255,9 @@ export function AgeTab({ params, update }: { params: CitedParams; update: Update
             {states}
             {age.data && buckets.length > 0 && (
               <>
+                <div className="mb-3">
+                  <OaLegend compact />
+                </div>
                 <Histogram
                   bars={bars}
                   xName={t("tabs.age.ageName")}
@@ -159,6 +267,7 @@ export function AgeTab({ params, update }: { params: CitedParams; update: Update
                 />
                 <p className="mt-2 text-xs text-[var(--muted-foreground)]">
                   {t("tabs.age.histCaption", { unit })}
+                  {hasNegBucket && ` ${t("tabs.age.negBucketNote")}`}
                 </p>
               </>
             )}
@@ -180,6 +289,7 @@ export function AgeTab({ params, update }: { params: CitedParams; update: Update
                 values={heatValues}
                 xName={t("tabs.age.pubYearName")}
                 yName={t("tabs.age.citingYearName")}
+                xTickStep={5}
                 formatValue={formatInt}
                 cellLabel={(x, y, value) =>
                   t("tabs.age.cellAria", { citing: y, published: x, count: value ?? 0 })
@@ -198,41 +308,97 @@ export function AgeTab({ params, update }: { params: CitedParams; update: Update
           <h2 id="cited-age-pub-title" className="text-base font-semibold">
             {t("tabs.age.pubTitle")}
           </h2>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-            <StatCard label={t("tabs.age.median")} value={fmtOne(overall.median)} />
-            <StatCard label={t("tabs.age.p25")} value={fmtOne(overall.p25)} />
-            <StatCard label={t("tabs.age.p75")} value={fmtOne(overall.p75)} />
-            <StatCard label={t("tabs.age.olderShareLabel")} value={pct(overall.older_share)} />
-            <StatCard
-              label={t("tabs.age.windowClosedLabel")}
-              value={pct(overall.window_closed_share)}
-            />
-          </div>
           <p className="mt-2 text-xs text-[var(--muted-foreground)]">
             {t("tabs.age.pubCaption", { unit })} {t("shared.needDefsPrefix")}{" "}
             {t(`shared.needDefs.${needsDefKey(params.filters.need)}`)}
           </p>
-          {age.data && age.data.publishers.length > 0 && (
+          {age.data && sortedPublishers.length > 0 && (
             <Card className="relative mt-3 overflow-hidden">
               <CardContent className="pt-6">
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>{t("tabs.age.publisher")}</TableHead>
+                      <TableHead>
+                        <button
+                          type="button"
+                          onClick={() => toggleSort("publisher")}
+                          className="inline-flex items-center gap-1 hover:text-[var(--foreground)]"
+                        >
+                          {t("tabs.age.publisher")}
+                          {sortKey === "publisher" &&
+                            (sortDir === "asc" ? (
+                              <ArrowUp aria-hidden className="size-3.5" />
+                            ) : (
+                              <ArrowDown aria-hidden className="size-3.5" />
+                            ))}
+                        </button>
+                      </TableHead>
                       <TableHead className="text-right">
-                        {t("tabs.age.refsHead", { unit: unitHead })}
+                        <button
+                          type="button"
+                          onClick={() => toggleSort("references")}
+                          className="inline-flex items-center gap-1 hover:text-[var(--foreground)]"
+                        >
+                          {t("tabs.age.refsHead", { unit: unitHead })}
+                          {sortKey === "references" &&
+                            (sortDir === "asc" ? (
+                              <ArrowUp aria-hidden className="size-3.5" />
+                            ) : (
+                              <ArrowDown aria-hidden className="size-3.5" />
+                            ))}
+                        </button>
                       </TableHead>
                       <TableHead className="text-right">{t("tabs.age.p25")}</TableHead>
-                      <TableHead className="text-right">{t("tabs.age.median")}</TableHead>
-                      <TableHead className="text-right">{t("tabs.age.p75")}</TableHead>
-                      <TableHead className="text-right">{t("tabs.age.olderShareLabel")}</TableHead>
                       <TableHead className="text-right">
-                        {t("tabs.age.windowClosedLabel")}
+                        <button
+                          type="button"
+                          onClick={() => toggleSort("median")}
+                          className="inline-flex items-center gap-1 hover:text-[var(--foreground)]"
+                        >
+                          {t("tabs.age.median")}
+                          {sortKey === "median" &&
+                            (sortDir === "asc" ? (
+                              <ArrowUp aria-hidden className="size-3.5" />
+                            ) : (
+                              <ArrowDown aria-hidden className="size-3.5" />
+                            ))}
+                        </button>
+                      </TableHead>
+                      <TableHead className="text-right">{t("tabs.age.p75")}</TableHead>
+                      <TableHead className="text-right">
+                        <button
+                          type="button"
+                          onClick={() => toggleSort("older")}
+                          className="inline-flex items-center gap-1 hover:text-[var(--foreground)]"
+                        >
+                          {t("tabs.age.olderShareLabel")}
+                          {sortKey === "older" &&
+                            (sortDir === "asc" ? (
+                              <ArrowUp aria-hidden className="size-3.5" />
+                            ) : (
+                              <ArrowDown aria-hidden className="size-3.5" />
+                            ))}
+                        </button>
+                      </TableHead>
+                      <TableHead className="text-right">
+                        <button
+                          type="button"
+                          onClick={() => toggleSort("window")}
+                          className="inline-flex items-center gap-1 hover:text-[var(--foreground)]"
+                        >
+                          {t("tabs.age.windowNeedLabel")}
+                          {sortKey === "window" &&
+                            (sortDir === "asc" ? (
+                              <ArrowUp aria-hidden className="size-3.5" />
+                            ) : (
+                              <ArrowDown aria-hidden className="size-3.5" />
+                            ))}
+                        </button>
                       </TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {age.data.publishers.map((p) => (
+                    {sortedPublishers.map((p) => (
                       <TableRow key={p.publisher_id ?? p.publisher_name ?? "unknown"}>
                         <TableCell className="max-w-52 truncate">
                           {publisherRowLabel(p.publisher_id, p.publisher_name, t)}
