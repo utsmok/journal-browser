@@ -14,7 +14,7 @@ from typing import Any
 
 from sqlalchemy import and_, case, distinct, func, or_, select
 
-from ...models import Author, AuthorWork, CitedReferenceFact
+from ...models import Author, AuthorWork, CitedReferenceFact, CitedReferenceRollup
 from ...queries import work_type_normalized
 from ...services.works_query import unit_key
 
@@ -259,6 +259,111 @@ def need_condition(filters: CitedFilters) -> Any:
     return _oa_condition(CitedReferenceFact.oa_status, filters.need)
 
 
+def uncovered_need_condition(filters: CitedFilters) -> Any:
+    """Rows needing access that are not covered by a current deal."""
+    return and_(need_condition(filters), CitedReferenceFact.deal_id.is_(None))
+
+
+def covered_need_condition(filters: CitedFilters) -> Any:
+    """Rows needing access that are covered by a current deal."""
+    return and_(need_condition(filters), CitedReferenceFact.deal_id.is_not(None))
+
+
+def can_use_rollup(filters: CitedFilters, unit: str, *, drop: str | None = None) -> bool:
+    """True when the query can aggregate over `cited_reference_rollup`
+    (sum(ref_count)) instead of scanning `cited_reference_facts`."""
+    if unit != "references":
+        return False
+    if filters.units and drop != "units":
+        return False
+    if filters.sources and drop != "src":
+        return False
+    if filters.pub_years and drop != "py":
+        return False
+    return not (filters.ages and drop != "age")
+
+
+def rollup_conditions(
+    institution: Any, filters: CitedFilters, *, drop: str | None = None
+) -> list[Any]:
+    """The WHERE list for `cited_reference_rollup` rows of one institution."""
+    lo, hi = filters.year_range
+    conds: list[Any] = [
+        CitedReferenceRollup.institution_id == institution.id,
+        CitedReferenceRollup.citing_year >= lo,
+        CitedReferenceRollup.citing_year <= hi,
+    ]
+    if filters.clean:
+        conds += [
+            CitedReferenceRollup.is_retracted.is_(False),
+            CitedReferenceRollup.is_paratext.is_(False),
+        ]
+    if filters.own == "exclude":
+        conds.append(CitedReferenceRollup.cited_is_own.is_(False))
+    if filters.ctypes and drop != "ctype":
+        conds.append(
+            work_type_normalized(CitedReferenceRollup.citing_work_type).in_(list(filters.ctypes))
+        )
+    for values, column, name in (
+        (filters.pubs, CitedReferenceRollup.top_publisher_id, "pub"),
+        (filters.imprints, CitedReferenceRollup.host_org_id, "imprint"),
+    ):
+        if values and drop != name:
+            cond = _null_or(values, column)
+            if cond is not None:
+                conds.append(cond)
+    if filters.stypes and drop != "stype":
+        conds.append(CitedReferenceRollup.source_type.in_(list(filters.stypes)))
+    if filters.wtypes and drop != "wtype":
+        conds.append(CitedReferenceRollup.work_type.in_(list(filters.wtypes)))
+    if filters.oa and drop != "oa":
+        cond = _oa_condition(CitedReferenceRollup.oa_status, filters.oa)
+        if cond is not None:
+            conds.append(cond)
+    if filters.lics and drop != "lic":
+        cond = _null_or(filters.lics, CitedReferenceRollup.best_oa_license)
+        if cond is not None:
+            conds.append(cond)
+    if filters.fields and drop != "field":
+        conds.append(CitedReferenceRollup.field.in_(list(filters.fields)))
+    if filters.deal and drop != "deal":
+        if filters.deal == "yes":
+            conds.append(CitedReferenceRollup.deal_id.is_not(None))
+        else:
+            conds.append(CitedReferenceRollup.deal_id.is_(None))
+    if filters.langs and drop != "lang":
+        conds.append(CitedReferenceRollup.language.in_(list(filters.langs)))
+    return conds
+
+
+def rollup_need_condition(filters: CitedFilters) -> Any:
+    """Rollup rows counted as needing access: oa_status in the `need` set."""
+    return _oa_condition(CitedReferenceRollup.oa_status, filters.need)
+
+
+def rollup_uncovered_need_condition(filters: CitedFilters) -> Any:
+    """Rollup rows needing access that are not covered by a current deal."""
+    return and_(rollup_need_condition(filters), CitedReferenceRollup.deal_id.is_(None))
+
+
+def rollup_covered_need_condition(filters: CitedFilters) -> Any:
+    """Rollup rows needing access that are covered by a current deal."""
+    return and_(rollup_need_condition(filters), CitedReferenceRollup.deal_id.is_not(None))
+
+
+def rollup_count(cond: Any | None = None) -> Any:
+    """Sum of `ref_count` over `cited_reference_rollup`, optionally filtered."""
+    total = func.sum(CitedReferenceRollup.ref_count)
+    return func.coalesce(total.filter(cond), 0) if cond is not None else func.coalesce(total, 0)
+
+
+def rollup_oa_split_counts() -> list[Any]:
+    """One FILTER sum(ref_count) per OA group, in OA_GROUPS order."""
+    return [
+        rollup_count(_oa_condition(CitedReferenceRollup.oa_status, (group,))) for group in OA_GROUPS
+    ]
+
+
 def unit_count(unit: str, cond: Any | None = None, *, author_joined: bool = False) -> Any:
     """Aggregate counting the selected unit, optionally restricted with a
     FILTER condition. The author join no longer multiplies rows (the
@@ -277,7 +382,7 @@ def unit_count(unit: str, cond: Any | None = None, *, author_joined: bool = Fals
     elif unit == "authors":
         if not author_joined:
             raise ValueError("unit=authors requires the author join")
-        base = func.count(distinct(AuthorWork.author_pure_uuid))
+        base = func.count(distinct(Author.pure_uuid))
     else:
         raise ValueError(f"unknown unit: {unit}")
     return base.filter(cond) if cond is not None else base
