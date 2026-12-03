@@ -182,6 +182,14 @@ SETTINGS_REGISTRY: list[FieldDef] = [
         "off = batches are accepted and dropped.",
     ),
     _f(
+        "enable_usage_ip_tracking",
+        "global",
+        "bool",
+        "Usage IP tracking",
+        "Record client IP addresses on usage events for country enrichment; "
+        "off keeps visits, searches, and errors without storing IPs.",
+    ),
+    _f(
         "enable_cited_works",
         "global",
         "bool",

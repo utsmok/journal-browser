@@ -64,7 +64,7 @@
     "statsWindowFallback": "the institution's data window"
   },
   "privacy": {
-    "note": "Privacy on this page: your browser loads everything on this site from this server. The one exception is the collaboration map, which loads its background map tiles directly from OpenFreeMap (tiles.openfreemap.org); your browser contacts that service whenever a map is shown."
+    "note": "Privacy on this page: this server logs page visits, search queries, and browser errors to improve the service, without storing your IP address or setting cookies. The collaboration map loads background map tiles directly from OpenFreeMap (tiles.openfreemap.org), so your browser contacts that service whenever a map is shown."
   },
   "harvests": {
     "heading": "Harvest runs",

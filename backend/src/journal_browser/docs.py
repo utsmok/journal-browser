@@ -83,17 +83,19 @@ def list_docs(*, internal: bool = False) -> list[dict]:
     return out
 
 
-def read_doc(slug: str) -> dict | None:
+def read_doc(slug: str, *, internal: bool = False) -> dict | None:
     """One doc's metadata + raw markdown, or None if the slug is unknown.
     Slugs are lower-cased file stems; lookup is case-insensitive so
-    /docs/overview resolves even though the file is OVERVIEW.md."""
+    /docs/overview resolves even though the file is OVERVIEW.md. Pitch
+    documents stay invisible unless internal=True (admin routes only)."""
     slug = slug.lower()
-    for meta in list_docs(internal=True):
+    subdirs = ("data-pipeline", "pitch") if internal else ("data-pipeline",)
+    for meta in list_docs(internal=internal):
         if meta["slug"] != slug:
             continue
         root = docs_root()
         assert root is not None  # list_docs found the slug, so the root exists
-        for subdir in ("data-pipeline", "pitch"):
+        for subdir in subdirs:
             for path in (root / subdir).glob("*.md"):
                 if path.stem.lower() == slug:
                     meta["markdown"] = path.read_text(encoding="utf-8")

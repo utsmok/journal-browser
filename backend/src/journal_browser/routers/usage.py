@@ -82,10 +82,15 @@ class UsageBatchIn(BaseModel):
 
 @router.post("/events", status_code=204)
 async def create_events(body: UsageBatchIn, request: Request, session: SessionDep) -> Response:
-    if not get_settings().enable_usage_tracking:
+    settings = get_settings()
+    if not settings.enable_usage_tracking:
         return Response(status_code=204)
 
-    ip = client_ip(request.headers, request.client.host if request.client else None)
+    ip = (
+        client_ip(request.headers, request.client.host if request.client else None)
+        if settings.enable_usage_ip_tracking
+        else None
+    )
     ua = (request.headers.get("user-agent") or "")[:UA_MAX] or None
     tz = body.client.tz if body.client else None
     locale = body.client.locale if body.client else None

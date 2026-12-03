@@ -61,7 +61,7 @@ BATCH = {
 
 
 @requires_db
-async def test_batch_of_three_kinds_enriched(client, db):
+async def test_batch_of_three_kinds_enriched(client, db, monkeypatch):
     r = await client.post(
         "/api/v1/usage/events",
         json=BATCH,
@@ -76,7 +76,8 @@ async def test_batch_of_three_kinds_enriched(client, db):
     rows = (await db.scalars(select(UsageEvent).order_by(UsageEvent.id))).all()
     assert [row.event_type for row in rows] == ["page_view", "search", "error"]
     for row in rows:
-        assert str(row.ip) == "203.0.113.7"  # first XFF hop wins
+        # IP storage defaults to off while visits, searches, and errors stay tracked.
+        assert row.ip is None
         assert row.user_agent == "Mozilla/5.0 (test runner)"
         assert row.tz == "Europe/Amsterdam"
         assert row.locale == "en-GB"
@@ -94,6 +95,21 @@ async def test_batch_of_three_kinds_enriched(client, db):
     assert err.source == "api_status"
     assert err.detail == "GET /api/v1/ut/journals/x 500"
     assert err.status == 500
+
+    monkeypatch.setenv("JB_ENABLE_USAGE_IP_TRACKING", "true")
+    reset_settings_cache()
+    try:
+        r2 = await client.post(
+            "/api/v1/usage/events",
+            json={"events": [_page_view(session_id="s-ip")]},
+            headers={"X-Forwarded-For": "203.0.113.7, 10.0.0.1"},
+        )
+        assert r2.status_code == 204
+        ip_row = (await db.scalars(select(UsageEvent).where(UsageEvent.session_id == "s-ip"))).one()
+        assert str(ip_row.ip) == "203.0.113.7"
+    finally:
+        monkeypatch.delenv("JB_ENABLE_USAGE_IP_TRACKING", raising=False)
+        reset_settings_cache()
 
 
 @requires_db
@@ -339,7 +355,7 @@ async def test_admin_summary_clamps_days(usage_api, db):
 
 
 @requires_db
-async def test_admin_events_page(usage_api, db):
+async def test_admin_events_page(usage_api, db, monkeypatch):
     now = datetime.now(UTC)
     await _seed(db, "s1", "search", query="biochemistry", results_count=42, ts=now)
     await _seed(db, "s2", "search", is_browse=True, ts=now - timedelta(hours=1))
@@ -376,14 +392,20 @@ async def test_admin_events_page(usage_api, db):
     r = await usage_api.get("/api/v1/admin/usage/events?limit=0", headers=headers)
     assert r.status_code == 422
 
-    # IPs serialize as strings for the admin table.
-    r = await usage_api.post(
-        "/api/v1/usage/events",
-        json={"events": [_page_view("s5", referrer=None, ref_type=None, ref_id=None)]},
-        headers={"X-Forwarded-For": "203.0.113.77", "User-Agent": "TestAgent/1.0"},
-    )
-    assert r.status_code == 204
-    r = await usage_api.get("/api/v1/admin/usage/events?event_type=page_view", headers=headers)
-    item = r.json()["items"][0]
-    assert item["ip"] == "203.0.113.77"
-    assert item["user_agent"] == "TestAgent/1.0"
+    # IPs serialize as strings for the admin table when IP tracking is enabled.
+    monkeypatch.setenv("JB_ENABLE_USAGE_IP_TRACKING", "true")
+    reset_settings_cache()
+    try:
+        r = await usage_api.post(
+            "/api/v1/usage/events",
+            json={"events": [_page_view("s5", referrer=None, ref_type=None, ref_id=None)]},
+            headers={"X-Forwarded-For": "203.0.113.77", "User-Agent": "TestAgent/1.0"},
+        )
+        assert r.status_code == 204
+        r = await usage_api.get("/api/v1/admin/usage/events?event_type=page_view", headers=headers)
+        item = r.json()["items"][0]
+        assert item["ip"] == "203.0.113.77"
+        assert item["user_agent"] == "TestAgent/1.0"
+    finally:
+        monkeypatch.delenv("JB_ENABLE_USAGE_IP_TRACKING", raising=False)
+        reset_settings_cache()

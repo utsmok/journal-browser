@@ -28,7 +28,7 @@ class DocEditIn(BaseModel):
 async def put_doc_edit(
     slug: str, body: DocEditIn, session: SessionDep, _: AdminDep
 ) -> dict[str, Any]:
-    doc = read_doc(slug)
+    doc = read_doc(slug, internal=True)
     if doc is None:
         raise HTTPException(404, f"unknown doc: {slug}")
     slug = doc["slug"]  # canonical lower-case form

@@ -45,7 +45,7 @@ async def test_public_schema_lists_only_data_routes(api):
     assert "/api/v1/openapi.json" in page.text
 
 
-async def test_rate_limit_per_client(api, limits):
+async def test_rate_limit_per_client(api, limits, monkeypatch):
     limits(3)
     alice = {"X-Forwarded-For": "203.0.113.1"}
     for remaining in (2, 1, 0):
@@ -55,10 +55,22 @@ async def test_rate_limit_per_client(api, limits):
     r = await api.get("/api/v1/openapi.json", headers=alice)
     assert r.status_code == 429
     assert 1 <= int(r.headers["Retry-After"]) <= WINDOW_SECONDS
-    # Another client keeps its own budget, and CF-Connecting-IP wins over
-    # the Cloudflare edge address in X-Forwarded-For.
-    bob = {"CF-Connecting-IP": "198.51.100.9", "X-Forwarded-For": "203.0.113.1"}
+    # By default (JB_TRUST_CF_HEADER=false), CF-Connecting-IP is ignored and
+    # cannot bypass Alice's X-Forwarded-For limit.
+    spoof_cf = {"CF-Connecting-IP": "198.51.100.9", "X-Forwarded-For": "203.0.113.1"}
+    assert (await api.get("/api/v1/openapi.json", headers=spoof_cf)).status_code == 429
+    # Another XFF client keeps its own budget.
+    bob = {"X-Forwarded-For": "198.51.100.9"}
     assert (await api.get("/api/v1/openapi.json", headers=bob)).status_code == 200
+    # When JB_TRUST_CF_HEADER=true, CF-Connecting-IP wins over X-Forwarded-For.
+    monkeypatch.setenv("JB_TRUST_CF_HEADER", "true")
+    reset_settings_cache()
+    try:
+        trusted_cf = {"CF-Connecting-IP": "198.51.100.10", "X-Forwarded-For": "203.0.113.1"}
+        assert (await api.get("/api/v1/openapi.json", headers=trusted_cf)).status_code == 200
+    finally:
+        monkeypatch.delenv("JB_TRUST_CF_HEADER", raising=False)
+        reset_settings_cache()
     # Internal calls (no forwarding headers, private peer) are never limited.
     assert (await api.get("/api/v1/openapi.json")).status_code == 200
 
@@ -108,12 +120,55 @@ def test_limiter_window_resets():
     assert limiter.hit("default", "a", 1) == (0, None)
 
 
-def test_client_ip_never_falls_back_past_a_bad_header():
+def test_client_ip_never_falls_back_past_a_bad_header(monkeypatch):
+    reset_settings_cache()
     assert client_ip({"x-forwarded-for": "not-an-ip"}, "172.19.0.5") is None
     assert client_ip({"x-forwarded-for": "203.0.113.7, 10.0.0.1"}, None) == "203.0.113.7"
+    # Spoofed leftmost IP is skipped in favor of the rightmost proxy-appended public hop.
+    assert (
+        client_ip({"x-forwarded-for": "1.1.1.1, 203.0.113.7, 10.0.0.1"}, "172.19.0.5")
+        == "203.0.113.7"
+    )
     assert client_ip({}, "10.0.0.2") == "10.0.0.2"
     # Public peers cannot spoof forwarding headers.
     assert client_ip({"cf-connecting-ip": "1.2.3.4"}, "93.184.216.34") == "93.184.216.34"
+    # CF-Connecting-IP is ignored by default even from private proxies.
+    assert (
+        client_ip(
+            {"cf-connecting-ip": "1.2.3.4", "x-forwarded-for": "203.0.113.7"},
+            "172.19.0.5",
+        )
+        == "203.0.113.7"
+    )
+    monkeypatch.setenv("JB_TRUST_CF_HEADER", "true")
+    reset_settings_cache()
+    try:
+        assert (
+            client_ip(
+                {"cf-connecting-ip": "1.2.3.4", "x-forwarded-for": "203.0.113.7"},
+                "172.19.0.5",
+            )
+            == "1.2.3.4"
+        )
+    finally:
+        monkeypatch.delenv("JB_TRUST_CF_HEADER", raising=False)
+        reset_settings_cache()
+
+
+async def test_public_read_doc_hides_pitch_docs(client, tmp_path, monkeypatch):
+    from journal_browser.docs import list_docs, read_doc
+
+    (tmp_path / "data-pipeline").mkdir()
+    (tmp_path / "data-pipeline" / "OVERVIEW.md").write_text("# Overview\n\nPublic text.\n")
+    (tmp_path / "pitch").mkdir()
+    (tmp_path / "pitch" / "secret-pitch.md").write_text("# Pitch\n\nInternal negotiation.\n")
+    monkeypatch.setenv("JB_DOCS_DIR", str(tmp_path))
+
+    assert [d["slug"] for d in list_docs(internal=False)] == ["overview"]
+    assert read_doc("secret-pitch") is None
+    assert read_doc("secret-pitch", internal=True) is not None
+    assert (await client.get("/api/v1/docs/secret-pitch")).status_code == 404
+    assert (await client.get("/api/v1/docs/overview")).status_code == 200
 
 
 async def test_every_admin_route_but_login_needs_a_token(api, monkeypatch):

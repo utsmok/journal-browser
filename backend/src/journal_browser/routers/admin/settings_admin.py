@@ -69,6 +69,7 @@ def _write_settings_yaml(doc: dict[str, Any]) -> None:
         yaml.safe_dump(doc, fh, sort_keys=True)
         fh.flush()
         os.fsync(fh.fileno())
+    os.chmod(path, 0o600)
 
 
 @router.get("/settings")

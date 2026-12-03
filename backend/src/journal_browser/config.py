@@ -174,12 +174,18 @@ class Settings(BaseSettings):
     # Anonymous usage-event intake (paths, searches, dwell, client errors).
     # False = the ingest endpoint accepts batches and drops them.
     enable_usage_tracking: bool = True
+    # Record raw client IPs on stored usage_events rows (for country
+    # enrichment). False keeps visits, searches, and errors with ip=NULL.
+    enable_usage_ip_tracking: bool = False
     # Cited-works dashboard (/cited/...): the reference lists of the
     # institution's works. False 404s the whole surface.
     enable_cited_works: bool = False
     # Null raw usage-event IPs older than this many days (rows and country
     # stay). 0 disables the nightly prune loop entirely.
     usage_retention_days: int = 90
+    # Trust CF-Connecting-IP from a private/loopback proxy (Cloudflare).
+    # Leave False behind non-Cloudflare institutional proxies.
+    trust_cf_header: bool = False
     jisc_api_key: str = ""
 
     # Per-client /api request limits per minute (ratelimit.py); 0 turns a

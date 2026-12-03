@@ -44,6 +44,18 @@ _HEAVY_SUFFIXES = (
 )
 
 
+_PROXY_NETS = (
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("127.0.0.0/8"),
+    ipaddress.ip_network("169.254.0.0/16"),
+    ipaddress.ip_network("::1/128"),
+    ipaddress.ip_network("fc00::/7"),
+    ipaddress.ip_network("fe80::/10"),
+)
+
+
 def _parse_ip(raw: str | None) -> str | None:
     if not raw:
         return None
@@ -53,36 +65,57 @@ def _parse_ip(raw: str | None) -> str | None:
         return None
 
 
+def _is_proxy_ip(ip: str) -> bool:
+    addr = ipaddress.ip_address(ip)
+    return any(addr in net for net in _PROXY_NETS)
+
+
 def _is_trusted_proxy(peer: str | None) -> bool:
     if peer is None:
         return True
     ip = _parse_ip(peer)
-    if ip is None:
-        return False
-    addr = ipaddress.ip_address(ip)
-    return addr.is_private or addr.is_loopback
+    return ip is not None and _is_proxy_ip(ip)
+
+
+def _extract_xff(xff: str) -> str | None:
+    """Rightmost untrusted client hop in X-Forwarded-For, returning None if
+    any entry is malformed, or the leftmost valid hop when every hop is
+    private or loopback."""
+    parsed: list[str] = []
+    for raw_hop in xff.split(","):
+        ip = _parse_ip(raw_hop)
+        if ip is None:
+            return None
+        parsed.append(ip)
+    if not parsed:
+        return None
+    for ip in reversed(parsed):
+        if not _is_proxy_ip(ip):
+            return ip
+    return parsed[0]
 
 
 def client_ip(headers: Mapping[str, str], peer: str | None) -> str | None:
-    """The originating client address: CF-Connecting-IP, else the first
+    """The originating client address: CF-Connecting-IP (only when
+    trust_cf_header is enabled), else the rightmost non-private
     X-Forwarded-For hop, else the TCP peer. Forwarding headers are only
     honored when the TCP peer is a trusted private/loopback proxy (or
     None in synthetic unit calls)."""
     if _is_trusted_proxy(peer):
-        if (cf := headers.get("cf-connecting-ip")) is not None:
+        if get_settings().trust_cf_header and (cf := headers.get("cf-connecting-ip")) is not None:
             return _parse_ip(cf)
         if (xff := headers.get("x-forwarded-for")) is not None:
-            return _parse_ip(xff.split(",")[0])
+            return _extract_xff(xff)
     return _parse_ip(peer)
 
 
 def _is_internal(headers: Mapping[str, str], peer: str | None) -> bool:
-    if "cf-connecting-ip" in headers or "x-forwarded-for" in headers:
+    if "x-forwarded-for" in headers or (
+        get_settings().trust_cf_header and "cf-connecting-ip" in headers
+    ):
         return False
     ip = _parse_ip(peer)
-    return ip is not None and (
-        ipaddress.ip_address(ip).is_private or ipaddress.ip_address(ip).is_loopback
-    )
+    return ip is not None and _is_proxy_ip(ip)
 
 
 def limit_group(method: str, path: str) -> str | None:
