@@ -22,6 +22,7 @@ if [ "$(id -u)" = "0" ]; then
     if [ -f /app/settings.yaml.example ] && [ -d /app/state ] && [ ! -f /app/state/settings.yaml ]; then
         cp /app/settings.yaml.example /app/state/settings.yaml
         chown 1000:1000 /app/state/settings.yaml
+        chmod 600 /app/state/settings.yaml
     fi
     # HOME too: compose sets root's /root, which uid 1000 cannot write
     # (uv's cache lives under it).

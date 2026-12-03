@@ -1,11 +1,12 @@
 """Per-client request limits for the public /api surface.
 
-The site sits behind Cloudflare, Caddy and the Next.js /api rewrite, so the
-TCP peer is the frontend container and the first X-Forwarded-For hop is a
-Cloudflare edge. client_ip() therefore prefers CF-Connecting-IP. A request
-with no forwarding headers from a private or loopback peer is internal
-(Next.js server-side fetches, healthchecks, the test client) and is never
-limited: public traffic always arrives through the proxies, which add them.
+The site sits behind a reverse proxy and the Next.js /api rewrite, so the
+TCP peer is the frontend container. client_ip() reads the rightmost
+non-private X-Forwarded-For hop, and CF-Connecting-IP only when
+JB_TRUST_CF_HEADER is enabled. A request with no forwarding headers from a
+private or loopback peer is internal (Next.js server-side fetches,
+healthchecks, the test client) and is never limited: public traffic always
+arrives through the proxies, which add them.
 
 Counters are fixed 60-second windows held in process memory. The backend
 runs one uvicorn worker, so the counts are exact for the deployment; a
