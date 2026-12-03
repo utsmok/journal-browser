@@ -1,14 +1,56 @@
 import { notFound } from "next/navigation";
 
-import { fetchInstitutions } from "@/lib/server-fetch";
+import { readCitedParams } from "@/components/cited/cited-params";
+import { Seeds } from "@/components/seed";
+import {
+  citedPublishersRequest,
+  citedSummaryRequest,
+  type CitedPublishersResponse,
+  type CitedSummaryResponse,
+} from "@/lib/api";
+import { type RouteSearchParams, urlSearchParams } from "@/lib/page-meta";
+import { qk } from "@/lib/query-keys";
+import { fetchForRender, fetchInstitutions } from "@/lib/server-fetch";
 
 import CitedPageClient from "./page-client";
 
+type CitedRoute = {
+  params: Promise<{ inst: string }>;
+  searchParams: RouteSearchParams;
+};
+
 /** The cited literature page exists only where the institution has switched
  * the feature on; any other address is a 404. */
-export default async function CitedPage({ params }: { params: Promise<{ inst: string }> }) {
+export default async function CitedPage({ params, searchParams }: CitedRoute) {
   const { inst } = await params;
   const row = (await fetchInstitutions())?.find((candidate) => candidate.code === inst);
   if (!row?.cited_works_enabled) notFound();
-  return <CitedPageClient />;
+
+  const cited = readCitedParams(await urlSearchParams(searchParams));
+  const summaryPromise = fetchForRender<CitedSummaryResponse>(
+    citedSummaryRequest(inst, cited.filters, cited.unit),
+  );
+  const publishersPromise =
+    cited.tab === "publishers"
+      ? fetchForRender<CitedPublishersResponse>(
+          citedPublishersRequest(inst, cited.filters, cited.unit, 1, cited.sort, cited.dir),
+        )
+      : Promise.resolve(undefined);
+
+  const [summary, publishers] = await Promise.all([summaryPromise, publishersPromise]);
+  const entries: { queryKey: readonly unknown[]; data: unknown }[] = [
+    { queryKey: qk.citedSummary(inst, cited.filters, cited.unit), data: summary },
+  ];
+  if (cited.tab === "publishers" && publishers !== undefined) {
+    entries.push({
+      queryKey: qk.citedPublishers(inst, cited.filters, cited.unit, 1, cited.sort, cited.dir),
+      data: publishers,
+    });
+  }
+
+  return (
+    <Seeds entries={entries}>
+      <CitedPageClient />
+    </Seeds>
+  );
 }

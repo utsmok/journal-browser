@@ -12,7 +12,11 @@
     "publishers": "Publishers",
     "citedWorks": "Distinct cited works",
     "needsAccess": "Needs access",
-    "inDeal": "In current deals"
+    "inDeal": "In current deals",
+    "needsCovered": "Covered by deals",
+    "needsCoveredSub": "{share} of needs access",
+    "uncovered": "Uncovered gap",
+    "uncoveredSub": "{share} of all {unit}"
   },
   "need": {
     "label": "Counts as needing access",
@@ -38,7 +42,10 @@
         "share": "Share of all references",
         "per1000": "References per 1,000 citing works",
         "needs": "Needs access",
-        "needs_share": "Share that needs access"
+        "needs_share": "Share that needs access",
+        "count": "{unit}",
+        "shareUnit": "Share of all {unit}",
+        "per1000Unit": "{unit} per 1,000 citing works"
       },
       "smoothLabel": "Smoothing",
       "smoothNone": "None",
@@ -58,7 +65,9 @@
       "partialNote": "The last citing year is incomplete because {inst} works are still arriving.",
       "oaTitle": "Open access share per year",
       "oaChartAria": "Stacked share of references by open access group per citing year",
-      "oaCaption": "Share of all references by open access group per citing year; the areas stack to 100%."
+      "oaCaption": "Share of all references by open access group per citing year; the areas stack to 100%.",
+      "searchPlaceholder": "Add publisher to chart…",
+      "legendHint": "Click a publisher to solo or toggle its line."
     },
     "age": {
       "title": "Age of cited works",
@@ -86,10 +95,13 @@
       "pubCaption": "Median and percentiles in years; the counting unit is {unit}.",
       "publisher": "Publisher",
       "refsHead": "{unit}",
-      "empty": "No references match these filters."
+      "empty": "No references match these filters.",
+      "overallTitle": "Overall citation age",
+      "windowNeedLabel": "Needs access in threshold window",
+      "negBucketNote": "Negative ages (<0) reflect preprints or ahead-of-print citations."
     },
     "journals": {
-      "title": "Journals",
+      "title": "Journals & sources",
       "csvNote": "Every journal of the filter set, without paging.",
       "empty": "No journals match these filters.",
       "nameHead": "Journal",
@@ -105,7 +117,12 @@
       "trendHead": "Trend",
       "trendAria": "References per citing year for {name}",
       "sortTitle": "Sort by {column}",
-      "caption": "The counting unit is {unit}."
+      "caption": "The counting unit is {unit}.",
+      "uncoveredHead": "Uncovered",
+      "filterAll": "All sources",
+      "filterJournal": "Journals",
+      "filterBooks": "Books & proceedings",
+      "filterRepo": "Repositories"
     },
     "works": {
       "title": "Cited works",
@@ -124,8 +141,12 @@
       "sortTitle": "Sort by {column}",
       "caption": "The counting unit is {unit}.",
       "authorsNote": "Citing works and citing authors always count distinct {inst} works and authors.",
-      "fetchedLabel": "Only works with fetched metadata",
-      "fetchedHint": "Works whose metadata OpenAlex has not returned yet are left out while this is on."
+      "fetchedLabel": "Hide works missing from OpenAlex",
+      "fetchedHint": "Excludes cited works that returned 404 in OpenAlex and have no bibliographic metadata.",
+      "searchPlaceholder": "Search title or DOI…",
+      "inDealHead": "Deal",
+      "inDealBadge": "In deal",
+      "citedByHead": "Global citations"
     },
     "scenario": {
       "title": "Deal scenario",
@@ -144,14 +165,16 @@
       "beforeCard": "Needs access covered",
       "beforeSub": "{count} references need access",
       "afterCard": "After current deals",
-      "afterSub": "{count} of {open} remaining needs-access references",
+      "afterSub": "{count} of {open} remaining uncovered needs-access {unit}",
       "rankCard": "Publishers needed by size",
       "rankSub": "to reach {share} when chosen by size alone",
-      "withDealNote": "{count, plural, one {# picked publisher sits} other {# picked publishers sit}} under a current deal; the after figure counts only publishers without one.",
+      "withDealNote": "{count, plural, one {# picked publisher already has} other {# picked publishers already have}} a current deal; the after figure counts only their uncovered needs-access {unit}.",
       "paretoSeries": "Cumulative share",
       "paretoAria": "Pareto curve of the cumulative needs-access share against the number of publishers",
       "paretoMarker": "{count, plural, one {# publisher covers} other {# publishers cover}} {share} of needs-access references",
-      "paretoCaption": "Cumulative share of needs-access {unit} over the {max} largest of {publishers} publishers, sorted by size."
+      "paretoCaption": "Cumulative share of needs-access {unit} over the {max} largest of {publishers} publishers, sorted by size.",
+      "quickPickLabel": "Top uncovered publishers",
+      "paretoPicked": "Your pick ({count, plural, one {# publisher} other {# publishers}}): {share} of needs-access {unit}"
     }
   },
   "shared": {
@@ -225,7 +248,13 @@
     "own": "Cited works published by the university itself",
     "ownInclude": "Include",
     "ownExclude": "Leave out",
-    "corpus": "Corpus"
+    "corpus": "Corpus",
+    "citingGroup": "UT publications (citing)",
+    "citedGroup": "Cited literature",
+    "notRecorded": "Not recorded",
+    "topCapNote": "Showing top {count}",
+    "rangeInvalid": "From must be less than or equal to To.",
+    "cleanIncludedChip": "Including retracted works & paratext"
   },
   "publishers": {
     "title": "Publishers",
@@ -249,11 +278,18 @@
       "citingAuthors": "Citing authors",
       "medianAge": "Median age",
       "growth": "Growth",
-      "trend": "Trend"
+      "trend": "Trend",
+      "uncovered": "Uncovered",
+      "breadth": "Breadth",
+      "growthTitle": "Percentage-point change in share between the first two and last two complete citing years"
     },
     "trendAria": "{name}: count per citing year",
     "imprintsEmpty": "This publisher has no separate imprints.",
-    "pagerLabel": "publisher rows"
+    "pagerLabel": "publisher rows",
+    "viewUncovered": "Uncovered gap",
+    "viewAllClosed": "All closed",
+    "openDrawer": "Show detail for {name}",
+    "imprintsCapped": "Showing top {shown} of {total} imprints"
   },
   "drawer": {
     "journals": "Journals of {name}",
@@ -264,7 +300,11 @@
     "dealsEmpty": "No current deal covers the cited journals of this publisher.",
     "dealJournals": "{count, plural, one {# journal} other {# journals}}",
     "error": "Could not load the publisher detail. Try again in a moment.",
-    "share": "{share} of the filtered references"
+    "share": "{share} of the filtered references",
+    "scopePublisher": "Whole publisher",
+    "scopeImprint": "Journals shown for imprint {imprint}; trend, age, faculties and deals cover {publisher}.",
+    "trend": "Yearly open access trend",
+    "faculties": "Top citing org units"
   },
   "sources": {
     "title": "Where the data comes from",
@@ -273,5 +313,10 @@
     "deals": "openaccess.nl and JCT/ESAC: deals"
   },
   "methodology": "Methodology",
-  "yearsPartial": "The last citing year is incomplete because {inst} works are still arriving."
+  "yearsPartial": "The last citing year is incomplete because {inst} works are still arriving.",
+  "explainer": "{citingWorks} {inst} publications ({years}) → {references} references → {citedWorks} distinct cited works across {publishers} publishers.",
+  "citingYearsBadge": "UT publication years (citing): {range}",
+  "citingYearsPre2020": "Cited reference data starts in {from}; earlier years have no records.",
+  "dealRegisterCaveat": "Deal coverage reflects agreements in the publishing deals register; separate library subscriptions are not included.",
+  "unitHint": "References count every citation; cited works count each referenced work once."
 }

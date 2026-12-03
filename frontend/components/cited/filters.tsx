@@ -9,11 +9,15 @@ import { type CitedMultiKey, type CitedSearchParams } from "@/lib/api";
 
 import type { CitedParams, UpdateCitedParams } from "@/components/cited/cited-params";
 import {
+  citedOaColor,
+  type CitedOaGroup,
   needGroups,
+  publisherRowLabel,
   selectClass,
   sourceTypeLabel,
   useCitedOaLabels,
 } from "@/components/cited/shared";
+import { workTypeLabel } from "@/lib/work-type";
 
 type CitedFacets = components["schemas"]["CitedFacets"];
 type FacetCount = components["schemas"]["FacetCount"];
@@ -47,6 +51,31 @@ const languageNames =
   typeof Intl !== "undefined" && typeof Intl.DisplayNames === "function"
     ? new Intl.DisplayNames(["en"], { type: "language" })
     : null;
+
+const LICENCE_LABELS: Record<string, string> = {
+  "cc-by": "CC BY",
+  "cc-by-nc": "CC BY-NC",
+  "cc-by-nc-nd": "CC BY-NC-ND",
+  "cc-by-nd": "CC BY-ND",
+  "cc-by-sa": "CC BY-SA",
+  "cc-by-nc-sa": "CC BY-NC-SA",
+  cc0: "CC0",
+  "other-oa": "Other OA",
+  "public-domain": "Public domain",
+};
+
+const WORK_TYPE_FALLBACKS: Record<string, string> = {
+  conferenceobject: "Conference object",
+  bookpart: "Book part",
+};
+
+function formatWorkType(tc: ReturnType<typeof useTranslations>, value: string): string {
+  const mapped = workTypeLabel(tc, value);
+  if (mapped !== value) return mapped;
+  if (WORK_TYPE_FALLBACKS[value]) return WORK_TYPE_FALLBACKS[value];
+  const spaced = value.replace(/-/g, " ");
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
 
 export function languageLabel(code: string): string {
   // Facet codes come from the backend; an invalid language subtag must not
@@ -120,13 +149,20 @@ function FacetSection({
       <div className="mt-1.5 space-y-1.5">
         {group.headerExtra}
         {group.searchable && group.values.length > INITIAL_VISIBLE && (
-          <input
-            type="search"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            placeholder={t("filters.search", { label: group.label.toLowerCase() })}
-            className="w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-2 py-1 text-xs text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-          />
+          <div className="space-y-1">
+            <input
+              type="search"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              placeholder={t("filters.search", { label: group.label.toLowerCase() })}
+              className="w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-2 py-1 text-xs text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+            />
+            {group.values.length >= 200 && (
+              <p className="text-[11px] text-[var(--muted-foreground)]">
+                {t("filters.topCapNote", { count: group.values.length })}
+              </p>
+            )}
+          </div>
         )}
         <div className="flex flex-col gap-1">
           {shown.map((opt) => {
@@ -251,34 +287,52 @@ export function RangeControl({
     }
   };
 
+  const fNum = from.trim() ? Number(from) : undefined;
+  const tNum = to.trim() ? Number(to) : undefined;
+  const inverted =
+    fNum !== undefined &&
+    tNum !== undefined &&
+    !Number.isNaN(fNum) &&
+    !Number.isNaN(tNum) &&
+    fNum > tNum;
+
   const input =
     "h-8 w-full min-w-0 rounded-[var(--radius)] border border-[var(--input)] bg-[var(--card)] px-2 text-xs tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]";
   return (
     <div className="space-y-1.5">
-      <label className="flex items-center justify-between gap-2 text-xs text-[var(--muted-foreground)]">
-        <span className="shrink-0">{t("filters.from")}</span>
-        <input
-          type="number"
-          aria-label={`${label}: ${t("filters.from")}`}
-          value={from}
-          onChange={(e) => setFrom(e.target.value)}
-          onBlur={(e) => commit(e.target.value, to)}
-          onKeyDown={onKeyDown}
-          className={input}
-        />
-      </label>
-      <label className="flex items-center justify-between gap-2 text-xs text-[var(--muted-foreground)]">
-        <span className="shrink-0">{t("filters.to")}</span>
-        <input
-          type="number"
-          aria-label={`${label}: ${t("filters.to")}`}
-          value={to}
-          onChange={(e) => setTo(e.target.value)}
-          onBlur={(e) => commit(from, e.target.value)}
-          onKeyDown={onKeyDown}
-          className={input}
-        />
-      </label>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="flex flex-col gap-1 text-[11px] text-[var(--muted-foreground)]">
+          <span>{t("filters.from")}</span>
+          <input
+            type="number"
+            aria-label={`${label}: ${t("filters.from")}`}
+            placeholder={year ? "2015" : "0"}
+            value={from}
+            onChange={(e) => setFrom(e.target.value)}
+            onBlur={(e) => commit(e.target.value, to)}
+            onKeyDown={onKeyDown}
+            className={input}
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-[11px] text-[var(--muted-foreground)]">
+          <span>{t("filters.to")}</span>
+          <input
+            type="number"
+            aria-label={`${label}: ${t("filters.to")}`}
+            placeholder={year ? "2026" : "30"}
+            value={to}
+            onChange={(e) => setTo(e.target.value)}
+            onBlur={(e) => commit(from, e.target.value)}
+            onKeyDown={onKeyDown}
+            className={input}
+          />
+        </label>
+      </div>
+      {inverted && (
+        <p role="alert" className="text-[11px] text-[var(--destructive)]">
+          {t("filters.rangeInvalid")}
+        </p>
+      )}
     </div>
   );
 }
@@ -354,6 +408,7 @@ export function CitedFilters({
   updating?: boolean;
 }) {
   const t = useTranslations("cited");
+  const tc = useTranslations("common");
   const oaLabels = useCitedOaLabels();
   const filters = params.filters;
   const level = filters.level ?? "faculty";
@@ -388,14 +443,19 @@ export function CitedFilters({
   const facetOptions = (
     list: FacetCount[] | undefined,
     label?: (f: FacetCount) => string,
+    swatch?: (f: FacetCount) => string | undefined,
   ): Option[] =>
     (list ?? []).map((f) => ({
       value: f.value,
       count: f.count,
       label: label ? label(f) : (f.label ?? f.value),
+      swatch: swatch ? swatch(f) : undefined,
     }));
 
-  const groups: GroupDef[] = [
+  const orNotRecorded = (f: FacetCount, fmt: (f: FacetCount) => string) =>
+    f.value === "none" ? t("filters.notRecorded") : fmt(f);
+
+  const citingGroups: GroupDef[] = [
     ...(hasUnits
       ? [
           {
@@ -413,12 +473,45 @@ export function CitedFilters({
         ]
       : []),
     {
+      key: "ctype",
+      label: t("filters.ctype"),
+      defaultOpen: false,
+      activeValues: filters.ctype ?? [],
+      values: facetOptions(facets?.ctype, (f) =>
+        orNotRecorded(f, (item) => formatWorkType(tc, item.value)),
+      ),
+    },
+  ];
+
+  const oaGroup: GroupDef = {
+    key: "oa",
+    label: t("filters.oa"),
+    defaultOpen: true,
+    activeValues: filters.oa ?? [],
+    values: facetOptions(
+      facets?.oa,
+      (f) => oaLabels[f.value as keyof typeof oaLabels] ?? f.label ?? f.value,
+      (f) => citedOaColor(f.value as CitedOaGroup),
+    ),
+  };
+
+  const citedGroupsAfterDeal: GroupDef[] = [
+    {
+      key: "stype",
+      label: t("filters.stype"),
+      defaultOpen: true,
+      activeValues: filters.stype ?? [],
+      values: facetOptions(facets?.stype, (f) =>
+        orNotRecorded(f, (item) => sourceTypeLabel(item.value, t)),
+      ),
+    },
+    {
       key: "pub",
       label: t("filters.pub"),
       defaultOpen: true,
       searchable: true,
       activeValues: filters.pub ?? [],
-      values: facetOptions(facets?.pub),
+      values: facetOptions(facets?.pub, (f) => publisherRowLabel(f.value, f.label, t)),
     },
     {
       key: "imprint",
@@ -434,38 +527,18 @@ export function CitedFilters({
       defaultOpen: false,
       searchable: true,
       activeValues: filters.src ?? [],
-      values: facetOptions(facets?.src),
-    },
-    {
-      key: "stype",
-      label: t("filters.stype"),
-      defaultOpen: false,
-      activeValues: filters.stype ?? [],
-      values: facetOptions(facets?.stype, (f) => sourceTypeLabel(f.value, t)),
+      values: facetOptions(facets?.src, (f) =>
+        orNotRecorded(f, (item) => item.label ?? item.value),
+      ),
     },
     {
       key: "wtype",
       label: t("filters.wtype"),
       defaultOpen: false,
       activeValues: filters.wtype ?? [],
-      values: facetOptions(facets?.wtype),
-    },
-    {
-      key: "oa",
-      label: t("filters.oa"),
-      defaultOpen: false,
-      activeValues: filters.oa ?? [],
-      values: facetOptions(
-        facets?.oa,
-        (f) => oaLabels[f.value as keyof typeof oaLabels] ?? f.label ?? f.value,
+      values: facetOptions(facets?.wtype, (f) =>
+        orNotRecorded(f, (item) => formatWorkType(tc, item.value)),
       ),
-    },
-    {
-      key: "lic",
-      label: t("filters.lic"),
-      defaultOpen: false,
-      activeValues: filters.lic ?? [],
-      values: facetOptions(facets?.lic),
     },
     {
       key: "field",
@@ -473,150 +546,197 @@ export function CitedFilters({
       defaultOpen: false,
       searchable: true,
       activeValues: filters.field ?? [],
-      values: facetOptions(facets?.field),
+      values: facetOptions(facets?.field, (f) =>
+        orNotRecorded(f, (item) => item.label ?? item.value),
+      ),
+    },
+  ];
+
+  const citedGroupsAfterRanges: GroupDef[] = [
+    {
+      key: "lic",
+      label: t("filters.lic"),
+      defaultOpen: false,
+      activeValues: filters.lic ?? [],
+      values: facetOptions(facets?.lic, (f) =>
+        orNotRecorded(f, (item) => LICENCE_LABELS[item.value] ?? item.label ?? item.value),
+      ),
     },
     {
       key: "lang",
       label: t("filters.lang"),
       defaultOpen: false,
       activeValues: filters.lang ?? [],
-      values: facetOptions(facets?.lang, (f) => languageLabel(f.value)),
-    },
-    {
-      key: "ctype",
-      label: t("filters.ctype"),
-      defaultOpen: false,
-      activeValues: filters.ctype ?? [],
-      values: facetOptions(facets?.ctype),
+      values: facetOptions(facets?.lang, (f) =>
+        orNotRecorded(f, (item) => languageLabel(item.value)),
+      ),
     },
   ];
 
   return (
-    <div className="space-y-1">
-      {groups.map((group) => (
+    <div className="space-y-4">
+      <div className="space-y-1">
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+          {t("filters.citingGroup")}
+        </p>
+        {citingGroups.map((group) => (
+          <FacetSection
+            key={group.key}
+            group={group}
+            onToggle={toggleMulti}
+            loading={loading}
+            updating={updating}
+          />
+        ))}
+      </div>
+
+      <div className="space-y-1 border-t border-[var(--border)] pt-3">
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+          {t("filters.citedGroup")}
+        </p>
         <FacetSection
-          key={group.key}
-          group={group}
+          key={oaGroup.key}
+          group={oaGroup}
           onToggle={toggleMulti}
           loading={loading}
           updating={updating}
         />
-      ))}
 
-      <details className="group" role="group" aria-label={t("filters.deal")}>
-        <summary className="flex cursor-pointer select-none list-none items-center justify-between gap-2 rounded py-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] [&::-webkit-details-marker]:hidden">
-          <span>{t("filters.deal")}</span>
-          <span className="flex items-center gap-1.5">
-            {filters.deal && (
-              <span className="rounded bg-[var(--brand-tint-bg)] px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--primary-text)]">
-                1
-              </span>
-            )}
+        <details open className="group" role="group" aria-label={t("filters.deal")}>
+          <summary className="flex cursor-pointer select-none list-none items-center justify-between gap-2 rounded py-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] [&::-webkit-details-marker]:hidden">
+            <span>{t("filters.deal")}</span>
+            <span className="flex items-center gap-1.5">
+              {filters.deal && (
+                <span className="rounded bg-[var(--brand-tint-bg)] px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--primary-text)]">
+                  1
+                </span>
+              )}
+              <ChevronDown
+                aria-hidden
+                className="size-3.5 shrink-0 transition-transform group-open:rotate-180"
+              />
+            </span>
+          </summary>
+          <div className="mt-1.5 flex flex-col gap-1">
+            {(
+              [
+                { value: "yes", label: t("filters.dealYes") },
+                { value: "no", label: t("filters.dealNo") },
+              ] as const
+            ).map((opt) => {
+              const active = filters.deal === opt.value;
+              const cls = active
+                ? "flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--brand-tint-border)] bg-[var(--brand-tint-bg)] px-2.5 py-1.5 text-xs font-medium text-[var(--primary-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2"
+                : "flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-xs text-[var(--muted-foreground)] hover:border-[var(--primary)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2";
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setFilter({ deal: active ? undefined : opt.value })}
+                  className={cls}
+                >
+                  <span>{opt.label}</span>
+                  <span className="shrink-0 tabular-nums opacity-85">
+                    {(facets?.deal.find((f) => f.value === opt.value)?.count ?? 0).toLocaleString(
+                      "en",
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </details>
+
+        {citedGroupsAfterDeal.map((group) => (
+          <FacetSection
+            key={group.key}
+            group={group}
+            onToggle={toggleMulti}
+            loading={loading}
+            updating={updating}
+          />
+        ))}
+
+        <details className="group" role="group" aria-label={t("filters.py")}>
+          <summary className="flex cursor-pointer select-none list-none items-center justify-between gap-2 rounded py-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] [&::-webkit-details-marker]:hidden">
+            <span>{t("filters.py")}</span>
             <ChevronDown
               aria-hidden
               className="size-3.5 shrink-0 transition-transform group-open:rotate-180"
             />
-          </span>
-        </summary>
-        <div className="mt-1.5 flex flex-col gap-1">
-          {(
-            [
-              { value: "yes", label: t("filters.dealYes") },
-              { value: "no", label: t("filters.dealNo") },
-            ] as const
-          ).map((opt) => {
-            const active = filters.deal === opt.value;
-            const cls = active
-              ? "flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--brand-tint-border)] bg-[var(--brand-tint-bg)] px-2.5 py-1.5 text-xs font-medium text-[var(--primary-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2"
-              : "flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-xs text-[var(--muted-foreground)] hover:border-[var(--primary)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2";
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setFilter({ deal: active ? undefined : opt.value })}
-                className={cls}
-              >
-                <span>{opt.label}</span>
-                <span className="shrink-0 tabular-nums opacity-85">
-                  {(facets?.deal.find((f) => f.value === opt.value)?.count ?? 0).toLocaleString(
-                    "en",
-                  )}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </details>
-
-      <details className="group" role="group" aria-label={t("filters.py")}>
-        <summary className="flex cursor-pointer select-none list-none items-center justify-between gap-2 rounded py-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] [&::-webkit-details-marker]:hidden">
-          <span>{t("filters.py")}</span>
-          <ChevronDown
-            aria-hidden
-            className="size-3.5 shrink-0 transition-transform group-open:rotate-180"
-          />
-        </summary>
-        <div className="mt-1.5">
-          <RangeControl
-            label={t("filters.py")}
-            value={filters.py}
-            year
-            onCommit={(next) => setFilter({ py: next })}
-          />
-        </div>
-      </details>
-
-      <details className="group" role="group" aria-label={t("filters.age")}>
-        <summary className="flex cursor-pointer select-none list-none items-center justify-between gap-2 rounded py-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] [&::-webkit-details-marker]:hidden">
-          <span>{t("filters.age")}</span>
-          <ChevronDown
-            aria-hidden
-            className="size-3.5 shrink-0 transition-transform group-open:rotate-180"
-          />
-        </summary>
-        <div className="mt-1.5">
-          <RangeControl
-            label={t("filters.age")}
-            value={filters.age}
-            onCommit={(next) => setFilter({ age: next })}
-          />
-        </div>
-      </details>
-
-      <details open className="group" role="group" aria-label={t("filters.corpus")}>
-        <summary className="flex cursor-pointer select-none list-none items-center justify-between gap-2 rounded py-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] [&::-webkit-details-marker]:hidden">
-          <span>{t("filters.corpus")}</span>
-          <ChevronDown
-            aria-hidden
-            className="size-3.5 shrink-0 transition-transform group-open:rotate-180"
-          />
-        </summary>
-        <div className="mt-1.5 space-y-2">
-          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs min-[960px]:min-h-0">
-            <input
-              type="checkbox"
-              checked={filters.clean !== false}
-              onChange={(e) => setFilter({ clean: e.target.checked ? undefined : false })}
-              className="size-3.5 accent-[var(--primary)]"
+          </summary>
+          <div className="mt-1.5">
+            <RangeControl
+              label={t("filters.py")}
+              value={filters.py}
+              year
+              onCommit={(next) => setFilter({ py: next })}
             />
-            <span>{t("filters.clean")}</span>
-          </label>
-          <label className="flex min-h-11 items-center justify-between gap-2 text-xs text-[var(--muted-foreground)] min-[960px]:min-h-0">
-            <span className="shrink-0">{t("filters.own")}</span>
-            <select
-              value={filters.own ?? "include"}
-              onChange={(e) =>
-                setFilter({ own: e.target.value === "exclude" ? "exclude" : undefined })
-              }
-              className={selectClass}
-            >
-              <option value="include">{t("filters.ownInclude")}</option>
-              <option value="exclude">{t("filters.ownExclude")}</option>
-            </select>
-          </label>
-        </div>
-      </details>
+          </div>
+        </details>
+
+        <details className="group" role="group" aria-label={t("filters.age")}>
+          <summary className="flex cursor-pointer select-none list-none items-center justify-between gap-2 rounded py-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] [&::-webkit-details-marker]:hidden">
+            <span>{t("filters.age")}</span>
+            <ChevronDown
+              aria-hidden
+              className="size-3.5 shrink-0 transition-transform group-open:rotate-180"
+            />
+          </summary>
+          <div className="mt-1.5">
+            <RangeControl
+              label={t("filters.age")}
+              value={filters.age}
+              onCommit={(next) => setFilter({ age: next })}
+            />
+          </div>
+        </details>
+
+        {citedGroupsAfterRanges.map((group) => (
+          <FacetSection
+            key={group.key}
+            group={group}
+            onToggle={toggleMulti}
+            loading={loading}
+            updating={updating}
+          />
+        ))}
+
+        <details open className="group" role="group" aria-label={t("filters.corpus")}>
+          <summary className="flex cursor-pointer select-none list-none items-center justify-between gap-2 rounded py-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] [&::-webkit-details-marker]:hidden">
+            <span>{t("filters.corpus")}</span>
+            <ChevronDown
+              aria-hidden
+              className="size-3.5 shrink-0 transition-transform group-open:rotate-180"
+            />
+          </summary>
+          <div className="mt-1.5 space-y-2">
+            <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs min-[960px]:min-h-0">
+              <input
+                type="checkbox"
+                checked={filters.clean !== false}
+                onChange={(e) => setFilter({ clean: e.target.checked ? undefined : false })}
+                className="size-3.5 accent-[var(--primary)]"
+              />
+              <span>{t("filters.clean")}</span>
+            </label>
+            <label className="flex min-h-11 items-center justify-between gap-2 text-xs text-[var(--muted-foreground)] min-[960px]:min-h-0">
+              <span className="shrink-0">{t("filters.own")}</span>
+              <select
+                value={filters.own ?? "include"}
+                onChange={(e) =>
+                  setFilter({ own: e.target.value === "exclude" ? "exclude" : undefined })
+                }
+                className={selectClass}
+              >
+                <option value="include">{t("filters.ownInclude")}</option>
+                <option value="exclude">{t("filters.ownExclude")}</option>
+              </select>
+            </label>
+          </div>
+        </details>
+      </div>
     </div>
   );
 }

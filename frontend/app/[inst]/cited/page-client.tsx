@@ -79,6 +79,7 @@ function buildChips(
 
   const chips: ActiveFilterChip[] = [];
   for (const key of CITED_MULTI_KEYS) {
+    if (key === "need") continue;
     for (const value of f[key] ?? []) {
       chips.push({
         id: `${key}:${value}`,
@@ -100,7 +101,7 @@ function buildChips(
       label: `${t("filters.age")}: ${f.age}`,
       onRemove: () => setFilter({ age: undefined }),
     });
-  if (f.level)
+  if (f.level && (f.units?.length ?? 0) > 0)
     chips.push({
       id: "level",
       label: t(`filters.level_${f.level}`),
@@ -115,7 +116,7 @@ function buildChips(
   if (f.clean === false)
     chips.push({
       id: "clean",
-      label: t("filters.clean"),
+      label: t("filters.cleanIncludedChip"),
       onRemove: () => setFilter({ clean: undefined }),
     });
   if (f.own === "exclude")
@@ -130,10 +131,10 @@ function buildChips(
 function activeFilterCount(p: CitedParams): number {
   const f = p.filters;
   return (
-    CITED_MULTI_KEYS.reduce((n, key) => n + (f[key]?.length ?? 0), 0) +
+    CITED_MULTI_KEYS.reduce((n, key) => (key === "need" ? n : n + (f[key]?.length ?? 0)), 0) +
     (f.py ? 1 : 0) +
     (f.age ? 1 : 0) +
-    (f.level ? 1 : 0) +
+    (f.level && (f.units?.length ?? 0) > 0 ? 1 : 0) +
     (f.deal ? 1 : 0) +
     (f.clean === false ? 1 : 0) +
     (f.own === "exclude" ? 1 : 0)
@@ -150,7 +151,7 @@ function CitedPageInner() {
   const oaLabels = useCitedOaLabels();
 
   const fetchFilters = React.useMemo(
-    () => ({ ...params.filters, cy: cyOf(year_from, year_to) ?? params.filters.cy }),
+    () => ({ ...params.filters, cy: params.filters.cy ?? cyOf(year_from, year_to) }),
     [params.filters, year_from, year_to],
   );
   // The header year lens sets the citing year for every request on the
@@ -167,11 +168,39 @@ function CitedPageInner() {
     [t, params, summary.data?.facets, oaLabels, update],
   );
 
+  const resetFilters = () =>
+    update({ filters: params.filters.need ? { need: params.filters.need } : {} });
+
+  const cyRangeLabel =
+    fetchFilters.cy ??
+    (summary.data?.year_range
+      ? `${summary.data.year_range.min}–${summary.data.year_range.max}`
+      : "—");
+  const pre2020 =
+    year_to !== undefined &&
+    summary.data?.coverage.from_year != null &&
+    year_to < summary.data.coverage.from_year;
+
   return (
     <div className="mx-auto max-w-screen-2xl px-4 py-10">
       <header>
         <h1 className="text-3xl font-bold text-balance">{t("title")}</h1>
         <SummaryHeader params={scoped} update={update} summary={summary.data} updating={updating} />
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center rounded-[var(--radius)] border border-[var(--border)] bg-[var(--muted)]/40 px-2.5 py-1 text-xs text-[var(--muted-foreground)]">
+            {t("citingYearsBadge", { range: cyRangeLabel })}
+          </span>
+          {pre2020 && (
+            <p
+              role="note"
+              className="rounded-[var(--radius)] border border-amber-500/40 bg-amber-500/10 px-3 py-1 text-xs text-[var(--foreground)]"
+            >
+              {t("citingYearsPre2020", {
+                from: String(summary.data?.coverage.from_year ?? 2020),
+              })}
+            </p>
+          )}
+        </div>
       </header>
 
       {summary.isError ? (
@@ -182,9 +211,12 @@ function CitedPageInner() {
             ariaLabel={t("tabs.aria")}
             className="mt-6"
             value={params.tab}
-            onChange={(tab) =>
+            onChange={(tab) => {
               // Drop the view options of the tab we leave, so URLs never
-              // carry dead parameters.
+              // carry dead parameters; keep `pick` between scenario and trend.
+              const keepPick =
+                (params.tab === "scenario" || params.tab === "trend") &&
+                (tab === "scenario" || tab === "trend");
               update({
                 tab,
                 series: undefined,
@@ -194,9 +226,10 @@ function CitedPageInner() {
                 other: undefined,
                 threshold: undefined,
                 fetched: undefined,
-                pick: [],
-              })
-            }
+                q: tab === "works" ? params.q : undefined,
+                pick: keepPick ? params.pick : [],
+              });
+            }}
             items={TABS.map((tab) => ({ value: tab, label: t(`tabs.${tab}.title`) }))}
           />
 
@@ -214,11 +247,11 @@ function CitedPageInner() {
             aboveFilters={<NeedSwitch params={params} onChange={update} />}
             activeCount={activeFilterCount(params)}
             updating={updating}
-            onReset={() => update({ filters: {} })}
+            onReset={resetFilters}
           >
             <ActiveFiltersBar
               chips={chips}
-              onClearAll={() => update({ filters: {} })}
+              onClearAll={resetFilters}
               ariaLabel={tc("activeFilters.label")}
               clearLabel={tc("activeFilters.clearAll")}
             />
