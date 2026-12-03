@@ -25,12 +25,15 @@ A citation is one entry in the reference list of a work published by the univers
 ## Terms on the cited literature page
 
 - **Needs access**: A cited reference counts as needing access when the cited work's open access status falls inside the selected need level, set to `closed` by default. You can widen this filter to include `bronze` (free on the publisher website today without an open license) and `green` (available in a repository). A closed work in a journal covered by a current institutional deal counts as covered.
+- **Uncovered gap**: A reference that needs access and whose journal no current institutional deal covers. The headline numbers show this gap and its share of the total, and the Publishers and Journals tabs sort by it by default so that the largest reading gap comes first.
+- **Counting unit**: The switch below the headline numbers sets what every number on the page counts. References count every citation, so a cited work that five university works cite counts five times. Cited works count each referenced work once.
 - **Age of a reference**: Calculated as the citing work's publication year minus the cited work's publication year. Negative values stay visible because preprints and ahead-of-print items can carry an earlier citing year than cited year. Age stays blank if either year is missing.
 - **Own work**: Marks references to the institution's own confirmed publications. Use the own-work filter to separate self-citations from external reading demand.
 - **Unknown publisher**: Applied when metadata for a cited work is missing, OpenAlex lists no publishing source, or the source lists no host organisation.
 - **No publisher**: Applied when a cited work's primary source is a repository (such as arXiv, PubMed, SSRN, or Zenodo) or when its OpenAlex lineage ends at a university rather than a publisher. These works remain in all totals and share one grouped row whose imprint level lists the repositories and whose open access split shows how much is free to read.
 - **Unknown status**: Applied when a cited work has not been fetched yet or has no record in OpenAlex. Unknown-status and unknown-publisher rows stay in totals so shares sum to 100%.
 - **Clean filter**: By default, the page excludes cited items flagged by OpenAlex as retracted or as paratext (such as abstracts and errata). A filter toggle includes them when needed.
+- **Deal scenario**: The tab estimates what a new deal would gain. Pick publishers, and the tab shows the share of references that need access a deal with those publishers would cover, before and after the deals the institution already has.
 
 ## What the data does not cover
 
