@@ -186,7 +186,7 @@ function JournalsBlock({
                     <TableCell className="text-right tabular-nums">{pct(row.share)}</TableCell>
                     {withRelative && (
                       <TableCell className="text-right tabular-nums">
-                        {row.relative_share != null ? pct(row.relative_share) : ""}
+                        {row.relative_share != null ? `${row.relative_share.toFixed(1)}x` : ""}
                       </TableCell>
                     )}
                   </TableRow>
@@ -361,10 +361,10 @@ export default function MarcoPage({ inst }: { inst: string }) {
 
       <Section id="marco-top" title="Meest geciteerde tijdschriften">
         <p className="mb-3 max-w-prose text-sm">
-          De top 15 per selectie, op aantal referenties. De kolom t.o.v. UT vergelijkt het aandeel
-          binnen de selectie met het aandeel binnen heel de UT, zodat u ziet welke tijdschriften
-          specifiek voor ITC of EEMCS belangrijk zijn. Alleen bronnen van het type tijdschrift staan
-          in de lijst.
+          De tabellen tonen per selectie de 15 tijdschriften met de meeste referenties. De kolom
+          t.o.v. UT deelt het aandeel binnen de faculteit door het aandeel binnen heel de UT. Een
+          waarde van 6.5x betekent dat de faculteit het tijdschrift 6,5 keer zo vaak citeert als de
+          UT gemiddeld doet. Alleen bronnen van het type tijdschrift staan in de lijst.
         </p>
         <div className="flex flex-col gap-6">
           <JournalsBlock
