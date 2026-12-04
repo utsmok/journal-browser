@@ -39,6 +39,7 @@ from journal_browser.models import (
     ReadDeal,
     ReadDealRule,
 )
+from journal_browser.queries import bump_cache_epoch
 
 logger = logging.getLogger("journal_browser.jobs.seed_read_deals")
 
@@ -208,6 +209,9 @@ async def seed_read_deals(
             )
         )
     if not dry_run:
+        # The /deals Read tab caches per cache epoch; bump it so renamed
+        # or re-described agreements show without a reprojection.
+        await bump_cache_epoch(session)
         await session.commit()
     else:
         await session.rollback()
