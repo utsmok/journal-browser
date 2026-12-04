@@ -1,0 +1,503 @@
+"use client";
+
+import { ArrowDown, ArrowUp, Download, Loader2 } from "lucide-react";
+import { useTranslations } from "next-intl";
+import * as React from "react";
+
+import { Pager } from "@/components/collaborations/pager";
+import { type CitedParams, type UpdateCitedParams } from "@/components/cited/cited-params";
+import { hasActiveCitedFilters } from "@/components/cited/cited-params";
+import { CitedEmpty, CitedError, pct } from "@/components/cited/shared";
+import { doiHref } from "@/components/gap-entries";
+import { GapCsvButton } from "@/components/gap-csv-button";
+import { LoadingBar } from "@/components/loading-bar";
+import { ListSkeletonRows } from "@/components/states";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { useCitedCiting, useCitedCoverage, type CitedPage } from "@/hooks/use-api";
+import { useInstitution } from "@/hooks/use-institution";
+import {
+  citedReferencesCsvHref,
+  citedReferencesQuery,
+  downloadCitedFile,
+  matchCitedDois,
+  type CitedCitingRow,
+  type CitedCoverageRow,
+  type CitedDoiMatchRow,
+  type CitedSearchParams,
+} from "@/lib/api";
+import { formatInt } from "@/lib/format";
+import { workTypeLabel } from "@/lib/work-type";
+
+const PAGE_SIZE = 50;
+
+type CitingSortKey = "year" | "references" | "title";
+
+type Column = { key: CitingSortKey; label: string; numeric?: boolean };
+
+/** Match statuses in display order; the API's enum values are the keys. */
+const MATCH_STATUSES = [
+  "ok",
+  "not_in_pure",
+  "no_openalex_match",
+  "no_references",
+  "outside_filters",
+] as const;
+
+const TEXTAREA_CLASS =
+  "h-24 w-full rounded-[var(--radius)] border border-[var(--input)] bg-[var(--card)] px-2 py-1.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]";
+
+function SortButton({
+  column,
+  sort,
+  dir,
+  onSort,
+}: {
+  column: Column;
+  sort: CitingSortKey;
+  dir: "asc" | "desc";
+  onSort: (sort: CitingSortKey, dir: "asc" | "desc") => void;
+}) {
+  const t = useTranslations("cited");
+  const active = sort === column.key;
+  const nextDir = active ? (dir === "asc" ? "desc" : "asc") : "desc";
+  const Icon = active ? (dir === "asc" ? ArrowUp : ArrowDown) : null;
+  return (
+    <button
+      type="button"
+      onClick={() => onSort(column.key, nextDir)}
+      title={t("tabs.citing.sortTitle", { column: column.label })}
+      className="inline-flex min-h-11 min-w-11 items-center gap-1 rounded-[var(--radius)] text-left hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] min-[1024px]:min-h-0 min-[1024px]:min-w-0"
+    >
+      {column.label}
+      {Icon && <Icon aria-hidden className="size-3.5" />}
+    </button>
+  );
+}
+
+function SortHead({
+  column,
+  sort,
+  dir,
+  onSort,
+}: {
+  column: Column;
+  sort: CitingSortKey;
+  dir: "asc" | "desc";
+  onSort: (sort: CitingSortKey, dir: "asc" | "desc") => void;
+}) {
+  const active = sort === column.key;
+  return (
+    <TableHead
+      aria-sort={active ? (dir === "asc" ? "ascending" : "descending") : "none"}
+      className={column.numeric ? "text-right" : undefined}
+    >
+      <SortButton column={column} sort={sort} dir={dir} onSort={onSort} />
+    </TableHead>
+  );
+}
+
+/** DOIs out of the paste box: one per line, or pasted from Excel, or
+ * comma-separated; doi.org links and duplicates are cleaned away. */
+function parseDois(text: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of text.split(/[\s,;]+/)) {
+    const doi = raw.trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, "");
+    if (!doi) continue;
+    const key = doi.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(doi);
+  }
+  return out;
+}
+
+/** One count and its share of the citable population. */
+function CountCell({ count, of }: { count: number; of: number }) {
+  return (
+    <td className="text-right tabular-nums">
+      {formatInt(count)}
+      {of > 0 && (
+        <span className="ml-1 text-[var(--muted-foreground)]">
+          {pct(of > 0 ? count / of : null)}
+        </span>
+      )}
+    </td>
+  );
+}
+
+/** Harvest coverage per citing year: how much of the citable population
+ * the references harvest reached. The units filter splits the rows per
+ * unit. */
+function CoverageTable({ filters }: { filters: CitedSearchParams }) {
+  const t = useTranslations("cited");
+  const coverage = useCitedCoverage(filters);
+  const rows = coverage.data?.rows ?? [];
+  const showUnit = Boolean(filters.level && (filters.units?.length ?? 0) > 0);
+
+  return (
+    <Card className="relative overflow-hidden">
+      <LoadingBar active={coverage.isFetching && !coverage.isPending} />
+      <CardContent className="pt-6">
+        {coverage.isPending && <ListSkeletonRows rows={4} />}
+        {coverage.isError && <CitedError error={coverage.error} retry={() => coverage.refetch()} />}
+        {coverage.data && rows.length === 0 && (
+          <CitedEmpty
+            message={t("tabs.citing.coverageEmpty")}
+            hasFilters={false}
+            onClear={() => {}}
+          />
+        )}
+        {coverage.data && rows.length > 0 && (
+          <>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("tabs.citing.yearHead")}</TableHead>
+                  {showUnit && <TableHead>{t("tabs.citing.unitHead")}</TableHead>}
+                  <TableHead className="text-right">{t("tabs.citing.pureHead")}</TableHead>
+                  <TableHead className="text-right">{t("tabs.citing.doiHead")}</TableHead>
+                  <TableHead className="text-right">{t("tabs.citing.matchedHead")}</TableHead>
+                  <TableHead className="text-right">{t("tabs.citing.withRefsHead")}</TableHead>
+                  <TableHead className="text-right">{t("tabs.citing.refsHead")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((row: CitedCoverageRow) => (
+                  <TableRow key={`${row.year}-${row.faculty ?? ""}`}>
+                    <TableCell>{row.year}</TableCell>
+                    {showUnit && <TableCell>{row.faculty ?? "—"}</TableCell>}
+                    <td className="text-right tabular-nums">{formatInt(row.pure_works)}</td>
+                    <CountCell count={row.with_doi} of={row.pure_works} />
+                    <CountCell count={row.openalex_matched} of={row.pure_works} />
+                    <CountCell count={row.with_references} of={row.pure_works} />
+                    <td className="text-right tabular-nums">{formatInt(row.references)}</td>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            <p className="mt-2 text-xs text-[var(--muted-foreground)]">
+              {t("tabs.citing.coverageNote")}
+            </p>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** The paste box: check DOIs against the filters, then export the
+ * matching works as a workbook. Big exports take up to a minute or two. */
+function DownloadsPanel({ filters }: { filters: CitedSearchParams }) {
+  const t = useTranslations("cited");
+  const inst = useInstitution();
+  const [doisText, setDoisText] = React.useState("");
+  const [busy, setBusy] = React.useState<"check" | "excel" | null>(null);
+  const [failed, setFailed] = React.useState(false);
+  const [match, setMatch] = React.useState<CitedDoiMatchRow[] | undefined>(undefined);
+
+  const dois = React.useMemo(() => parseDois(doisText), [doisText]);
+
+  const check = async () => {
+    setBusy("check");
+    setFailed(false);
+    try {
+      const data = await matchCitedDois(inst, filters, dois);
+      setMatch(data.rows);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const download = async () => {
+    setBusy("excel");
+    setFailed(false);
+    try {
+      await downloadCitedFile(
+        `/${inst}/cited/references.xlsx`,
+        citedReferencesQuery(filters),
+        dois.length > 0 ? { dois } : undefined,
+      );
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const counts = React.useMemo(() => {
+    const out = new Map<string, number>();
+    for (const row of match ?? []) {
+      out.set(row.status, (out.get(row.status) ?? 0) + 1);
+    }
+    return out;
+  }, [match]);
+  const notOk = (match ?? []).filter((row) => row.status !== "ok");
+
+  return (
+    <div>
+      <h3 className="text-sm font-semibold">{t("tabs.citing.download.title")}</h3>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => void download()}
+          disabled={busy !== null}
+        >
+          {busy === "excel" ? (
+            <Loader2 aria-hidden className="size-3.5 animate-spin" />
+          ) : (
+            <Download aria-hidden className="size-3.5 shrink-0" />
+          )}
+          {dois.length > 0
+            ? t("tabs.citing.download.excelDoisLabel", { count: dois.length })
+            : t("tabs.citing.download.excelLabel")}
+        </Button>
+        <GapCsvButton
+          href={citedReferencesCsvHref(inst, filters)}
+          label={t("tabs.citing.download.csvLabel")}
+        />
+      </div>
+      <div className="mt-3 max-w-xl">
+        <label htmlFor="cited-citing-dois" className="text-xs font-medium">
+          {t("tabs.citing.download.doisLabel")}
+        </label>
+        <textarea
+          id="cited-citing-dois"
+          value={doisText}
+          onChange={(e) => setDoisText(e.target.value)}
+          placeholder={t("tabs.citing.download.doisPlaceholder")}
+          className={`${TEXTAREA_CLASS} mt-1`}
+        />
+        <div className="mt-2 flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void check()}
+            disabled={busy !== null || dois.length === 0}
+          >
+            {busy === "check" && <Loader2 aria-hidden className="size-3.5 animate-spin" />}
+            {t("tabs.citing.download.checkLabel", { count: dois.length })}
+          </Button>
+          {failed && (
+            <p role="alert" className="text-xs text-red-600">
+              {t("tabs.citing.download.downloadError")}
+            </p>
+          )}
+        </div>
+      </div>
+      {match && (
+        <div className="mt-3 max-w-xl">
+          <p className="text-xs text-[var(--muted-foreground)]">
+            {MATCH_STATUSES.map((status) => (
+              <span key={status} className="mr-3">
+                {t(`tabs.citing.matchStatus.${status}`)}: {formatInt(counts.get(status) ?? 0)}
+              </span>
+            ))}
+          </p>
+          {notOk.length > 0 && (
+            <Table className="mt-2">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("tabs.citing.download.matchDoiHead")}</TableHead>
+                  <TableHead>{t("tabs.citing.download.matchStatusHead")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {notOk.map((row) => (
+                  <TableRow key={row.doi}>
+                    <TableCell className="font-mono text-xs">{row.doi}</TableCell>
+                    <TableCell className="text-xs">
+                      {t(`tabs.citing.matchStatus.${row.status}`)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </div>
+      )}
+      <p className="mt-3 max-w-prose text-xs text-[var(--muted-foreground)]">
+        {t("tabs.citing.download.sheetsNote")}
+      </p>
+    </div>
+  );
+}
+
+/** Citing works tab: the UT publications behind the filtered references,
+ * their harvest coverage, and the reference exports. */
+export function CitingTab({ params, update }: { params: CitedParams; update: UpdateCitedParams }) {
+  const t = useTranslations("cited");
+  const tc = useTranslations("common");
+
+  const sort = ((params.sort as CitingSortKey) ?? "year") as CitingSortKey;
+  const dir = params.dir ?? "desc";
+  const [searchInput, setSearchInput] = React.useState(params.q ?? "");
+  React.useEffect(() => {
+    setSearchInput(params.q ?? "");
+  }, [params.q]);
+  React.useEffect(() => {
+    const trimmed = searchInput.trim() || undefined;
+    if (trimmed === (params.q ?? undefined)) return;
+    const id = window.setTimeout(() => {
+      update({ q: trimmed });
+    }, 300);
+    return () => window.clearTimeout(id);
+  }, [searchInput, params.q, update]);
+
+  const [offset, setOffset] = React.useState(0);
+  React.useEffect(() => {
+    setOffset(0);
+  }, [params]);
+
+  const page: CitedPage = { sort, dir, offset, limit: PAGE_SIZE };
+  const citing = useCitedCiting(params.filters, page, params.q);
+
+  const rows = citing.data?.rows ?? [];
+  const total = citing.data?.total ?? 0;
+
+  const onSort = (nextSort: CitingSortKey, nextDir: "asc" | "desc") =>
+    update({
+      sort: nextSort === "year" ? undefined : nextSort,
+      dir: nextDir === "desc" ? undefined : nextDir,
+    });
+
+  const columns: Column[] = [
+    { key: "year", label: t("tabs.citing.yearHead"), numeric: true },
+    { key: "references", label: t("tabs.citing.refsHead"), numeric: true },
+    { key: "title", label: t("tabs.citing.titleHead") },
+  ];
+
+  const num = "text-right tabular-nums";
+
+  return (
+    <div>
+      <section aria-labelledby="cited-citing-title">
+        <h2 id="cited-citing-title" className="text-base font-semibold">
+          {t("tabs.citing.title")}
+        </h2>
+        <p className="mt-1 max-w-prose text-xs text-[var(--muted-foreground)]">
+          {t("tabs.citing.intro")}
+        </p>
+
+        <div className="mt-3">
+          <h3 className="text-sm font-semibold">{t("tabs.citing.coverageTitle")}</h3>
+          <div className="mt-2">
+            <CoverageTable filters={params.filters} />
+          </div>
+        </div>
+
+        <Card className="mt-4">
+          <CardContent className="pt-6">
+            <DownloadsPanel filters={params.filters} />
+          </CardContent>
+        </Card>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs">
+          <Input
+            type="search"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder={t("tabs.citing.searchPlaceholder")}
+            aria-label={t("tabs.citing.searchPlaceholder")}
+            className="h-8 w-64 text-xs"
+          />
+          <p className="text-[var(--muted-foreground)]">
+            {t("tabs.citing.worksCount", { total: formatInt(total) })}
+          </p>
+        </div>
+
+        <Card className="relative mt-3 overflow-hidden">
+          <LoadingBar active={citing.isFetching && !citing.isPending} />
+          <CardContent className="pt-6">
+            {citing.isPending && <ListSkeletonRows rows={8} />}
+            {citing.isError && <CitedError error={citing.error} retry={() => citing.refetch()} />}
+            {citing.data && rows.length === 0 && (
+              <CitedEmpty
+                message={t("tabs.citing.empty")}
+                hasFilters={hasActiveCitedFilters(params)}
+                onClear={() => update({ filters: {} })}
+              />
+            )}
+            {citing.data && rows.length > 0 && (
+              <>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <SortHead column={columns[0]} sort={sort} dir={dir} onSort={onSort} />
+                      <TableHead>{t("tabs.citing.titleHead")}</TableHead>
+                      <TableHead>{t("tabs.citing.typeHead")}</TableHead>
+                      <TableHead>{t("tabs.citing.facultiesHead")}</TableHead>
+                      <SortHead column={columns[1]} sort={sort} dir={dir} onSort={onSort} />
+                      <TableHead className="text-right">{t("tabs.citing.journalsHead")}</TableHead>
+                      <TableHead className="text-right">{t("tabs.citing.readShareHead")}</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {rows.map((row: CitedCitingRow) => {
+                      const href = doiHref(row.doi ?? null);
+                      return (
+                        <TableRow key={row.pure_uuid}>
+                          <TableCell className={num}>{row.year}</TableCell>
+                          <TableCell className="max-w-80">
+                            {href ? (
+                              <a
+                                href={href}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-medium underline-offset-2 hover:text-[var(--primary-text)] hover:underline"
+                              >
+                                {row.title ?? row.doi ?? row.pure_uuid}
+                              </a>
+                            ) : (
+                              (row.title ?? row.pure_uuid)
+                            )}
+                          </TableCell>
+                          <TableCell className="max-w-40 truncate">
+                            {workTypeLabel(tc, row.type) ?? "—"}
+                          </TableCell>
+                          <TableCell className="max-w-52 truncate text-[var(--muted-foreground)]">
+                            {row.faculties ?? "—"}
+                          </TableCell>
+                          <TableCell className={num}>{formatInt(row.references)}</TableCell>
+                          <TableCell className={num}>{formatInt(row.journals)}</TableCell>
+                          <TableCell className={num}>
+                            {row.read_covered_share != null ? pct(row.read_covered_share) : "—"}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+                {total > PAGE_SIZE && (
+                  <Pager
+                    offset={offset}
+                    shown={rows.length}
+                    total={total}
+                    pageSize={PAGE_SIZE}
+                    onOffset={setOffset}
+                    isFetching={citing.isFetching}
+                  />
+                )}
+              </>
+            )}
+          </CardContent>
+        </Card>
+      </section>
+    </div>
+  );
+}
+
+export default CitingTab;

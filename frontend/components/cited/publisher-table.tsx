@@ -148,7 +148,7 @@ export function PublisherTable({
 
   const rows = list.data?.rows ?? [];
   const total = list.data?.total ?? 0;
-  const colSpan = provisional ? 8 : 10;
+  const colSpan = provisional ? 9 : 11;
 
   const ariaSort = (key: SortKey) =>
     activeSort === key ? (params.dir === "asc" ? "ascending" : "descending") : "none";
@@ -253,6 +253,7 @@ export function PublisherTable({
                       onSort={onSort}
                     />
                   </TableHead>
+                  <TableHead>{t("publishers.columns.read")}</TableHead>
                   <TableHead>{t("publishers.columns.oaSplit")}</TableHead>
                   <TableHead aria-sort={ariaSort("breadth")} className="text-right">
                     <SortButton
@@ -362,6 +363,12 @@ export function PublisherTable({
                                 : row.deal.name}
                             </span>
                           )}
+                        </TableCell>
+                        <TableCell
+                          className="text-right tabular-nums"
+                          title={t("publishers.columns.readTitle")}
+                        >
+                          {pct(row.in_read_share)}
                         </TableCell>
                         <TableCell>
                           <OaBar split={row.oa} labels={oaLabels} className="h-2.5 w-28" />

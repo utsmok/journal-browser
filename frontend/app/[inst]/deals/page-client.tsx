@@ -12,12 +12,13 @@ import { DealCapUsage } from "@/components/deal-cap-usage";
 import { FilterLayout } from "@/components/filter-layout";
 import { FacetGroupList, hasVisibleGroups, type FacetGroupDef } from "@/components/filter-panel";
 import { PageTabs } from "@/components/page-tabs";
+import { ReadDealsSection } from "@/components/deals-read-tab";
 import { SourceNote } from "@/components/source-note";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { useDeals } from "@/hooks/use-api";
+import { useDeals, useReadDeals } from "@/hooks/use-api";
 import { useInstitution } from "@/hooks/use-institution";
 import { useSearchShortcut } from "@/hooks/use-search-shortcut";
 import { useSiteMeta } from "@/hooks/use-site-meta";
@@ -293,7 +294,7 @@ function DealCard({ deal, archived }: { deal: DealOut; archived?: boolean }) {
   );
 }
 
-type DealTab = "current" | "archive";
+type DealTab = "current" | "archive" | "read";
 type DealSort = "journals_desc" | "title_asc" | "oa_desc";
 
 const SELECT_CLASS =
@@ -374,6 +375,7 @@ export default function DealsPageClient() {
   const site = useSiteMeta();
   const current = useDeals("current");
   const archive = useDeals("archive");
+  const read = useReadDeals();
   const [tab, setTab] = useState<DealTab>("current");
   const [sort, setSort] = useState<DealSort>("journals_desc");
   const [query, setQuery] = useState("");
@@ -578,140 +580,154 @@ export default function DealsPageClient() {
               label: t("tabs.archive"),
               badge: archive.data ? formatInt(archiveList.length) : undefined,
             },
+            {
+              value: "read",
+              label: t("tabs.read"),
+              badge: read.data ? formatInt(read.data.length) : undefined,
+            },
           ]}
           className="mb-5"
         />
 
-        <form
-          className="flex max-w-2xl gap-2"
-          onSubmit={(event) => {
-            // The list already filters as you type; submitting closes the
-            // on-screen keyboard on phones.
-            event.preventDefault();
-            (document.getElementById("deals-search") as HTMLInputElement | null)?.blur();
-          }}
-        >
-          <div className="relative flex-1">
-            <Input
-              id="deals-search"
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") e.currentTarget.blur();
-              }}
-              placeholder={t("filter.searchPlaceholder")}
-              aria-label={t("filter.searchAria")}
-              className="pr-8"
-            />
-            {query === "" && (
-              <kbd
-                aria-hidden
-                className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-[var(--border)] bg-[var(--muted)] px-1.5 py-0.5 text-[11px] text-[var(--muted-foreground)] [@media(hover:hover)_and_(pointer:fine)]:block"
-              >
-                /
-              </kbd>
-            )}
-          </div>
-          <Button type="submit">{t("filter.searchButton")}</Button>
-        </form>
+        {tab !== "read" && (
+          <form
+            className="flex max-w-2xl gap-2"
+            onSubmit={(event) => {
+              // The list already filters as you type; submitting closes the
+              // on-screen keyboard on phones.
+              event.preventDefault();
+              (document.getElementById("deals-search") as HTMLInputElement | null)?.blur();
+            }}
+          >
+            <div className="relative flex-1">
+              <Input
+                id="deals-search"
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") e.currentTarget.blur();
+                }}
+                placeholder={t("filter.searchPlaceholder")}
+                aria-label={t("filter.searchAria")}
+                className="pr-8"
+              />
+              {query === "" && (
+                <kbd
+                  aria-hidden
+                  className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-[var(--border)] bg-[var(--muted)] px-1.5 py-0.5 text-[11px] text-[var(--muted-foreground)] [@media(hover:hover)_and_(pointer:fine)]:block"
+                >
+                  /
+                </kbd>
+              )}
+            </div>
+            <Button type="submit">{t("filter.searchButton")}</Button>
+          </form>
+        )}
       </header>
 
-      <FilterLayout
-        filters={<FacetGroupList groups={groups} onToggle={toggleFacet} />}
-        activeCount={chips.length}
-        onReset={clearAll}
-        disabled={activeQuery.data == null || !hasVisibleGroups(groups)}
-      >
-        <ActiveFiltersBar
-          chips={chips}
-          onClearAll={clearAll}
-          ariaLabel={tc("activeFilters.label")}
-          clearLabel={tc("activeFilters.clearAll")}
-          removeAriaPrefix={tc("activeFilters.remove")}
-        />
+      {tab === "read" ? (
+        <div>
+          <p className="mb-4 max-w-2xl text-sm text-[var(--muted-foreground)]">{t("read.intro")}</p>
+          <ReadDealsSection />
+        </div>
+      ) : (
+        <FilterLayout
+          filters={<FacetGroupList groups={groups} onToggle={toggleFacet} />}
+          activeCount={chips.length}
+          onReset={clearAll}
+          disabled={activeQuery.data == null || !hasVisibleGroups(groups)}
+        >
+          <ActiveFiltersBar
+            chips={chips}
+            onClearAll={clearAll}
+            ariaLabel={tc("activeFilters.label")}
+            clearLabel={tc("activeFilters.clearAll")}
+            removeAriaPrefix={tc("activeFilters.remove")}
+          />
 
-        <Card>
-          <CardContent className="pt-5">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
-              <p className="text-sm text-[var(--muted-foreground)]">
-                {activeQuery.data
-                  ? t("section.count", { count: filtered.length, institution: site.short })
-                  : activeQuery.isError
-                    ? t("section.loadFailed")
-                    : t("section.loading")}
-              </p>
-              <div className="flex min-w-0 flex-col items-start gap-1 text-sm min-[768px]:flex-row min-[768px]:items-center min-[768px]:gap-2">
-                <label
-                  htmlFor="deals-sort"
-                  className="whitespace-nowrap text-xs text-[var(--muted-foreground)]"
-                >
-                  {t("sort.label")}
-                </label>
-                <select
-                  id="deals-sort"
-                  title={t("sort.title")}
-                  value={sort}
-                  onChange={(event) => setSort(event.target.value as DealSort)}
-                  className={SELECT_CLASS}
-                >
-                  <option value="journals_desc">{t("sort.journalsDesc")}</option>
-                  <option value="title_asc">{t("sort.titleAsc")}</option>
-                  <option value="oa_desc">{t("sort.oaDesc")}</option>
-                </select>
+          <Card>
+            <CardContent className="pt-5">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
+                <p className="text-sm text-[var(--muted-foreground)]">
+                  {activeQuery.data
+                    ? t("section.count", { count: filtered.length, institution: site.short })
+                    : activeQuery.isError
+                      ? t("section.loadFailed")
+                      : t("section.loading")}
+                </p>
+                <div className="flex min-w-0 flex-col items-start gap-1 text-sm min-[768px]:flex-row min-[768px]:items-center min-[768px]:gap-2">
+                  <label
+                    htmlFor="deals-sort"
+                    className="whitespace-nowrap text-xs text-[var(--muted-foreground)]"
+                  >
+                    {t("sort.label")}
+                  </label>
+                  <select
+                    id="deals-sort"
+                    title={t("sort.title")}
+                    value={sort}
+                    onChange={(event) => setSort(event.target.value as DealSort)}
+                    className={SELECT_CLASS}
+                  >
+                    <option value="journals_desc">{t("sort.journalsDesc")}</option>
+                    <option value="title_asc">{t("sort.titleAsc")}</option>
+                    <option value="oa_desc">{t("sort.oaDesc")}</option>
+                  </select>
+                </div>
               </div>
-            </div>
 
-            {isArchivedTab && (
-              <p className="mb-4 text-xs text-[var(--muted-foreground)]">
-                {t("section.archiveIntro", { institution: site.short })}
-              </p>
-            )}
+              {isArchivedTab && (
+                <p className="mb-4 text-xs text-[var(--muted-foreground)]">
+                  {t("section.archiveIntro", { institution: site.short })}
+                </p>
+              )}
 
-            {activeQuery.isError ? (
-              <div className="py-10 text-center">
-                <p className="text-[var(--destructive)]">{errorMessage(tc, activeQuery.error)}</p>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="mt-3"
-                  onClick={() => activeQuery.refetch()}
-                >
-                  {t("section.retry")}
-                </Button>
-              </div>
-            ) : !activeQuery.data ? (
-              <p className="py-10 text-center text-sm text-[var(--muted-foreground)]">
-                {t("section.loading")}
-              </p>
-            ) : filtered.length === 0 ? (
-              <div className="py-10 text-center text-sm text-[var(--muted-foreground)]">
-                <p>{hasFilter ? t("filter.empty") : t("section.archiveEmpty")}</p>
-                {hasFilter && (
-                  <Button variant="outline" size="sm" className="mt-3" onClick={clearAll}>
-                    {t("filter.clear")}
+              {activeQuery.isError ? (
+                <div className="py-10 text-center">
+                  <p className="text-[var(--destructive)]">{errorMessage(tc, activeQuery.error)}</p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="mt-3"
+                    onClick={() => activeQuery.refetch()}
+                  >
+                    {t("section.retry")}
                   </Button>
-                )}
-              </div>
-            ) : (
-              <div className="grid gap-4 lg:grid-cols-2">
-                {filtered.map((deal) => (
-                  <DealCard key={deal.id} deal={deal} archived={isArchivedTab} />
-                ))}
-              </div>
-            )}
+                </div>
+              ) : !activeQuery.data ? (
+                <p className="py-10 text-center text-sm text-[var(--muted-foreground)]">
+                  {t("section.loading")}
+                </p>
+              ) : filtered.length === 0 ? (
+                <div className="py-10 text-center text-sm text-[var(--muted-foreground)]">
+                  <p>{hasFilter ? t("filter.empty") : t("section.archiveEmpty")}</p>
+                  {hasFilter && (
+                    <Button variant="outline" size="sm" className="mt-3" onClick={clearAll}>
+                      {t("filter.clear")}
+                    </Button>
+                  )}
+                </div>
+              ) : (
+                <div className="grid gap-4 lg:grid-cols-2">
+                  {filtered.map((deal) => (
+                    <DealCard key={deal.id} deal={deal} archived={isArchivedTab} />
+                  ))}
+                </div>
+              )}
 
-            <div className="mt-4">
-              <SourceNote
-                source="JCT · openaccess.nl"
-                url="https://journalcheckertool.org/transformative-agreements/"
-                codes={["jct-coverage", "openaccess-nl-prose", "issn-mapping"]}
-                howBuilt={tc("sourceNote.explain.deals")}
-              />
-            </div>
-          </CardContent>
-        </Card>
-      </FilterLayout>
+              <div className="mt-4">
+                <SourceNote
+                  source="JCT · openaccess.nl"
+                  url="https://journalcheckertool.org/transformative-agreements/"
+                  codes={["jct-coverage", "openaccess-nl-prose", "issn-mapping"]}
+                  howBuilt={tc("sourceNote.explain.deals")}
+                />
+              </div>
+            </CardContent>
+          </Card>
+        </FilterLayout>
+      )}
     </div>
   );
 }

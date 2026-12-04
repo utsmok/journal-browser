@@ -255,6 +255,7 @@ export function WorksTab({ params, update }: { params: CitedParams; update: Upda
                       <TableHead>{t("tabs.works.publisherHead")}</TableHead>
                       <TableHead>{t("tabs.works.oaHead")}</TableHead>
                       <TableHead>{t("tabs.works.inDealHead")}</TableHead>
+                      <TableHead>{t("tabs.works.readHead")}</TableHead>
                       <TableHead>{t("tabs.works.licenseHead")}</TableHead>
                       <SortHead column={columns[0]} sort={sort} dir={dir} onSort={onSort} />
                       <TableHead className="text-right">{t("tabs.works.authorsHead")}</TableHead>
@@ -303,6 +304,22 @@ export function WorksTab({ params, update }: { params: CitedParams; update: Upda
                               <Badge variant="muted" className="text-[10px] font-normal">
                                 {t("tabs.works.inDealBadge")}
                               </Badge>
+                            ) : (
+                              <span className="text-[var(--muted-foreground)]">—</span>
+                            )}
+                          </TableCell>
+                          <TableCell className="max-w-52 truncate">
+                            {row.in_read ? (
+                              <span title={row.read_deal_name ?? undefined}>
+                                <Badge variant="muted" className="text-[10px] font-normal">
+                                  {t("tabs.works.readBadge")}
+                                </Badge>
+                                {row.read_deal_name && (
+                                  <span className="ml-1 text-[var(--muted-foreground)]">
+                                    {row.read_deal_name}
+                                  </span>
+                                )}
+                              </span>
                             ) : (
                               <span className="text-[var(--muted-foreground)]">—</span>
                             )}

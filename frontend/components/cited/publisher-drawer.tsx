@@ -15,6 +15,7 @@ import {
 } from "@/components/cited/shared";
 import { Histogram } from "@/components/charts/histogram";
 import { LoadingBar } from "@/components/loading-bar";
+import { Badge } from "@/components/ui/badge";
 import { formatInt } from "@/lib/format";
 import { useCitedPublisher } from "@/hooks/use-api";
 
@@ -92,6 +93,12 @@ export function PublisherDrawer({
                 })
               : t("drawer.scopePublisher")}
           </p>
+          <p className="text-xs text-[var(--muted-foreground)]">
+            {t("drawer.readLine", {
+              read: formatInt(detail.data.in_read),
+              deal: formatInt(detail.data.in_deal),
+            })}
+          </p>
           <OaLegend compact />
         </div>
       )}
@@ -134,6 +141,17 @@ export function PublisherDrawer({
                     </span>
                     <span className="flex items-center gap-2 text-xs tabular-nums text-[var(--muted-foreground)]">
                       {journal.deal?.name && <span>{journal.deal.name}</span>}
+                      {journal.in_read > 0 && (
+                        <span
+                          className="inline-flex items-center gap-1"
+                          title={journal.read_deal_name ?? t("drawer.readBadgeTitle")}
+                        >
+                          <Badge variant="muted" className="text-[10px] font-normal">
+                            {t("drawer.readBadge")}
+                          </Badge>
+                          {journal.read_deal_name && <span>{journal.read_deal_name}</span>}
+                        </span>
+                      )}
                       <span>{formatInt(journal.needs_access)}</span>
                       <OaBar split={journal.oa} labels={oaLabels} className="h-2 w-20" />
                       <span className="w-12 text-right">{formatInt(journal.references)}</span>

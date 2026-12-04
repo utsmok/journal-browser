@@ -153,9 +153,9 @@ function StatCard({ label, value, sub }: { label: string; value: string; sub?: s
 }
 
 /** Scenario tab: pick publishers and see what a deal with them would
- * cover, before and after the deals the institution already has, against
- * the Pareto curve of all publishers. The picked set lives in the URL
- * (`pick`), so a scenario can be shared. */
+ * cover, before and after the read access the university already has,
+ * against the Pareto curve of all publishers. The picked set lives in the
+ * URL (`pick`), so a scenario can be shared. */
 export function ScenarioTab({
   params,
   update,

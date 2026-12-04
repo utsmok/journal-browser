@@ -648,6 +648,53 @@ export function CitedFilters({
           </div>
         </details>
 
+        <details open className="group" role="group" aria-label={t("filters.read")}>
+          <summary className="flex cursor-pointer select-none list-none items-center justify-between gap-2 rounded py-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] [&::-webkit-details-marker]:hidden">
+            <span>{t("filters.read")}</span>
+            <span className="flex items-center gap-1.5">
+              {filters.read && (
+                <span className="rounded bg-[var(--brand-tint-bg)] px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--primary-text)]">
+                  1
+                </span>
+              )}
+              <ChevronDown
+                aria-hidden
+                className="size-3.5 shrink-0 transition-transform group-open:rotate-180"
+              />
+            </span>
+          </summary>
+          <div className="mt-1.5 flex flex-col gap-1">
+            {(
+              [
+                { value: "yes", label: t("filters.readYes") },
+                { value: "no", label: t("filters.readNo") },
+              ] as const
+            ).map((opt) => {
+              const active = filters.read === opt.value;
+              const cls = active
+                ? "flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--brand-tint-border)] bg-[var(--brand-tint-bg)] px-2.5 py-1.5 text-xs font-medium text-[var(--primary-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2"
+                : "flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-xs text-[var(--muted-foreground)] hover:border-[var(--primary)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2";
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  aria-pressed={active}
+                  title={opt.value === "yes" ? t("filters.readHint") : undefined}
+                  onClick={() => setFilter({ read: active ? undefined : opt.value })}
+                  className={cls}
+                >
+                  <span>{opt.label}</span>
+                  <span className="shrink-0 tabular-nums opacity-85">
+                    {(facets?.read.find((f) => f.value === opt.value)?.count ?? 0).toLocaleString(
+                      "en",
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </details>
+
         {citedGroupsAfterDeal.map((group) => (
           <FacetSection
             key={group.key}

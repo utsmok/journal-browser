@@ -11,6 +11,11 @@ export type DealLink = Schemas["DealLinkOut"];
 
 export type DealOut = Schemas["DealOut"];
 
+/** One read agreement of the institution, with its match rules and the
+ * cited-reference stats of the last three complete citing years. */
+export type ReadDealOut = Schemas["ReadDealOut"];
+export type ReadDealRuleOut = Schemas["ReadDealRuleOut"];
+
 export type JournalDetailResponse = Schemas["JournalDetailResponse"];
 
 export type JournalSearchResponse = Schemas["JournalSearchResponse"];
@@ -564,6 +569,10 @@ export function dealsRequest(inst: string, status: "current" | "archive" | "all"
   return { path: `/${inst}/deals`, query: { status } };
 }
 
+export function readDealsRequest(inst: string): ApiRequest {
+  return { path: `/${inst}/deals/read` };
+}
+
 export function limitationsRequest(inst: string): ApiRequest {
   return { path: `/${inst}/meta/limitations` };
 }
@@ -996,7 +1005,10 @@ export type CitedSearchParams = {
   py?: string;
   /** Citation age in years or range. */
   age?: string;
+  /** Cited works inside an applicable deal: yes or no. */
   deal?: "yes" | "no";
+  /** Cited works with current read access: yes or no. */
+  read?: "yes" | "no";
   clean?: boolean;
   own?: "include" | "exclude";
 } & Partial<Record<CitedMultiKey, string[]>>;
@@ -1008,6 +1020,7 @@ function citedParams(p: CitedSearchParams): ApiQuery {
     py: p.py,
     age: p.age,
     deal: p.deal,
+    read: p.read,
     clean: p.clean === false ? "false" : undefined,
     own: p.own && p.own !== "include" ? p.own : undefined,
   };
@@ -1259,4 +1272,201 @@ export function fetchCitedScenario(
   signal?: AbortSignal,
 ): Promise<CitedScenarioResponse> {
   return getRequest<CitedScenarioResponse>(citedScenarioRequest(inst, p, unit), signal);
+}
+
+// --- Cited citing works, coverage and co-citation ---
+
+export type CitedCitingResponse = Schemas["CitedCitingResponse"];
+export type CitedCitingRow = Schemas["CitedCitingRow"];
+export type CitedCoverageResponse = Schemas["CitedCoverageResponse"];
+export type CitedCoverageRow = Schemas["CitedCoverageRow"];
+export type CitedDoiMatchResponse = Schemas["CitedDoiMatchResponse"];
+export type CitedDoiMatchRow = Schemas["CitedDoiMatchRow"];
+export type CitedCocitationResponse = Schemas["CitedCocitationResponse"];
+export type CitedCocitationRow = Schemas["CitedCocitationRow"];
+export type CitedCocitationFocus = Schemas["CitedCocitationFocus"];
+export type CitedCocitationEmbeddingRow = Schemas["CitedCocitationEmbeddingRow"];
+export type CitedCocitationOverlap = Schemas["CitedCocitationOverlap"];
+export type CitedCocitationSearchResponse = Schemas["CitedCocitationSearchResponse"];
+export type CitedCocitationSearchRow = Schemas["CitedCocitationSearchRow"];
+
+/** Query-string values of the shared cited filters, without the `unit`
+ * key: the citing, coverage, references and cocitation endpoints take no
+ * counting unit. */
+export function citedReferencesQuery(p: CitedSearchParams): string {
+  const { unit: _unit, ...rest } = citedParams(p);
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(rest)) {
+    if (value === undefined || value === null || value === "") continue;
+    search.set(key, String(value));
+  }
+  return search.toString();
+}
+
+/** Download URL for the references CSV of the current filters. */
+export function citedReferencesCsvHref(inst: string, p: CitedSearchParams): string {
+  const qs = citedReferencesQuery(p);
+  return `/api/v1/${inst}/cited/references.csv?${qs}`;
+}
+
+/** Download URL for the co-citation pair matrix (`top` caps the paired
+ * sources; the endpoint's own default applies without it). */
+export function citedCocitationCsvHref(inst: string, p: CitedSearchParams, top?: number): string {
+  const search = new URLSearchParams(citedReferencesQuery(p));
+  if (top !== undefined) search.set("top", String(top));
+  return `/api/v1/${inst}/cited/cocitation.csv?${search.toString()}`;
+}
+
+export function citedCitingRequest(
+  inst: string,
+  p: CitedSearchParams,
+  page: {
+    sort?: string;
+    dir?: "asc" | "desc";
+    offset?: number;
+    limit?: number;
+  } = {},
+  q?: string,
+): ApiRequest {
+  const trimmedQ = q?.trim();
+  return {
+    path: `/${inst}/cited/citing`,
+    query: { ...citedParams(p), ...page, q: trimmedQ || undefined },
+  };
+}
+
+export function fetchCitedCiting(
+  inst: string,
+  p: CitedSearchParams,
+  page?: { sort?: string; dir?: "asc" | "desc"; offset?: number; limit?: number },
+  q?: string,
+  signal?: AbortSignal,
+): Promise<CitedCitingResponse> {
+  return getRequest<CitedCitingResponse>(citedCitingRequest(inst, p, page, q), signal);
+}
+
+export function citedCoverageRequest(inst: string, p: CitedSearchParams): ApiRequest {
+  return { path: `/${inst}/cited/coverage`, query: citedParams(p) };
+}
+
+export function fetchCitedCoverage(
+  inst: string,
+  p: CitedSearchParams,
+  signal?: AbortSignal,
+): Promise<CitedCoverageResponse> {
+  return getRequest<CitedCoverageResponse>(citedCoverageRequest(inst, p), signal);
+}
+
+export function citedCocitationRequest(
+  inst: string,
+  p: CitedSearchParams,
+  focus: string,
+  measure?: string,
+  limit?: number,
+): ApiRequest {
+  return {
+    path: `/${inst}/cited/cocitation`,
+    query: {
+      ...citedParams(p),
+      focus,
+      measure: measure || undefined,
+      limit,
+    },
+  };
+}
+
+export function fetchCitedCocitation(
+  inst: string,
+  p: CitedSearchParams,
+  focus: string,
+  measure?: string,
+  limit?: number,
+  signal?: AbortSignal,
+): Promise<CitedCocitationResponse> {
+  return getRequest<CitedCocitationResponse>(
+    citedCocitationRequest(inst, p, focus, measure, limit),
+    signal,
+  );
+}
+
+export function citedCocitationSearchRequest(
+  inst: string,
+  p: CitedSearchParams,
+  q: string,
+): ApiRequest {
+  return { path: `/${inst}/cited/cocitation/search`, query: { ...citedParams(p), q } };
+}
+
+export function fetchCitedCocitationSearch(
+  inst: string,
+  p: CitedSearchParams,
+  q: string,
+  signal?: AbortSignal,
+): Promise<CitedCocitationSearchResponse> {
+  return getRequest<CitedCocitationSearchResponse>(
+    citedCocitationSearchRequest(inst, p, q),
+    signal,
+  );
+}
+
+/** Per-DOI status for the paste box. */
+export async function matchCitedDois(
+  inst: string,
+  p: CitedSearchParams,
+  dois: string[],
+): Promise<CitedDoiMatchResponse> {
+  return apiPost<CitedDoiMatchResponse>(`/${inst}/cited/citing/match`, { dois });
+}
+
+/** Filename out of a Content-Disposition header; the RFC 5987 form wins. */
+function filenameFromDisposition(header: string | null): string | null {
+  if (!header) return null;
+  const utf8 = /filename\*=(?:UTF-8|utf-8)''([^;]+)/.exec(header);
+  if (utf8) {
+    try {
+      return decodeURIComponent(utf8[1].trim().replace(/^"|"$/g, ""));
+    } catch {
+      return utf8[1].trim().replace(/^"|"$/g, "");
+    }
+  }
+  const plain = /filename="?([^";]+)"?/.exec(header);
+  return plain ? plain[1].trim() : null;
+}
+
+/**
+ * Fetch one of the streaming exports (CSV, XLSX) as a file download,
+ * carrying the query string in the URL and, for the DOI-restricted XLSX,
+ * the DOI list in a POST body. Big exports take up to a minute or two, so
+ * there is no short timeout; the caller owns the busy state.
+ */
+export async function downloadCitedFile(
+  path: string,
+  query?: string,
+  body?: unknown,
+): Promise<void> {
+  const search = query ? `?${query}` : "";
+  const res = await fetch(`/api/v1${path}${search}`, {
+    method: body !== undefined ? "POST" : "GET",
+    headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    console.error(`API ${res.status} on ${path}`);
+    trackApiError(body !== undefined ? "POST" : "GET", path, res.status);
+    throw new ApiError(res.status, path);
+  }
+  const blob = await res.blob();
+  const name = filenameFromDisposition(res.headers.get("Content-Disposition"));
+  const url = URL.createObjectURL(blob);
+  try {
+    const a = document.createElement("a");
+    a.href = url;
+    if (name) a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }

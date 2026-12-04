@@ -1220,7 +1220,8 @@ export interface paths {
         };
         /**
          * Cited Scenario
-         * @description Publisher deal scenario: ranked publishers with cumulative deal-coverage impact.
+         * @description Publisher scenario: ranked publishers with cumulative impact,
+         *     counted against current read access (in_deal carries the in-read count).
          */
         get: operations["cited_scenario_api_v1__institution_code__cited_scenario_get"];
         put?: never;
@@ -1431,6 +1432,176 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/{institution_code}/cited/citing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cited Citing
+         * @description UT citing works with their reference counts inside the filters.
+         */
+        get: operations["cited_citing_api_v1__institution_code__cited_citing_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{institution_code}/cited/coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cited Coverage Table
+         * @description Per citing year (per unit when the units filter selects units):
+         *     how much of the citable population the references harvest covered.
+         */
+        get: operations["cited_coverage_table_api_v1__institution_code__cited_coverage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{institution_code}/cited/citing/match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cited Citing Match
+         * @description Per-DOI status for the paste box: which supplied DOIs produced
+         *     reference rows and why the others did not.
+         */
+        post: operations["cited_citing_match_api_v1__institution_code__cited_citing_match_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{institution_code}/cited/references.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cited References Csv
+         * @description Every filtered reference on one row, streamed as CSV.
+         */
+        get: operations["cited_references_csv_api_v1__institution_code__cited_references_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{institution_code}/cited/references.xlsx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cited References Xlsx
+         * @description The references, per-DOI, unmatched, coverage and about sheets as
+         *     one workbook.
+         */
+        get: operations["cited_references_xlsx_api_v1__institution_code__cited_references_xlsx_get"];
+        put?: never;
+        /**
+         * Cited References Dois Xlsx
+         * @description The workbook restricted to the citing works the supplied DOIs
+         *     resolve to; unmatched DOIs land on the unmatched sheet.
+         */
+        post: operations["cited_references_dois_xlsx_api_v1__institution_code__cited_references_xlsx_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{institution_code}/cited/cocitation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cited Cocitation
+         * @description Journals co-cited with the focus by UT works, most-cited pair
+         *     first, with the embedding-based similar journals annotated.
+         */
+        get: operations["cited_cocitation_api_v1__institution_code__cited_cocitation_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{institution_code}/cited/cocitation/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cited Cocitation Search
+         * @description Up to 20 cited sources matching a name or ISSN substring, for the
+         *     focus picker.
+         */
+        get: operations["cited_cocitation_search_api_v1__institution_code__cited_cocitation_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{institution_code}/cited/cocitation.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cited Cocitation Csv
+         * @description The journal pair co-citation matrix in long form.
+         */
+        get: operations["cited_cocitation_csv_api_v1__institution_code__cited_cocitation_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/{institution_code}/deals": {
         parameters: {
             query?: never;
@@ -1440,6 +1611,27 @@ export interface paths {
         };
         /** List Deals */
         get: operations["list_deals_api_v1__institution_code__deals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{institution_code}/deals/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Read Deals
+         * @description The institution's read deals (full-text access), with match rules
+         *     and cited stats of the last three complete citing years.
+         */
+        get: operations["list_read_deals_api_v1__institution_code__deals_read_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2544,6 +2736,145 @@ export interface components {
             /** Window Closed Share */
             window_closed_share: number;
         };
+        /** CitedCitingResponse */
+        CitedCitingResponse: {
+            /** Total */
+            total: number;
+            /** Rows */
+            rows: components["schemas"]["CitedCitingRow"][];
+        };
+        /**
+         * CitedCitingRow
+         * @description One UT citing work with its references inside the filters.
+         */
+        CitedCitingRow: {
+            /** Pure Uuid */
+            pure_uuid: string;
+            /** Doi */
+            doi?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Year */
+            year: number;
+            /** Type */
+            type?: string | null;
+            /** Faculties */
+            faculties?: string | null;
+            /** References */
+            references: number;
+            /** Journals */
+            journals: number;
+            /** Read Covered Share */
+            read_covered_share?: number | null;
+        };
+        /**
+         * CitedCocitationEmbeddingRow
+         * @description One embedding-based similar journal (services/search/similar.py)
+         *     annotated with its co-citation rank and co-citing works; both are
+         *     null when the journal is not among the co-cited ones.
+         */
+        CitedCocitationEmbeddingRow: {
+            /** Issn L */
+            issn_l?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Publisher Name */
+            publisher_name?: string | null;
+            /** Similarity */
+            similarity?: number | null;
+            /** Cocitation Rank */
+            cocitation_rank?: number | null;
+            /** Co Citing Works */
+            co_citing_works?: number | null;
+        };
+        /** CitedCocitationFocus */
+        CitedCocitationFocus: {
+            /** Source Id */
+            source_id?: string | null;
+            /** Issn L */
+            issn_l?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Publisher */
+            publisher?: string | null;
+            /** Citing Works */
+            citing_works: number;
+            /** References */
+            references: number;
+        };
+        /**
+         * CitedCocitationOverlap
+         * @description Overlap between the top-k of the embedding list and the co-citation
+         *     list, by ISSN-L.
+         */
+        CitedCocitationOverlap: {
+            /** K */
+            k: number;
+            /** Shared */
+            shared: number;
+            /** Jaccard At K */
+            jaccard_at_k: number;
+        };
+        /** CitedCocitationResponse */
+        CitedCocitationResponse: {
+            focus: components["schemas"]["CitedCocitationFocus"];
+            /**
+             * Measure
+             * @enum {string}
+             */
+            measure: "works" | "references";
+            /** Rows */
+            rows: components["schemas"]["CitedCocitationRow"][];
+            /** Embedding */
+            embedding?: components["schemas"]["CitedCocitationEmbeddingRow"][] | null;
+            overlap?: components["schemas"]["CitedCocitationOverlap"] | null;
+        };
+        /**
+         * CitedCocitationRow
+         * @description One journal co-cited with the focus.
+         */
+        CitedCocitationRow: {
+            /** Source Id */
+            source_id: string;
+            /** Issn L */
+            issn_l?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Publisher Name */
+            publisher_name?: string | null;
+            /** Source Type */
+            source_type?: string | null;
+            /** Co Citing Works */
+            co_citing_works: number;
+            /** Citing Works */
+            citing_works: number;
+            /** Cosine */
+            cosine: number;
+            /** Jaccard */
+            jaccard: number;
+            /** Share Of Focus */
+            share_of_focus: number;
+            /** In Publishing Deal */
+            in_publishing_deal: boolean;
+            /** Read Access */
+            read_access?: string | null;
+        };
+        /** CitedCocitationSearchResponse */
+        CitedCocitationSearchResponse: {
+            /** Rows */
+            rows: components["schemas"]["CitedCocitationSearchRow"][];
+        };
+        /** CitedCocitationSearchRow */
+        CitedCocitationSearchRow: {
+            /** Source Id */
+            source_id: string;
+            /** Issn L */
+            issn_l?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Citing Works */
+            citing_works: number;
+        };
         /**
          * CitedCoverage
          * @description How much of the citable population the harvest has covered; ignores
@@ -2571,6 +2902,32 @@ export interface components {
             backfill_complete: boolean;
             /** Fetched At */
             fetched_at?: string | null;
+        };
+        /** CitedCoverageResponse */
+        CitedCoverageResponse: {
+            /** Rows */
+            rows: components["schemas"]["CitedCoverageRow"][];
+        };
+        /**
+         * CitedCoverageRow
+         * @description Harvest coverage of one citing year, per unit when the units filter
+         *     selects units. `faculty` holds the unit name at the selected level.
+         */
+        CitedCoverageRow: {
+            /** Year */
+            year: number;
+            /** Faculty */
+            faculty?: string | null;
+            /** Pure Works */
+            pure_works: number;
+            /** With Doi */
+            with_doi: number;
+            /** Openalex Matched */
+            openalex_matched: number;
+            /** With References */
+            with_references: number;
+            /** References */
+            references: number;
         };
         /**
          * CitedDealBrief
@@ -2604,6 +2961,23 @@ export interface components {
             /** Journals */
             journals: number;
         };
+        /** CitedDoiMatchResponse */
+        CitedDoiMatchResponse: {
+            /** Rows */
+            rows: components["schemas"]["CitedDoiMatchRow"][];
+        };
+        /** CitedDoiMatchRow */
+        CitedDoiMatchRow: {
+            /** Doi */
+            doi: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "not_in_pure" | "no_openalex_match" | "no_references" | "outside_filters";
+            /** Pure Uuid */
+            pure_uuid?: string | null;
+        };
         /** CitedDrawerImprint */
         CitedDrawerImprint: {
             /** Id */
@@ -2636,6 +3010,10 @@ export interface components {
             references: number;
             /** Needs Access */
             needs_access: number;
+            /** In Read */
+            in_read: number;
+            /** Read Deal Name */
+            read_deal_name?: string | null;
             oa: components["schemas"]["CitedOaSplit"];
             deal?: components["schemas"]["CitedDealBrief"] | null;
         };
@@ -2690,6 +3068,11 @@ export interface components {
              * @default []
              */
             deal: components["schemas"]["FacetCount"][];
+            /**
+             * Read
+             * @default []
+             */
+            read: components["schemas"]["FacetCount"][];
             /**
              * Lang
              * @default []
@@ -2773,6 +3156,18 @@ export interface components {
             /** In Deal Share */
             in_deal_share: number;
             deal?: components["schemas"]["CitedDealBrief"] | null;
+            /** Read Deal Name */
+            read_deal_name?: string | null;
+            /**
+             * In Read
+             * @default 0
+             */
+            in_read: number;
+            /**
+             * In Read Share
+             * @default 0
+             */
+            in_read_share: number;
             /** Citing Authors */
             citing_authors: number;
             /** Median Age */
@@ -2785,6 +3180,8 @@ export interface components {
              * @default 0
              */
             citing_works: number;
+            /** Relative Share */
+            relative_share?: number | null;
         };
         /** CitedJournalsResponse */
         CitedJournalsResponse: {
@@ -2867,6 +3264,16 @@ export interface components {
             in_deal: number;
             /** In Deal Share */
             in_deal_share: number;
+            /**
+             * In Read
+             * @default 0
+             */
+            in_read: number;
+            /**
+             * In Read Share
+             * @default 0
+             */
+            in_read_share: number;
             trend: components["schemas"]["CitedTrendParts"];
             /**
              * Imprints
@@ -2933,6 +3340,16 @@ export interface components {
             in_deal: number;
             /** In Deal Share */
             in_deal_share: number;
+            /**
+             * In Read
+             * @default 0
+             */
+            in_read: number;
+            /**
+             * In Read Share
+             * @default 0
+             */
+            in_read_share: number;
             deal?: components["schemas"]["CitedDealBrief"] | null;
             /** Citing Authors */
             citing_authors: number;
@@ -2960,6 +3377,14 @@ export interface components {
             total: number;
             /** Rows */
             rows: components["schemas"]["CitedPublisherRow"][];
+        };
+        /**
+         * CitedReferencesExportRequest
+         * @description DOIs of the citing works an export restricts itself to.
+         */
+        CitedReferencesExportRequest: {
+            /** Dois */
+            dois: string[];
         };
         /** CitedScenarioResponse */
         CitedScenarioResponse: {
@@ -3031,6 +3456,16 @@ export interface components {
             in_deal: number;
             /** In Deal Share */
             in_deal_share: number;
+            /**
+             * In Read
+             * @default 0
+             */
+            in_read: number;
+            /**
+             * In Read Share
+             * @default 0
+             */
+            in_read_share: number;
             oa: components["schemas"]["CitedOaSplit"];
             /** Citing Authors */
             citing_authors: number;
@@ -3132,6 +3567,13 @@ export interface components {
              * @default false
              */
             in_deal: boolean;
+            /** Read Deal Name */
+            read_deal_name?: string | null;
+            /**
+             * In Read
+             * @default false
+             */
+            in_read: boolean;
             /** Cited By Count */
             cited_by_count?: number | null;
         };
@@ -5830,6 +6272,77 @@ export interface components {
                     [key: string]: number;
                 };
             };
+        };
+        /**
+         * ReadDealOut
+         * @description One UT-wide read deal of the institution with its match rules and
+         *     the cited-reference stats of the last three complete citing years
+         *     (clean references only).
+         */
+        ReadDealOut: {
+            /** Id */
+            id: number;
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+            /** Publisher Name */
+            publisher_name?: string | null;
+            /** Platform Url */
+            platform_url?: string | null;
+            /** Kind */
+            kind: string;
+            /** Deal Id */
+            deal_id?: number | null;
+            /** Deal Publisher Name */
+            deal_publisher_name?: string | null;
+            /** Start Year */
+            start_year?: number | null;
+            /** End Year */
+            end_year?: number | null;
+            /** Evidence */
+            evidence: string;
+            /** Evidence Note */
+            evidence_note?: string | null;
+            /** Summary */
+            summary?: string | null;
+            /**
+             * Rules
+             * @default []
+             */
+            rules: components["schemas"]["ReadDealRuleOut"][];
+            /**
+             * References Read
+             * @default 0
+             */
+            references_read: number;
+            /**
+             * Closed Read
+             * @default 0
+             */
+            closed_read: number;
+        };
+        /**
+         * ReadDealRuleOut
+         * @description One match rule of a read deal; `label` resolves the rule value's
+         *     display name (journal title, source name, or publisher name) where
+         *     cheap, else None.
+         */
+        ReadDealRuleOut: {
+            /** Rule Type */
+            rule_type: string;
+            /** Value */
+            value?: string | null;
+            /** Label */
+            label?: string | null;
+            /** Source Types */
+            source_types?: string[] | null;
+            /** From Year */
+            from_year?: number | null;
+            /** To Year */
+            to_year?: number | null;
+            /** Note */
+            note?: string | null;
         };
         /**
          * RecommendApcDisplay
@@ -9345,6 +9858,8 @@ export interface operations {
                 age?: string | null;
                 /** @description Cited works inside an applicable deal: yes or no */
                 deal?: ("yes" | "no") | null;
+                /** @description Cited works with current read access: yes or no */
+                read?: ("yes" | "no") | null;
                 /** @description Only metadata-complete cited works */
                 clean?: boolean;
                 /** @description Self-citations: include or exclude */
@@ -9422,6 +9937,8 @@ export interface operations {
                 age?: string | null;
                 /** @description Cited works inside an applicable deal: yes or no */
                 deal?: ("yes" | "no") | null;
+                /** @description Cited works with current read access: yes or no */
+                read?: ("yes" | "no") | null;
                 /** @description Only metadata-complete cited works */
                 clean?: boolean;
                 /** @description Self-citations: include or exclude */
@@ -9493,6 +10010,8 @@ export interface operations {
                 age?: string | null;
                 /** @description Cited works inside an applicable deal: yes or no */
                 deal?: ("yes" | "no") | null;
+                /** @description Cited works with current read access: yes or no */
+                read?: ("yes" | "no") | null;
                 /** @description Only metadata-complete cited works */
                 clean?: boolean;
                 /** @description Self-citations: include or exclude */
@@ -9564,6 +10083,8 @@ export interface operations {
                 age?: string | null;
                 /** @description Cited works inside an applicable deal: yes or no */
                 deal?: ("yes" | "no") | null;
+                /** @description Cited works with current read access: yes or no */
+                read?: ("yes" | "no") | null;
                 /** @description Only metadata-complete cited works */
                 clean?: boolean;
                 /** @description Self-citations: include or exclude */
@@ -9635,6 +10156,8 @@ export interface operations {
                 age?: string | null;
                 /** @description Cited works inside an applicable deal: yes or no */
                 deal?: ("yes" | "no") | null;
+                /** @description Cited works with current read access: yes or no */
+                read?: ("yes" | "no") | null;
                 /** @description Only metadata-complete cited works */
                 clean?: boolean;
                 /** @description Self-citations: include or exclude */
@@ -9715,6 +10238,8 @@ export interface operations {
                 age?: string | null;
                 /** @description Cited works inside an applicable deal: yes or no */
                 deal?: ("yes" | "no") | null;
+                /** @description Cited works with current read access: yes or no */
+                read?: ("yes" | "no") | null;
                 /** @description Only metadata-complete cited works */
                 clean?: boolean;
                 /** @description Self-citations: include or exclude */
@@ -9791,6 +10316,8 @@ export interface operations {
                 age?: string | null;
                 /** @description Cited works inside an applicable deal: yes or no */
                 deal?: ("yes" | "no") | null;
+                /** @description Cited works with current read access: yes or no */
+                read?: ("yes" | "no") | null;
                 /** @description Only metadata-complete cited works */
                 clean?: boolean;
                 /** @description Self-citations: include or exclude */
@@ -9864,6 +10391,8 @@ export interface operations {
                 age?: string | null;
                 /** @description Cited works inside an applicable deal: yes or no */
                 deal?: ("yes" | "no") | null;
+                /** @description Cited works with current read access: yes or no */
+                read?: ("yes" | "no") | null;
                 /** @description Only metadata-complete cited works */
                 clean?: boolean;
                 /** @description Self-citations: include or exclude */
@@ -9936,6 +10465,8 @@ export interface operations {
                 age?: string | null;
                 /** @description Cited works inside an applicable deal: yes or no */
                 deal?: ("yes" | "no") | null;
+                /** @description Cited works with current read access: yes or no */
+                read?: ("yes" | "no") | null;
                 /** @description Only metadata-complete cited works */
                 clean?: boolean;
                 /** @description Self-citations: include or exclude */
@@ -10012,6 +10543,8 @@ export interface operations {
                 age?: string | null;
                 /** @description Cited works inside an applicable deal: yes or no */
                 deal?: ("yes" | "no") | null;
+                /** @description Cited works with current read access: yes or no */
+                read?: ("yes" | "no") | null;
                 /** @description Only metadata-complete cited works */
                 clean?: boolean;
                 /** @description Self-citations: include or exclude */
@@ -10083,6 +10616,8 @@ export interface operations {
                 age?: string | null;
                 /** @description Cited works inside an applicable deal: yes or no */
                 deal?: ("yes" | "no") | null;
+                /** @description Cited works with current read access: yes or no */
+                read?: ("yes" | "no") | null;
                 /** @description Only metadata-complete cited works */
                 clean?: boolean;
                 /** @description Self-citations: include or exclude */
@@ -10163,6 +10698,8 @@ export interface operations {
                 age?: string | null;
                 /** @description Cited works inside an applicable deal: yes or no */
                 deal?: ("yes" | "no") | null;
+                /** @description Cited works with current read access: yes or no */
+                read?: ("yes" | "no") | null;
                 /** @description Only metadata-complete cited works */
                 clean?: boolean;
                 /** @description Self-citations: include or exclude */
@@ -10238,6 +10775,669 @@ export interface operations {
                 age?: string | null;
                 /** @description Cited works inside an applicable deal: yes or no */
                 deal?: ("yes" | "no") | null;
+                /** @description Cited works with current read access: yes or no */
+                read?: ("yes" | "no") | null;
+                /** @description Only metadata-complete cited works */
+                clean?: boolean;
+                /** @description Self-citations: include or exclude */
+                own?: "include" | "exclude";
+                /** @description Access-needed categories (pipe-joined multi-select) */
+                need?: ("closed" | "bronze" | "green")[] | null;
+            };
+            header?: never;
+            path: {
+                institution_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cited_citing_api_v1__institution_code__cited_citing_get: {
+        parameters: {
+            query?: {
+                sort?: "year" | "references" | "title";
+                /** @description Sort direction; default desc for counts and years, asc for title */
+                dir?: ("asc" | "desc") | null;
+                offset?: number;
+                limit?: number;
+                /** @description Substring match on title or DOI */
+                q?: string | null;
+                /** @description Citing-work publication years or range, e.g. 2021 or 2021-2023 */
+                cy?: string | null;
+                level?: "faculty" | "group" | "institute";
+                /** @description Org unit names at `level` (pipe-joined multi-select) */
+                units?: string[] | null;
+                /** @description Citing work types (pipe-joined multi-select) */
+                ctype?: string[] | null;
+                /** @description Cited work OA statuses (pipe-joined multi-select) */
+                oa?: string[] | null;
+                /** @description Cited work fields of science (pipe-joined multi-select) */
+                field?: string[] | null;
+                /** @description Cited work languages (pipe-joined multi-select) */
+                lang?: string[] | null;
+                /** @description Cited work source types (pipe-joined multi-select) */
+                stype?: string[] | null;
+                /** @description Cited work types (pipe-joined multi-select) */
+                wtype?: string[] | null;
+                /** @description Cited-work publisher IDs (pipe-joined multi-select) */
+                pub?: string[] | null;
+                /** @description Cited-work imprint IDs (pipe-joined multi-select) */
+                imprint?: string[] | null;
+                /** @description Cited-work source IDs (pipe-joined multi-select) */
+                src?: string[] | null;
+                /** @description Best OA licences (pipe-joined multi-select) */
+                lic?: string[] | null;
+                /** @description Cited-work publication years or range */
+                py?: string | null;
+                /** @description Citation age in years, e.g. 2 or 0-5 */
+                age?: string | null;
+                /** @description Cited works inside an applicable deal: yes or no */
+                deal?: ("yes" | "no") | null;
+                /** @description Cited works with current read access: yes or no */
+                read?: ("yes" | "no") | null;
+                /** @description Only metadata-complete cited works */
+                clean?: boolean;
+                /** @description Self-citations: include or exclude */
+                own?: "include" | "exclude";
+                /** @description Access-needed categories (pipe-joined multi-select) */
+                need?: ("closed" | "bronze" | "green")[] | null;
+            };
+            header?: never;
+            path: {
+                institution_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CitedCitingResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cited_coverage_table_api_v1__institution_code__cited_coverage_get: {
+        parameters: {
+            query?: {
+                /** @description Citing-work publication years or range, e.g. 2021 or 2021-2023 */
+                cy?: string | null;
+                level?: "faculty" | "group" | "institute";
+                /** @description Org unit names at `level` (pipe-joined multi-select) */
+                units?: string[] | null;
+                /** @description Citing work types (pipe-joined multi-select) */
+                ctype?: string[] | null;
+                /** @description Cited work OA statuses (pipe-joined multi-select) */
+                oa?: string[] | null;
+                /** @description Cited work fields of science (pipe-joined multi-select) */
+                field?: string[] | null;
+                /** @description Cited work languages (pipe-joined multi-select) */
+                lang?: string[] | null;
+                /** @description Cited work source types (pipe-joined multi-select) */
+                stype?: string[] | null;
+                /** @description Cited work types (pipe-joined multi-select) */
+                wtype?: string[] | null;
+                /** @description Cited-work publisher IDs (pipe-joined multi-select) */
+                pub?: string[] | null;
+                /** @description Cited-work imprint IDs (pipe-joined multi-select) */
+                imprint?: string[] | null;
+                /** @description Cited-work source IDs (pipe-joined multi-select) */
+                src?: string[] | null;
+                /** @description Best OA licences (pipe-joined multi-select) */
+                lic?: string[] | null;
+                /** @description Cited-work publication years or range */
+                py?: string | null;
+                /** @description Citation age in years, e.g. 2 or 0-5 */
+                age?: string | null;
+                /** @description Cited works inside an applicable deal: yes or no */
+                deal?: ("yes" | "no") | null;
+                /** @description Cited works with current read access: yes or no */
+                read?: ("yes" | "no") | null;
+                /** @description Only metadata-complete cited works */
+                clean?: boolean;
+                /** @description Self-citations: include or exclude */
+                own?: "include" | "exclude";
+                /** @description Access-needed categories (pipe-joined multi-select) */
+                need?: ("closed" | "bronze" | "green")[] | null;
+            };
+            header?: never;
+            path: {
+                institution_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CitedCoverageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cited_citing_match_api_v1__institution_code__cited_citing_match_post: {
+        parameters: {
+            query?: {
+                /** @description Citing-work publication years or range, e.g. 2021 or 2021-2023 */
+                cy?: string | null;
+                level?: "faculty" | "group" | "institute";
+                /** @description Org unit names at `level` (pipe-joined multi-select) */
+                units?: string[] | null;
+                /** @description Citing work types (pipe-joined multi-select) */
+                ctype?: string[] | null;
+                /** @description Cited work OA statuses (pipe-joined multi-select) */
+                oa?: string[] | null;
+                /** @description Cited work fields of science (pipe-joined multi-select) */
+                field?: string[] | null;
+                /** @description Cited work languages (pipe-joined multi-select) */
+                lang?: string[] | null;
+                /** @description Cited work source types (pipe-joined multi-select) */
+                stype?: string[] | null;
+                /** @description Cited work types (pipe-joined multi-select) */
+                wtype?: string[] | null;
+                /** @description Cited-work publisher IDs (pipe-joined multi-select) */
+                pub?: string[] | null;
+                /** @description Cited-work imprint IDs (pipe-joined multi-select) */
+                imprint?: string[] | null;
+                /** @description Cited-work source IDs (pipe-joined multi-select) */
+                src?: string[] | null;
+                /** @description Best OA licences (pipe-joined multi-select) */
+                lic?: string[] | null;
+                /** @description Cited-work publication years or range */
+                py?: string | null;
+                /** @description Citation age in years, e.g. 2 or 0-5 */
+                age?: string | null;
+                /** @description Cited works inside an applicable deal: yes or no */
+                deal?: ("yes" | "no") | null;
+                /** @description Cited works with current read access: yes or no */
+                read?: ("yes" | "no") | null;
+                /** @description Only metadata-complete cited works */
+                clean?: boolean;
+                /** @description Self-citations: include or exclude */
+                own?: "include" | "exclude";
+                /** @description Access-needed categories (pipe-joined multi-select) */
+                need?: ("closed" | "bronze" | "green")[] | null;
+            };
+            header?: never;
+            path: {
+                institution_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CitedReferencesExportRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CitedDoiMatchResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cited_references_csv_api_v1__institution_code__cited_references_csv_get: {
+        parameters: {
+            query?: {
+                /** @description Citing-work publication years or range, e.g. 2021 or 2021-2023 */
+                cy?: string | null;
+                level?: "faculty" | "group" | "institute";
+                /** @description Org unit names at `level` (pipe-joined multi-select) */
+                units?: string[] | null;
+                /** @description Citing work types (pipe-joined multi-select) */
+                ctype?: string[] | null;
+                /** @description Cited work OA statuses (pipe-joined multi-select) */
+                oa?: string[] | null;
+                /** @description Cited work fields of science (pipe-joined multi-select) */
+                field?: string[] | null;
+                /** @description Cited work languages (pipe-joined multi-select) */
+                lang?: string[] | null;
+                /** @description Cited work source types (pipe-joined multi-select) */
+                stype?: string[] | null;
+                /** @description Cited work types (pipe-joined multi-select) */
+                wtype?: string[] | null;
+                /** @description Cited-work publisher IDs (pipe-joined multi-select) */
+                pub?: string[] | null;
+                /** @description Cited-work imprint IDs (pipe-joined multi-select) */
+                imprint?: string[] | null;
+                /** @description Cited-work source IDs (pipe-joined multi-select) */
+                src?: string[] | null;
+                /** @description Best OA licences (pipe-joined multi-select) */
+                lic?: string[] | null;
+                /** @description Cited-work publication years or range */
+                py?: string | null;
+                /** @description Citation age in years, e.g. 2 or 0-5 */
+                age?: string | null;
+                /** @description Cited works inside an applicable deal: yes or no */
+                deal?: ("yes" | "no") | null;
+                /** @description Cited works with current read access: yes or no */
+                read?: ("yes" | "no") | null;
+                /** @description Only metadata-complete cited works */
+                clean?: boolean;
+                /** @description Self-citations: include or exclude */
+                own?: "include" | "exclude";
+                /** @description Access-needed categories (pipe-joined multi-select) */
+                need?: ("closed" | "bronze" | "green")[] | null;
+            };
+            header?: never;
+            path: {
+                institution_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cited_references_xlsx_api_v1__institution_code__cited_references_xlsx_get: {
+        parameters: {
+            query?: {
+                /** @description Citing-work publication years or range, e.g. 2021 or 2021-2023 */
+                cy?: string | null;
+                level?: "faculty" | "group" | "institute";
+                /** @description Org unit names at `level` (pipe-joined multi-select) */
+                units?: string[] | null;
+                /** @description Citing work types (pipe-joined multi-select) */
+                ctype?: string[] | null;
+                /** @description Cited work OA statuses (pipe-joined multi-select) */
+                oa?: string[] | null;
+                /** @description Cited work fields of science (pipe-joined multi-select) */
+                field?: string[] | null;
+                /** @description Cited work languages (pipe-joined multi-select) */
+                lang?: string[] | null;
+                /** @description Cited work source types (pipe-joined multi-select) */
+                stype?: string[] | null;
+                /** @description Cited work types (pipe-joined multi-select) */
+                wtype?: string[] | null;
+                /** @description Cited-work publisher IDs (pipe-joined multi-select) */
+                pub?: string[] | null;
+                /** @description Cited-work imprint IDs (pipe-joined multi-select) */
+                imprint?: string[] | null;
+                /** @description Cited-work source IDs (pipe-joined multi-select) */
+                src?: string[] | null;
+                /** @description Best OA licences (pipe-joined multi-select) */
+                lic?: string[] | null;
+                /** @description Cited-work publication years or range */
+                py?: string | null;
+                /** @description Citation age in years, e.g. 2 or 0-5 */
+                age?: string | null;
+                /** @description Cited works inside an applicable deal: yes or no */
+                deal?: ("yes" | "no") | null;
+                /** @description Cited works with current read access: yes or no */
+                read?: ("yes" | "no") | null;
+                /** @description Only metadata-complete cited works */
+                clean?: boolean;
+                /** @description Self-citations: include or exclude */
+                own?: "include" | "exclude";
+                /** @description Access-needed categories (pipe-joined multi-select) */
+                need?: ("closed" | "bronze" | "green")[] | null;
+            };
+            header?: never;
+            path: {
+                institution_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cited_references_dois_xlsx_api_v1__institution_code__cited_references_xlsx_post: {
+        parameters: {
+            query?: {
+                /** @description Citing-work publication years or range, e.g. 2021 or 2021-2023 */
+                cy?: string | null;
+                level?: "faculty" | "group" | "institute";
+                /** @description Org unit names at `level` (pipe-joined multi-select) */
+                units?: string[] | null;
+                /** @description Citing work types (pipe-joined multi-select) */
+                ctype?: string[] | null;
+                /** @description Cited work OA statuses (pipe-joined multi-select) */
+                oa?: string[] | null;
+                /** @description Cited work fields of science (pipe-joined multi-select) */
+                field?: string[] | null;
+                /** @description Cited work languages (pipe-joined multi-select) */
+                lang?: string[] | null;
+                /** @description Cited work source types (pipe-joined multi-select) */
+                stype?: string[] | null;
+                /** @description Cited work types (pipe-joined multi-select) */
+                wtype?: string[] | null;
+                /** @description Cited-work publisher IDs (pipe-joined multi-select) */
+                pub?: string[] | null;
+                /** @description Cited-work imprint IDs (pipe-joined multi-select) */
+                imprint?: string[] | null;
+                /** @description Cited-work source IDs (pipe-joined multi-select) */
+                src?: string[] | null;
+                /** @description Best OA licences (pipe-joined multi-select) */
+                lic?: string[] | null;
+                /** @description Cited-work publication years or range */
+                py?: string | null;
+                /** @description Citation age in years, e.g. 2 or 0-5 */
+                age?: string | null;
+                /** @description Cited works inside an applicable deal: yes or no */
+                deal?: ("yes" | "no") | null;
+                /** @description Cited works with current read access: yes or no */
+                read?: ("yes" | "no") | null;
+                /** @description Only metadata-complete cited works */
+                clean?: boolean;
+                /** @description Self-citations: include or exclude */
+                own?: "include" | "exclude";
+                /** @description Access-needed categories (pipe-joined multi-select) */
+                need?: ("closed" | "bronze" | "green")[] | null;
+            };
+            header?: never;
+            path: {
+                institution_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CitedReferencesExportRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cited_cocitation_api_v1__institution_code__cited_cocitation_get: {
+        parameters: {
+            query: {
+                /** @description Focus journal: an OpenAlex source id (S...) or an ISSN-L */
+                focus: string;
+                measure?: "works" | "references";
+                limit?: number;
+                /** @description Citing-work publication years or range, e.g. 2021 or 2021-2023 */
+                cy?: string | null;
+                level?: "faculty" | "group" | "institute";
+                /** @description Org unit names at `level` (pipe-joined multi-select) */
+                units?: string[] | null;
+                /** @description Citing work types (pipe-joined multi-select) */
+                ctype?: string[] | null;
+                /** @description Cited work OA statuses (pipe-joined multi-select) */
+                oa?: string[] | null;
+                /** @description Cited work fields of science (pipe-joined multi-select) */
+                field?: string[] | null;
+                /** @description Cited work languages (pipe-joined multi-select) */
+                lang?: string[] | null;
+                /** @description Cited work source types (pipe-joined multi-select) */
+                stype?: string[] | null;
+                /** @description Cited work types (pipe-joined multi-select) */
+                wtype?: string[] | null;
+                /** @description Cited-work publisher IDs (pipe-joined multi-select) */
+                pub?: string[] | null;
+                /** @description Cited-work imprint IDs (pipe-joined multi-select) */
+                imprint?: string[] | null;
+                /** @description Cited-work source IDs (pipe-joined multi-select) */
+                src?: string[] | null;
+                /** @description Best OA licences (pipe-joined multi-select) */
+                lic?: string[] | null;
+                /** @description Cited-work publication years or range */
+                py?: string | null;
+                /** @description Citation age in years, e.g. 2 or 0-5 */
+                age?: string | null;
+                /** @description Cited works inside an applicable deal: yes or no */
+                deal?: ("yes" | "no") | null;
+                /** @description Cited works with current read access: yes or no */
+                read?: ("yes" | "no") | null;
+                /** @description Only metadata-complete cited works */
+                clean?: boolean;
+                /** @description Self-citations: include or exclude */
+                own?: "include" | "exclude";
+                /** @description Access-needed categories (pipe-joined multi-select) */
+                need?: ("closed" | "bronze" | "green")[] | null;
+            };
+            header?: never;
+            path: {
+                institution_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CitedCocitationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cited_cocitation_search_api_v1__institution_code__cited_cocitation_search_get: {
+        parameters: {
+            query: {
+                q: string;
+                /** @description Citing-work publication years or range, e.g. 2021 or 2021-2023 */
+                cy?: string | null;
+                level?: "faculty" | "group" | "institute";
+                /** @description Org unit names at `level` (pipe-joined multi-select) */
+                units?: string[] | null;
+                /** @description Citing work types (pipe-joined multi-select) */
+                ctype?: string[] | null;
+                /** @description Cited work OA statuses (pipe-joined multi-select) */
+                oa?: string[] | null;
+                /** @description Cited work fields of science (pipe-joined multi-select) */
+                field?: string[] | null;
+                /** @description Cited work languages (pipe-joined multi-select) */
+                lang?: string[] | null;
+                /** @description Cited work source types (pipe-joined multi-select) */
+                stype?: string[] | null;
+                /** @description Cited work types (pipe-joined multi-select) */
+                wtype?: string[] | null;
+                /** @description Cited-work publisher IDs (pipe-joined multi-select) */
+                pub?: string[] | null;
+                /** @description Cited-work imprint IDs (pipe-joined multi-select) */
+                imprint?: string[] | null;
+                /** @description Cited-work source IDs (pipe-joined multi-select) */
+                src?: string[] | null;
+                /** @description Best OA licences (pipe-joined multi-select) */
+                lic?: string[] | null;
+                /** @description Cited-work publication years or range */
+                py?: string | null;
+                /** @description Citation age in years, e.g. 2 or 0-5 */
+                age?: string | null;
+                /** @description Cited works inside an applicable deal: yes or no */
+                deal?: ("yes" | "no") | null;
+                /** @description Cited works with current read access: yes or no */
+                read?: ("yes" | "no") | null;
+                /** @description Only metadata-complete cited works */
+                clean?: boolean;
+                /** @description Self-citations: include or exclude */
+                own?: "include" | "exclude";
+                /** @description Access-needed categories (pipe-joined multi-select) */
+                need?: ("closed" | "bronze" | "green")[] | null;
+            };
+            header?: never;
+            path: {
+                institution_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CitedCocitationSearchResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cited_cocitation_csv_api_v1__institution_code__cited_cocitation_csv_get: {
+        parameters: {
+            query?: {
+                /** @description Most-cited sources to pair */
+                top?: number;
+                /** @description Citing-work publication years or range, e.g. 2021 or 2021-2023 */
+                cy?: string | null;
+                level?: "faculty" | "group" | "institute";
+                /** @description Org unit names at `level` (pipe-joined multi-select) */
+                units?: string[] | null;
+                /** @description Citing work types (pipe-joined multi-select) */
+                ctype?: string[] | null;
+                /** @description Cited work OA statuses (pipe-joined multi-select) */
+                oa?: string[] | null;
+                /** @description Cited work fields of science (pipe-joined multi-select) */
+                field?: string[] | null;
+                /** @description Cited work languages (pipe-joined multi-select) */
+                lang?: string[] | null;
+                /** @description Cited work source types (pipe-joined multi-select) */
+                stype?: string[] | null;
+                /** @description Cited work types (pipe-joined multi-select) */
+                wtype?: string[] | null;
+                /** @description Cited-work publisher IDs (pipe-joined multi-select) */
+                pub?: string[] | null;
+                /** @description Cited-work imprint IDs (pipe-joined multi-select) */
+                imprint?: string[] | null;
+                /** @description Cited-work source IDs (pipe-joined multi-select) */
+                src?: string[] | null;
+                /** @description Best OA licences (pipe-joined multi-select) */
+                lic?: string[] | null;
+                /** @description Cited-work publication years or range */
+                py?: string | null;
+                /** @description Citation age in years, e.g. 2 or 0-5 */
+                age?: string | null;
+                /** @description Cited works inside an applicable deal: yes or no */
+                deal?: ("yes" | "no") | null;
+                /** @description Cited works with current read access: yes or no */
+                read?: ("yes" | "no") | null;
                 /** @description Only metadata-complete cited works */
                 clean?: boolean;
                 /** @description Self-citations: include or exclude */
@@ -10293,6 +11493,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DealOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_read_deals_api_v1__institution_code__deals_read_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                institution_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadDealOut"][];
                 };
             };
             /** @description Validation Error */

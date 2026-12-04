@@ -8,6 +8,8 @@ import AgeTab from "@/components/cited/age-tab";
 import { type CitedParams, type UpdateCitedParams } from "@/components/cited/cited-params";
 import { CitedFilters, languageLabel, NeedSwitch } from "@/components/cited/filters";
 import JournalsTab from "@/components/cited/journals-tab";
+import CocitationTab from "@/components/cited/cocitation-tab";
+import CitingTab from "@/components/cited/citing-tab";
 import { PublisherTable } from "@/components/cited/publisher-table";
 import ScenarioTab from "@/components/cited/scenario-tab";
 import { CitedSources } from "@/components/cited/sources";
@@ -33,7 +35,16 @@ import type { components } from "@/lib/api-types";
 
 type CitedFacets = components["schemas"]["CitedFacets"];
 
-const TABS = ["publishers", "trend", "age", "journals", "works", "scenario"] as const;
+const TABS = [
+  "publishers",
+  "trend",
+  "age",
+  "journals",
+  "works",
+  "citing",
+  "cocitation",
+  "scenario",
+] as const;
 
 /** The global year lens becomes the `cy` filter: an open side writes an
  * open range, no lens leaves the URL's `cy` alone (the backend's default
@@ -113,6 +124,12 @@ function buildChips(
       label: `${t("filters.deal")}: ${f.deal === "yes" ? t("filters.dealYes") : t("filters.dealNo")}`,
       onRemove: () => setFilter({ deal: undefined }),
     });
+  if (f.read)
+    chips.push({
+      id: "read",
+      label: `${t("filters.read")}: ${f.read === "yes" ? t("filters.readYes") : t("filters.readNo")}`,
+      onRemove: () => setFilter({ read: undefined }),
+    });
   if (f.clean === false)
     chips.push({
       id: "clean",
@@ -136,6 +153,7 @@ function activeFilterCount(p: CitedParams): number {
     (f.age ? 1 : 0) +
     (f.level && (f.units?.length ?? 0) > 0 ? 1 : 0) +
     (f.deal ? 1 : 0) +
+    (f.read ? 1 : 0) +
     (f.clean === false ? 1 : 0) +
     (f.own === "exclude" ? 1 : 0)
   );
@@ -226,7 +244,8 @@ function CitedPageInner() {
                 other: undefined,
                 threshold: undefined,
                 fetched: undefined,
-                q: tab === "works" ? params.q : undefined,
+                q: tab === "works" || tab === "citing" ? params.q : undefined,
+                focus: undefined,
                 pick: keepPick ? params.pick : [],
               });
             }}
@@ -295,6 +314,10 @@ function CitedPageInner() {
               />
             ) : params.tab === "works" ? (
               <WorksTab params={scoped} update={update} />
+            ) : params.tab === "citing" ? (
+              <CitingTab params={scoped} update={update} />
+            ) : params.tab === "cocitation" ? (
+              <CocitationTab params={scoped} update={update} />
             ) : (
               <ScenarioTab params={scoped} update={update} />
             )}

@@ -17,7 +17,7 @@ const emphasisGroupClass =
   "rounded-[var(--radius)] border border-[var(--primary)]/50 bg-[var(--primary)]/5 px-3 py-2";
 const unitLabel = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
-/** The proxy note, the harvest coverage line, the five headline numbers,
+/** The proxy note, the harvest coverage line, the six headline numbers,
  * and the counting-unit switch. */
 export function SummaryHeader({
   params,
@@ -41,8 +41,6 @@ export function SummaryHeader({
   const cyRange =
     params.filters.cy ??
     (summary?.year_range ? `${summary.year_range.min}–${summary.year_range.max}` : "—");
-  const coveredShare =
-    totals && totals.needs_access > 0 ? totals.needs_access_covered / totals.needs_access : 0;
 
   const stats: {
     label: string;
@@ -63,9 +61,10 @@ export function SummaryHeader({
           title: needDef,
         },
         {
-          label: t("summary.needsCovered"),
-          value: formatInt(totals.needs_access_covered),
-          sub: t("summary.needsCoveredSub", { share: pct(coveredShare) }),
+          label: t("summary.readCovered"),
+          value: formatInt(totals.in_read),
+          sub: t("summary.readCoveredSub", { share: pct(totals.in_read_share) }),
+          title: t("summary.readCoveredTitle"),
         },
         {
           label: t("summary.uncovered"),
@@ -74,7 +73,14 @@ export function SummaryHeader({
             share: pct(totals.needs_access_uncovered_share),
             unit: unitLabels[totals.unit],
           }),
+          title: t("summary.uncoveredTitle"),
           emphasis: true,
+        },
+        {
+          label: t("summary.publishingDeal"),
+          value: formatInt(totals.in_deal),
+          sub: t("summary.publishingDealSub", { share: pct(totals.in_deal_share) }),
+          title: t("summary.publishingDealTitle"),
         },
       ]
     : [];
@@ -124,7 +130,7 @@ export function SummaryHeader({
       {stats.length > 0 && (
         <dl
           aria-label={t("summary.ariaLabel")}
-          className={`mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 ${
+          className={`mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6 ${
             updating
               ? "opacity-75 transition-opacity duration-150"
               : "transition-opacity duration-150"

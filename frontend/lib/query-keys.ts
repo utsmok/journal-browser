@@ -49,6 +49,7 @@ export const qk = {
     yearTo: number | null = null,
   ) => ["works", i, issnL, page, yearFrom, yearTo] as const,
   deals: (i: string, status: "current" | "archive" | "all") => ["deals", i, status] as const,
+  readDeals: (i: string) => ["read-deals", i] as const,
   limitations: (i: string) => ["limitations", i] as const,
   freshness: (i: string) => ["freshness", i] as const,
   institutions: () => ["institutions"] as const,
@@ -130,6 +131,17 @@ export const qk = {
   ) => ["cited-works", i, p, unit, page, fetched, q?.trim() || ""] as const,
   citedScenario: (i: string, p: CitedSearchParams, unit: CitedUnit) =>
     ["cited-scenario", i, p, unit] as const,
+  citedCiting: (
+    i: string,
+    p: CitedSearchParams,
+    page: { sort?: string; dir?: "asc" | "desc"; offset?: number; limit?: number } = {},
+    q?: string,
+  ) => ["cited-citing", i, p, page, q?.trim() || ""] as const,
+  citedCoverage: (i: string, p: CitedSearchParams) => ["cited-coverage", i, p] as const,
+  citedCocitation: (i: string, p: CitedSearchParams, focus: string, measure?: string) =>
+    ["cited-cocitation", i, p, focus, measure ?? null] as const,
+  citedCocitationSearch: (i: string, p: CitedSearchParams, q: string) =>
+    ["cited-cocitation-search", i, p, q] as const,
   /** Docs reference (markdown served by the backend; the documents are
    * global, the institution code only scopes the cache slot). */
   docs: (i: string) => ["docs", i] as const,

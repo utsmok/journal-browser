@@ -135,6 +135,12 @@ function DealNote({ deal }: { deal: CitedJournalRow["deal"] }) {
   );
 }
 
+/** Share in the selection divided by the share across the university,
+ * as "1.8x"; null means the API sent no value. */
+function relShare(value: number | null | undefined): string {
+  return value == null ? "—" : `${value.toFixed(1)}x`;
+}
+
 /** Per-year references of one row, as a bare sparkline. */
 function SparklineCell({ row }: { row: CitedJournalRow }) {
   const t = useTranslations("cited");
@@ -178,6 +184,7 @@ export function JournalsTab({
   const total = journals.data?.total ?? 0;
   const unit = unitLabels[params.unit];
   const unitHead = unit.charAt(0).toUpperCase() + unit.slice(1);
+  const showRelShare = (params.filters.units?.length ?? 0) > 0;
 
   const onSort = (nextSort: SortKey, nextDir: "asc" | "desc") =>
     update({
@@ -263,6 +270,11 @@ export function JournalsTab({
                     <TableRow>
                       <SortHead column={columns[0]} sort={sort} dir={dir} onSort={onSort} />
                       <TableHead>{t("tabs.journals.publisherHead")}</TableHead>
+                      {showRelShare && (
+                        <TableHead className="text-right" title={t("tabs.journals.relShareTitle")}>
+                          {t("tabs.journals.relShareHead")}
+                        </TableHead>
+                      )}
                       {columns.slice(1, 5).map((column) => (
                         <SortHead
                           key={column.key}
@@ -272,6 +284,9 @@ export function JournalsTab({
                           onSort={onSort}
                         />
                       ))}
+                      <TableHead title={t("tabs.journals.readTitle")}>
+                        {t("tabs.journals.readHead")}
+                      </TableHead>
                       <TableHead>{t("tabs.journals.oaHead")}</TableHead>
                       <SortHead column={columns[5]} sort={sort} dir={dir} onSort={onSort} />
                       <TableHead className="text-right">{t("tabs.journals.authorsHead")}</TableHead>
@@ -304,6 +319,11 @@ export function JournalsTab({
                           <TableCell className="max-w-52 truncate text-[var(--muted-foreground)]">
                             {publisherRowLabel(row.publisher_id, row.publisher_name, t)}
                           </TableCell>
+                          {showRelShare && (
+                            <TableCell className={num} title={t("tabs.journals.relShareTitle")}>
+                              {relShare(row.relative_share)}
+                            </TableCell>
+                          )}
                           <TableCell className={num}>
                             {formatInt(row.references)}
                             <span className="ml-1 text-[var(--muted-foreground)]">
@@ -327,6 +347,15 @@ export function JournalsTab({
                             <span className="ml-1 text-[var(--muted-foreground)]">
                               {pct(row.in_deal_share)}
                             </span>
+                          </TableCell>
+                          <TableCell className={cn(num, "max-w-40 truncate")}>
+                            {row.read_deal_name ? (
+                              <span title={row.read_deal_name}>{row.read_deal_name}</span>
+                            ) : row.in_read_share > 0 ? (
+                              pct(row.in_read_share)
+                            ) : (
+                              <span className="text-[var(--muted-foreground)]">—</span>
+                            )}
                           </TableCell>
                           <TableCell className="w-28">
                             <OaBar split={row.oa} labels={oaLabels} />

@@ -24,6 +24,10 @@ import {
   fetchPublisher,
   fetchPublisherCrisGaps,
   fetchCitedAge,
+  fetchCitedCocitation,
+  fetchCitedCocitationSearch,
+  fetchCitedCoverage,
+  fetchCitedCiting,
   fetchCitedJournals,
   fetchCitedPublisher,
   fetchCitedPublishers,
@@ -40,6 +44,7 @@ import {
   limitationsRequest,
   orgUnitsRequest,
   publishersRequest,
+  readDealsRequest,
   similarRequest,
   usageDirectoryFilters,
   type AuthorFetchOptions,
@@ -66,6 +71,7 @@ import {
   type PublisherPartsFilter,
   type PublisherSearchParams,
   type PublisherSearchResponse,
+  type ReadDealOut,
   type SimilarJournalsBundle,
   type WorksPage,
   type YearParams,
@@ -289,6 +295,18 @@ export function useDeals(
     queryKey: qk.deals(inst, status),
     queryFn: ({ signal }) => getRequest<DealOut[]>(dealsRequest(inst, status), signal),
     enabled: enabled && inst !== "",
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** The institution's read agreements (library budget list, EZproxy
+ * platforms), each with its cited-reference stats. */
+export function useReadDeals() {
+  const inst = useInstitution();
+  return useQuery({
+    queryKey: qk.readDeals(inst),
+    queryFn: ({ signal }) => getRequest<ReadDealOut[]>(readDealsRequest(inst), signal),
+    enabled: inst !== "",
     placeholderData: keepPreviousData,
   });
 }
@@ -691,6 +709,46 @@ export function useCitedScenario(params: CitedSearchParams, unit: CitedUnit) {
     queryKey: qk.citedScenario(inst, params, unit),
     queryFn: ({ signal }) => fetchCitedScenario(inst, params, unit, signal),
     enabled: inst !== "",
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useCitedCiting(params: CitedSearchParams, page?: CitedPage, q?: string) {
+  const inst = useInstitution();
+  return useQuery({
+    queryKey: qk.citedCiting(inst, params, page, q),
+    queryFn: ({ signal }) => fetchCitedCiting(inst, params, page, q, signal),
+    enabled: inst !== "",
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useCitedCoverage(params: CitedSearchParams) {
+  const inst = useInstitution();
+  return useQuery({
+    queryKey: qk.citedCoverage(inst, params),
+    queryFn: ({ signal }) => fetchCitedCoverage(inst, params, signal),
+    enabled: inst !== "",
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useCitedCocitation(params: CitedSearchParams, focus: string, measure?: string) {
+  const inst = useInstitution();
+  return useQuery({
+    queryKey: qk.citedCocitation(inst, params, focus, measure),
+    queryFn: ({ signal }) => fetchCitedCocitation(inst, params, focus, measure, undefined, signal),
+    enabled: inst !== "" && focus !== "",
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useCitedCocitationSearch(params: CitedSearchParams, q: string) {
+  const inst = useInstitution();
+  return useQuery({
+    queryKey: qk.citedCocitationSearch(inst, params, q),
+    queryFn: ({ signal }) => fetchCitedCocitationSearch(inst, params, q, signal),
+    enabled: inst !== "" && q.trim().length > 1,
     placeholderData: keepPreviousData,
   });
 }

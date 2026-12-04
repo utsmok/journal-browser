@@ -10,7 +10,8 @@
   "tabs": {
     "ariaLabel": "Deal status",
     "current": "Current deals",
-    "archive": "Archived deals"
+    "archive": "Archived deals",
+    "read": "Read"
   },
   "sort": {
     "label": "Sort by",
@@ -94,5 +95,26 @@
     "openaccessNl": "openaccess.nl",
     "contract": "Contract",
     "jctData": "JCT data"
+  },
+  "read": {
+    "intro": "Read agreements describe what researchers at {institution} can read. They come from the library budget list and the EZproxy platform list, and they feed only the cited literature page.",
+    "count": "{count, plural, one {# read agreement} other {# read agreements}}",
+    "empty": "No read agreements are registered.",
+    "kindReadOnly": "Read only",
+    "kindReadPublish": "Read and publish",
+    "evidence": {
+      "budget_list": "Budget list",
+      "ezproxy": "EZproxy",
+      "kbart": "KBART",
+      "manual": "Manual"
+    },
+    "dealLink": "Publishing deal",
+    "dealLinkTitle": "Jump to the linked publishing deal card.",
+    "refsRead": "References read (last three citing years): {count}",
+    "closedRead": "of which closed: {count}",
+    "rulesLabel": "Match rules",
+    "citedLink": "View in cited literature",
+    "platformLink": "Platform",
+    "sortRefsDesc": "References read (high→low)"
   }
 }
