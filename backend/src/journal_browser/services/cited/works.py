@@ -7,7 +7,13 @@ from fastapi.responses import Response
 from sqlalchemy import distinct, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...models import CitedReferenceFact, CitedWork, Institution, OpenalexPublisher
+from ...models import (
+    CitedReferenceFact,
+    CitedWork,
+    Institution,
+    OpenalexPublisher,
+    ReadDeal,
+)
 from ...queries import cache_epoch
 from ...schemas import CitedWorkRow, CitedWorksResponse
 from ..cache import FACET_CACHE, SNAPSHOT_TTL, cache_fetch, cache_put
@@ -34,6 +40,8 @@ _WORK_FIELDS = (
     "citing_authors",
     "is_own",
     "in_deal",
+    "read_deal_name",
+    "in_read",
     "cited_by_count",
 )
 
@@ -68,7 +76,8 @@ def _work_core(
     and paging happen on this narrow result; the wide cited_works
     display columns join only afterwards (see _work_page_stmt), which
     keeps the big sort cheap. Columns: 0 w_id, 1 citing_works, 2 is_own,
-    3 refs, 4 publication_year, 5 cited_by_count, 6 in_deal.
+    3 refs, 4 publication_year, 5 cited_by_count, 6 in_deal, plus the
+    read deal id and in_read.
     Always uses the fast two-level references aggregation regardless of
     `unit` (Works always displays citing_works and citing_authors)."""
     conds = list(conditions(institution, filters))
@@ -77,6 +86,10 @@ def _work_core(
         _F.pure_uuid,
         func.bool_or(_F.cited_is_own).label("is_own"),
         func.bool_or(_F.deal_id.is_not(None)).label("in_deal"),
+        # The projection stamps one read deal per cited work, so max is
+        # the constant value; bool_or(in_read) is its null check.
+        func.max(_F.read_deal_id).label("read_deal_id"),
+        func.bool_or(_F.read_deal_id.is_not(None)).label("in_read"),
         func.count().label("n"),
     ]
     if sort == "year":
@@ -90,6 +103,8 @@ def _work_core(
         func.sum(l2.c.n).label("refs"),
         func.bool_or(l2.c.is_own).label("is_own"),
         func.bool_or(l2.c.in_deal).label("in_deal"),
+        func.max(l2.c.read_deal_id).label("read_deal_id"),
+        func.bool_or(l2.c.in_read).label("in_read"),
     ]
     if sort == "year":
         agg_cols.append(func.max(l2.c.pub_year).label("publication_year"))
@@ -105,7 +120,7 @@ def _work_core(
         stmt = stmt.add_columns(
             literal(None).label("publication_year"), literal(None).label("cited_by_count")
         )
-    return stmt.add_columns(agg.c.in_deal)
+    return stmt.add_columns(agg.c.in_deal, agg.c.read_deal_id, agg.c.in_read)
 
 
 def _work_ordered(stmt: Any, sort: str, direction: str | None) -> Any:
@@ -173,9 +188,13 @@ def _work_page_stmt(
             core_sq.c.is_own,
             core_sq.c.refs,
             core_sq.c.in_deal,
+            core_sq.c.read_deal_id,
+            ReadDeal.name,
+            core_sq.c.in_read,
         )
         .select_from(core_sq)
         .join(CitedWork, CitedWork.w_id == core_sq.c.cited_w_id)
+        .outerjoin(ReadDeal, ReadDeal.id == core_sq.c.read_deal_id)
         .outerjoin(OpenalexPublisher, OpenalexPublisher.openalex_id == CitedWork.top_publisher_id)
     )
     return _work_page_ordered(stmt, core_sq, sort, direction)
@@ -208,6 +227,8 @@ def _work_row(row: Any, authors: dict[str, int]) -> CitedWorkRow:
         citing_authors=int(authors.get(values[0]) or 0),
         is_own=bool(values[15]),
         in_deal=bool(values[17]),
+        read_deal_name=values[18],
+        in_read=bool(values[19]),
         cited_by_count=values[13],
     )
 
@@ -295,6 +316,8 @@ async def works_csv(
             authors.get(values[0], 0),
             values[15],
             bool(values[17]),
+            values[18],
+            bool(values[19]),
             values[13],
         ]
 

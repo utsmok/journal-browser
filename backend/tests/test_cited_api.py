@@ -1039,8 +1039,8 @@ async def test_csv_cells_guard_and_bools(cited_api, client):
     works = await client.get("/api/v1/ut/cited/works.csv")
     lines = works.text.strip().splitlines()
     by_wid = {line.split(",")[0]: line for line in lines[1:]}
-    assert by_wid["W1000000000"].endswith(",false,true,100")
-    assert by_wid["W4000000000"].endswith(",true,false,")  # C4 is the own work
+    assert by_wid["W1000000000"].endswith(",false,true,,false,100")
+    assert by_wid["W4000000000"].endswith(",true,false,,false,")  # C4 is the own work
 
 
 @requires_db

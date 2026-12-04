@@ -27,6 +27,7 @@ from .filters import (
     deal_value_expr,
     lic_value_expr,
     oa_case_expr,
+    read_value_expr,
     rollup_conditions,
 )
 
@@ -34,7 +35,7 @@ from .filters import (
 FACET_CAP = 200
 
 _ROLLUP_DIMS = frozenset(
-    {"pub", "imprint", "stype", "wtype", "oa", "lic", "field", "deal", "lang", "ctype"}
+    {"pub", "imprint", "stype", "wtype", "oa", "lic", "field", "deal", "read", "lang", "ctype"}
 )
 
 
@@ -58,6 +59,8 @@ def _value_expr(dim: str) -> Any:
         return func.coalesce(fact.field, "none")
     if dim == "deal":
         return deal_value_expr()
+    if dim == "read":
+        return read_value_expr()
     if dim == "lang":
         return func.coalesce(fact.language, "none")
     if dim == "ctype":
@@ -151,6 +154,8 @@ def _rollup_value_expr(dim: str) -> Any:
         return func.coalesce(r.field, "none")
     if dim == "deal":
         return case((r.deal_id.is_not(None), "yes"), else_="no")
+    if dim == "read":
+        return case((r.read_deal_id.is_not(None), "yes"), else_="no")
     if dim == "lang":
         return func.coalesce(r.language, "none")
     if dim == "ctype":

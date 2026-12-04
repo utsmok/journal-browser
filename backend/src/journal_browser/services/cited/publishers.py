@@ -99,6 +99,7 @@ from .filters import (
     uncovered_need_condition,
     unit_count,
 )
+from .journals import _read_deal_names_by_sid
 
 #: Drawer and card caps.
 DETAIL_JOURNAL_CAP = 10
@@ -127,7 +128,7 @@ def _pid_cond(col: Any, pids: list[str | None]) -> Any:
 
 def _publisher_agg_stmt(institution: Institution, filters: CitedFilters, unit: str) -> Any:
     """Lightweight publisher aggregate: 0 pid, 1 name, 2 refs, 3 needs,
-    4 uncovered, 5 in_deal, 6.. OA."""
+    4 uncovered, 5 in_deal, 6.. OA, last in_read."""
     if can_use_rollup(filters, unit):
         oa_cols = rollup_oa_split_counts()
         inner = (
@@ -139,6 +140,7 @@ def _publisher_agg_stmt(institution: Institution, filters: CitedFilters, unit: s
                 rollup_count(rollup_uncovered_need_condition(filters)).label("uncovered"),
                 rollup_count(_R.deal_id.is_not(None)).label("in_deal"),
                 *[c.label(f"oa{i}") for i, c in enumerate(oa_cols)],
+                rollup_count(_R.read_deal_id.is_not(None)).label("in_read"),
             )
             .where(*rollup_conditions(institution, filters))
             .select_from(_R)
@@ -163,6 +165,9 @@ def _publisher_agg_stmt(institution: Institution, filters: CitedFilters, unit: s
                     "in_deal"
                 ),
                 *[c.label(f"oa{i}") for i, c in enumerate(oa_cols)],
+                unit_count(unit, _F.read_deal_id.is_not(None), author_joined=join_authors).label(
+                    "in_read"
+                ),
             )
             .where(*conds)
             .select_from(CitedReferenceFact)
@@ -181,6 +186,7 @@ def _publisher_agg_stmt(institution: Institution, filters: CitedFilters, unit: s
             sq.c.uncovered,
             sq.c.in_deal,
             *[sq.c[f"oa{i}"] for i in range(len(oa_cols))],
+            sq.c.in_read,
         )
         .select_from(sq)
         .outerjoin(OpenalexPublisher, OpenalexPublisher.openalex_id == sq.c.top_publisher_id)
@@ -227,7 +233,7 @@ async def _publisher_pieces(
 ) -> dict[str, Any]:
     """Enrichment queries for publishers (either full-set or scoped to `pids`).
     The aggregate row layout: 0 pid, 1 name, 2 refs, 3 needs, 4 uncovered,
-    5 in_deal, 6.. OA."""
+    5 in_deal, 6.. OA, last in_read."""
     conds = conditions(institution, filters)
     if pids is not None:
         conds = [*conds, _pid_cond(_F.top_publisher_id, pids)]
@@ -472,6 +478,7 @@ def _light_publisher_rows(agg_rows: list[Any], total: int) -> list[CitedPublishe
         needs = int(row[3] or 0)
         uncovered = int(row[4] or 0)
         in_deal = int(row[5] or 0)
+        in_read = int(row[6 + _OA_N] or 0)
         rows.append(
             CitedPublisherRow(
                 publisher_id=pid,
@@ -485,6 +492,8 @@ def _light_publisher_rows(agg_rows: list[Any], total: int) -> list[CitedPublishe
                 oa=_oa_split(row, 6),
                 in_deal=in_deal,
                 in_deal_share=_ratio(in_deal, refs),
+                in_read=in_read,
+                in_read_share=_ratio(in_read, refs),
                 citing_works=0,
                 cited_works=0,
                 citing_authors=0,
@@ -507,6 +516,7 @@ def _publisher_rows(pieces: dict[str, Any]) -> list[CitedPublisherRow]:
         needs = int(row[3] or 0)
         uncovered = int(row[4] or 0)
         in_deal = int(row[5] or 0)
+        in_read = int(row[6 + _OA_N] or 0)
         per_year = pieces["pub_years"].get(pid, {})
         all_imprints = sorted(
             pieces["imprints"].get(pid, []),
@@ -532,6 +542,8 @@ def _publisher_rows(pieces: dict[str, Any]) -> list[CitedPublisherRow]:
                 oa=_oa_split(row, 6),
                 in_deal=in_deal,
                 in_deal_share=_ratio(in_deal, refs),
+                in_read=in_read,
+                in_read_share=_ratio(in_read, refs),
                 deal=None
                 if pid == NO_PUBLISHER_ID
                 else _best_deal_weighted(pieces["deals"].get(pid, [])),
@@ -725,7 +737,11 @@ async def publishers_csv(
 async def scenario(
     session: AsyncSession, institution: Institution, filters: CitedFilters, *, unit: str
 ) -> CitedScenarioResponse:
-    """Cached publisher-level scenario planning data (uncovered need vs. deals)."""
+    """Cached publisher-level scenario planning data: per publisher, the
+    need that stays uncovered against current READ access (`uncovered`
+    is read-based), how many references existing read deals already
+    cover (`in_deal` keeps its field name but counts read access), and
+    the publishing deal of the publisher's journals for comparison."""
     epoch = await cache_epoch(session)
     key = ("cited_scenario", institution.id, filters, unit, epoch)
     hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
@@ -748,7 +764,7 @@ async def scenario(
         refs = int(row[2] or 0)
         needs = int(row[3] or 0)
         uncovered = int(row[4] or 0)
-        in_deal = int(row[5] or 0)
+        in_read = int(row[6 + _OA_N] or 0)
         total_refs += refs
         total_needs += needs
         total_uncovered += uncovered
@@ -759,7 +775,7 @@ async def scenario(
                 references=refs,
                 needs_access=needs,
                 needs_access_uncovered=uncovered,
-                in_deal=in_deal,
+                in_deal=in_read,
                 deal=(
                     None
                     if pid == NO_PUBLISHER_ID
@@ -848,6 +864,7 @@ async def _build_detail(
             unit_count(unit, uncovered_need_condition(scoped), author_joined=join_authors),
             unit_count(unit, _F.deal_id.is_not(None), author_joined=join_authors),
             *oa_split_counts(unit, author_joined=join_authors),
+            unit_count(unit, _F.read_deal_id.is_not(None), author_joined=join_authors),
         ).where(*conds)
         if join_authors:
             header = _join_authors(header, institution, scoped)
@@ -885,6 +902,7 @@ async def _build_detail(
         _F.journal_issn_l,
         unit_count(unit, author_joined=join_authors),
         unit_count(unit, need_condition(scoped), author_joined=join_authors),
+        unit_count(unit, _F.read_deal_id.is_not(None), author_joined=join_authors),
         *oa_split_counts(unit, author_joined=join_authors),
     ).where(*conds)
     journal_stmt = journal_stmt.outerjoin(jn, jn.c.openalex_id == _F.source_id)
@@ -909,6 +927,7 @@ async def _build_detail(
         _F.journal_issn_l,
         unit_count(unit, author_joined=join_authors),
         unit_count(unit, need_condition(scoped), author_joined=join_authors),
+        unit_count(unit, _F.read_deal_id.is_not(None), author_joined=join_authors),
         *oa_split_counts(unit, author_joined=join_authors),
     ).where(*conds)
     imprint_journal_stmt = imprint_journal_stmt.outerjoin(jn, jn.c.openalex_id == _F.source_id)
@@ -963,6 +982,9 @@ async def _build_detail(
             list((await own.execute(imprint_journal_stmt)).all()),
         )
 
+    async def _q_read_names(own: AsyncSession) -> dict[Any, str | None]:
+        return await _read_deal_names_by_sid(own, conds, sid)
+
     async def _q_histogram(own: AsyncSession) -> dict[int, Any]:
         return {int(r[0]): r for r in await own.execute(histogram_stmt)}
 
@@ -978,6 +1000,7 @@ async def _build_detail(
         lambda own: _q_trend(own),
         lambda own: _q_imprints(own),
         lambda own: _q_journals(own),
+        lambda own: _q_read_names(own),
         lambda own: _q_histogram(own),
         lambda own: _q_faculties(own),
     ]
@@ -989,6 +1012,7 @@ async def _build_detail(
         (years, parts),
         imprint_rows,
         (journal_rows, imprint_journal_rows),
+        read_names,
         hist_map,
         faculties,
         *maybe_deals,
@@ -1018,27 +1042,31 @@ async def _build_detail(
 
     def _source_journal(row: Any) -> CitedDrawerJournal:
         # journal_stmt layout: 0 sid, 1 name, 2 issn_l, 3 j_issn,
-        # 4 refs, 5 needs, 6.. OA.
+        # 4 refs, 5 needs, 6 in_read, 7.. OA.
         return CitedDrawerJournal(
             source_id=row[0],
             issn_l=row[2],
             name=row[1],
             references=int(row[4] or 0),
             needs_access=int(row[5] or 0),
-            oa=_oa_split(row, 6),
+            in_read=int(row[6] or 0),
+            read_deal_name=read_names.get(row[0]),
+            oa=_oa_split(row, 7),
             deal=journal_deal(row[3]),
         )
 
     def drawer_journal(row: Any) -> CitedDrawerJournal:
         # imprint_journal_stmt layout: 0 host, 1 sid, 2 name, 3 issn_l,
-        # 4 j_issn, 5 refs, 6 needs, 7.. OA.
+        # 4 j_issn, 5 refs, 6 needs, 7 in_read, 8.. OA.
         return CitedDrawerJournal(
             source_id=row[1],
             issn_l=row[3],
             name=row[2],
             references=int(row[5] or 0),
             needs_access=int(row[6] or 0),
-            oa=_oa_split(row, 7),
+            in_read=int(row[7] or 0),
+            read_deal_name=read_names.get(row[1]),
+            oa=_oa_split(row, 8),
             deal=journal_deal(row[4]),
         )
 
@@ -1114,6 +1142,9 @@ async def _build_detail(
     in_deal = 0 if is_no_publisher else int(header_row[3] or 0)
     needs = int(header_row[1] or 0)
     uncovered = int(header_row[2] or 0)
+    # The rollup totals and the facts header lay their columns out
+    # differently; in_read sits last in both.
+    in_read = int(header_row[12 if use_rollup else 4 + _OA_N] or 0)
     detail = CitedPublisherDetail(
         publisher_id=_pub_tuple(p_id)[0],
         publisher_name=pub_name,
@@ -1125,6 +1156,8 @@ async def _build_detail(
         needs_access_uncovered_share=_ratio(uncovered, refs),
         in_deal=in_deal,
         in_deal_share=_ratio(in_deal, refs),
+        in_read=in_read,
+        in_read_share=_ratio(in_read, refs),
         trend=CitedTrendParts(years=years, parts=parts),
         imprints=imprint_models,
         journals=top_journals,

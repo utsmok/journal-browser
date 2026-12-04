@@ -2,8 +2,11 @@
 age profile, publisher drawer, and the CSV exports."""
 
 from .age import age, age_csv
+from .citing import citing, coverage_rows, match_dois
+from .cocitation import cocitation, cocitation_csv, cocitation_pairs, cocitation_search
 from .journals import journals, journals_csv
 from .publishers import publisher_detail, publishers, publishers_csv, scenario
+from .references import normalize_dois, references_csv, references_xlsx
 from .summary import summary
 from .trend import trend, trend_csv
 from .works import works, works_csv
@@ -11,11 +14,21 @@ from .works import works, works_csv
 __all__ = [
     "age",
     "age_csv",
+    "citing",
+    "cocitation",
+    "cocitation_csv",
+    "cocitation_pairs",
+    "cocitation_search",
+    "coverage_rows",
     "journals",
     "journals_csv",
+    "match_dois",
+    "normalize_dois",
     "publisher_detail",
     "publishers",
     "publishers_csv",
+    "references_csv",
+    "references_xlsx",
     "scenario",
     "summary",
     "trend",

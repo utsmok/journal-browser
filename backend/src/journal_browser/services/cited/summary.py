@@ -49,6 +49,7 @@ FACETS = (
     "lic",
     "field",
     "deal",
+    "read",
     "lang",
     "ctype",
     "units",
@@ -275,6 +276,7 @@ async def summary(
             count = int(totals[0] or 0)
             needs_access_covered = int(totals[10] or 0)
             needs_access_uncovered = int(totals[11] or 0)
+            in_read = int(totals[12] or 0)
             parts = {
                 "totals": CitedTotals(
                     unit=unit,
@@ -288,6 +290,8 @@ async def summary(
                     needs_access_uncovered_share=_ratio(needs_access_uncovered, count),
                     in_deal=int(totals[2] or 0),
                     in_deal_share=_ratio(totals[2], count),
+                    in_read=in_read,
+                    in_read_share=_ratio(in_read, count),
                     oa=_oa_split(totals, 3),
                     citing_authors=citing_authors,
                     publishers=publisher_count,

@@ -1,0 +1,695 @@
+"""Marco's reference-level export: every filtered cited reference on one
+row, one Excel workbook (references, per_doi, unmatched, coverage,
+about) or the references sheet alone as CSV. The xlsx writer streams
+sheet XML through lxml into a zip so the 500k-row unfiltered export
+stays bounded in memory and finishes in well under two minutes
+(openpyxl's write_only append measured 6x slower, 2026-12-04)."""
+
+import contextlib
+import os
+import re
+import tempfile
+import zipfile
+from collections.abc import AsyncIterator, Callable
+from typing import Any
+
+from fastapi import Response
+from fastapi.responses import StreamingResponse
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ...identifiers import normalize_doi
+from ...models import (
+    CitedWork,
+    Deal,
+    Institution,
+    Journal,
+    OpenalexPublisher,
+    Publisher,
+    ReadDeal,
+    Work,
+)
+from ...queries import work_type_normalized
+from ..csv_export import FLUSH_EVERY, csv_cells, csv_response, safe_filename
+from ..export_cache import export_hit, export_keep, export_key
+from .citing import _faculty_map, coverage_rows, match_dois
+from .common import _F, _publisher_name_expr, csv_filename
+from .filters import CitedFilters, conditions
+
+#: Marco's literal delimiter for the per_doi sheet.
+DELIM = " ¦ "
+
+#: Excel's hard cell limit; the journals cell of the per_doi sheet is
+#: the only one that can approach it.
+CELL_MAX = 32767
+
+XLSX_MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+_REFERENCES_FIELDS = [
+    "citing_doi",
+    "citing_pure_uuid",
+    "citing_title",
+    "citing_year",
+    "citing_type",
+    "citing_faculties",
+    "citing_groups",
+    "cited_w_id",
+    "cited_doi",
+    "cited_title",
+    "cited_year",
+    "journal_title",
+    "issn_l",
+    "source_type",
+    "publisher",
+    "oa_status",
+    "publishing_deal",
+    "read_access",
+]
+
+_PER_DOI_FIELDS = [
+    "citing_doi",
+    "pure_uuid",
+    "title",
+    "year",
+    "type",
+    "faculties",
+    "groups",
+    "n_references",
+    "n_with_journal",
+    "journals",
+    "truncated",
+]
+
+_COVERAGE_FIELDS = [
+    "year",
+    "faculty",
+    "pure_works",
+    "with_doi",
+    "openalex_matched",
+    "with_references",
+    "references",
+]
+
+_UNMATCHED_FIELDS = ["doi", "reason"]
+
+_ABOUT_FIELDS = ["topic", "description"]
+
+#: XML 1.0 forbids most control characters in text nodes; Excel refuses
+#: the sheet when one slips through.
+_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
+def normalize_dois(raw: list[str]) -> list[str]:
+    """Bare lower-case DOIs, empty entries dropped, first occurrence kept."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for entry in raw:
+        doi = normalize_doi(entry)
+        if doi and doi not in seen:
+            seen.add(doi)
+            out.append(doi)
+    return out
+
+
+# --- streaming xlsx writer ---------------------------------------------------
+
+
+_CELL_INT = '<c r="%s%d"><v>%d</v></c>'
+_CELL_FLOAT = '<c r="%s%d"><v>%r</v></c>'
+_CELL_BOOL = '<c r="%s%d" t="b"><v>%d</v></c>'
+_CELL_STR = '<c r="%s%d" t="inlineStr"><is><t xml:space="preserve">%s</t></is></c>'
+
+
+def _cell_xml(value: Any, col: str, row_no: int) -> str:
+    """One inline-string cell; `col` is a pre-computed column letter."""
+    t = type(value)
+    if t is str:
+        # isprintable() is a cheap C-level check that covers the control
+        # characters we strip; only the rare dirty string pays for the regex.
+        if value.isprintable():
+            if "&" in value:
+                value = value.replace("&", "&amp;")
+            if "<" in value:
+                value = value.replace("<", "&lt;")
+            if ">" in value:
+                value = value.replace(">", "&gt;")
+        else:
+            value = _CONTROL_CHARS.sub("", value)
+            value = value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        return _CELL_STR % (col, row_no, value)
+    if value is None:
+        return ""
+    if t is int:
+        return _CELL_INT % (col, row_no, value)
+    if t is bool:
+        return _CELL_BOOL % (col, row_no, value)
+    if t is float:
+        return _CELL_FLOAT % (col, row_no, value)
+    text = str(value)
+    text = (
+        _CONTROL_CHARS.sub("", text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    )
+    return _CELL_STR % (col, row_no, text)
+
+
+def _column_name(index: int) -> str:
+    """0 -> A, 25 -> Z, 26 -> AA."""
+    name = ""
+    index += 1
+    while index:
+        index, rem = divmod(index - 1, 26)
+        name = chr(65 + rem) + name
+    return name
+
+
+_CONTENT_TYPES_PARTS = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
+    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">',
+    '<Default Extension="rels" ContentType='
+    '"application/vnd.openxmlformats-package.relationships+xml"/>',
+    '<Default Extension="xml" ContentType="application/xml"/>',
+    '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.'
+    'openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>',
+    '<Override PartName="/xl/styles.xml" ContentType="application/vnd.'
+    'openxmlformats-officedocument.spreadsheetml.styles+xml"/>',
+)
+
+_STYLES_XML = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+    '<fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>'
+    '<fills count="1"><fill><patternFill patternType="none"/></fill></fills>'
+    '<borders count="1"><border/></borders>'
+    '<cellStyleXfs count="1"><xf/></cellStyleXfs>'
+    '<cellXfs count="1"><xf xfId="0"/></cellXfs>'
+    "</styleSheet>"
+)
+
+
+class _XlsxWriter:
+    """A zip of hand-written sheet parts; rows are formatted into XML
+    strings and flushed to the zip member in ~1 MB buffers, so memory
+    stays bounded and there is no shared-string table."""
+
+    def __init__(self, path: str) -> None:
+        self._zf = zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=1)
+        self._sheet_names: list[str] = []
+        self._file: Any = None
+        self._buf: list[str] = []
+        self._buf_bytes = 0
+        self._row_no = 0
+        self._cols: list[str] = []
+
+    def add_sheet(self, name: str) -> None:
+        self._finish_sheet()
+        index = len(self._sheet_names) + 1
+        self._sheet_names.append(name)
+        self._file = self._zf.open(f"xl/worksheets/sheet{index}.xml", "w")
+        self._write(
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            "<sheetData>"
+        )
+        self._row_no = 0
+
+    def _write(self, text: str) -> None:
+        self._buf.append(text)
+        self._buf_bytes += len(text)
+        if self._buf_bytes >= 1_000_000:
+            self._flush()
+
+    def _flush(self) -> None:
+        if self._buf:
+            self._file.write("".join(self._buf).encode("utf-8"))
+            self._buf = []
+            self._buf_bytes = 0
+
+    def row(self, values: list[Any]) -> None:
+        self._row_no += 1
+        cols = self._cols
+        while len(cols) < len(values):
+            cols.append(_column_name(len(cols)))
+        n = self._row_no
+        cells = [_cell_xml(value, cols[i], n) for i, value in enumerate(values)]
+        self._write(f'<row r="{n}">' + "".join(cells) + "</row>")
+
+    def _finish_sheet(self) -> None:
+        if self._file is None:
+            return
+        self._write("</sheetData></worksheet>")
+        self._flush()
+        self._file.close()
+        self._file = None
+
+    def close(self) -> None:
+        self._finish_sheet()
+        count = len(self._sheet_names)
+        content = list(_CONTENT_TYPES_PARTS)
+        for i in range(1, count + 1):
+            content.append(
+                f'<Override PartName="/xl/worksheets/sheet{i}.xml" ContentType='
+                '"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+            )
+        content.append("</Types>")
+        self._zf.writestr("[Content_Types].xml", "".join(content))
+        self._zf.writestr(
+            "_rels/.rels",
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships '
+            'xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/'
+            '2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+        )
+        sheets = "".join(
+            f'<sheet name="{name}" sheetId="{i}" r:id="rId{i}"/>'
+            for i, name in enumerate(self._sheet_names, 1)
+        )
+        self._zf.writestr(
+            "xl/workbook.xml",
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook '
+            'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+            f"<sheets>{sheets}</sheets></workbook>",
+        )
+        rels = [
+            f'<Relationship Id="rId{i}" Type="http://schemas.openxmlformats.org/officeDocument/'
+            f'2006/relationships/worksheet" Target="worksheets/sheet{i}.xml"/>'
+            for i in range(1, count + 1)
+        ]
+        rels.append(
+            f'<Relationship Id="rId{count + 1}" Type="http://schemas.openxmlformats.org/'
+            'officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+        )
+        self._zf.writestr(
+            "xl/_rels/workbook.xml.rels",
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships '
+            'xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            + "".join(rels)
+            + "</Relationships>",
+        )
+        self._zf.writestr("xl/styles.xml", _STYLES_XML)
+        self._zf.close()
+
+
+# --- statement ---------------------------------------------------------------
+
+
+def _references_stmt(
+    institution: Institution, filters: CitedFilters, dois: list[str] | None
+) -> Any:
+    """The reference rows, ordered by citing work so the per_doi sheet
+    can group them in the same stream. Columns: the _REFERENCES_FIELDS
+    prefix, with deal_id and read_deal_id in place of their names."""
+    conds = list(conditions(institution, filters))
+    if dois is not None:
+        conds.append(
+            _F.pure_uuid.in_(
+                select(Work.pure_uuid).where(
+                    Work.institution_id == institution.id,
+                    Work.doi_normalized.in_(dois),
+                )
+            )
+        )
+    return (
+        select(
+            Work.doi_normalized,
+            _F.pure_uuid,
+            Work.title,
+            _F.citing_year,
+            work_type_normalized(_F.citing_work_type),
+            _F.cited_w_id,
+            CitedWork.doi_normalized,
+            CitedWork.title,
+            _F.publication_year,
+            func.coalesce(Journal.title, CitedWork.source_name),
+            _F.journal_issn_l,
+            _F.source_type,
+            _publisher_name_expr(),
+            _F.oa_status,
+            _F.deal_id,
+            _F.read_deal_id,
+        )
+        .select_from(_F)
+        .join(Work, (Work.institution_id == _F.institution_id) & (Work.pure_uuid == _F.pure_uuid))
+        .outerjoin(CitedWork, CitedWork.w_id == _F.cited_w_id)
+        .outerjoin(Journal, Journal.openalex_id == _F.source_id)
+        .outerjoin(OpenalexPublisher, OpenalexPublisher.openalex_id == _F.top_publisher_id)
+        .where(*conds)
+        .order_by(_F.pure_uuid, _F.cited_w_id)
+    )
+
+
+async def _name_maps(
+    session: AsyncSession, institution: Institution
+) -> tuple[dict[int, str], dict[int, str]]:
+    """(deal_id -> publishing-deal display name, read_deal_id -> name)."""
+    deals = {
+        row[0]: (row[1] or row[2] or "")
+        for row in await session.execute(
+            select(Deal.id, Publisher.name, Deal.consortium).outerjoin(
+                Publisher, Publisher.id == Deal.publisher_id
+            )
+        )
+    }
+    reads = {row[0]: row[1] for row in await session.execute(select(ReadDeal.id, ReadDeal.name))}
+    return deals, reads
+
+
+# --- row shaping -------------------------------------------------------------
+
+
+def _reference_row(
+    row: Any,
+    faculties: tuple[str | None, str | None],
+    deals: dict[int, str],
+    reads: dict[int, str],
+) -> list[Any]:
+    """One references-sheet row: the statement columns reordered into
+    _REFERENCES_FIELDS order, deal_id and read_deal_id replaced by the
+    deal names."""
+    values = list(row)
+    return [
+        *values[:5],
+        *faculties,
+        *values[5:14],
+        deals.get(values[14], "") if values[14] is not None else "",
+        reads.get(values[15], "") if values[15] is not None else "",
+    ]
+
+
+def _journal_entry(
+    journal_title: str | None,
+    issn_l: str | None,
+    cited_title: str | None,
+    cited_doi: str | None,
+    cited_w_id: str,
+) -> str:
+    if journal_title:
+        return f"{journal_title} [{issn_l}]" if issn_l else journal_title
+    return f"[no source] {cited_title or cited_doi or cited_w_id}"
+
+
+class _PerDoiGroup:
+    """One citing work's per_doi accumulator; rows arrive ordered by
+    pure_uuid, so one instance serves a whole run of reference rows."""
+
+    __slots__ = (
+        "doi",
+        "entries",
+        "faculties",
+        "groups",
+        "n_with_journal",
+        "pure",
+        "title",
+        "truncated",
+        "type",
+        "year",
+    )
+
+    def __init__(self) -> None:
+        self.pure: str | None = None
+        self.doi: str | None = None
+        self.title: str | None = None
+        self.year: int | None = None
+        self.type: str | None = None
+        self.faculties: str | None = None
+        self.groups: str | None = None
+        self.entries: list[str] = []
+        self.n_with_journal = 0
+        self.truncated = False
+
+    def add(self, row: Any, faculties: tuple[str | None, str | None]) -> None:
+        self.doi = row[0]
+        self.pure = row[1]
+        self.title = row[2]
+        self.year = row[3]
+        self.type = row[4]
+        self.faculties, self.groups = faculties
+        entry = _journal_entry(row[9], row[10], row[7], row[6], row[5])
+        if row[9]:
+            self.n_with_journal += 1
+        if self.entries:
+            if len(DELIM.join(self.entries)) + len(DELIM) + len(entry) > CELL_MAX:
+                self.truncated = True
+                return
+        elif len(entry) > CELL_MAX:
+            entry = entry[:CELL_MAX]
+            self.truncated = True
+        self.entries.append(entry)
+
+    def as_row(self) -> list[Any]:
+        return [
+            self.doi,
+            self.pure,
+            self.title,
+            self.year,
+            self.type,
+            self.faculties,
+            self.groups,
+            len(self.entries),
+            self.n_with_journal,
+            DELIM.join(self.entries),
+            self.truncated,
+        ]
+
+
+def _about_rows(
+    institution: Institution, filters: CitedFilters, dois: list[str] | None
+) -> list[list[str]]:
+    lo, hi = filters.year_range
+    filter_bits = [f"citing years {lo}-{hi}"]
+    if filters.units:
+        filter_bits.append(f"units at {filters.level} level: {'|'.join(filters.units)}")
+    if filters.ctypes:
+        filter_bits.append(f"citing types {'|'.join(filters.ctypes)}")
+    if filters.wtypes:
+        filter_bits.append(f"cited types {'|'.join(filters.wtypes)}")
+    if filters.oa:
+        filter_bits.append(f"OA {'|'.join(filters.oa)}")
+    if filters.pubs:
+        filter_bits.append(f"publishers {'|'.join(p for p in filters.pubs if p)}")
+    if filters.sources:
+        filter_bits.append(f"sources {'|'.join(s for s in filters.sources if s)}")
+    if filters.deal:
+        filter_bits.append(f"deal {filters.deal}")
+    if dois is not None:
+        filter_bits.append("restricted to a supplied DOI list")
+    return [
+        [
+            "references sheet",
+            "One row per reference: a citing UT work (DOI and Pure uuid) citing one cited "
+            "work. citing_* columns describe the citing work; the rest describe the cited work.",
+        ],
+        [
+            "per_doi sheet",
+            "One row per citing work. journals lists every reference's journal in reading "
+            "order, entries separated by the delimiter ' ¦ ' (broken bar with spaces); each "
+            "entry is 'Title [ISSN-L]', or '[no source] title-or-DOI' when OpenAlex knows no "
+            "journal for the reference. A long list is cut below Excel's 32767-character cell "
+            "limit and the truncated column says so.",
+        ],
+        [
+            "reference order",
+            "References within one work are ordered by cited-work id; OpenAlex's original "
+            "reference order is not stored.",
+        ],
+        [
+            "unmatched sheet",
+            "Only when a DOI list was supplied: each supplied DOI that produced no reference "
+            "rows, with a reason. not_in_pure: the DOI is not in Pure. no_openalex_match: the "
+            "Pure work was never matched to an OpenAlex record. no_references: OpenAlex lists "
+            "no references for it. outside_filters: it has references but they fall outside "
+            "the filters.",
+        ],
+        [
+            "coverage sheet",
+            "Per citing year (per faculty when a faculty filter is set): how many active Pure "
+            "works of the harvested types exist, how many carry a DOI, how many matched "
+            "OpenAlex, how many have a reference list, and how many references were harvested.",
+        ],
+        [
+            "publishing_deal",
+            "The current publishing deal that covers the cited work's journal (deal publisher "
+            "name), empty otherwise.",
+        ],
+        [
+            "read_access",
+            "The current read deal (subscription/read access) that covers the cited work, "
+            "empty otherwise. Read access is tracked separately from publishing deals.",
+        ],
+        ["filters applied", "; ".join(filter_bits) + f"; clean={filters.clean}, own={filters.own}"],
+        [
+            "data date",
+            "Downloaded from the Open Journal Browser; the data reflects the harvest that was "
+            "current at download time.",
+        ],
+        [
+            "caveats",
+            "OpenAlex reference lists cover about 94% of Crossref's open references where "
+            "Crossref has them; works without reference lists contribute none. Journal titles "
+            "come from OpenAlex and may differ from Pure's spellings.",
+        ],
+    ]
+
+
+# --- exports -----------------------------------------------------------------
+
+
+async def _stream_reference_rows(
+    session: AsyncSession,
+    stmt: Any,
+    names: dict[str, tuple[str | None, str | None]],
+    deals: dict[int, str],
+    reads: dict[int, str],
+    sink: Callable[[Any, tuple[str | None, str | None]], Any],
+) -> None:
+    """Stream the reference rows from a server-side cursor, handing each
+    to `sink(row, faculties)`."""
+    result = await session.stream(stmt.execution_options(yield_per=FLUSH_EVERY))
+    try:
+        async for partition in result.partitions(FLUSH_EVERY):
+            for row in partition:
+                sink(row, names.get(row[1], (None, None)))
+    finally:
+        await result.close()
+
+
+async def references_csv(
+    session: AsyncSession,
+    institution: Institution,
+    filters: CitedFilters,
+    *,
+    dois: list[str] | None = None,
+) -> Response:
+    """The references sheet as streamed CSV, kept as a file after the
+    first download (export_cache.py)."""
+    key = await export_key(session, "cited-references", institution.id, filters, dois)
+    kept = await export_hit(key, csv_filename(institution, "cited-references"))
+    if kept is not None:
+        return kept
+    deals, reads = await _name_maps(session, institution)
+    names = await _faculty_map(session, institution)
+    stmt = _references_stmt(institution, filters, dois)
+
+    async def _lines() -> AsyncIterator[list[str]]:
+        result = await session.stream(stmt.execution_options(yield_per=FLUSH_EVERY))
+        try:
+            async for partition in result.partitions(FLUSH_EVERY):
+                for row in partition:
+                    faculties = names.get(row[1], (None, None))
+                    yield csv_cells(_reference_row(row, faculties, deals, reads))
+        finally:
+            await result.close()
+
+    return export_keep(
+        key,
+        csv_response(csv_filename(institution, "cited-references"), _lines(), _REFERENCES_FIELDS),
+    )
+
+
+async def _build_xlsx(
+    session: AsyncSession,
+    institution: Institution,
+    filters: CitedFilters,
+    dois: list[str] | None,
+) -> str:
+    """Build the workbook in a temp file; returns the path."""
+    fd, path = tempfile.mkstemp(suffix=".xlsx")
+    os.close(fd)
+    deals, reads = await _name_maps(session, institution)
+    names = await _faculty_map(session, institution)
+    book = _XlsxWriter(path)
+    try:
+        book.add_sheet("references")
+        book.row(_REFERENCES_FIELDS)
+        stmt = _references_stmt(institution, filters, dois)
+        await _stream_reference_rows(
+            session,
+            stmt,
+            names,
+            deals,
+            reads,
+            lambda row, faculties: book.row(_reference_row(row, faculties, deals, reads)),
+        )
+
+        # Second pass for the per-DOI sheet: groups close when the next
+        # citing work starts, and those rows belong on another sheet.
+        book.add_sheet("per_doi")
+        book.row(_PER_DOI_FIELDS)
+        group = _PerDoiGroup()
+
+        def _sink(row: Any, faculties: tuple[str | None, str | None]) -> None:
+            nonlocal group
+            if group.pure is not None and row[1] != group.pure:
+                book.row(group.as_row())
+                group = _PerDoiGroup()
+            group.add(row, faculties)
+
+        await _stream_reference_rows(session, stmt, names, deals, reads, _sink)
+        if group.pure is not None:
+            book.row(group.as_row())
+
+        if dois is not None:
+            book.add_sheet("unmatched")
+            matches = await match_dois(session, institution, filters, dois)
+            book.row(_UNMATCHED_FIELDS)
+            for m in matches.rows:
+                if m.status != "ok":
+                    book.row([m.doi, m.status])
+
+        book.add_sheet("coverage")
+        book.row(_COVERAGE_FIELDS)
+        coverage = await coverage_rows(session, institution, filters)
+        for cov in coverage.rows:
+            book.row(
+                [
+                    cov.year,
+                    cov.faculty,
+                    cov.pure_works,
+                    cov.with_doi,
+                    cov.openalex_matched,
+                    cov.with_references,
+                    cov.references,
+                ]
+            )
+
+        book.add_sheet("about")
+        book.row(_ABOUT_FIELDS)
+        for about in _about_rows(institution, filters, dois):
+            book.row(about)
+    finally:
+        book.close()
+    return path
+
+
+def _xlsx_response(filename: str, path: str) -> StreamingResponse:
+    async def _chunks() -> AsyncIterator[bytes]:
+        try:
+            with open(path, "rb") as f:
+                while chunk := f.read(1024 * 1024):
+                    yield chunk
+        finally:
+            with contextlib.suppress(OSError):
+                os.unlink(path)
+
+    return StreamingResponse(
+        _chunks(),
+        media_type=XLSX_MEDIA,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+async def references_xlsx(
+    session: AsyncSession,
+    institution: Institution,
+    filters: CitedFilters,
+    *,
+    dois: list[str] | None = None,
+) -> Response:
+    """The five-sheet workbook, kept as a file after the first download."""
+    key = await export_key(session, "cited-references-xlsx", institution.id, filters, dois)
+    filename = f"{safe_filename(institution.code or 'cited')}-references.xlsx"
+    kept = await export_hit(key, filename)
+    if kept is not None:
+        return kept
+    path = await _build_xlsx(session, institution, filters, dois)
+    return export_keep(key, _xlsx_response(filename, path))

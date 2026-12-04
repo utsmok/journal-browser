@@ -5,9 +5,9 @@ unit; shapes follow .audit/cited-works-api-contract.md.
 """
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .common import FacetCount
 
@@ -73,6 +73,9 @@ class CitedTotals(BaseModel):
     needs_access_uncovered_share: float = 0.0
     in_deal: int
     in_deal_share: float
+    # References a current read deal covers.
+    in_read: int = 0
+    in_read_share: float = 0.0
     oa: CitedOaSplit
     citing_authors: int
     citing_works: int = 0
@@ -96,6 +99,7 @@ class CitedFacets(BaseModel):
     lic: list[FacetCount] = []
     field: list[FacetCount] = []
     deal: list[FacetCount] = []
+    read: list[FacetCount] = []
     lang: list[FacetCount] = []
     ctype: list[FacetCount] = []
     units: list[FacetCount] = []
@@ -137,6 +141,8 @@ class CitedPublisherRow(BaseModel):
     oa: CitedOaSplit
     in_deal: int
     in_deal_share: float
+    in_read: int = 0
+    in_read_share: float = 0.0
     deal: CitedDealBrief | None = None
     citing_authors: int
     faculties: int
@@ -160,6 +166,8 @@ class CitedDrawerJournal(BaseModel):
     name: str | None = None
     references: int
     needs_access: int
+    in_read: int
+    read_deal_name: str | None = None
     oa: CitedOaSplit
     deal: CitedDealBrief | None = None
 
@@ -198,6 +206,8 @@ class CitedPublisherDetail(BaseModel):
     needs_access_uncovered_share: float = 0.0
     in_deal: int
     in_deal_share: float
+    in_read: int = 0
+    in_read_share: float = 0.0
     trend: CitedTrendParts
     imprints: list[CitedDrawerImprint] = []
     journals: list[CitedDrawerJournal] = []
@@ -286,6 +296,10 @@ class CitedJournalRow(BaseModel):
     in_deal: int
     in_deal_share: float
     deal: CitedDealBrief | None = None
+    # The read deal covering the most references of this source, named.
+    read_deal_name: str | None = None
+    in_read: int = 0
+    in_read_share: float = 0.0
     citing_authors: int
     median_age: float | None = None
     trend: CitedTrend
@@ -293,6 +307,9 @@ class CitedJournalRow(BaseModel):
 
     # Distinct citing works behind the row; the `breadth` sort key.
     citing_works: int = 0
+    # Row share within the selection / row share for the whole
+    # institution, same filters minus units; null without a units filter.
+    relative_share: float | None = None
 
 
 class CitedJournalsResponse(BaseModel):
@@ -320,6 +337,8 @@ class CitedWorkRow(BaseModel):
     citing_authors: int
     is_own: bool
     in_deal: bool = False
+    read_deal_name: str | None = None
+    in_read: bool = False
     cited_by_count: int | None = None
 
 
@@ -343,3 +362,151 @@ class CitedScenarioResponse(BaseModel):
     total_needs_access: int
     total_needs_access_uncovered: int
     rows: list[CitedScenarioRow]
+
+
+class CitedCitingRow(BaseModel):
+    """One UT citing work with its references inside the filters."""
+
+    pure_uuid: str
+    doi: str | None = None
+    title: str | None = None
+    year: int
+    type: str | None = None
+    #: '; '-joined distinct faculty names of the work's authors.
+    faculties: str | None = None
+    references: int
+    #: Distinct cited journals/sources behind those references.
+    journals: int
+    #: Share of the work's references covered by a current read deal.
+    read_covered_share: float | None = None
+
+
+class CitedCitingResponse(BaseModel):
+    total: int
+    rows: list[CitedCitingRow]
+
+
+class CitedCoverageRow(BaseModel):
+    """Harvest coverage of one citing year, per unit when the units filter
+    selects units. `faculty` holds the unit name at the selected level."""
+
+    year: int
+    faculty: str | None = None
+    pure_works: int
+    with_doi: int
+    openalex_matched: int
+    with_references: int
+    references: int
+
+
+class CitedCoverageResponse(BaseModel):
+    rows: list[CitedCoverageRow]
+
+
+#: Status of one supplied DOI in the paste box.
+CitedDoiStatus = Literal[
+    "ok", "not_in_pure", "no_openalex_match", "no_references", "outside_filters"
+]
+
+
+class CitedDoiMatchRow(BaseModel):
+    doi: str
+    status: CitedDoiStatus
+    pure_uuid: str | None = None
+
+
+class CitedDoiMatchResponse(BaseModel):
+    rows: list[CitedDoiMatchRow]
+
+
+class CitedReferencesExportRequest(BaseModel):
+    """DOIs of the citing works an export restricts itself to."""
+
+    dois: Annotated[list[str], Field(max_length=20_000)]
+
+
+class CitedCocitationFocus(BaseModel):
+    source_id: str | None = None
+    issn_l: str | None = None
+    name: str | None = None
+    publisher: str | None = None
+    citing_works: int
+    references: int
+
+
+class CitedCocitationRow(BaseModel):
+    """One journal co-cited with the focus."""
+
+    source_id: str
+    issn_l: str | None = None
+    name: str | None = None
+    publisher_name: str | None = None
+    source_type: str | None = None
+    co_citing_works: int
+    citing_works: int
+    cosine: float
+    jaccard: float
+    share_of_focus: float
+    in_publishing_deal: bool
+    read_access: str | None = None
+
+
+class CitedCocitationEmbeddingRow(BaseModel):
+    """One embedding-based similar journal (services/search/similar.py)
+    annotated with its co-citation rank and co-citing works; both are
+    null when the journal is not among the co-cited ones."""
+
+    issn_l: str | None = None
+    name: str | None = None
+    publisher_name: str | None = None
+    similarity: float | None = None
+    cocitation_rank: int | None = None
+    co_citing_works: int | None = None
+
+
+class CitedCocitationOverlap(BaseModel):
+    """Overlap between the top-k of the embedding list and the co-citation
+    list, by ISSN-L."""
+
+    k: int
+    shared: int
+    jaccard_at_k: float
+
+
+class CitedCocitationResponse(BaseModel):
+    focus: CitedCocitationFocus
+    measure: Literal["works", "references"]
+    rows: list[CitedCocitationRow]
+    #: Embedding-based similar journals with each item's co-citation rank
+    #: and co-citing works added; null when the focus has no ISSN-L in the
+    #: journals catalogue, [] when it has one but no neighbours.
+    embedding: list[CitedCocitationEmbeddingRow] | None = None
+    overlap: CitedCocitationOverlap | None = None
+
+
+class CitedCocitationSearchRow(BaseModel):
+    source_id: str
+    issn_l: str | None = None
+    name: str | None = None
+    citing_works: int
+
+
+class CitedCocitationSearchResponse(BaseModel):
+    rows: list[CitedCocitationSearchRow]
+
+
+class CitedCocitationPairRow(BaseModel):
+    """One journal pair of the co-citation matrix CSV."""
+
+    source_a: str
+    source_b: str
+    name_a: str | None = None
+    name_b: str | None = None
+    issn_l_a: str | None = None
+    issn_l_b: str | None = None
+    co_citing_works: int
+    cosine: float
+
+
+class CitedCocitationPairsResponse(BaseModel):
+    rows: list[CitedCocitationPairRow]

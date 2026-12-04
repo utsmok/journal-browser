@@ -35,6 +35,7 @@ FACET_DIMS = (
     "lic",
     "field",
     "deal",
+    "read",
     "lang",
     "ctype",
     "units",
@@ -110,6 +111,7 @@ class CitedFilters:
     lics: tuple[str | None, ...] | None = None
     fields: tuple[str, ...] | None = None
     deal: str | None = None
+    read: str | None = None
     langs: tuple[str, ...] | None = None
     clean: bool = True
     own: str = "include"
@@ -249,6 +251,11 @@ def conditions(institution: Any, filters: CitedFilters, *, drop: str | None = No
             conds.append(CitedReferenceFact.deal_id.is_not(None))
         else:
             conds.append(CitedReferenceFact.deal_id.is_(None))
+    if filters.read and drop != "read":
+        if filters.read == "yes":
+            conds.append(CitedReferenceFact.read_deal_id.is_not(None))
+        else:
+            conds.append(CitedReferenceFact.read_deal_id.is_(None))
     if filters.langs and drop != "lang":
         conds.append(CitedReferenceFact.language.in_(list(filters.langs)))
     return conds
@@ -260,13 +267,13 @@ def need_condition(filters: CitedFilters) -> Any:
 
 
 def uncovered_need_condition(filters: CitedFilters) -> Any:
-    """Rows needing access that are not covered by a current deal."""
-    return and_(need_condition(filters), CitedReferenceFact.deal_id.is_(None))
+    """Rows needing access with no current read deal: the uncovered gap."""
+    return and_(need_condition(filters), CitedReferenceFact.read_deal_id.is_(None))
 
 
 def covered_need_condition(filters: CitedFilters) -> Any:
-    """Rows needing access that are covered by a current deal."""
-    return and_(need_condition(filters), CitedReferenceFact.deal_id.is_not(None))
+    """Rows needing access that a current read deal covers."""
+    return and_(need_condition(filters), CitedReferenceFact.read_deal_id.is_not(None))
 
 
 def can_use_rollup(filters: CitedFilters, unit: str, *, drop: str | None = None) -> bool:
@@ -331,6 +338,11 @@ def rollup_conditions(
             conds.append(CitedReferenceRollup.deal_id.is_not(None))
         else:
             conds.append(CitedReferenceRollup.deal_id.is_(None))
+    if filters.read and drop != "read":
+        if filters.read == "yes":
+            conds.append(CitedReferenceRollup.read_deal_id.is_not(None))
+        else:
+            conds.append(CitedReferenceRollup.read_deal_id.is_(None))
     if filters.langs and drop != "lang":
         conds.append(CitedReferenceRollup.language.in_(list(filters.langs)))
     return conds
@@ -342,13 +354,13 @@ def rollup_need_condition(filters: CitedFilters) -> Any:
 
 
 def rollup_uncovered_need_condition(filters: CitedFilters) -> Any:
-    """Rollup rows needing access that are not covered by a current deal."""
-    return and_(rollup_need_condition(filters), CitedReferenceRollup.deal_id.is_(None))
+    """Rollup rows needing access with no current read deal: the gap."""
+    return and_(rollup_need_condition(filters), CitedReferenceRollup.read_deal_id.is_(None))
 
 
 def rollup_covered_need_condition(filters: CitedFilters) -> Any:
-    """Rollup rows needing access that are covered by a current deal."""
-    return and_(rollup_need_condition(filters), CitedReferenceRollup.deal_id.is_not(None))
+    """Rollup rows needing access that a current read deal covers."""
+    return and_(rollup_need_condition(filters), CitedReferenceRollup.read_deal_id.is_not(None))
 
 
 def rollup_count(cond: Any | None = None) -> Any:
@@ -414,5 +426,13 @@ def deal_value_expr() -> Any:
     """The deal facet value: yes/no, never null."""
     return case(
         (CitedReferenceFact.deal_id.is_not(None), "yes"),
+        else_="no",
+    )
+
+
+def read_value_expr() -> Any:
+    """The read facet value: current read access yes/no, never null."""
+    return case(
+        (CitedReferenceFact.read_deal_id.is_not(None), "yes"),
         else_="no",
     )

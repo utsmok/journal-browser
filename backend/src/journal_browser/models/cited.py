@@ -197,7 +197,10 @@ class CitedReferenceFact(Base):
     publication_year (negatives kept, null when either is null);
     `cited_is_own` marks references to the institution's own confirmed
     works; `deal_id` is the institution's current deal that lists the
-    cited work's journal (latest end_year wins)."""
+    cited work's journal (latest end_year wins); `read_deal_id` is the
+    institution's current read deal that covers the cited work (rule
+    precedence issn > source > publisher > deal_journals, ties to the
+    lowest read_deals.id; read deals with a past end_year never match)."""
 
     __tablename__ = "cited_reference_facts"
 
@@ -211,6 +214,9 @@ class CitedReferenceFact(Base):
     age_years: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     cited_is_own: Mapped[bool] = mapped_column(Boolean, nullable=False)
     deal_id: Mapped[int | None] = mapped_column(ForeignKey("deals.id"), nullable=True)
+    read_deal_id: Mapped[int | None] = mapped_column(
+        ForeignKey("read_deals.id", ondelete="SET NULL"), nullable=True
+    )
     # Copies of the cited_works projection columns the dashboard filters
     # and charts read; rebuilt, never written elsewhere.
     publication_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -276,6 +282,9 @@ class CitedReferenceRollup(Base):
     best_oa_license: Mapped[str | None] = mapped_column(Text, nullable=True)
     field: Mapped[str | None] = mapped_column(Text, nullable=True)
     deal_id: Mapped[int | None] = mapped_column(ForeignKey("deals.id"), nullable=True)
+    read_deal_id: Mapped[int | None] = mapped_column(
+        ForeignKey("read_deals.id", ondelete="SET NULL"), nullable=True
+    )
     language: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_retracted: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     is_paratext: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")

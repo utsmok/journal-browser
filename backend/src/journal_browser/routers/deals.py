@@ -15,9 +15,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..db import get_session
 from ..deps import InstitutionDep
 from ..models import Deal, DealJournal, Publisher
-from ..schemas import DealOut
+from ..schemas import DealOut, ReadDealOut
 from ..services.deal_coverage import apc_agg, covered_join, portal_agg
 from ..services.deals import deal_out, deals_list
+from ..services.read_deals import read_deals_list
 
 router = APIRouter(prefix="/deals", tags=["deals"])
 
@@ -31,6 +32,13 @@ async def list_deals(
     status: Annotated[str, Query(pattern="^(current|archive|all)$")] = "current",
 ) -> list[DealOut]:
     return await deals_list(session, institution, status)
+
+
+@router.get("/read", response_model=list[ReadDealOut])
+async def list_read_deals(session: SessionDep, institution: InstitutionDep) -> list[ReadDealOut]:
+    """The institution's read deals (full-text access), with match rules
+    and cited stats of the last three complete citing years."""
+    return await read_deals_list(session, institution)
 
 
 @router.get("/{deal_id}", response_model=DealOut)

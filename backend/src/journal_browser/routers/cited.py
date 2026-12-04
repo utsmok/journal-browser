@@ -18,9 +18,15 @@ from ..db import get_session
 from ..deps import InstitutionDep
 from ..schemas import (
     CitedAgeResponse,
+    CitedCitingResponse,
+    CitedCocitationResponse,
+    CitedCocitationSearchResponse,
+    CitedCoverageResponse,
+    CitedDoiMatchResponse,
     CitedJournalsResponse,
     CitedPublisherDetail,
     CitedPublishersResponse,
+    CitedReferencesExportRequest,
     CitedScenarioResponse,
     CitedSummaryResponse,
     CitedTrendResponse,
@@ -126,6 +132,10 @@ def cited_filters(
         Literal["yes", "no"] | None,
         Query(description="Cited works inside an applicable deal: yes or no"),
     ] = None,
+    read: Annotated[
+        Literal["yes", "no"] | None,
+        Query(description="Cited works with current read access: yes or no"),
+    ] = None,
     clean: Annotated[bool, Query(description="Only metadata-complete cited works")] = True,
     own: Annotated[
         Literal["include", "exclude"],
@@ -157,6 +167,7 @@ def cited_filters(
         lics=tuple(lic or ()),
         fields=tuple(field or ()),
         deal=deal,
+        read=read,
         langs=tuple(lang or ()),
         clean=clean,
         own=own,
@@ -225,7 +236,8 @@ async def cited_scenario(
     filters: FiltersDep,
     unit: UnitDep = "references",
 ) -> CitedScenarioResponse:
-    """Publisher deal scenario: ranked publishers with cumulative deal-coverage impact."""
+    """Publisher scenario: ranked publishers with cumulative impact,
+    counted against current read access (in_deal carries the in-read count)."""
     return await cited_service.scenario(session, institution, filters, unit=unit)
 
 
@@ -434,3 +446,136 @@ async def cited_works_csv(
     return await cited_service.works_csv(
         session, institution, filters, unit=unit, fetched=fetched, q=q
     )
+
+
+@router.get("/citing", response_model=CitedCitingResponse)
+async def cited_citing(
+    session: SessionDep,
+    institution: InstitutionDep,
+    filters: FiltersDep,
+    sort: Literal["year", "references", "title"] = "references",
+    dir: Annotated[
+        Literal["asc", "desc"] | None,
+        Query(description="Sort direction; default desc for counts and years, asc for title"),
+    ] = None,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    q: Annotated[
+        str | None,
+        Query(max_length=200, description="Substring match on title or DOI"),
+    ] = None,
+) -> CitedCitingResponse:
+    """UT citing works with their reference counts inside the filters."""
+    return await cited_service.citing(
+        session,
+        institution,
+        filters,
+        sort=sort,
+        direction=dir,
+        offset=offset,
+        limit=limit,
+        q=q,
+    )
+
+
+@router.get("/coverage", response_model=CitedCoverageResponse)
+async def cited_coverage_table(
+    session: SessionDep,
+    institution: InstitutionDep,
+    filters: FiltersDep,
+) -> CitedCoverageResponse:
+    """Per citing year (per unit when the units filter selects units):
+    how much of the citable population the references harvest covered."""
+    return await cited_service.coverage_rows(session, institution, filters)
+
+
+@router.post("/citing/match", response_model=CitedDoiMatchResponse)
+async def cited_citing_match(
+    session: SessionDep,
+    institution: InstitutionDep,
+    filters: FiltersDep,
+    body: CitedReferencesExportRequest,
+) -> CitedDoiMatchResponse:
+    """Per-DOI status for the paste box: which supplied DOIs produced
+    reference rows and why the others did not."""
+    return await cited_service.match_dois(session, institution, filters, body.dois)
+
+
+@router.get("/references.csv")
+async def cited_references_csv(
+    session: SessionDep,
+    institution: InstitutionDep,
+    filters: FiltersDep,
+) -> Response:
+    """Every filtered reference on one row, streamed as CSV."""
+    return await cited_service.references_csv(session, institution, filters)
+
+
+@router.get("/references.xlsx")
+async def cited_references_xlsx(
+    session: SessionDep,
+    institution: InstitutionDep,
+    filters: FiltersDep,
+) -> Response:
+    """The references, per-DOI, unmatched, coverage and about sheets as
+    one workbook."""
+    return await cited_service.references_xlsx(session, institution, filters)
+
+
+@router.post("/references.xlsx")
+async def cited_references_dois_xlsx(
+    session: SessionDep,
+    institution: InstitutionDep,
+    filters: FiltersDep,
+    body: CitedReferencesExportRequest,
+) -> Response:
+    """The workbook restricted to the citing works the supplied DOIs
+    resolve to; unmatched DOIs land on the unmatched sheet."""
+    dois = cited_service.normalize_dois(body.dois)
+    return await cited_service.references_xlsx(session, institution, filters, dois=dois)
+
+
+@router.get("/cocitation", response_model=CitedCocitationResponse)
+async def cited_cocitation(
+    session: SessionDep,
+    institution: InstitutionDep,
+    filters: FiltersDep,
+    focus: Annotated[
+        str,
+        Query(description="Focus journal: an OpenAlex source id (S...) or an ISSN-L"),
+        BeforeValidator(str.strip),
+    ],
+    measure: Literal["works", "references"] = "works",
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> CitedCocitationResponse:
+    """Journals co-cited with the focus by UT works, most-cited pair
+    first, with the embedding-based similar journals annotated."""
+    result = await cited_service.cocitation(
+        session, institution, filters, focus=focus, measure=measure, limit=limit
+    )
+    if result is None:
+        raise HTTPException(status_code=404)
+    return result
+
+
+@router.get("/cocitation/search", response_model=CitedCocitationSearchResponse)
+async def cited_cocitation_search(
+    session: SessionDep,
+    institution: InstitutionDep,
+    filters: FiltersDep,
+    q: Annotated[str, Query(min_length=1, max_length=100)],
+) -> CitedCocitationSearchResponse:
+    """Up to 20 cited sources matching a name or ISSN substring, for the
+    focus picker."""
+    return await cited_service.cocitation_search(session, institution, filters, q)
+
+
+@router.get("/cocitation.csv")
+async def cited_cocitation_csv(
+    session: SessionDep,
+    institution: InstitutionDep,
+    filters: FiltersDep,
+    top: Annotated[int, Query(ge=2, le=500, description="Most-cited sources to pair")] = 200,
+) -> Response:
+    """The journal pair co-citation matrix in long form."""
+    return await cited_service.cocitation_csv(session, institution, filters, top=top)

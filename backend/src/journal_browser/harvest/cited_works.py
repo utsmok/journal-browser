@@ -364,8 +364,16 @@ _SEED_DELETE_ORPHAN_REFS_SQL = text(
     """
 )
 
-_PROJECT_SQL = text(
-    """
+# Per-rule gates shared by every read_matches branch: `source_types`
+# narrows the cited work's source_type, and from_year/to_year bound the
+# CITED work's publication_year (a bounded rule never matches a null
+# year, because the comparisons come out NULL).
+_READ_RULE_GATES = """
+          AND (rr.source_types IS NULL OR cw.source_type = ANY(rr.source_types))
+          AND (rr.from_year IS NULL OR cw.publication_year >= rr.from_year)
+          AND (rr.to_year IS NULL OR cw.publication_year <= rr.to_year)"""
+
+_PROJECT_SQL_TEMPLATE = """
     WITH own_ids AS (
         SELECT split_part(source_pk, '/', -1) AS w_id
         FROM work_identity
@@ -380,10 +388,70 @@ _PROJECT_SQL = text(
         FROM citing_work_refs
         WHERE institution_id = :iid
         GROUP BY institution_id, pure_uuid
+    ),
+    -- Read access of one institution, resolved once per distinct cited
+    -- work instead of per fact. Only current read deals count (end_year
+    -- IS NULL or from the current year on). Rule precedence issn,
+    -- source, publisher, deal_journals; ties go to the lowest
+    -- read_deals.id. The deal_journals rule reuses the publishing-deal
+    -- coverage semantics of the lateral below (excluded=false, journal
+    -- override honoured).
+    read_live AS (
+        SELECT rd.id, rd.deal_id
+        FROM read_deals rd
+        WHERE rd.institution_id = :iid
+          AND (rd.end_year IS NULL OR rd.end_year >= EXTRACT(YEAR FROM CURRENT_DATE))
+    ),
+    read_rules AS (
+        SELECT rr.read_deal_id, rdl.deal_id, rr.rule_type, rr.value,
+               rr.source_types, rr.from_year, rr.to_year
+        FROM read_deal_rules rr
+        JOIN read_live rdl ON rdl.id = rr.read_deal_id
+    ),
+    read_deal_journals AS (
+        SELECT DISTINCT di.deal_id, dj.issn_l
+        FROM deal_journals dj
+        JOIN deal_institutions di
+          ON di.deal_id = dj.deal_id AND di.institution_id = :iid
+        WHERE dj.excluded = false
+          AND di.deal_id IN (SELECT deal_id FROM read_rules WHERE rule_type = 'deal_journals')
+          AND (
+            (di.journal_override IS TRUE AND dj.institution_id = di.institution_id)
+            OR (di.journal_override IS NOT TRUE AND dj.institution_id IS NULL)
+          )
+    ),
+    read_matches AS (
+        SELECT cw.w_id, rr.read_deal_id, 1 AS prec
+        FROM read_rules rr
+        JOIN cited_works cw ON cw.journal_issn_l = rr.value
+        WHERE rr.rule_type = 'issn'{gates}
+        UNION ALL
+        SELECT cw.w_id, rr.read_deal_id, 2
+        FROM read_rules rr
+        JOIN cited_works cw ON cw.source_id = rr.value
+        WHERE rr.rule_type = 'source'{gates}
+        UNION ALL
+        SELECT cw.w_id, rr.read_deal_id, 3
+        FROM read_rules rr
+        JOIN cited_works cw ON rr.value = ANY(cw.publisher_lineage)
+        WHERE rr.rule_type = 'publisher'{gates}
+        UNION ALL
+        SELECT cw.w_id, rr.read_deal_id, 4
+        FROM read_rules rr
+        JOIN cited_works cw
+          ON cw.journal_issn_l IN (
+              SELECT rdj.issn_l FROM read_deal_journals rdj WHERE rdj.deal_id = rr.deal_id
+          )
+        WHERE rr.rule_type = 'deal_journals'{gates}
+    ),
+    read_pick AS (
+        SELECT DISTINCT ON (rm.w_id) rm.w_id, rm.read_deal_id
+        FROM read_matches rm
+        ORDER BY rm.w_id, rm.prec, rm.read_deal_id
     )
     INSERT INTO cited_reference_facts (
         institution_id, pure_uuid, cited_w_id, citing_year, citing_work_type,
-        age_years, cited_is_own, deal_id,
+        age_years, cited_is_own, deal_id, read_deal_id,
         publication_year, work_type, language, source_id, source_type,
         resolved_w_id, journal_issn_l, host_org_id, host_org_name,
         top_publisher_id, top_publisher_name, is_oa, oa_status, best_oa_host,
@@ -403,6 +471,7 @@ _PROJECT_SQL = text(
         EXISTS (SELECT 1 FROM own_ids o WHERE o.w_id = wr.cited_w_id)
         OR EXISTS (SELECT 1 FROM own_ids o WHERE o.w_id = cw.resolved_w_id),
         deal.deal_id,
+        rp.read_deal_id,
         cw.publication_year,
         cw.work_type,
         cw.language,
@@ -443,9 +512,11 @@ _PROJECT_SQL = text(
         ORDER BY d.end_year DESC NULLS LAST
         LIMIT 1
     ) deal ON true
+    LEFT JOIN read_pick rp ON rp.w_id = cw.w_id
     WHERE wr.institution_id = :iid
     """
-)
+
+_PROJECT_SQL = text(_PROJECT_SQL_TEMPLATE.format(gates=_READ_RULE_GATES))
 
 
 def _rowcount(result: Any) -> int:
@@ -1114,8 +1185,10 @@ async def publishers(
 async def project(session: AsyncSession, institution: Institution) -> dict[str, int]:
     """Rebuild the institution's cited_reference_facts wholesale (DELETE +
     INSERT ... SELECT in one transaction), then bump the cache epoch.
-    Commits: the caller (job or mid-run projection) owns no outer
-    transaction at this point."""
+    Facts carry both the publishing `deal_id` and the read `read_deal_id`
+    (the current read deal covering each cited work), and the rollup
+    groups by both. Commits: the caller (job or mid-run projection) owns
+    no outer transaction at this point."""
     await session.execute(
         text("DELETE FROM cited_reference_facts WHERE institution_id = :iid"),
         {"iid": institution.id},
@@ -1148,6 +1221,7 @@ _PROJECT_ROLLUP_SQL = text(
         best_oa_license,
         field,
         deal_id,
+        read_deal_id,
         language,
         is_retracted,
         is_paratext,
@@ -1168,6 +1242,7 @@ _PROJECT_ROLLUP_SQL = text(
         best_oa_license,
         field,
         deal_id,
+        read_deal_id,
         language,
         is_retracted,
         is_paratext,
@@ -1189,6 +1264,7 @@ _PROJECT_ROLLUP_SQL = text(
         best_oa_license,
         field,
         deal_id,
+        read_deal_id,
         language,
         is_retracted,
         is_paratext,

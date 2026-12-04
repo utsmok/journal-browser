@@ -208,9 +208,10 @@ def _csv_of(rows: list[Any], model: Any, institution: Institution, name: str) ->
 def _totals_stmt(
     institution: Institution, filters: CitedFilters, unit: str, *, drop: str | None = None
 ) -> Any:
-    """count, needs_access, in_deal, OA split, needs_covered, needs_uncovered
-    in one pass over the filtered facts.
-    Column order: 0 count, 1 needs, 2 in_deal, 3..9 OA, 10 covered, 11 uncovered."""
+    """count, needs_access, in_deal, OA split, needs_covered, needs_uncovered,
+    in_read in one pass over the filtered facts.
+    Column order: 0 count, 1 needs, 2 in_deal, 3..9 OA, 10 covered,
+    11 uncovered, 12 in_read."""
     join_authors = unit == "authors"
     stmt = select(
         unit_count(unit, author_joined=join_authors),
@@ -219,6 +220,7 @@ def _totals_stmt(
         *oa_split_counts(unit, author_joined=join_authors),
         unit_count(unit, covered_need_condition(filters), author_joined=join_authors),
         unit_count(unit, uncovered_need_condition(filters), author_joined=join_authors),
+        unit_count(unit, _F.read_deal_id.is_not(None), author_joined=join_authors),
     ).where(*conditions(institution, filters, drop=drop))
     if join_authors:
         stmt = _join_authors(stmt, institution, filters)
@@ -228,7 +230,7 @@ def _totals_stmt(
 def _rollup_totals_stmt(
     institution: Institution, filters: CitedFilters, *, drop: str | None = None
 ) -> Any:
-    """Rollup-backed equivalent of `_totals_stmt` (same 12-column layout)."""
+    """Rollup-backed equivalent of `_totals_stmt` (same 13-column layout)."""
     return select(
         rollup_count(),
         rollup_count(rollup_need_condition(filters)),
@@ -236,6 +238,7 @@ def _rollup_totals_stmt(
         *rollup_oa_split_counts(),
         rollup_count(rollup_covered_need_condition(filters)),
         rollup_count(rollup_uncovered_need_condition(filters)),
+        rollup_count(CitedReferenceRollup.read_deal_id.is_not(None)),
     ).where(*rollup_conditions(institution, filters, drop=drop))
 
 

@@ -3,6 +3,7 @@
 import asyncio
 from collections import defaultdict
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from typing import Any
 
 from fastapi.responses import Response
@@ -18,6 +19,7 @@ from ...models import (
     Institution,
     Journal,
     OpenalexPublisher,
+    ReadDeal,
 )
 from ...queries import cache_epoch
 from ...schemas import CitedJournalRow, CitedJournalsResponse
@@ -79,10 +81,14 @@ _JOURNAL_CSV_FIELDS = [
     "in_deal_share",
     "deal_name",
     "deal_end_year",
+    "read_deal_name",
+    "in_read",
+    "in_read_share",
     "citing_works",
     "citing_authors",
     "median_age",
     "in_app",
+    "relative_share",
     "oa_gold",
     "oa_hybrid",
     "oa_diamond",
@@ -99,13 +105,26 @@ def _oa_group_cond(group: str) -> Any:
     return _F.oa_status == group
 
 
+def _relative_share(
+    refs: int, total_sel: int, refs_inst: int | None, total_inst: int | None
+) -> float | None:
+    """Row share within the selection over row share for the whole
+    institution, same filters minus units; None without a units filter
+    or when either side is empty."""
+    if not total_sel or not total_inst or refs_inst is None:
+        return None
+    inst_share = _ratio(refs_inst, total_inst)
+    return _ratio(refs, total_sel) / inst_share if inst_share else None
+
+
 def _lean_journal_agg_stmt(institution: Institution, filters: CitedFilters, unit: str) -> Any:
     """Lean per-source aggregate over cited_reference_facts with NO joins
     to journals, cited_works, or openalex_publishers during the full scan.
     For unit='authors', uses a two-level (sid, pure_uuid) subquery before
     joining AuthorWork/Author so it finishes in <1s.
     Columns: 0 sid, 1 source_type, 2 pid, 3 pname, 4 journal_issn_l,
-    5 refs, 6 needs, 7 uncovered, 8 in_deal, 9..15 oa_gold..oa_unknown."""
+    5 refs, 6 needs, 7 uncovered, 8 in_deal, 9..15 oa_gold..oa_unknown,
+    16 in_read."""
     conds = list(conditions(institution, filters))
     sid = func.coalesce(_F.source_id, "none").label("sid")
 
@@ -122,6 +141,7 @@ def _lean_journal_agg_stmt(institution: Institution, filters: CitedFilters, unit
                 func.bool_or(uncovered_need_condition(filters)).label("is_uncovered"),
                 func.bool_or(_F.deal_id.is_not(None)).label("is_deal"),
                 *[func.bool_or(_oa_group_cond(g)).label(f"oa_{g}") for g in OA_GROUPS],
+                func.bool_or(_F.read_deal_id.is_not(None)).label("is_read"),
             )
             .select_from(CitedReferenceFact)
             .where(*conds)
@@ -148,6 +168,7 @@ def _lean_journal_agg_stmt(institution: Institution, filters: CitedFilters, unit
                     func.count(distinct(Author.pure_uuid)).filter(getattr(l1.c, f"oa_{g}"))
                     for g in OA_GROUPS
                 ],
+                func.count(distinct(Author.pure_uuid)).filter(l1.c.is_read),
             )
             .select_from(l1)
             .outerjoin(AuthorWork, aw_cond)
@@ -170,6 +191,7 @@ def _lean_journal_agg_stmt(institution: Institution, filters: CitedFilters, unit
             unit_count(unit, uncovered_need_condition(filters)),
             unit_count(unit, _F.deal_id.is_not(None)),
             *oa_split_counts(unit),
+            unit_count(unit, _F.read_deal_id.is_not(None)),
         )
         .select_from(CitedReferenceFact)
         .where(*conds)
@@ -199,12 +221,26 @@ async def _lean_journals_bundle(
 
     agg_rows, totals = await together(session, [lambda own: _q_agg(own), lambda own: _q_total(own)])
     total_refs = int(totals[0] or 0)
+    inst_rows: dict[Any, Any] = {}
+    inst_total: int | None = None
+    if filters.units:
+        inst_filters = replace(filters, units=None)
+        inst_rows = {
+            row[0]: int(row[5] or 0)
+            for row in (
+                await session.execute(_lean_journal_agg_stmt(institution, inst_filters, unit))
+            ).all()
+        }
+        inst_total = int(
+            (await session.execute(_totals_stmt(institution, inst_filters, unit))).one()[0] or 0
+        )
     rows: list[dict[str, Any]] = []
     for row in agg_rows:
         refs = int(row[5] or 0)
         needs = int(row[6] or 0)
         uncovered = int(row[7] or 0)
         in_deal = int(row[8] or 0)
+        in_read = int(row[16] or 0)
         rows.append(
             {
                 "source_id": row[0],
@@ -221,11 +257,46 @@ async def _lean_journals_bundle(
                 "in_deal": in_deal,
                 "in_deal_share": _ratio(in_deal, refs),
                 "oa": _oa_split(row, 9).model_dump(),
+                "in_read": in_read,
+                "in_read_share": _ratio(in_read, refs),
+                "relative_share": _relative_share(
+                    refs, total_refs, inst_rows.get(row[0]), inst_total
+                ),
             }
         )
     hit = _LeanJournalsDoc(total_refs=total_refs, rows=rows)
     cache_put(FACET_CACHE, key, hit)
     return hit
+
+
+async def _read_deal_names_by_sid(
+    session: AsyncSession, conds: list[Any], sid_expr: Any, extra_conds: tuple[Any, ...] = ()
+) -> dict[Any, str | None]:
+    """Per coalesced source id: the name of the current read deal covering
+    the most of the source's filtered references, or None."""
+    votes = (
+        await session.execute(
+            select(sid_expr, _F.read_deal_id, func.count())
+            .where(*conds, *extra_conds, _F.read_deal_id.is_not(None))
+            .group_by(sid_expr, _F.read_deal_id)
+        )
+    ).all()
+    counts: dict[Any, tuple[int, int]] = {}
+    for sidv, read_deal_id, n in votes:
+        current = counts.get(sidv)
+        if current is None or n > current[0]:
+            counts[sidv] = (int(n), int(read_deal_id))
+    if not counts:
+        return {}
+    names = {
+        row[0]: row[1]
+        for row in await session.execute(
+            select(ReadDeal.id, ReadDeal.name).where(
+                ReadDeal.id.in_({c[1] for c in counts.values()})
+            )
+        )
+    }
+    return {sidv: names.get(deal_id) for sidv, (_n, deal_id) in counts.items()}
 
 
 def _sid_filter(page_sids: list[str]) -> Any:
@@ -331,6 +402,9 @@ async def _enrich_page_journals(
             per[row[0]].append(row)
         return per
 
+    async def _q_read_deals(own: AsyncSession) -> dict[Any, str | None]:
+        return await _read_deal_names_by_sid(own, conds, sid_expr, (sid_cond,))
+
     (
         jn_map,
         cw_map,
@@ -341,6 +415,7 @@ async def _enrich_page_journals(
         year_totals,
         series,
         deals,
+        read_deals,
     ) = await together(
         session,
         [
@@ -353,6 +428,7 @@ async def _enrich_page_journals(
             lambda own: _q_years(own),
             lambda own: _q_series(own),
             lambda own: _q_deals(own),
+            lambda own: _q_read_deals(own),
         ],
     )
     years = sorted(year_totals)
@@ -383,6 +459,10 @@ async def _enrich_page_journals(
                 in_deal=r["in_deal"],
                 in_deal_share=r["in_deal_share"],
                 deal=deal,
+                read_deal_name=read_deals.get(sid),
+                in_read=r["in_read"],
+                in_read_share=r["in_read_share"],
+                relative_share=r.get("relative_share"),
                 citing_authors=int(authors_map.get(sid) or 0),
                 median_age=_as_float(medians_map.get(sid)),
                 trend=_trend(years, series.get(sid, {})),
@@ -396,7 +476,8 @@ async def _enrich_page_journals(
 def _journal_agg_stmt(institution: Institution, filters: CitedFilters, unit: str) -> Any:
     """Full-set per-source aggregates for name/breadth/age sorts and CSV.
     Columns: 0 sid, 1 issn_l, 2 name, 3 source_type, 4 pid, 5 pname,
-    6 journal issn, 7 refs, 8 needs, 9 uncovered, 10 in_deal, 11.. OA."""
+    6 journal issn, 7 refs, 8 needs, 9 uncovered, 10 in_deal, 11.. OA,
+    18 in_read."""
     join_authors = unit == "authors"
     conds = list(conditions(institution, filters))
     sid = func.coalesce(_F.source_id, "none")
@@ -416,6 +497,7 @@ def _journal_agg_stmt(institution: Institution, filters: CitedFilters, unit: str
         unit_count(unit, uncovered_need_condition(filters), author_joined=join_authors),
         unit_count(unit, _F.deal_id.is_not(None), author_joined=join_authors),
         *oa_split_counts(unit, author_joined=join_authors),
+        unit_count(unit, _F.read_deal_id.is_not(None), author_joined=join_authors),
     ).select_from(CitedReferenceFact)
     stmt = stmt.outerjoin(jn, jn.c.openalex_id == _F.source_id)
     stmt = stmt.outerjoin(cw, cw.c.w_id == _F.cited_w_id)
@@ -479,8 +561,26 @@ async def _journal_bundle(
             per[row[0]].append(row)
         return per
 
+    async def _q_read_deals(own: AsyncSession) -> dict[Any, str | None]:
+        return await _read_deal_names_by_sid(
+            own, conditions(institution, filters), func.coalesce(_F.source_id, "none")
+        )
+
     async def _q_total(own: AsyncSession) -> Any:
         return (await own.execute(_totals_stmt(institution, filters, unit))).one()
+
+    async def _q_inst(own: AsyncSession) -> tuple[dict[Any, int], int | None]:
+        """Per-source references and the total for the whole institution,
+        same filters minus units, for the relative-share column."""
+        if not filters.units:
+            return {}, None
+        inst_filters = replace(filters, units=None)
+        rows = await own.execute(_journal_agg_stmt(institution, inst_filters, unit))
+        per_source = {row[0]: int(row[7] or 0) for row in rows}
+        total = int(
+            (await own.execute(_totals_stmt(institution, inst_filters, unit))).one()[0] or 0
+        )
+        return per_source, total
 
     async def _q_breadth(own: AsyncSession) -> dict[Any, int]:
         stmt = _distinct_facts_count_stmt(
@@ -496,7 +596,9 @@ async def _journal_bundle(
         year_totals,
         series,
         deals,
+        read_deals,
         totals,
+        inst_bundle,
     ) = await together(
         session,
         [
@@ -507,7 +609,9 @@ async def _journal_bundle(
             lambda own: _q_years(own),
             lambda own: _q_series(own),
             lambda own: _q_deals(own),
+            lambda own: _q_read_deals(own),
             lambda own: _q_total(own),
+            lambda own: _q_inst(own),
         ],
     )
     return {
@@ -518,7 +622,10 @@ async def _journal_bundle(
         "years": sorted(year_totals),
         "series": series,
         "deals": deals,
+        "read_deals": read_deals,
         "total": int(totals[0] or 0),
+        "inst_refs": inst_bundle[0],
+        "inst_total": inst_bundle[1],
     }
 
 
@@ -532,6 +639,7 @@ def _journal_rows(bundle: dict[str, Any]) -> list[dict[str, Any]]:
         needs = int(row[8] or 0)
         uncovered = int(row[9] or 0)
         in_deal = int(row[10] or 0)
+        in_read = int(row[18] or 0)
         deal = _best_deal(bundle["deals"].get(row[6], [])) if row[6] else None
         rows.append(
             {
@@ -551,6 +659,12 @@ def _journal_rows(bundle: dict[str, Any]) -> list[dict[str, Any]]:
                 "in_deal": in_deal,
                 "in_deal_share": _ratio(in_deal, refs),
                 "deal": deal.model_dump() if deal is not None else None,
+                "read_deal_name": bundle["read_deals"].get(sid),
+                "in_read": in_read,
+                "in_read_share": _ratio(in_read, refs),
+                "relative_share": _relative_share(
+                    refs, total, bundle["inst_refs"].get(sid), bundle["inst_total"]
+                ),
                 "citing_authors": int(bundle["authors"].get(sid) or 0),
                 "median_age": _as_float(bundle["medians"].get(sid)),
                 "trend": _trend(years, bundle["series"].get(sid, {})).model_dump(),
@@ -628,10 +742,14 @@ def _flat_journal_row(r: dict[str, Any]) -> list[Any]:
         r["in_deal_share"],
         deal.get("name"),
         deal.get("end_year"),
+        r.get("read_deal_name"),
+        r["in_read"],
+        r["in_read_share"],
         r["citing_works"],
         r["citing_authors"],
         r["median_age"],
         r["in_app"],
+        r.get("relative_share"),
         *(oa.get(g, 0) for g in OA_GROUPS),
     ]
 

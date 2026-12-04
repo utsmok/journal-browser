@@ -57,6 +57,7 @@ from .orcid import (
 )
 from .people import PeopleUtwentePerson, PeopleUtwentePersonOrg
 from .pure import PureOrg, PureOrgParent, PurePerson, PurePersonOrg, WorkPureAuthor
+from .read_deals import READ_DEAL_EVIDENCE, READ_DEAL_KINDS, READ_RULE_TYPES, ReadDeal, ReadDealRule
 from .reference import Institution, IssnMap, OpenalexPublisher, Publisher
 from .research_outputs import (
     OUTPUT_SOURCES,
@@ -77,6 +78,9 @@ __all__ = [
     "NO_PUBLISHER_ID",
     "OUTPUT_SOURCES",
     "OUTPUT_TYPES",
+    "READ_DEAL_EVIDENCE",
+    "READ_DEAL_KINDS",
+    "READ_RULE_TYPES",
     "WORK_IDENTITY_UQ",
     "ApcEvidence",
     "Author",
@@ -136,6 +140,8 @@ __all__ = [
     "PurePerson",
     "PurePersonOrg",
     "RawFile",
+    "ReadDeal",
+    "ReadDealRule",
     "ResearchOutput",
     "ResearchOutputAuthor",
     "ScimagojrMetric",

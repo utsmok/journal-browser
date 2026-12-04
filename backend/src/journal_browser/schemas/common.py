@@ -365,3 +365,40 @@ class FacetCount(BaseModel):
     value: str
     label: str | None = None
     count: int
+
+
+class ReadDealRuleOut(BaseModel):
+    """One match rule of a read deal; `label` resolves the rule value's
+    display name (journal title, source name, or publisher name) where
+    cheap, else None."""
+
+    rule_type: str
+    value: str | None = None
+    label: str | None = None
+    source_types: list[str] | None = None
+    from_year: int | None = None
+    to_year: int | None = None
+    note: str | None = None
+
+
+class ReadDealOut(BaseModel):
+    """One UT-wide read deal of the institution with its match rules and
+    the cited-reference stats of the last three complete citing years
+    (clean references only)."""
+
+    id: int
+    key: str
+    name: str
+    publisher_name: str | None = None
+    platform_url: str | None = None
+    kind: str
+    deal_id: int | None = None
+    deal_publisher_name: str | None = None
+    start_year: int | None = None
+    end_year: int | None = None
+    evidence: str
+    evidence_note: str | None = None
+    summary: str | None = None
+    rules: list[ReadDealRuleOut] = []
+    references_read: int = 0
+    closed_read: int = 0

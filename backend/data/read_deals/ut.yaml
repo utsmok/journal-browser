@@ -1,0 +1,693 @@
+# UT-wide read/subscription access (ReadDealsSeed, 2026-12-04).
+# Evidence: budget_list = Library budget list 2025 (EEMCS appendix, row id in the note),
+# ezproxy = live UT EZproxy stanza (host in the note), manual = UKB consortium contract.
+# Counts that motivated each rule are in docs/dev/read-deals-curation.md.
+institution: ut
+deals:
+  # --- UKB read + publish contracts (kind read_publish, deal_id = current publishing deal) ---
+  - key: elsevier
+    name: Elsevier (UKB read + publish)
+    publisher_name: Elsevier
+    kind: read_publish
+    deal_id: 21
+    platform_url: https://www.sciencedirect.com/
+    evidence: budget_list
+    evidence_note: "UKB Elsevier read+publish 2025-2027; budget rows 60663 (read) and notes. Read side excludes a residual set of titles (flagship The Lancet is not in the deal title list); covered via separate the-lancet deal."
+    summary: "Read access to the Elsevier journals in the UKB ScienceDirect agreement, as listed in deal 21's covered-journal list."
+    rules:
+      - {type: deal_journals}
+  - key: springer
+    name: Springer (UKB read + publish)
+    publisher_name: Springer Nature
+    kind: read_publish
+    deal_id: 53
+    platform_url: https://link.springer.com/
+    evidence: budget_list
+    evidence_note: "UKB Springer read+publish 2024-2026; budget rows 60605 (read) and 227133 (publish). Springer Nature states the deal gives full access to all Springer subscription journal content; Nature Portfolio and Springer e-books/book series are not included."
+    summary: "Read access to Springer subscription journals (SpringerLink) under the UKB agreement; Nature Portfolio journals and Springer e-books are excluded."
+    rules:
+      - {type: deal_journals}
+      - {type: publisher, value: P4310319900, source_types: [journal], note: "Springer Science+Business Media journals on SpringerLink (Springer Nature parent would also match Nature Portfolio, so the child imprint is used)"}
+  - key: wiley
+    name: Wiley (UKB read + publish)
+    publisher_name: Wiley
+    kind: read_publish
+    deal_id: 66
+    platform_url: https://onlinelibrary.wiley.com/
+    evidence: budget_list
+    evidence_note: "UKB Wiley read+publish 2024-2026; budget rows 60642 (read, 95.73%) and 227145 (publish). Read side covers the Wiley Online Library journal collection; residuals are mostly renamed or archive Wiley titles absent from the hybrid-eligible JCT list."
+    summary: "Read access to Wiley journals on Wiley Online Library under the UKB agreement."
+    rules:
+      - {type: deal_journals}
+      - {type: publisher, value: P4310320595, source_types: [journal], note: "whole Wiley journal list on Wiley Online Library"}
+  - key: taylor-francis
+    name: Taylor & Francis (UKB read + publish)
+    publisher_name: Taylor & Francis
+    kind: read_publish
+    deal_id: 57
+    platform_url: https://www.tandfonline.com/
+    evidence: budget_list
+    evidence_note: "UKB Taylor & Francis read+publish 2024-2026; budget rows 60438 (read, 98.73%) and 227135 (publish). No publisher rule: the deal excludes some society-hosted titles (e.g. Academy of Management Annals is absent from the title list), so a whole-publisher rule would over-claim."
+    summary: "Read access to the Taylor & Francis journals in the UKB agreement, as listed in deal 57's covered-journal list."
+    rules:
+      - {type: deal_journals}
+  - key: oxford-university-press
+    name: Oxford University Press (UKB read + publish)
+    publisher_name: Oxford University Press
+    kind: read_publish
+    deal_id: 39
+    platform_url: https://academic.oup.com/
+    evidence: budget_list
+    evidence_note: "UKB OUP read+publish 2024-2026; budget rows 60610 (read) and 231109 (publish). No publisher rule: the OpenAlex OUP node also covers society-hosted journals on Oxford Academic that the deal list (374 titles) does not include."
+    summary: "Read access to the Oxford University Press journals in the UKB agreement, as listed in deal 39's covered-journal list."
+    rules:
+      - {type: deal_journals}
+  - key: cambridge-university-press
+    name: Cambridge University Press (UKB read + publish)
+    publisher_name: Cambridge University Press
+    kind: read_publish
+    deal_id: 11
+    platform_url: https://www.cambridge.org/core
+    evidence: budget_list
+    evidence_note: "UKB CUP read+publish 2024-2026; budget rows 60433 (read) and 231444 (publish). The deal title list covers the Cambridge Core journal collection; residuals are CUP's own renamed or archive titles."
+    summary: "Read access to Cambridge University Press journals on Cambridge Core under the UKB agreement."
+    rules:
+      - {type: deal_journals}
+      - {type: publisher, value: P4310311721, source_types: [journal], note: "whole CUP journal list on Cambridge Core"}
+  - key: sage
+    name: Sage (UKB read + publish)
+    publisher_name: Sage
+    kind: read_publish
+    deal_id: 48
+    platform_url: https://journals.sagepub.com/
+    evidence: budget_list
+    evidence_note: "UKB Sage read+publish 2025-2026; budget rows 60589 (read, 94.1%) and 227137 (publish). No publisher rule: the OpenAlex Sage node covers many hosted society journals (IMechE Proceedings, Journal of Palliative Medicine, ...) that are not clearly part of the deal read side."
+    summary: "Read access to the Sage journals in the UKB agreement, as listed in deal 48's covered-journal list."
+    rules:
+      - {type: deal_journals}
+  - key: aip
+    name: AIP Publishing (UKB read + publish)
+    publisher_name: American Institute of Physics
+    kind: read_publish
+    deal_id: 2
+    platform_url: https://pubs.aip.org/
+    evidence: budget_list
+    evidence_note: "UKB AIP read+publish 2022-2025; budget row 75892. The AIP parent node owns only AIP Publishing content, so a publisher rule on it covers the whole journal list."
+    summary: "Read access to the AIP journal portfolio under the UKB agreement."
+    rules:
+      - {type: deal_journals}
+      - {type: publisher, value: P4310320257, source_types: [journal], note: "whole AIP journal list (parent node, covers the AIP Publishing child)"}
+  - key: acs
+    name: American Chemical Society (UKB read + publish)
+    publisher_name: American Chemical Society
+    kind: read_publish
+    deal_id: 4
+    platform_url: https://pubs.acs.org/
+    evidence: manual
+    evidence_note: "UKB ACS read+publish contract; no budget row (covered by the UKB block). EZproxy stanza pubs.acs.org confirms live access."
+    summary: "Read access to the ACS journal portfolio under the UKB agreement."
+    rules:
+      - {type: deal_journals}
+      - {type: publisher, value: P4310320006, source_types: [journal], note: "whole ACS journal list"}
+  - key: acm
+    name: ACM (UKB read + publish + ACM Digital Library)
+    publisher_name: Association for Computing Machinery
+    kind: read_publish
+    deal_id: 1
+    platform_url: https://dl.acm.org/
+    evidence: budget_list
+    evidence_note: "UKB ACM OPEN contract plus the separately funded ACM Digital Library subscription; budget row 78128 (ACM Digital Library). EZproxy stanza dl.acm.org."
+    summary: "Read access to ACM journals and conference proceedings via the ACM Digital Library subscription and the UKB ACM OPEN contract."
+    rules:
+      - {type: deal_journals}
+      - {type: publisher, value: P4310319798, source_types: [journal, conference], note: "ACM Digital Library covers the full ACM journal and proceedings portfolio"}
+  - key: emerald
+    name: Emerald (UKB read + publish)
+    publisher_name: Emerald Publishing
+    kind: read_publish
+    deal_id: 363
+    platform_url: https://www.emerald.com/
+    evidence: manual
+    evidence_note: "UKB Emerald read+publish contract; no separate budget row. EZproxy stanzas emerald.com and emeraldinsight.com. Residual titles are Emerald's own renamed or acquired journals (ICE Publishing, Foundations and Trends)."
+    summary: "Read access to the Emerald journal portfolio under the UKB agreement."
+    rules:
+      - {type: deal_journals}
+      - {type: publisher, value: P4310319811, source_types: [journal], note: "whole Emerald journal list incl. acquired ICE Publishing titles"}
+  - key: iop
+    name: IOP Publishing (UKB read + publish)
+    publisher_name: IOP Publishing
+    kind: read_publish
+    deal_id: 1715
+    platform_url: https://iopscience.iop.org/
+    evidence: manual
+    evidence_note: "UKB IOP read+publish contract; no separate budget row. EZproxy stanza iopscience.iop.org. Small over-claim risk on IOP-hosted partner journals (Astrophysical Journal, Chinese Physics) counted at roughly a dozen refs."
+    summary: "Read access to the IOP Publishing journal portfolio on IOPscience under the UKB agreement."
+    rules:
+      - {type: deal_journals}
+      - {type: publisher, value: P4310320083, source_types: [journal], note: "whole IOP Publishing journal list on IOPscience"}
+  - key: ios
+    name: IOS Press (UKB read + publish)
+    publisher_name: IOS Press
+    kind: read_publish
+    deal_id: 29
+    platform_url: https://content.iospress.com/
+    evidence: budget_list
+    evidence_note: "UKB IOS read+publish 2023-2025; budget row 60613. EZproxy stanza content.iospress.com."
+    summary: "Read access to the IOS Press journal portfolio under the UKB agreement."
+    rules:
+      - {type: deal_journals}
+      - {type: publisher, value: P4310318577, source_types: [journal], note: "whole IOS journal list"}
+  - key: rsc
+    name: Royal Society of Chemistry (UKB read + publish)
+    publisher_name: Royal Society of Chemistry
+    kind: read_publish
+    deal_id: 43
+    platform_url: https://pubs.rsc.org/
+    evidence: manual
+    evidence_note: "UKB RSC read+publish contract; no separate budget row. EZproxy stanza pubs.rsc.org."
+    summary: "Read access to the RSC journal portfolio under the UKB agreement."
+    rules:
+      - {type: deal_journals}
+      - {type: publisher, value: P4310320556, source_types: [journal], note: "whole RSC journal list"}
+  - key: mary-ann-liebert
+    name: Mary Ann Liebert (UKB read + publish)
+    publisher_name: Mary Ann Liebert, Inc.
+    kind: read_publish
+    deal_id: null
+    platform_url: https://www.liebertpub.com/
+    evidence: budget_list
+    evidence_note: "UKB Mary Ann Liebert contract 2025-2027; budget row 60614. No current publishing deal exists for Liebert yet, so deal_id is null and the deal_journals rule matches nothing until one is added."
+    summary: "Read access to the Mary Ann Liebert journal portfolio under the UKB contract."
+    rules:
+      - {type: deal_journals}
+      - {type: publisher, value: P4310320443, source_types: [journal], note: "whole Liebert journal list"}
+  - key: amsterdam-university-press
+    name: Amsterdam University Press (UKB read + publish)
+    publisher_name: Amsterdam University Press
+    kind: read_publish
+    deal_id: 7
+    platform_url: https://en.aup.nl/
+    evidence: ezproxy
+    evidence_note: "UKB AUP read+publish contract; EZproxy stanzas en.aup.nl and www.aup-online.com. AUP journals are open access, so this deal has almost no effect on the uncovered gap (0 closed refs 2023-2025)."
+    summary: "Read access to Amsterdam University Press journals under the UKB contract; the portfolio is open access."
+    rules:
+      - {type: deal_journals}
+
+  # --- EZproxy: Nature Portfolio (owner decision 2026-12-04: stanza is an obvious hit) ---
+  - key: nature-portfolio
+    name: Nature Portfolio
+    publisher_name: Nature Portfolio (Springer Nature)
+    kind: read_only
+    deal_id: null
+    platform_url: https://www.nature.com/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanza www.nature.com (updated 20260106). The UKB Springer deal explicitly excludes Nature Portfolio, so it is modelled as a separate subscription per the owner's ezproxy rule. Journals only: Springer e-books and book series stay excluded."
+    summary: "Nature Portfolio journals (Nature, Nature Physics and siblings) on nature.com."
+    rules:
+      - {type: publisher, value: P4310319908, source_types: [journal], note: "Nature Portfolio imprint node (child of Springer Nature); e-books and book series excluded via source_types"}
+
+  # --- Budget-list subscriptions (kind read_only, evidence budget_list) ---
+  - key: ieee-iel
+    name: IEEE/IET Electronic Library (IEL)
+    publisher_name: IEEE
+    kind: read_only
+    deal_id: null
+    platform_url: https://ieeexplore.ieee.org/
+    start_year: null
+    end_year: null
+    evidence: budget_list
+    evidence_note: "Library budget list 2025, row 73681 (IEEE/IET Electronic Library Journals); EZproxy stanza ieeexplore.ieee.org. IEL covers IEEE and IET journals, conference proceedings and standards."
+    summary: "Full text of IEEE and IET journals and conference proceedings on IEEE Xplore."
+    rules:
+      - {type: publisher, value: P4310319808, source_types: [journal, conference], note: "IEEE parent node covers all IEEE society journals and Xplore conference proceedings; IET content is covered by the separate iet deal"}
+  - key: springer-lncs
+    name: Springer Lecture Notes in Computer Science
+    publisher_name: Springer
+    kind: read_only
+    deal_id: null
+    platform_url: https://link.springer.com/
+    start_year: null
+    end_year: null
+    evidence: budget_list
+    evidence_note: "Library budget list 2025, row 60587 (Springer Lecture Notes in Computer Science, conference proceedings). Separate from the UKB Springer deal, which does not include the LNCS book series."
+    summary: "The Lecture Notes in Computer Science book series (LNCS conference proceedings) on SpringerLink."
+    rules:
+      - {type: source, value: S106296714, note: "LNCS book series source in OpenAlex; sibling series (LNBIP, LNNM, ...) are not part of this budget line"}
+  - key: spie-digital-library
+    name: SPIE Digital Library
+    publisher_name: SPIE
+    kind: read_only
+    deal_id: null
+    platform_url: https://www.spiedigitallibrary.org/
+    start_year: null
+    end_year: null
+    evidence: budget_list
+    evidence_note: "Library budget list 2025, rows 60454 (read) and 229367 (publish component); EZproxy stanza spiedigitallibrary.org. No SPIE publishing deal exists in the deals table."
+    summary: "SPIE journals and conference proceedings on the SPIE Digital Library."
+    rules:
+      - {type: publisher, value: P4310315543, source_types: [journal, conference], note: "SPIE journals and proceedings"}
+  - key: informs
+    name: INFORMS Journals
+    publisher_name: INFORMS
+    kind: read_only
+    deal_id: null
+    platform_url: https://pubsonline.informs.org/
+    start_year: null
+    end_year: null
+    evidence: budget_list
+    evidence_note: "Library budget list 2025, row 60644. From 1 January 2026 the INFORMS journals move to Business Source Complete (EBSCO, paid by BMS), full text 1998-present; access therefore continues, so no end_year is set."
+    summary: "INFORMS journals (Operations Research, Management Science and siblings), from 2026 read via EBSCO Business Source Complete."
+    rules:
+      - {type: publisher, value: P4310315699, source_types: [journal], note: "INFORMS journal portfolio; EBSCO route from 2026, archive before 1998 only in Business Source Ultimate"}
+  - key: siam
+    name: SIAM Journals
+    publisher_name: Society for Industrial and Applied Mathematics
+    kind: read_only
+    deal_id: null
+    platform_url: https://epubs.siam.org/
+    start_year: null
+    end_year: null
+    evidence: budget_list
+    evidence_note: "Library budget list 2025, row 60633; EZproxy stanza epubs.siam.org."
+    summary: "The SIAM journal collection on the SIAM platform."
+    rules:
+      - {type: publisher, value: P4310320508, source_types: [journal], note: "SIAM journal portfolio"}
+  - key: ams-journals
+    name: AMS e-journal consortium
+    publisher_name: American Mathematical Society
+    kind: read_only
+    deal_id: null
+    platform_url: https://www.ams.org/
+    start_year: null
+    end_year: null
+    evidence: budget_list
+    evidence_note: "Library budget list 2025, row 73349 (e-journal consortium of AMS with 9 titles). MathSciNet itself is cancelled and is not covered."
+    summary: "The American Mathematical Society research journals (Journal of the AMS, Proceedings, Transactions and siblings)."
+    rules:
+      - {type: publisher, value: P4310315719, source_types: [journal], note: "AMS journal portfolio; MathSciNet (a database) excluded"}
+
+  # --- EZproxy-only publisher platforms (kind read_only, evidence ezproxy) ---
+  - key: the-lancet
+    name: The Lancet family
+    publisher_name: Elsevier (The Lancet)
+    kind: read_only
+    deal_id: null
+    platform_url: https://www.thelancet.com/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanza www.thelancet.com. The flagship Lancet journals are not in the UKB Elsevier deal title list, so they are modelled as a separate subscription."
+    summary: "The Lancet and its specialist sister journals on thelancet.com."
+    rules:
+      - {type: source, value: S49861241}
+      - {type: source, value: S116900674}
+      - {type: source, value: S70053155}
+      - {type: source, value: S4210192742}
+      - {type: source, value: S2531556786}
+      - {type: source, value: S4210233594}
+      - {type: source, value: S23772524}
+      - {type: source, value: S2529869117}
+      - {type: source, value: S2898345135}
+      - {type: source, value: S2530914053}
+      - {type: source, value: S2531671668}
+      - {type: source, value: S2531945440}
+      - {type: issn, value: 0140-6736, note: "The Lancet ISSN-L, kept alongside the source rule as a fallback for source-id drift"}
+  - key: wolters-kluwer
+    name: Wolters Kluwer (LWW / Ovid)
+    publisher_name: Wolters Kluwer
+    kind: read_only
+    deal_id: null
+    platform_url: https://journals.lww.com/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanzas journals.lww.com and ovidsp.ovid.com. The OpenAlex Wolters Kluwer node covers the LWW/Ovid journal portfolio."
+    summary: "The Wolters Kluwer/Lippincott journal portfolio, read on journals.lww.com and Ovid."
+    rules:
+      - {type: publisher, value: P4310318547, source_types: [journal], note: "WK/LWW journal portfolio (books and databases excluded via source_types)"}
+  - key: american-physical-society
+    name: APS Journals
+    publisher_name: American Physical Society
+    kind: read_only
+    deal_id: null
+    platform_url: https://journals.aps.org/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanza journals.aps.org (Physical Review series)."
+    summary: "The Physical Review journal family of the American Physical Society."
+    rules:
+      - {type: publisher, value: P4310320261, source_types: [journal], note: "APS journal portfolio"}
+  - key: american-psychological-association
+    name: APA PsycARTICLES
+    publisher_name: American Psychological Association
+    kind: read_only
+    deal_id: null
+    platform_url: https://psycnet.apa.org/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanza psycnet.apa.org. Journals only; PsycINFO/PsycBOOKS are databases and e-books and are not covered."
+    summary: "The American Psychological Association journals on APA PsycNET."
+    rules:
+      - {type: publisher, value: P4310320262, source_types: [journal], note: "APA journal portfolio (PsycINFO database excluded via source_types)"}
+  - key: aaas-science
+    name: Science (AAAS)
+    publisher_name: American Association for the Advancement of Science
+    kind: read_only
+    deal_id: null
+    platform_url: https://www.science.org/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanza www.science.org."
+    summary: "The Science journal family (Science, Science Translational Medicine, Science Robotics and siblings) on science.org."
+    rules:
+      - {type: publisher, value: P4310315823, source_types: [journal], note: "AAAS journal portfolio; Science Advances is open access and included harmlessly"}
+  - key: annual-reviews
+    name: Annual Reviews
+    publisher_name: Annual Reviews
+    kind: read_only
+    deal_id: null
+    platform_url: https://www.annualreviews.org/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanza www.annualreviews.org."
+    summary: "The Annual Reviews review-journal collection."
+    rules:
+      - {type: publisher, value: P4310320373, source_types: [journal], note: "Annual Reviews portfolio"}
+  - key: asme
+    name: ASME Digital Collection
+    publisher_name: American Society of Mechanical Engineers
+    kind: read_only
+    deal_id: null
+    platform_url: https://asmedigitalcollection.asme.org/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanza asmedigitalcollection.asme.org."
+    summary: "ASME journals and conference proceedings on the ASME Digital Collection."
+    rules:
+      - {type: publisher, value: P4310321320, source_types: [journal, conference], note: "ASME journals and proceedings"}
+  - key: asce
+    name: ASCE Library
+    publisher_name: American Society of Civil Engineers
+    kind: read_only
+    deal_id: null
+    platform_url: https://ascelibrary.org/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanzas ascelibrary.org and cedb.asce.org."
+    summary: "ASCE journals and conference proceedings on the ASCE Library."
+    rules:
+      - {type: publisher, value: P4310315747, source_types: [journal, conference], note: "ASCE journals and proceedings"}
+  - key: optica
+    name: Optica Publishing Group
+    publisher_name: Optica
+    kind: read_only
+    deal_id: null
+    platform_url: https://opg.optica.org/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanza opg.optica.org (formerly the Optical Society). Journals only; meeting digests vary per conference and are not claimed."
+    summary: "The Optica (formerly OSA) journal collection, including JOSA, Optics Letters and Optica."
+    rules:
+      - {type: publisher, value: P4310315679, source_types: [journal], note: "Optica journal portfolio"}
+  - key: project-euclid
+    name: Project Euclid (IMS journals)
+    publisher_name: Project Euclid / IMS
+    kind: read_only
+    deal_id: null
+    platform_url: https://projecteuclid.org/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanza projecteuclid.org. Modelled via the Institute of Mathematical Statistics publisher node (the Annals journals); the individual IMS budget lines were removed, but platform access remains. Mathematical Sciences Publishers titles (2 closed refs) are not claimed."
+    summary: "The Institute of Mathematical Statistics Annals journals on Project Euclid."
+    rules:
+      - {type: publisher, value: P4310319881, source_types: [journal], note: "IMS Annals of Statistics / Probability / Applied Probability / AOAS"}
+  - key: pnas
+    name: PNAS
+    publisher_name: National Academy of Sciences
+    kind: read_only
+    deal_id: null
+    platform_url: https://www.pnas.org/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanza www.pnas.org. PNAS makes most content free after six months, so closed refs are rare (0 in 2023-2025)."
+    summary: "Proceedings of the National Academy of Sciences on pnas.org."
+    rules:
+      - {type: source, value: S125754415, note: "PNAS source in OpenAlex"}
+  - key: mit-press
+    name: MIT Press Journals
+    publisher_name: The MIT Press
+    kind: read_only
+    deal_id: null
+    platform_url: https://direct.mit.edu/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanza www.mitpressjournals.org (journals platform)."
+    summary: "The MIT Press journal collection on the MIT Press journals platform."
+    rules:
+      - {type: publisher, value: P4310315718, source_types: [journal], note: "The MIT Press imprint node (child of MIT)"}
+  - key: university-of-chicago-press
+    name: University of Chicago Press Journals
+    publisher_name: University of Chicago Press
+    kind: read_only
+    deal_id: null
+    platform_url: https://www.journals.uchicago.edu/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanza www.journals.uchicago.edu."
+    summary: "The University of Chicago Press journal collection."
+    rules:
+      - {type: publisher, value: P4310315672, source_types: [journal], note: "U Chicago Press imprint node (child of University of Chicago)"}
+  - key: de-gruyter
+    name: De Gruyter Brill
+    publisher_name: De Gruyter
+    kind: read_only
+    deal_id: null
+    platform_url: https://www.degruyterbrill.com/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanza www.degruyterbrill.com (updated 20251110). The De Gruyter parent node covers its imprints and the Brill journals that moved under it; Sciendo-hosted third parties are matched by lineage too but contribute 0 closed refs."
+    summary: "The De Gruyter journal portfolio (including Brill titles) on degruyterbrill.com."
+    rules:
+      - {type: publisher, value: P4310313990, source_types: [journal], note: "De Gruyter parent node (covers Brill, Vandenhoeck & Ruprecht, Böhlau and other imprints)"}
+  - key: brill
+    name: Brill
+    publisher_name: Brill
+    kind: read_only
+    deal_id: null
+    platform_url: https://brill.com/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanza www.brill.com; covers Brill journals that still sit under their own OpenAlex node rather than the De Gruyter parent."
+    summary: "Brill journals on brill.com."
+    rules:
+      - {type: publisher, value: P4310320561, source_types: [journal], note: "Brill node"}
+  - key: world-scientific
+    name: World Scientific
+    publisher_name: World Scientific
+    kind: read_only
+    deal_id: null
+    platform_url: https://www.worldscientific.com/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanza www.worldscientific.com (updated 20241011). One budget line (Int. J. of Foundations of Computer Science, row 60657) was removed, but the platform subscription stands."
+    summary: "The World Scientific journal portfolio, including Imperial College Press titles."
+    rules:
+      - {type: publisher, value: P4310319815, source_types: [journal], note: "World Scientific parent node (covers the Imperial College Press imprint)"}
+  - key: iet
+    name: IET Digital Library
+    publisher_name: Institution of Engineering and Technology
+    kind: read_only
+    deal_id: null
+    platform_url: https://digital-library.theiet.org/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanza digital-library.theiet.org. IET journals are also carried on IEEE Xplore under the IEL subscription."
+    summary: "IET journals and conference proceedings in the IET Digital Library."
+    rules:
+      - {type: publisher, value: P4310311714, source_types: [journal, conference], note: "IET journals and proceedings"}
+  - key: iwa-publishing
+    name: IWA Publishing
+    publisher_name: IWA Publishing
+    kind: read_only
+    deal_id: null
+    platform_url: https://iwaponline.com/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanza iwaponline.com."
+    summary: "The International Water Association journals on IWAP Online."
+    rules:
+      - {type: publisher, value: P4310320298, source_types: [journal], note: "IWA Publishing journal portfolio"}
+  - key: electrochemical-society
+    name: Electrochemical Society (ECS)
+    publisher_name: The Electrochemical Society
+    kind: read_only
+    deal_id: null
+    platform_url: https://www.ecsdl.org/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanzas www.ecsdl.org, esl.ecsdl.org, jes.ecsdl.org and www.electrochem.org. Small impact (8 closed refs; ECS Meeting Abstracts are open)."
+    summary: "Electrochemical Society journals, including the Journal of The Electrochemical Society."
+    rules:
+      - {type: publisher, value: P4310320195, source_types: [journal], note: "ECS journal portfolio"}
+  - key: portland-press
+    name: Portland Press
+    publisher_name: Portland Press
+    kind: read_only
+    deal_id: null
+    platform_url: https://portlandpress.com/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanza portlandpress.com (Biochemical Society journals)."
+    summary: "Portland Press journals (Biochemical Journal and siblings)."
+    rules:
+      - {type: publisher, value: P4310311608, source_types: [journal], note: "Portland Press imprint node (child of Biochemical Society)"}
+  - key: bmj
+    name: BMJ Journals
+    publisher_name: BMJ Publishing Group
+    kind: read_only
+    deal_id: null
+    platform_url: https://journals.bmj.com/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanza journals.bmj.com (updated 20261019)."
+    summary: "The BMJ journal portfolio on journals.bmj.com."
+    rules:
+      - {type: publisher, value: P4310319945, source_types: [journal], note: "BMJ journal portfolio"}
+  - key: new-england-journal-of-medicine
+    name: NEJM
+    publisher_name: Massachusetts Medical Society
+    kind: read_only
+    deal_id: null
+    platform_url: https://www.nejm.org/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanza www.nejm.org (updated 20260630)."
+    summary: "The New England Journal of Medicine and NEJM sister titles."
+    rules:
+      - {type: publisher, value: P4310320239, source_types: [journal], note: "Massachusetts Medical Society (NEJM Group)"}
+  - key: jama
+    name: JAMA Network
+    publisher_name: American Medical Association
+    kind: read_only
+    deal_id: null
+    platform_url: https://jamanetwork.com/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanza jama.jamanetwork.com."
+    summary: "The JAMA and JAMA Network specialty journals on jamanetwork.com."
+    rules:
+      - {type: publisher, value: P4310320259, source_types: [journal], note: "AMA journal portfolio (JAMA Network)"}
+  - key: thieme
+    name: Thieme E-Journals
+    publisher_name: Thieme
+    kind: read_only
+    deal_id: null
+    platform_url: https://www.thieme-connect.com/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanza www.thieme-connect.com. The Thieme parent node also covers Georg Thieme Verlag and Schattauer journals hosted on the same platform."
+    summary: "Thieme medical and science journals on Thieme Connect."
+    rules:
+      - {type: publisher, value: P4310320000, source_types: [journal], note: "Thieme parent node (covers Georg Thieme Verlag and Schattauer)"}
+  - key: american-meteorological-society
+    name: American Meteorological Society Journals
+    publisher_name: American Meteorological Society
+    kind: read_only
+    deal_id: null
+    platform_url: https://journals.ametsoc.org/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanza journals.ametsoc.org."
+    summary: "The AMS atmospheric-science journal collection."
+    rules:
+      - {type: publisher, value: P4310320260, source_types: [journal], note: "AMS journal portfolio"}
+  - key: geoscienceworld
+    name: GeoScienceWorld (GSA)
+    publisher_name: Geological Society of America
+    kind: read_only
+    deal_id: null
+    platform_url: https://pubs.geoscienceworld.org/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanzas www.geoscienceworld.org and pubs.geoscienceworld.org (GSA). Only the GSA publisher node is claimed; the other societies hosted on GeoScienceWorld are not."
+    summary: "Geological Society of America journals (Geology, GSA Bulletin and siblings) on GeoScienceWorld."
+    rules:
+      - {type: publisher, value: P4310319845, source_types: [journal], note: "GSA journal portfolio"}
+  - key: canadian-science-publishing
+    name: Canadian Science Publishing
+    publisher_name: Canadian Science Publishing
+    kind: read_only
+    deal_id: null
+    platform_url: https://cdnsciencepub.com/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanzas cdnsciencepub.com and www.nrcresearchpress.com (the former NRC Research Press)."
+    summary: "Canadian Science Publishing journals (formerly NRC Research Press)."
+    rules:
+      - {type: publisher, value: P4310312929, source_types: [journal], note: "CSP journal portfolio"}
+  - key: begell-house
+    name: Begell House
+    publisher_name: Begell House
+    kind: read_only
+    deal_id: null
+    platform_url: https://www.dl.begellhouse.com/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanza www.dl.begellhouse.com."
+    summary: "Begell House engineering journals (heat transfer, fluid engineering and related fields)."
+    rules:
+      - {type: publisher, value: P4310315730, source_types: [journal], note: "Begell House journal portfolio"}
+  - key: bristol-university-press
+    name: Bristol University Press Digital
+    publisher_name: Bristol University Press / Policy Press
+    kind: read_only
+    deal_id: null
+    platform_url: https://bristoluniversitypressdigital.com/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanza bristoluniversitypressdigital.com. Modelled via the Policy Press node (the only one with closed refs; 4 in 2023-2025)."
+    summary: "Bristol University Press and Policy Press journals."
+    rules:
+      - {type: publisher, value: P4310320460, source_types: [journal], note: "Policy Press node"}
+  - key: duke-university-press
+    name: Duke University Press Journals
+    publisher_name: Duke University Press
+    kind: read_only
+    deal_id: null
+    platform_url: https://read.dukeupress.edu/
+    start_year: null
+    end_year: null
+    evidence: ezproxy
+    evidence_note: "EZproxy stanza www.dukejournals.org."
+    summary: "Duke University Press journals."
+    rules:
+      - {type: publisher, value: P4310315698, source_types: [journal], note: "Duke University Press imprint node (child of Duke University)"}

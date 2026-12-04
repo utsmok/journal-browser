@@ -261,6 +261,7 @@ async def _warm_snapshots_task() -> None:
 
             from .models import Author, Institution
             from .services import authors, collaborations, deals, funders, orgunits, publishers
+            from .services.read_deals import read_deals_list
             from .services.search import search_journals, semantic_index
             from .services.works_query import clamped_year_range
 
@@ -291,6 +292,12 @@ async def _warm_snapshots_task() -> None:
                         await deals.deals_list(session, inst, "current")
                 except Exception:
                     logger.exception("warm deals failed for %s", inst.code)
+
+                try:
+                    async with maker() as session:
+                        await read_deals_list(session, inst)
+                except Exception:
+                    logger.exception("warm read deals failed for %s", inst.code)
 
                 try:
                     async with maker() as session:
@@ -339,6 +346,44 @@ async def _warm_snapshots_task() -> None:
                             )
                     except Exception:
                         logger.exception("warm last5 failed for %s", inst.code)
+
+                # Warm the cited-references dashboard defaults (same filter
+                # defaults as the /cited routes) and the default-range
+                # references workbook, so first visits and downloads are
+                # served from cache.
+                try:
+                    import importlib
+                    from datetime import date
+
+                    from .config import get_settings
+                    from .services.cited.filters import CitedFilters
+
+                    cited_citing = importlib.import_module("journal_browser.services.cited.citing")
+                    cited_references = importlib.import_module(
+                        "journal_browser.services.cited.references"
+                    )
+                    year_range = (get_settings().cited_works_from_year, date.today().year)
+                    cited_filters = CitedFilters(year_range=year_range)
+                    async with maker() as session:
+                        await cited_citing.coverage_rows(session, inst, cited_filters)
+                        await cited_citing.citing(
+                            session,
+                            inst,
+                            cited_filters,
+                            sort="year",
+                            direction="desc",
+                            offset=0,
+                            limit=50,
+                        )
+                    async with maker() as session:
+                        await cited_references.references_xlsx(session, inst, cited_filters)
+                    async with maker() as session:
+                        cited_cocitation = importlib.import_module(
+                            "journal_browser.services.cited.cocitation"
+                        )
+                        await cited_cocitation.cocitation_sources(session, inst, cited_filters)
+                except Exception:
+                    logger.exception("warm cited references failed for %s", inst.code)
 
                 # Warm lightweight detail bundles (include_gaps=False) so first visits are
                 # instant.
