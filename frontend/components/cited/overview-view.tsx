@@ -17,7 +17,7 @@ import { LoadingBar } from "@/components/loading-bar";
 import { ListSkeletonRows } from "@/components/states";
 import { Card, CardContent } from "@/components/ui/card";
 import { useCitedSummary } from "@/hooks/use-api";
-import { useInstitution } from "@/hooks/use-institution";
+import { useSiteMeta } from "@/hooks/use-site-meta";
 import type { CitedSummaryResponse } from "@/lib/api";
 import type { components } from "@/lib/api-types";
 import { formatInt } from "@/lib/format";
@@ -108,7 +108,7 @@ export function OverviewView({
   summary: CitedSummaryResponse | undefined;
 }) {
   const t = useTranslations("cited");
-  const inst = useInstitution();
+  const site = useSiteMeta();
 
   // All harvested years, independent of the citing window above.
   const allYears = useCitedSummary(
@@ -280,7 +280,7 @@ export function OverviewView({
                   <li>
                     {t("tabs.overview.qualityCoverage", {
                       count: formatInt(summary.coverage.citing_works_with_refs),
-                      inst,
+                      inst: site.short || site.name,
                     })}
                   </li>
                   {unitFilterActive && summary.unit_coverage != null && (
