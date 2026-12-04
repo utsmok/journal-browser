@@ -5,6 +5,9 @@ const withNextIntl = createNextIntlPlugin();
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   poweredByHeader: false,
+  // The /cited reference workbooks take up to about a minute to build cold;
+  // the default 30 s proxy timeout turned those downloads into 500s.
+  experimental: { proxyTimeout: 180_000 },
   async rewrites() {
     // Proxy API calls to the backend in development; in docker, set API_PROXY_URL.
     const api = process.env.API_PROXY_URL || "http://localhost:8000";

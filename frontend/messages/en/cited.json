@@ -183,7 +183,7 @@
         "downloadError": "The download failed. Try again.",
         "matchDoiHead": "DOI",
         "matchStatusHead": "Status",
-        "sheetsNote": "The workbook has five sheets: references (one row per reference), per DOI (one row per citing work with its cited journals in one cell, separated by ¦), unmatched (DOIs that produced no rows), coverage, and about. The first download of a large selection can take about half a minute; repeat downloads are instant."
+        "sheetsNote": "The workbook has five sheets: references (one row per reference), per DOI (one row per citing work with its cited journals in one cell, separated by ¦), unmatched (DOIs that produced no rows), coverage, and about. The first download of a large selection can take about a minute; repeat downloads are instant."
       },
       "matchStatus": {
         "ok": "Has references",
