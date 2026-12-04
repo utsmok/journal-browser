@@ -239,7 +239,7 @@ async def unit_profile(
             citing_works=int(row[2] or 0),
             refs_per_work=_ratio(row[1], row[2]),
             needs_access_share=_ratio(row[3], row[1]),
-            read_covered_share=_ratio(row[4], row[1]),
+            read_covered_share=_ratio(row[4], row[3]),
             oa=_oa_split(row, 5),
             median_age=None if row[5 + _OA_N] is None else float(row[5 + _OA_N]),
         )

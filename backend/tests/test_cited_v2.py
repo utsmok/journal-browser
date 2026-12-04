@@ -275,6 +275,13 @@ async def test_unit_profile_shape_and_mix(cited_api, client, db):  # noqa: F811
         assert y["references"] > 0
         assert 0.0 <= y["needs_access_share"] <= 1.0
         assert set(y["oa"]) == {"gold", "hybrid", "diamond", "bronze", "green", "closed", "unknown"}
+    # Read coverage is a share of the references that need access, so it
+    # matches the summary's covered / needs access for the same selection.
+    summary = (await client.get("/api/v1/ut/cited?level=faculty&units=Science&cy=2021")).json()
+    needs = sum(k["needs_access"] for k in summary["access"])
+    covered = sum(k["read_covered"] for k in summary["access"])
+    assert needs > 0
+    assert data["years"][0]["read_covered_share"] == pytest.approx(covered / needs)
     # Top journals reference the fixture's S1 (Journal A) via w1 (Science).
     top_ids = {r["source_id"] for r in data["top_journals"]}
     assert S1 in top_ids
