@@ -456,7 +456,7 @@ def _about_rows(
     institution: Institution, filters: CitedFilters, dois: list[str] | None
 ) -> list[list[str]]:
     lo, hi = filters.year_range
-    filter_bits = [f"citing years {lo}-{hi}"]
+    filter_bits = [f"citing years {lo} to {hi}"]
     if filters.units:
         filter_bits.append(f"units at {filters.level} level: {'|'.join(filters.units)}")
     if filters.ctypes:
@@ -481,11 +481,12 @@ def _about_rows(
         ],
         [
             "per_doi sheet",
-            "One row per citing work. journals lists every reference's journal in reading "
-            "order, entries separated by the delimiter ' ¦ ' (broken bar with spaces); each "
-            "entry is 'Title [ISSN-L]', or '[no source] title-or-DOI' when OpenAlex knows no "
-            "journal for the reference. A long list is cut below Excel's 32767-character cell "
-            "limit and the truncated column says so.",
+            "One row per citing work. journals lists every reference's journal in the same "
+            "order as the references sheet, entries separated by the delimiter ' ¦ ' "
+            "(broken bar with spaces); each entry is 'Title [ISSN-L]', or '[no source] "
+            "title-or-DOI' when OpenAlex knows no journal for the reference. A long list "
+            "is cut below Excel's 32767-character cell limit and the truncated column "
+            "says so.",
         ],
         [
             "reference order",
@@ -513,8 +514,8 @@ def _about_rows(
         ],
         [
             "read_access",
-            "The current read deal (subscription/read access) that covers the cited work, "
-            "empty otherwise. Read access is tracked separately from publishing deals.",
+            "The current read agreement that covers the cited work, empty otherwise. "
+            "Read access is tracked separately from publishing deals.",
         ],
         ["filters applied", "; ".join(filter_bits) + f"; clean={filters.clean}, own={filters.own}"],
         [

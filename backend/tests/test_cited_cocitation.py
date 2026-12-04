@@ -130,3 +130,35 @@ async def test_cocitation_issn_focus_and_embedding_names(cited_api, client, monk
     assert emb["1111-1111"]["name"] is None
     assert emb["2222-2222"]["similarity"] == 0.9
     assert data["overlap"] is None or data["overlap"]["k"] == 10
+
+
+@requires_db
+async def test_cocitation_overlap_counts_inclusive_topk(cited_api, client, monkeypatch):  # noqa: F811
+    """Overlap compares the top-10 of both lists by normalized ISSN-L,
+    ranks inclusive: a journal at co-citation rank 10 must be counted."""
+    import importlib
+
+    co = importlib.import_module("journal_browser.services.cited.cocitation")
+
+    async def fake_similar(session, issn_l, institution_id):
+        # S2222222222 (issn 2222-2222) is the only co-cited source; put it
+        # inside the embedding top-10 with a lowercase, unhyphenated ISSN
+        # to pin the normalization on the embedding side.
+        return {
+            "all": [
+                {"issn_l": "9999-9999", "title": f"Filler {i}", "similarity": 0.9} for i in range(9)
+            ]
+            + [{"issn_l": "22222222", "title": "Journal B", "similarity": 0.4}]
+            + [{"issn_l": "8888-8888", "title": "Outside", "similarity": 0.3}]
+        }
+
+    monkeypatch.setattr(co, "similar_journals", fake_similar)
+    resp = await client.get("/api/v1/ut/cited/cocitation?focus=S1111111111")
+    data = resp.json()
+    emb = {e["issn_l"]: e for e in data["embedding"]}
+    # Rank 10 = last inclusive slot of the co-citation top-k; the
+    # embedding item keeps its raw (unnormalized) ISSN key.
+    assert emb["22222222"]["cocitation_rank"] == 1
+    assert data["overlap"] is not None
+    assert data["overlap"]["shared"] == 1
+    assert data["overlap"]["jaccard_at_k"] == 0.0526  # 1/19, rounded to 4 dp
