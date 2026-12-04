@@ -203,6 +203,9 @@ async def test_scenario_excluded_counts_serial_ranking(cited_api, client, db):  
     assert data["excluded"]["book"] == 0
     assert data["excluded"]["repository"] == 0
     assert sum(r["needs_access_uncovered"] for r in data["rows"]) == 0
+    # The Pareto base counts serial references only; the excluded kinds
+    # never inflate it.
+    assert data["total_needs_access_uncovered"] == 0
     # Rows rank by uncovered serial refs desc; zero rows may still appear.
     uncovered_list = [r["needs_access_uncovered"] for r in data["rows"]]
     assert uncovered_list == sorted(uncovered_list, reverse=True)
@@ -235,6 +238,17 @@ async def test_agreements_served_counts(cited_api, client, db):  # noqa: F811
         ),
         {"rd": rd.id},
     )
+    # Give the covered work two units; unit breadth must not multiply the
+    # reference counts.
+    await db.execute(
+        text(
+            "INSERT INTO cited_work_units (institution_id, pure_uuid, level, unit) "
+            "SELECT institution_id, pure_uuid, lvl, name FROM cited_reference_facts, "
+            "(VALUES ('faculty', 'Breadth Faculty'), ('group', 'Breadth Group')) AS u(lvl, name) "
+            "WHERE read_deal_id = :rd ON CONFLICT DO NOTHING"
+        ),
+        {"rd": rd.id},
+    )
     await db.commit()
     FACET_CACHE.clear()
     data = (await client.get("/api/v1/ut/cited/agreements")).json()
@@ -247,6 +261,8 @@ async def test_agreements_served_counts(cited_api, client, db):  # noqa: F811
     # share = the deal's slice of all served needs-access refs (1 covered, 1 total)
     assert row["share"] == pytest.approx(1.0)
     assert row["citing_works"] >= 1
+    assert row["faculties"] >= 1
+    assert row["groups"] >= 1
     # publisher_id = the top publisher most served by the agreement.
     assert row["publisher_id"] in (P1, P2, None)
     # Ended deals stay out: end the deal and it disappears.

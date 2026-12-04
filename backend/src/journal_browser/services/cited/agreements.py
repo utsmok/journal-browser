@@ -21,6 +21,7 @@ from ...models import (
     CitedWorkUnit,
     Deal,
     Institution,
+    Publisher,
     ReadDeal,
 )
 from ...queries import cache_epoch
@@ -61,12 +62,17 @@ async def _read_deals(session: AsyncSession, institution: Institution) -> list[A
 
 
 async def _deal_briefs(session: AsyncSession, deal_ids: list[int]) -> dict[int, CitedDealBrief]:
-    """Linked publishing deal briefs (read_publish deals point at one)."""
+    """Linked publishing deal briefs (read_publish deals point at one),
+    named by the deal's publisher like the publisher rows' deal briefs."""
     if not deal_ids:
         return {}
-    stmt = select(Deal.id, Deal.consortium, Deal.status, Deal.end_year).where(Deal.id.in_(deal_ids))
+    stmt = (
+        select(Deal.id, func.coalesce(Publisher.name, Deal.consortium), Deal.end_year)
+        .outerjoin(Publisher, Publisher.id == Deal.publisher_id)
+        .where(Deal.id.in_(deal_ids))
+    )
     return {
-        int(row[0]): CitedDealBrief(id=int(row[0]), name=row[1], end_year=row[3])
+        int(row[0]): CitedDealBrief(id=int(row[0]), name=row[1], end_year=row[2])
         for row in await session.execute(stmt)
     }
 
@@ -77,31 +83,49 @@ def _served_cond(filters: CitedFilters) -> Any:
 
 
 def _agg_stmt(institution: Institution, filters: CitedFilters, unit: str) -> Any:
-    """Per read deal: references, needs-access served, distinct citing
-    works, faculty and group counts. Columns: 0 deal_id, 1 refs, 2 served,
-    3 citing_works, 4 faculties, 5 groups."""
-    wu = CitedWorkUnit
-    conds = [*conditions(institution, filters), _F.read_deal_id.is_not(None)]
+    """Per read deal: references, needs-access served and distinct citing
+    works. Columns: 0 deal_id, 1 refs, 2 served, 3 citing_works."""
     return (
         select(
             _F.read_deal_id,
             unit_count(unit),
             unit_count(unit, _served_cond(filters)),
             func.count(distinct(_F.pure_uuid)),
+        )
+        .where(*conditions(institution, filters), _F.read_deal_id.is_not(None))
+        .group_by(_F.read_deal_id)
+        .offset(0)
+    )
+
+
+def _breadth_stmt(institution: Institution, filters: CitedFilters) -> Any:
+    """Per read deal: distinct faculties and groups of the citing works.
+    The unit join runs over distinct (deal, work) pairs, so a work with
+    several units never multiplies the reference counts of `_agg_stmt`.
+    Columns: 0 deal_id, 1 faculties, 2 groups."""
+    wu = CitedWorkUnit
+    pairs = (
+        select(_F.read_deal_id.label("deal_id"), _F.pure_uuid.label("pure_uuid"))
+        .where(*conditions(institution, filters), _F.read_deal_id.is_not(None))
+        .distinct()
+        .subquery()
+    )
+    return (
+        select(
+            pairs.c.deal_id,
             func.count(distinct(case((wu.level == "faculty", wu.unit), else_=None))),
             func.count(distinct(case((wu.level == "group", wu.unit), else_=None))),
         )
-        .select_from(_F)
-        .outerjoin(
+        .select_from(pairs)
+        .join(
             wu,
             and_(
-                wu.institution_id == _F.institution_id,
-                wu.pure_uuid == _F.pure_uuid,
+                wu.institution_id == institution.id,
+                wu.pure_uuid == pairs.c.pure_uuid,
                 wu.level.in_(_BREADTH_LEVELS),
             ),
         )
-        .where(*conds)
-        .group_by(_F.read_deal_id)
+        .group_by(pairs.c.deal_id)
         .offset(0)
     )
 
@@ -211,6 +235,10 @@ async def agreements(
     async def _q_agg(own: AsyncSession) -> dict[Any, Any]:
         return {int(r[0]): r for r in await own.execute(_agg_stmt(institution, filters, unit))}
 
+    async def _q_breadth(own: AsyncSession) -> dict[int, tuple[int, int]]:
+        rows = await own.execute(_breadth_stmt(institution, filters))
+        return {int(r[0]): (int(r[1] or 0), int(r[2] or 0)) for r in rows}
+
     async def _q_trend(own: AsyncSession) -> dict[Any, dict[int, Any]]:
         per: dict[Any, dict[int, Any]] = {}
         for deal_id, year, n in await own.execute(_trend_stmt(institution, filters, unit)):
@@ -227,11 +255,12 @@ async def agreements(
         deals = await _read_deals(own, institution)
         return await _deal_briefs(own, [int(r[5]) for r in deals if r[5] is not None])
 
-    deals_rows, agg, trends, medians, briefs, top_pubs = await together(
+    deals_rows, agg, breadth, trends, medians, briefs, top_pubs = await together(
         session,
         [
             _q_deals,
             _q_agg,
+            _q_breadth,
             _q_trend,
             _q_medians,
             _q_briefs,
@@ -266,8 +295,8 @@ async def agreements(
                 needs_access_served=served,
                 share=_ratio(served, total_served),
                 citing_works=int(a[3] or 0) if a else 0,
-                faculties=int(a[4] or 0) if a else 0,
-                groups=int(a[5] or 0) if a else 0,
+                faculties=breadth.get(deal_id, (0, 0))[0],
+                groups=breadth.get(deal_id, (0, 0))[1],
                 median_age=_as_float(medians.get(deal_id)),
                 trend=CitedTrend(
                     years=years,

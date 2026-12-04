@@ -865,18 +865,20 @@ async def scenario(
         pid = row[0]
         refs = int(row[2] or 0)
         needs = int(row[3] or 0)
-        uncovered = int(row[4] or 0)
+        serial_uncovered = int(row[serial_i] or 0)
         in_read = int(row[6 + _OA_N] or 0)
         total_refs += refs
         total_needs += needs
-        total_uncovered += uncovered
+        # The total is the Pareto base, so it counts serial references only;
+        # the other kinds are reported in `excluded`.
+        total_uncovered += serial_uncovered
         rows.append(
             CitedScenarioRow(
                 publisher_id=pid,
                 publisher_name=row[1] if pid is not None else None,
                 references=refs,
                 needs_access=needs,
-                needs_access_uncovered=int(row[serial_i] or 0),
+                needs_access_uncovered=serial_uncovered,
                 in_deal=in_read,
                 deal=(
                     None
