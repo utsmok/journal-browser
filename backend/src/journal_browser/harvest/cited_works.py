@@ -86,9 +86,13 @@ RUN_LOCK_KEY = 7_340_002
 BATCH_SIZE = 500
 # Pure works between commits in the references step.
 REFS_COMMIT_EVERY = 200
-# cited_works budget checks and facts projections during the backfill.
+# cited_works budget checks during the backfill.
 BUDGET_EVERY_BATCHES = 50
-PROJECT_EVERY_FETCHED = 50_000
+# Fetched cited works between facts projections during a long backfill.
+# Each projection rewrites the whole facts table (2.3 million rows, about
+# 3 GB on 2026-12-04), so a short interval saturated the live host's disk
+# on 2026-12-04; the run's final projection covers everything anyway.
+PROJECT_EVERY_FETCHED = 500_000
 # source_records rows per reproject page.
 REPROJECT_PAGE_SIZE = 500
 
@@ -961,7 +965,7 @@ async def cited(
     request per 100 ids instead, and the ids no request returned get one
     singleton GET in a mop-up pass at the end. Stops cleanly on the budget
     gate (every 50 batches), the stop flag, the limit, or an empty queue;
-    rebuilds the facts table every 50,000 fetched rows when an institution
+    rebuilds the facts table every PROJECT_EVERY_FETCHED fetched rows when an institution
     is given. When every id of a batch fails, raises with the first
     error. ``citing_year`` narrows the queue to the cited works that the
     institution's citing works of that year reference (a backfill in

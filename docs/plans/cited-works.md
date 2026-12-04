@@ -149,7 +149,7 @@ The dashboard reads one flat table. Each row is one edge from `work_references` 
 
 The deal column uses the same join as the deal pages: `deal_journals` (not excluded) to `deals` with `status = 'current'` to `deal_institutions` for the institution. A journal in two deals takes the deal with the latest `end_year`.
 
-The projection step rebuilds the table for one institution with `DELETE` and `INSERT ... SELECT` in one transaction, which takes seconds for about 1.2 million rows (estimate). The step runs after every 50,000 fetched cited works during the backfill, at the end of every run, and on its own with `--project-only`. It bumps the cache epoch (`ingest.bump_cache_epoch`) so that cached dashboard answers expire.
+The projection step rebuilds the table for one institution with `DELETE` and `INSERT ... SELECT` in one transaction, which takes seconds for about 1.2 million rows (estimate). The step runs after every 500,000 fetched cited works during the backfill (50,000 until 2026-12-04, when the frequent full rewrites saturated the live host's disk), at the end of every run, and on its own with `--project-only`. It bumps the cache epoch (`ingest.bump_cache_epoch`) so that cached dashboard answers expire.
 
 A deal change makes the deal column stale until the next rebuild. The nightly run of the job rebuilds the table, so a deal change shows on the dashboard the next day.
 
