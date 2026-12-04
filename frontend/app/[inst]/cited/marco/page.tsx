@@ -4,7 +4,7 @@ import MarcoPage from "@/components/cited/marco/marco-page";
 
 /** One-off answer page for a library colleague; not linked anywhere. */
 export const metadata: Metadata = {
-  title: "Voor Marco: geciteerde tijdschriften in UT-publicaties 2023 tot en met 2025",
+  title: "Voor Marco: geciteerde journals in UT-publicaties 2023 tot en met 2025",
   robots: { index: false, follow: false },
 };
 

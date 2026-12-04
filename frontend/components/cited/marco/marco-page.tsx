@@ -159,16 +159,16 @@ function JournalsBlock({
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Tijdschrift</TableHead>
+                  <TableHead>Journal</TableHead>
                   <TableHead>Uitgever</TableHead>
                   <TableHead className="text-right">Referenties</TableHead>
                   <TableHead className="text-right">Aandeel</TableHead>
                   {withRelative && (
                     <TableHead
                       className="text-right"
-                      title="Aandeel binnen de selectie gedeeld door het aandeel binnen heel de UT"
+                      title="Aandeel binnen de faculteit gedeeld door het aandeel binnen heel de UT"
                     >
-                      t.o.v. UT
+                      Relatief t.o.v. UT
                     </TableHead>
                   )}
                 </TableRow>
@@ -238,7 +238,7 @@ function CocitationBlock({
           )}
           {cocitation.data && rows.length === 0 && (
             <p className="text-xs text-[var(--muted-foreground)]">
-              Geen tijdschriften zijn samen met dit tijdschrift geciteerd onder deze filters.
+              Onder deze filters zijn geen journals samen met dit journal geciteerd.
             </p>
           )}
           {cocitation.data && rows.length > 0 && (
@@ -247,7 +247,7 @@ function CocitationBlock({
                 <TableHeader>
                   <TableRow>
                     <TableHead className="w-8">#</TableHead>
-                    <TableHead>Tijdschrift</TableHead>
+                    <TableHead>Journal</TableHead>
                     <TableHead className="text-right">Samen geciteerd door</TableHead>
                     <TableHead className="text-right">Cosine</TableHead>
                   </TableRow>
@@ -293,18 +293,18 @@ export default function MarcoPage({ inst }: { inst: string }) {
     <div className="mx-auto max-w-screen-2xl px-4 py-10">
       <header>
         <h1 className="text-3xl font-bold text-balance">
-          Voor Marco: geciteerde tijdschriften in UT-publicaties 2023 tot en met 2025
+          Voor Marco: geciteerde journals in UT-publicaties 2023 tot en met 2025
         </h1>
         <p className="mt-3 max-w-prose text-sm">
-          Ja, dat kan. OpenAlex bevat de referentielijsten van UT-publicaties en koppelt elke
-          referentie aan een tijdschrift met titel, ISSN-L en uitgever. Die stap deed u eerder zelf
-          met uw eigen bronnentabel, en die is dus niet meer nodig.
+          OpenAlex bevat de referentielijsten van UT-publicaties en koppelt elke referentie aan een
+          journal met titel, ISSN-L en uitgever. Die stap deed je eerder zelf met je eigen
+          bronnentabel, en die is dus niet meer nodig.
         </p>
         <p className="mt-2 max-w-prose text-sm">
           Op deze pagina staat hoe volledig de data is, de downloads voor heel de UT en voor ITC en
-          EEMCS apart, de meest geciteerde tijdschriften, en twee co-citatievoorbeelden. Alle
-          getallen komen live uit dezelfde database als het dashboard, met publicatiejaren 2023 tot
-          en met 2025.
+          EEMCS apart, de meest geciteerde journals, en twee co-citatievoorbeelden. Alle getallen
+          komen live uit dezelfde database als het dashboard, met publicatiejaren 2023 tot en met
+          2025.
         </p>
       </header>
 
@@ -318,11 +318,11 @@ export default function MarcoPage({ inst }: { inst: string }) {
         <p className="mt-3 max-w-prose text-sm">
           Een steekproef van 79 UT-artikelen en conferentiebijdragen uit 2024 met open
           Crossref-referentielijsten geeft 2.939 referenties in OpenAlex tegen 3.137 bij Crossref,
-          ongeveer 94%. Van de Crossref-referenties heeft 54% een veld met een tijdschrifttitel en
-          heeft 17% geen DOI. Tijdschriften toewijzen via OpenAlex levert dus een completere tabel
-          op dan referentiestrings uitlezen, ook al mist OpenAlex ongeveer 6% van de referenties.
-          Van 100 publicaties zonder referenties in OpenAlex had geen enkele publicatie referenties
-          bij Crossref.
+          ongeveer 94%. Van de Crossref-referenties heeft 54% een veld met een journaltitel en heeft
+          17% geen DOI. Journals toewijzen via OpenAlex levert dus een completere tabel op dan
+          referentiestrings uitlezen, ook al mist OpenAlex ongeveer 6% van de referenties. Van 100
+          publicaties zonder referenties in OpenAlex had geen enkele publicatie referenties bij
+          Crossref.
         </p>
       </Section>
 
@@ -337,34 +337,36 @@ export default function MarcoPage({ inst }: { inst: string }) {
           <DownloadList inst={inst} label="EEMCS" filters={EEMCS_FILTERS} />
         </div>
         <ul className="mt-4 max-w-prose list-disc space-y-1 pl-5 text-sm">
+          <li>references, een rij per referentie, met de titel van het journal en het ISSN-L.</li>
           <li>
-            references, een rij per referentie, met de titel van het tijdschrift en het ISSN-L.
-          </li>
-          <li>
-            per_doi, uw gevraagde formaat. Een rij per UT-DOI met alle tijdschriften in een cel,
+            per_doi, het formaat dat je vroeg. Een rij per UT-DOI met alle journals in een cel,
             gescheiden door het teken ¦.
           </li>
           <li>
-            unmatched, met DOIs die geen rijen opleveren. Dit blad verschijnt alleen als u een eigen
-            DOI-lijst meestuurt.
+            unmatched, met DOIs die geen rijen opleveren. Dit blad verschijnt alleen als je een
+            eigen DOI-lijst meestuurt.
           </li>
           <li>coverage en about, met de volledigheid per jaar en toelichting.</li>
         </ul>
         <p className="mt-3 max-w-prose text-sm">
-          Heeft u een eigen DOI-lijst, plak die dan in het dashboard op de tab{" "}
+          Heb je een eigen DOI-lijst, plak die dan in het dashboard op de tab{" "}
           <Link href={`/${inst}${DASH}&tab=citing`} className="underline underline-offset-2">
             Citing works
           </Link>{" "}
-          en download daar hetzelfde werkboek voor precies uw lijst.
+          en download daar hetzelfde werkboek voor precies jouw lijst.
         </p>
       </Section>
 
-      <Section id="marco-top" title="Meest geciteerde tijdschriften">
+      <Section id="marco-top" title="Meest geciteerde journals">
         <p className="mb-3 max-w-prose text-sm">
-          De tabellen tonen per selectie de 15 tijdschriften met de meeste referenties. De kolom
-          t.o.v. UT deelt het aandeel binnen de faculteit door het aandeel binnen heel de UT. Een
-          waarde van 6.5x betekent dat de faculteit het tijdschrift 6,5 keer zo vaak citeert als de
-          UT gemiddeld doet. Alleen bronnen van het type tijdschrift staan in de lijst.
+          De tabellen tonen per selectie de 15 journals met de meeste referenties. De kolom Relatief
+          t.o.v. UT deelt het aandeel van een journal binnen de faculteit door het aandeel binnen
+          heel de UT. Een waarde van 6.5x betekent dat het journal binnen de faculteit een 6,5 keer
+          zo groot aandeel van de referenties heeft als binnen de hele UT. De top 15 van een
+          faculteit bestaat vooral uit journals die die faculteit veel vaker citeert dan de rest van
+          de UT, dus waarden boven 1 zijn daar normaal. Een waarde onder 1, zoals bij Nature voor
+          EEMCS, betekent dat de faculteit het journal relatief minder citeert. Alleen bronnen van
+          het type journal staan in de lijst.
         </p>
         <div className="flex flex-col gap-6">
           <JournalsBlock
@@ -389,10 +391,10 @@ export default function MarcoPage({ inst }: { inst: string }) {
 
       <Section id="marco-cocitation" title="Co-citatie">
         <p className="mb-3 max-w-prose text-sm">
-          Twee tijdschriften zijn co-geciteerd wanneer een UT-publicatie beide citeert. Vaak samen
-          voorkomen betekent meestal dat de tijdschriften over hetzelfde vakgebied gaan. Met het
-          filter op faculteit beperkt u de berekening tot de publicaties van die faculteit, zoals in
-          uw oude matrices per ITC of EEMCS.
+          Twee journals zijn co-geciteerd wanneer een UT-publicatie beide citeert. Vaak samen
+          voorkomen betekent meestal dat de journals over hetzelfde vakgebied gaan. Met het filter
+          op faculteit beperk je de berekening tot de publicaties van die faculteit, zoals in je
+          oude matrices per ITC of EEMCS.
         </p>
         <div className="flex flex-col gap-6">
           <CocitationBlock
@@ -417,9 +419,9 @@ export default function MarcoPage({ inst }: { inst: string }) {
             en oudere publicaties.
           </li>
           <li>
-            OpenAlex koppelt referenties aan bronrecords, niet alleen aan tijdschriften.
-            Boekenreeksen en conferentieproceedings kunnen dus ook in de lijsten staan. In het
-            dashboard filtert u op brontype.
+            OpenAlex koppelt referenties aan bronrecords, niet alleen aan journals. Boekenreeksen en
+            conferentieproceedings kunnen dus ook in de lijsten staan. In het dashboard filter je op
+            brontype.
           </li>
           <li>
             Citeren is een benadering van lezen. De getallen tonen vraag naar toegang, geen
