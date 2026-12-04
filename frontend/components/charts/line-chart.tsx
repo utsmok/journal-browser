@@ -30,6 +30,9 @@ export type LineChartProps = {
   highlightId?: string | null;
   /** Explicit step for thinning x-axis tick labels. */
   xTickStep?: number;
+  /** Leave 10% space above the tallest visible point, so a line at the
+   * data max does not pin to the frame (share data). */
+  yHeadroom?: boolean;
   height?: number;
   yLabel: string;
   formatValue: (value: number) => string;
@@ -52,6 +55,7 @@ export function LineChart({
   hiddenIds,
   highlightId,
   xTickStep,
+  yHeadroom,
   height = 280,
   yLabel,
   formatValue,
@@ -86,9 +90,10 @@ export function LineChart({
     for (let j = 0; j < si; j++) acc += seriesValues[j][i] ?? 0;
     return acc;
   };
-  const max = stacked
+  const dataMax = stacked
     ? Math.max(1, ...totals)
     : Math.max(1, ...seriesValues.flatMap((vals) => vals.filter((v): v is number => v !== null)));
+  const max = !stacked && yHeadroom ? dataMax * 1.1 : dataMax;
   const py = (v: number) => 100 - (v / max) * 100;
   const clampedPy = (v: number) => Math.min(100, Math.max(0, py(v)));
   // Counts arrive as integers, so the half tick must not read "22,000.5";

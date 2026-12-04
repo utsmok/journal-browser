@@ -183,11 +183,18 @@ export function TrendTab({ params, update }: { params: CitedParams; update: Upda
   );
 
   const years = trend.data?.years ?? [];
+  // Shares arrive as fractions; plot them on a 0-100 scale so the y-axis
+  // follows the data instead of pinning at the 100% frame.
+  const shareMeasure = measure === "share" || measure === "needs_share";
+  const scale = shareMeasure ? 100 : 1;
   const lines: LineSeries[] = (trend.data?.series ?? []).map((s, i) => ({
     id: s.id ?? `series-${i}`,
     label: publisherRowLabel(s.id, s.name, t),
     color: SERIES_COLORS[i % SERIES_COLORS.length],
-    points: years.map((year, k) => ({ x: year, y: s.values[k] ?? null })),
+    points: years.map((year, k) => {
+      const v = s.values[k];
+      return { x: year, y: v == null ? null : v * scale };
+    }),
   }));
   const other = trend.data?.other;
   if (other) {
@@ -196,7 +203,10 @@ export function TrendTab({ params, update }: { params: CitedParams; update: Upda
       label: t("tabs.trend.otherSeries"),
       // Muted grey keeps the extra line apart from the publisher palette.
       color: "var(--muted-foreground)",
-      points: years.map((year, k) => ({ x: year, y: other.values[k] ?? null })),
+      points: years.map((year, k) => {
+        const v = other.values[k];
+        return { x: year, y: v == null ? null : v * scale };
+      }),
     });
   }
   // UT works of the current year are still arriving in Pure, so the last
@@ -452,10 +462,11 @@ export function TrendTab({ params, update }: { params: CitedParams; update: Upda
                   partialLastX={partialLastX}
                   hiddenIds={hiddenIds}
                   highlightId={highlightId}
-                  yLabel={unitLabels[params.unit]}
+                  yHeadroom={shareMeasure}
+                  yLabel={shareMeasure ? "%" : unitLabels[params.unit]}
                   formatValue={(value) =>
-                    measure === "share" || measure === "needs_share"
-                      ? pct(value)
+                    shareMeasure
+                      ? pct(value / 100)
                       : measure === "per1000"
                         ? fmtOne(value)
                         : formatInt(value)

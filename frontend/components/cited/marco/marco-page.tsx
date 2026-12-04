@@ -4,6 +4,11 @@ import Link from "next/link";
 import * as React from "react";
 
 import { CitedError, pct } from "@/components/cited/shared";
+import {
+  CITED_DEFAULTS,
+  writeCitedParams,
+  type CitedParams,
+} from "@/components/cited/cited-params";
 import { GapCsvButton } from "@/components/gap-csv-button";
 import { LoadingBar } from "@/components/loading-bar";
 import { ListSkeletonRows } from "@/components/states";
@@ -34,7 +39,12 @@ const ITC_FILTERS: CitedSearchParams = { ...UT_FILTERS, level: "faculty", units:
 const EEMCS_FILTERS: CitedSearchParams = { ...UT_FILTERS, level: "faculty", units: [EEMCS] };
 
 const TOP = { sort: "references", dir: "desc", offset: 0, limit: 15 } as const;
-const DASH = "/cited?cy=2023-2025";
+
+/** Every dashboard link opens the current URL model; writeCitedParams
+ * keeps tab, view and filters consistent with readCitedParams. The
+ * defaults fill `unit` and `pick`, which the links never set. */
+const dashHref = (inst: string, p: Partial<CitedParams>) =>
+  `/${inst}/cited?${writeCitedParams({ ...CITED_DEFAULTS, ...p })}`;
 
 const linkClass =
   "inline-flex min-h-11 items-center text-sm text-[var(--primary-text)] underline-offset-2 hover:underline min-[1024px]:min-h-0";
@@ -186,7 +196,7 @@ function JournalsBlock({
                     <TableCell className="text-right tabular-nums">{pct(row.share)}</TableCell>
                     {withRelative && (
                       <TableCell className="text-right tabular-nums">
-                        {row.relative_share != null ? `${row.relative_share.toFixed(1)}x` : ""}
+                        {row.relative_share != null ? `${row.relative_share.toFixed(1)}x` : "—"}
                       </TableCell>
                     )}
                   </TableRow>
@@ -214,7 +224,12 @@ function CocitationBlock({
   const cocitation = useCitedCocitation(filters, issn, "works");
   const rows = (cocitation.data?.rows ?? []).slice(0, 10);
   const overlap = cocitation.data?.overlap ?? null;
-  const dashHref = `${DASH}&tab=cocitation&focus=${issn}&level=faculty&units=${encodeURIComponent(filters.units?.[0] ?? "")}`;
+  const dashHrefLocal = dashHref(inst, {
+    tab: "explore",
+    view: "cocitation",
+    focus: issn,
+    filters,
+  });
   return (
     <div>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -224,7 +239,7 @@ function CocitationBlock({
             href={citedCocitationCsvHref(inst, filters, 200)}
             label="Paren als CSV (top 200)"
           />
-          <Link href={dashHref} className={linkClass}>
+          <Link href={dashHrefLocal} className={linkClass}>
             Open in dashboard
           </Link>
         </div>
@@ -306,6 +321,10 @@ export default function MarcoPage({ inst }: { inst: string }) {
           komen live uit dezelfde database als het dashboard, met publicatiejaren 2023 tot en met
           2025.
         </p>
+        <p className="mt-2 max-w-prose text-sm">
+          De faculteitsindeling komt nu uit de organisatorische eenheden die Pure bij elke
+          publicatie vastlegt, waardoor meer publicaties onder een faculteit vallen dan voorheen.
+        </p>
       </header>
 
       <Section id="marco-coverage" title="Volledigheid">
@@ -351,7 +370,10 @@ export default function MarcoPage({ inst }: { inst: string }) {
         </ul>
         <p className="mt-3 max-w-prose text-sm">
           Heb je een eigen DOI-lijst, plak die dan in het dashboard op de tab{" "}
-          <Link href={`/${inst}${DASH}&tab=citing`} className="underline underline-offset-2">
+          <Link
+            href={dashHref(inst, { tab: "explore", view: "citing", filters: { cy: CY } })}
+            className="underline underline-offset-2"
+          >
             Citing works
           </Link>{" "}
           en download daar hetzelfde werkboek voor precies jouw lijst.
@@ -366,25 +388,36 @@ export default function MarcoPage({ inst }: { inst: string }) {
           zo groot aandeel van de referenties heeft als binnen de hele UT. De top 15 van een
           faculteit bestaat vooral uit journals die die faculteit veel vaker citeert dan de rest van
           de UT, dus waarden boven 1 zijn daar normaal. Een waarde onder 1, zoals bij Nature voor
-          EEMCS, betekent dat de faculteit het journal relatief minder citeert. Alleen bronnen van
-          het type journal staan in de lijst.
+          EEMCS, betekent dat de faculteit het journal relatief minder citeert. Het relatieve
+          aandeel blijft leeg als de selectie minder dan 20 referenties telt, omdat de vergelijking
+          dan te onzeker is. Alleen bronnen van het type journal staan in de lijst.
         </p>
         <div className="flex flex-col gap-6">
           <JournalsBlock
             title="Universiteit Twente"
             filters={UT_FILTERS}
-            dashboardHref={`/${inst}${DASH}&tab=journals`}
+            dashboardHref={dashHref(inst, {
+              tab: "explore",
+              view: "journals",
+              filters: UT_FILTERS,
+            })}
           />
           <JournalsBlock
             title="ITC"
             filters={ITC_FILTERS}
-            dashboardHref={`/${inst}${DASH}&tab=journals&level=faculty&units=${encodeURIComponent(ITC)}`}
+            dashboardHref={dashHref(inst, {
+              tab: "units",
+              filters: { cy: CY, level: "faculty", units: [ITC] },
+            })}
             withRelative
           />
           <JournalsBlock
             title="EEMCS"
             filters={EEMCS_FILTERS}
-            dashboardHref={`/${inst}${DASH}&tab=journals&level=faculty&units=${encodeURIComponent(EEMCS)}`}
+            dashboardHref={dashHref(inst, {
+              tab: "units",
+              filters: { cy: CY, level: "faculty", units: [EEMCS] },
+            })}
             withRelative
           />
         </div>

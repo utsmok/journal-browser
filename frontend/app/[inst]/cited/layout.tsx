@@ -6,7 +6,9 @@ import { SectionMessages } from "@/i18n/section-messages";
  * collaborations, work links -> authors). */
 export default function CitedLayout({ children }: { children: React.ReactNode }) {
   return (
-    <SectionMessages namespaces={["authors", "charts", "cited", "collaborations", "journals"]}>
+    <SectionMessages
+      namespaces={["authors", "charts", "cited", "citedUnits", "collaborations", "journals"]}
+    >
       {children}
     </SectionMessages>
   );

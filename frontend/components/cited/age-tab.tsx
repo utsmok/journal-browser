@@ -4,7 +4,6 @@ import { ArrowDown, ArrowUp } from "lucide-react";
 import { useTranslations } from "next-intl";
 import * as React from "react";
 
-import { Heatmap } from "@/components/charts/heatmap";
 import { Histogram } from "@/components/charts/histogram";
 import type { CitedParams, UpdateCitedParams } from "@/components/cited/cited-params";
 import { hasActiveCitedFilters } from "@/components/cited/cited-params";
@@ -13,11 +12,11 @@ import {
   CitedError,
   fmtOne,
   needGroups,
-  OaLegend,
-  oaParts,
   pct,
   publisherRowLabel,
-  useCitedOaLabels,
+  READ_SPLIT_COLORS,
+  READ_SPLIT_KEYS,
+  useCitedReadLabels,
   useCitedUnitLabels,
   needsDefKey,
 } from "@/components/cited/shared";
@@ -52,15 +51,15 @@ function StatCard({ label, value }: { label: string; value: string }) {
 
 type AgeSortKey = "publisher" | "references" | "median" | "older" | "window";
 
-/** Age tab: how old the cited works are. Three views of `age_years`: a
- * histogram split by OA group with a backfile threshold slider, a citing
- * year x publication-year heatmap, and per-publisher percentiles. The
- * threshold lives in the URL (`threshold`). */
+/** Age tab: how old the cited works are. Two views of `age_years`: a
+ * histogram split by OA group with a backfile threshold slider, and
+ * per-publisher percentiles. The threshold lives in the URL
+ * (`threshold`). */
 export function AgeTab({ params, update }: { params: CitedParams; update: UpdateCitedParams }) {
   const t = useTranslations("cited");
   const inst = useInstitution();
   const unitLabels = useCitedUnitLabels();
-  const oaLabels = useCitedOaLabels();
+  const readLabels = useCitedReadLabels();
 
   const urlThreshold = params.threshold ?? 10;
   const [localThreshold, setLocalThreshold] = React.useState(urlThreshold);
@@ -92,10 +91,18 @@ export function AgeTab({ params, update }: { params: CitedParams; update: Update
 
   const buckets = React.useMemo(() => age.data?.histogram ?? [], [age.data?.histogram]);
   const hasNegBucket = buckets.some((b) => b.max_age != null && b.max_age < 0);
-  const bars = buckets.map((bucket) => ({
-    label: bucket.label,
-    parts: oaParts(bucket.oa, oaLabels),
-  }));
+  const bars = buckets.map((bucket) => {
+    const read = bucket.read ?? { covered: 0, uncovered: 0, open: 0 };
+    return {
+      label: bucket.label,
+      parts: READ_SPLIT_KEYS.map((key) => ({
+        id: key,
+        label: readLabels[key],
+        color: READ_SPLIT_COLORS[key],
+        value: read[key] ?? 0,
+      })),
+    };
+  });
   // The first bucket beyond the threshold marks where "older than N" starts.
   const markerIndex = buckets.findIndex(
     (bucket) => bucket.max_age == null || bucket.max_age > localThreshold,
@@ -133,12 +140,6 @@ export function AgeTab({ params, update }: { params: CitedParams; update: Update
       windowNeedShare: windowAll > 0 ? windowNeed / windowAll : 0,
     };
   }, [buckets, localThreshold, activeNeedGroups]);
-
-  const heat = age.data?.heatmap;
-  const heatValues = heat
-    ? heat.y_years.map((_, r) => [heat.earlier[r] ?? 0, ...(heat.cells[r] ?? [])])
-    : [];
-  const heatXLabels = heat ? [t("tabs.age.earlier"), ...heat.x_years.map(String)] : [];
 
   const overall = age.data?.overall;
   const unit = unitLabels[params.unit];
@@ -255,8 +256,20 @@ export function AgeTab({ params, update }: { params: CitedParams; update: Update
             {states}
             {age.data && buckets.length > 0 && (
               <>
-                <div className="mb-3">
-                  <OaLegend compact />
+                <div className="mb-3 flex flex-wrap gap-x-4 gap-y-1">
+                  {READ_SPLIT_KEYS.map((key) => (
+                    <span
+                      key={key}
+                      className="inline-flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]"
+                    >
+                      <span
+                        aria-hidden
+                        className="inline-block size-2.5 rounded-sm"
+                        style={{ backgroundColor: READ_SPLIT_COLORS[key] }}
+                      />
+                      {readLabels[key]}
+                    </span>
+                  ))}
                 </div>
                 <Histogram
                   bars={bars}
@@ -274,34 +287,6 @@ export function AgeTab({ params, update }: { params: CitedParams; update: Update
           </CardContent>
         </Card>
       </section>
-
-      {heat && heat.y_years.length > 0 && (
-        <section aria-labelledby="cited-age-heat-title" className="mt-8">
-          <h2 id="cited-age-heat-title" className="text-base font-semibold">
-            {t("tabs.age.heatTitle")}
-          </h2>
-          <Card className="relative mt-3 overflow-hidden">
-            <LoadingBar active={age.isFetching && !age.isPending} />
-            <CardContent className="pt-6">
-              <Heatmap
-                xLabels={heatXLabels}
-                yLabels={heat.y_years.map(String)}
-                values={heatValues}
-                xName={t("tabs.age.pubYearName")}
-                yName={t("tabs.age.citingYearName")}
-                xTickStep={5}
-                formatValue={formatInt}
-                cellLabel={(x, y, value) =>
-                  t("tabs.age.cellAria", { citing: y, published: x, count: value ?? 0 })
-                }
-              />
-              <p className="mt-2 text-xs text-[var(--muted-foreground)]">
-                {t("tabs.age.heatCaption", { unit })}
-              </p>
-            </CardContent>
-          </Card>
-        </section>
-      )}
 
       {overall && (
         <section aria-labelledby="cited-age-pub-title" className="mt-8">

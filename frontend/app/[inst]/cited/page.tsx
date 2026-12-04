@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 
-import { readCitedParams } from "@/components/cited/cited-params";
+import { citedView, readCitedParams } from "@/components/cited/cited-params";
 import { Seeds } from "@/components/seed";
 import {
   citedPublishersRequest,
@@ -31,7 +31,7 @@ export default async function CitedPage({ params, searchParams }: CitedRoute) {
     citedSummaryRequest(inst, cited.filters, cited.unit),
   );
   const publishersPromise =
-    cited.tab === "publishers"
+    citedView(cited) === "publishers"
       ? fetchForRender<CitedPublishersResponse>(
           citedPublishersRequest(inst, cited.filters, cited.unit, {
             sort: cited.sort,
@@ -44,7 +44,7 @@ export default async function CitedPage({ params, searchParams }: CitedRoute) {
   const entries: { queryKey: readonly unknown[]; data: unknown }[] = [
     { queryKey: qk.citedSummary(inst, cited.filters, cited.unit), data: summary },
   ];
-  if (cited.tab === "publishers" && publishers !== undefined) {
+  if (citedView(cited) === "publishers" && publishers !== undefined) {
     entries.push({
       queryKey: qk.citedPublishers(inst, cited.filters, cited.unit, {
         sort: cited.sort,

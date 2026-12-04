@@ -1,24 +1,20 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import * as React from "react";
 
 import type { CitedParams, UpdateCitedParams } from "@/components/cited/cited-params";
-import { needsDefKey, pct, useCitedUnitLabels } from "@/components/cited/shared";
+import { useCitedUnitLabels } from "@/components/cited/shared";
 import { formatInt } from "@/lib/format";
 import type { CitedSummaryResponse, CitedUnit } from "@/lib/api";
 import { useSiteMeta } from "@/hooks/use-site-meta";
 
 const UNITS: readonly CitedUnit[] = ["references", "cited"];
 
-const groupClass =
-  "rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] px-3 py-2";
-const emphasisGroupClass =
-  "rounded-[var(--radius)] border border-[var(--primary)]/50 bg-[var(--primary)]/5 px-3 py-2";
 const unitLabel = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
-/** The proxy note, the harvest coverage line, the six headline numbers,
- * and the counting-unit switch. */
+/** The explainer line, the proxy note, the harvest coverage line, and the
+ * counting-unit switch. The headline numbers live in the Overview view,
+ * on the needs-access base. */
 export function SummaryHeader({
   params,
   update,
@@ -36,61 +32,23 @@ export function SummaryHeader({
   const coverage = summary?.coverage;
   const totals = summary?.totals;
   const provisional = coverage?.backfill_complete === false;
-  const needDef = t(`shared.needDefs.${needsDefKey(params.filters.need)}`);
 
   const cyRange =
     params.filters.cy ??
     (summary?.year_range ? `${summary.year_range.min}–${summary.year_range.max}` : "—");
 
-  const stats: {
-    label: string;
-    value: string;
-    sub?: string;
-    title?: string;
-    emphasis?: boolean;
-  }[] = totals
-    ? [
-        {
-          label: unitLabel(unitLabels[totals.unit]),
-          value: formatInt(totals.count),
-        },
-        { label: t("summary.publishers"), value: formatInt(totals.publishers) },
-        {
-          label: t("summary.needsAccess"),
-          value: `${formatInt(totals.needs_access)} (${pct(totals.needs_access_share)})`,
-          title: needDef,
-        },
-        {
-          label: t("summary.readCovered"),
-          value: formatInt(totals.in_read),
-          sub: t("summary.readCoveredSub", { share: pct(totals.in_read_share) }),
-          title: t("summary.readCoveredTitle"),
-        },
-        {
-          label: t("summary.uncovered"),
-          value: formatInt(totals.needs_access_uncovered),
-          sub: t("summary.uncoveredSub", {
-            share: pct(totals.needs_access_uncovered_share),
-            unit: unitLabels[totals.unit],
-          }),
-          title: t("summary.uncoveredTitle"),
-          emphasis: true,
-        },
-        {
-          label: t("summary.publishingDeal"),
-          value: formatInt(totals.in_deal),
-          sub: t("summary.publishingDealSub", { share: pct(totals.in_deal_share) }),
-          title: t("summary.publishingDealTitle"),
-        },
-      ]
-    : [];
-
   return (
     <div className="mt-3">
-      {coverage && totals && (
-        <p className="max-w-prose text-sm text-[var(--foreground)]">
+      {totals && (
+        <p
+          className={`max-w-prose text-sm text-[var(--foreground)] transition-opacity duration-150 ${
+            updating ? "opacity-75" : ""
+          }`}
+        >
           {t("explainer", {
-            citingWorks: formatInt(coverage.citing_works_with_refs),
+            // The distinct citing works inside the current filters, not
+            // the university-wide harvest count.
+            citingWorks: formatInt(totals.citing_works),
             inst: site.short || site.name,
             years: cyRange,
             references: formatInt(totals.count),
@@ -126,34 +84,6 @@ export function SummaryHeader({
           {t("coverage.provisional")}
         </p>
       )}
-
-      {stats.length > 0 && (
-        <dl
-          aria-label={t("summary.ariaLabel")}
-          className={`mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6 ${
-            updating
-              ? "opacity-75 transition-opacity duration-150"
-              : "transition-opacity duration-150"
-          }`}
-        >
-          {stats.map((stat) => (
-            <div
-              key={stat.label}
-              className={stat.emphasis ? emphasisGroupClass : groupClass}
-              title={stat.title}
-            >
-              <dt className="text-xs text-[var(--muted-foreground)]">{stat.label}</dt>
-              <dd className="mt-0.5 text-xl font-semibold tabular-nums">{stat.value}</dd>
-              {stat.sub && (
-                <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">{stat.sub}</p>
-              )}
-            </div>
-          ))}
-        </dl>
-      )}
-      <p className="mt-2 max-w-prose text-xs text-[var(--muted-foreground)]">
-        {t("dealRegisterCaveat")}
-      </p>
 
       <div
         role="group"

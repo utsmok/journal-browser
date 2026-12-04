@@ -1,14 +1,20 @@
 import { Seeds } from "@/components/seed";
 import { type DealOut, dealsRequest } from "@/lib/api";
-import type { InstRoute } from "@/lib/page-meta";
+import { type InstRoute, type RouteSearchParams, urlSearchParams } from "@/lib/page-meta";
 import { qk } from "@/lib/query-keys";
 import { fetchForRender } from "@/lib/server-fetch";
 
 import DealsPageClient from "./page-client";
 
-/** Seeds both lists, so the server HTML carries the cards and the tab badges. */
-export default async function DealsPage({ params }: InstRoute) {
+/** Seeds both lists, so the server HTML carries the cards and the tab badges.
+ * `?tab=read` (or `archive`) opens that tab, so other pages can link to it. */
+export default async function DealsPage({
+  params,
+  searchParams,
+}: InstRoute & { searchParams: RouteSearchParams }) {
   const { inst } = await params;
+  const tab = (await urlSearchParams(searchParams)).get("tab");
+  const initialTab = tab === "read" || tab === "archive" ? tab : "current";
   const [current, archive] = await Promise.all([
     fetchForRender<DealOut[]>(dealsRequest(inst, "current")),
     fetchForRender<DealOut[]>(dealsRequest(inst, "archive")),
@@ -20,7 +26,7 @@ export default async function DealsPage({ params }: InstRoute) {
         { queryKey: qk.deals(inst, "archive"), data: archive },
       ]}
     >
-      <DealsPageClient />
+      <DealsPageClient initialTab={initialTab} />
     </Seeds>
   );
 }

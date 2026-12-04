@@ -5,18 +5,27 @@ import * as React from "react";
 
 import { ActiveFiltersBar, type ActiveFilterChip } from "@/components/active-filters-bar";
 import AgeTab from "@/components/cited/age-tab";
-import { type CitedParams, type UpdateCitedParams } from "@/components/cited/cited-params";
+import {
+  citedView,
+  defaultCitingWindow,
+  type CitedParams,
+  type CitedView,
+  type UpdateCitedParams,
+} from "@/components/cited/cited-params";
 import { CitedFilters, languageLabel, NeedSwitch } from "@/components/cited/filters";
 import JournalsTab from "@/components/cited/journals-tab";
 import CocitationTab from "@/components/cited/cocitation-tab";
 import CitingTab from "@/components/cited/citing-tab";
 import { PublisherTable } from "@/components/cited/publisher-table";
-import ScenarioTab from "@/components/cited/scenario-tab";
 import { CitedSources } from "@/components/cited/sources";
 import { SummaryHeader } from "@/components/cited/summary-header";
 import TrendTab from "@/components/cited/trend-tab";
 import WorksTab from "@/components/cited/works-tab";
 import { useCitedParams } from "@/components/cited/use-cited-params";
+import { UnitsView } from "@/components/cited/units-view";
+import { OverviewView } from "@/components/cited/overview-view";
+import { GapsView } from "@/components/cited/gaps-view";
+import { AgreementsView } from "@/components/cited/agreements-view";
 import { CitedError, sourceTypeLabel, useCitedOaLabels } from "@/components/cited/shared";
 import { FilterLayout } from "@/components/filter-layout";
 import { GapCsvButton } from "@/components/gap-csv-button";
@@ -35,20 +44,19 @@ import type { components } from "@/lib/api-types";
 
 type CitedFacets = components["schemas"]["CitedFacets"];
 
-const TABS = [
+const TABS = ["overview", "gaps", "agreements", "units", "explore"] as const;
+const EXPLORE_VIEWS = [
   "publishers",
-  "trend",
-  "age",
   "journals",
   "works",
   "citing",
   "cocitation",
-  "scenario",
+  "trend",
+  "age",
 ] as const;
 
 /** The global year lens becomes the `cy` filter: an open side writes an
- * open range, no lens leaves the URL's `cy` alone (the backend's default
- * window when the URL has none). */
+ * open range, no lens leaves the URL's `cy` alone. */
 function cyOf(yearFrom: number | undefined, yearTo: number | undefined): string | undefined {
   if (yearFrom !== undefined && yearTo !== undefined) return `${yearFrom}-${yearTo}`;
   if (yearFrom !== undefined) return `${yearFrom}-`;
@@ -168,12 +176,14 @@ function CitedPageInner() {
   const [params, update] = useCitedParams();
   const oaLabels = useCitedOaLabels();
 
+  const lensCy = cyOf(year_from, year_to);
+  const defaultCy = defaultCitingWindow(params.tab);
   const fetchFilters = React.useMemo(
-    () => ({ ...params.filters, cy: params.filters.cy ?? cyOf(year_from, year_to) }),
-    [params.filters, year_from, year_to],
+    () => ({ ...params.filters, cy: params.filters.cy ?? lensCy ?? defaultCy }),
+    [params.filters, lensCy, defaultCy],
   );
   // The header year lens sets the citing year for every request on the
-  // page: the header, the tabs and the CSV files all read `scoped`.
+  // page: the header, the views and the CSV files all read `scoped`.
   const scoped = React.useMemo(
     () => ({ ...params, filters: fetchFilters }),
     [params, fetchFilters],
@@ -189,15 +199,44 @@ function CitedPageInner() {
   const resetFilters = () =>
     update({ filters: params.filters.need ? { need: params.filters.need } : {} });
 
-  const cyRangeLabel =
-    fetchFilters.cy ??
-    (summary.data?.year_range
-      ? `${summary.data.year_range.min}–${summary.data.year_range.max}`
-      : "—");
+  // One labelled indicator names the active citing window and says whether
+  // it is the view default (no `cy` in the URL, no year lens set).
+  const windowIsDefault = !params.filters.cy && !lensCy;
+  const allYears = summary.data?.year_range
+    ? `${summary.data.year_range.min}–${summary.data.year_range.max}`
+    : "—";
+  const windowLabel = windowIsDefault
+    ? defaultCy
+      ? t("citingWindow.recent", { range: defaultCy })
+      : t("citingWindow.all", { range: allYears })
+    : t("citingWindow.set", { range: fetchFilters.cy ?? allYears });
   const pre2020 =
     year_to !== undefined &&
     summary.data?.coverage.from_year != null &&
     year_to < summary.data.coverage.from_year;
+
+  // Drop the view options of the tab we leave, so URLs never carry dead
+  // parameters. `pick` belongs to the trend view.
+  const leaveView = (next: { tab: CitedParams["tab"]; view?: CitedView }) => {
+    const keepQ =
+      citedView(params) === "works" && (next.view === "works" || next.view === "citing");
+    update({
+      tab: next.tab,
+      view: next.view,
+      series: undefined,
+      measure: undefined,
+      smooth: undefined,
+      split: undefined,
+      other: undefined,
+      threshold: undefined,
+      fetched: undefined,
+      q: next.view === undefined ? undefined : keepQ ? params.q : undefined,
+      focus: undefined,
+      pick: next.view === "trend" ? params.pick : [],
+    });
+  };
+
+  const view = citedView(params);
 
   return (
     <div className="mx-auto max-w-screen-2xl px-4 py-10">
@@ -206,7 +245,7 @@ function CitedPageInner() {
         <SummaryHeader params={scoped} update={update} summary={summary.data} updating={updating} />
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center rounded-[var(--radius)] border border-[var(--border)] bg-[var(--muted)]/40 px-2.5 py-1 text-xs text-[var(--muted-foreground)]">
-            {t("citingYearsBadge", { range: cyRangeLabel })}
+            {windowLabel}
           </span>
           {pre2020 && (
             <p
@@ -229,26 +268,7 @@ function CitedPageInner() {
             ariaLabel={t("tabs.aria")}
             className="mt-6"
             value={params.tab}
-            onChange={(tab) => {
-              // Drop the view options of the tab we leave, so URLs never
-              // carry dead parameters; keep `pick` between scenario and trend.
-              const keepPick =
-                (params.tab === "scenario" || params.tab === "trend") &&
-                (tab === "scenario" || tab === "trend");
-              update({
-                tab,
-                series: undefined,
-                measure: undefined,
-                smooth: undefined,
-                split: undefined,
-                other: undefined,
-                threshold: undefined,
-                fetched: undefined,
-                q: tab === "works" || tab === "citing" ? params.q : undefined,
-                focus: undefined,
-                pick: keepPick ? params.pick : [],
-              });
-            }}
+            onChange={(tab) => leaveView({ tab })}
             items={TABS.map((tab) => ({ value: tab, label: t(`tabs.${tab}.title`) }))}
           />
 
@@ -275,52 +295,91 @@ function CitedPageInner() {
               clearLabel={tc("activeFilters.clearAll")}
             />
 
-            {params.tab === "publishers" ? (
-              <section aria-labelledby="cited-publishers-title">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h2 id="cited-publishers-title" className="text-base font-semibold">
-                    {t("publishers.title")}
-                  </h2>
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <GapCsvButton
-                      href={citedCsvHref(inst, "publishers.csv", fetchFilters, params.unit)}
-                    />
-                    <p className="text-xs text-[var(--muted-foreground)]">
-                      {t("publishers.csvNote")}
-                    </p>
+            {params.tab === "explore" ? (
+              <>
+                <PageTabs
+                  ariaLabel={t("tabs.viewsAria")}
+                  value={view ?? "publishers"}
+                  onChange={(nextView) => leaveView({ tab: params.tab, view: nextView })}
+                  items={EXPLORE_VIEWS.map((v) => ({
+                    value: v,
+                    label: t(`tabs.${v}.title`),
+                  }))}
+                />
+                {view === "publishers" ? (
+                  <section aria-labelledby="cited-publishers-title" className="mt-4">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <h2 id="cited-publishers-title" className="text-base font-semibold">
+                        {t("publishers.title")}
+                      </h2>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <GapCsvButton
+                          href={citedCsvHref(inst, "publishers.csv", fetchFilters, params.unit)}
+                        />
+                        <p className="text-xs text-[var(--muted-foreground)]">
+                          {t("publishers.csvNote")}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="mt-3">
+                      <PublisherTable
+                        inst={inst}
+                        params={scoped}
+                        update={update}
+                        provisional={summary.data ? !summary.data.coverage.backfill_complete : true}
+                      />
+                      <p className="mt-2 text-xs text-[var(--muted-foreground)]">
+                        {t("yearsPartial", { inst: site.short || site.name })}
+                      </p>
+                    </div>
+                  </section>
+                ) : view === "trend" ? (
+                  <div className="mt-4">
+                    <TrendTab params={scoped} update={update} />
                   </div>
-                </div>
-                <div className="mt-3">
-                  <PublisherTable
-                    inst={inst}
-                    params={scoped}
-                    update={update}
-                    provisional={summary.data ? !summary.data.coverage.backfill_complete : true}
-                  />
-                  <p className="mt-2 text-xs text-[var(--muted-foreground)]">
-                    {t("yearsPartial", { inst: site.short || site.name })}
-                  </p>
-                </div>
-              </section>
-            ) : params.tab === "trend" ? (
-              <TrendTab params={scoped} update={update} />
-            ) : params.tab === "age" ? (
-              <AgeTab params={scoped} update={update} />
-            ) : params.tab === "journals" ? (
-              <JournalsTab
+                ) : view === "age" ? (
+                  <div className="mt-4">
+                    <AgeTab params={scoped} update={update} />
+                  </div>
+                ) : view === "journals" ? (
+                  <div className="mt-4">
+                    <JournalsTab
+                      params={scoped}
+                      update={update}
+                      provisional={summary.data ? !summary.data.coverage.backfill_complete : true}
+                    />
+                  </div>
+                ) : view === "works" ? (
+                  <div className="mt-4">
+                    <WorksTab params={scoped} update={update} />
+                  </div>
+                ) : view === "citing" ? (
+                  <div className="mt-4">
+                    <CitingTab params={scoped} update={update} />
+                  </div>
+                ) : (
+                  <div className="mt-4">
+                    <CocitationTab params={scoped} update={update} />
+                  </div>
+                )}
+              </>
+            ) : params.tab === "units" ? (
+              <UnitsView
                 params={scoped}
                 update={update}
+                facets={summary.data?.facets}
+                unitCoverage={summary.data?.unit_coverage ?? null}
                 provisional={summary.data ? !summary.data.coverage.backfill_complete : true}
               />
-            ) : params.tab === "works" ? (
-              <WorksTab params={scoped} update={update} />
-            ) : params.tab === "citing" ? (
-              <CitingTab params={scoped} update={update} />
-            ) : params.tab === "cocitation" ? (
-              <CocitationTab params={scoped} update={update} />
-            ) : (
-              <ScenarioTab params={scoped} update={update} />
-            )}
+            ) : params.tab === "overview" ? (
+              <OverviewView params={scoped} update={update} summary={summary.data} />
+            ) : params.tab === "gaps" ? (
+              <GapsView params={scoped} update={update} summary={summary.data} />
+            ) : params.tab === "agreements" ? (
+              <AgreementsView params={scoped} update={update} />
+            ) : // The units view covers the remaining tab; this branch is a
+            // type guard, not a placeholder.
+            null}
 
             <div className="mt-6">
               <CitedSources />

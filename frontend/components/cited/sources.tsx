@@ -11,9 +11,10 @@ const PURE_URL = "https://www.elsevier.com/products/pure";
 const OPENACCESS_NL_URL = "https://openaccess.nl";
 
 /** Where the cited data comes from and how it is built: OpenAlex for the
- * cited works and their publisher lineage, Pure for the citing works,
- * openaccess.nl and JCT/ESAC for the deals. The last link opens the
- * methodology page. */
+ * cited works and their publisher lineage, Pure for the citing works, the
+ * library budget list and the EZproxy platform list for read access, and
+ * openaccess.nl and JCT/ESAC for the publishing deals. The last link
+ * opens the methodology page. */
 export function CitedSources() {
   const t = useTranslations("cited");
   const tc = useTranslations("common");
@@ -31,6 +32,7 @@ export function CitedSources() {
           codes={["openalex-oa-status", "ror-match"]}
         />
         <SourceNote source={t("sources.pure")} url={PURE_URL} codes={["pure-canon-primary"]} />
+        <SourceNote source={t("sources.readRegister")} />
         <SourceNote
           source={t("sources.deals")}
           url={OPENACCESS_NL_URL}

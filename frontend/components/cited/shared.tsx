@@ -139,10 +139,11 @@ export function fmtOne(value: number | null | undefined): string {
   return value.toFixed(1).replace(/\.0$/, "");
 }
 
-/** Percentage-point delta: "+1.7 pp", "-0.9 pp", "0.0 pp", "—" for null. */
+/** Percentage-point delta of an API growth fraction: 0.017 reads as
+ * "+1.7 pp", -0.009 as "-0.9 pp", 0 as "0.0 pp", null as "—". */
 export function fmtGrowthPp(value: number | null | undefined): string {
   if (value == null || Number.isNaN(value)) return "—";
-  const rounded = Math.round(value * 10) / 10;
+  const rounded = Math.round(value * 1000) / 10;
   if (Object.is(rounded, -0) || rounded === 0) return "0.0 pp";
   return `${rounded > 0 ? "+" : ""}${rounded.toFixed(1)} pp`;
 }
@@ -276,4 +277,28 @@ export function CitedEmpty({
       )}
     </div>
   );
+}
+
+/** The read split of the references that need access, in stack order:
+ * covered by a read agreement, uncovered, and the references that need
+ * no access at all (`open`, only in the age histogram). */
+export const READ_SPLIT_KEYS = ["covered", "uncovered", "open"] as const;
+
+export type ReadSplitKey = (typeof READ_SPLIT_KEYS)[number];
+
+export const READ_SPLIT_COLORS: Record<ReadSplitKey, string> = {
+  covered: "var(--primary)",
+  uncovered: "var(--oa-closed)",
+  open: "var(--oa-unknown)",
+};
+
+/** Display names of the three read-split parts (cited.json
+ * `shared.read.*`). */
+export function useCitedReadLabels(): Record<ReadSplitKey, string> {
+  const t = useTranslations("cited");
+  return {
+    covered: t("shared.read.covered"),
+    uncovered: t("shared.read.uncovered"),
+    open: t("shared.read.open"),
+  };
 }

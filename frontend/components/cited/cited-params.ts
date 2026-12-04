@@ -1,20 +1,25 @@
 import { CITED_MULTI_KEYS, type CitedSearchParams, type CitedUnit } from "@/lib/api";
 
-/** The eight views of the cited literature page. */
-export type CitedTab =
+/** The four question views plus Explore, which keeps the analyst tools. */
+export type CitedTab = "overview" | "gaps" | "agreements" | "units" | "explore";
+
+/** Explore sub-tabs; each renders one existing component. */
+export type CitedView =
   | "publishers"
-  | "trend"
-  | "age"
   | "journals"
   | "works"
   | "citing"
   | "cocitation"
-  | "scenario";
+  | "trend"
+  | "age";
 
 /** Every page state kept in the URL: the tab, the API filters, the counting
  * unit, and the per-tab view options. */
 export type CitedParams = {
   tab: CitedTab;
+  /** Explore sub-tab; unset reads as "publishers" and only matters on the
+   * explore tab. */
+  view?: CitedView;
   filters: CitedSearchParams; // exactly the hooks' argument; `need` is one of its multi keys
   unit: CitedUnit;
   sort?: string;
@@ -34,39 +39,40 @@ export type CitedParams = {
    * unset reads as true. */
   fetched?: boolean;
   q?: string;
-  /** Co-citation tab: the focus journal, an OpenAlex source id or an
+  /** Co-citation view: the focus journal, an OpenAlex source id or an
    * ISSN-L, as picked from the focus search. */
   focus?: string;
-  pick: string[]; // scenario tab: publisher ids
+  /** Trend view: the picked publishers behind the "picked" series option. */
+  pick: string[];
 };
 
 export type UpdateCitedParams = (patch: Partial<CitedParams>) => void;
 
 export const CITED_DEFAULTS: CitedParams = {
-  tab: "publishers",
+  tab: "overview",
   filters: {},
   unit: "references",
   pick: [],
 };
 
-const TABS: readonly CitedTab[] = [
+const TABS: readonly CitedTab[] = ["overview", "gaps", "agreements", "units", "explore"];
+const VIEWS: readonly CitedView[] = [
   "publishers",
-  "trend",
-  "age",
   "journals",
   "works",
   "citing",
   "cocitation",
-  "scenario",
+  "trend",
+  "age",
 ];
 const UNITS: readonly CitedUnit[] = ["references", "cited", "citing", "authors"];
 const LEVELS = ["faculty", "group", "institute"] as const;
 const MEASURES = ["references", "share", "per1000", "needs", "needs_share"] as const;
 const NEED_VALUES = ["closed", "bronze", "green"] as const;
 
-/** Sort values the API accepts, per tab; anything else falls back to the
- * endpoint's own default. */
-const TAB_SORTS: Record<CitedTab, readonly string[]> = {
+/** Sort values the API accepts, per explore view; anything else falls back
+ * to the endpoint's own default. */
+const VIEW_SORTS: Record<CitedView, readonly string[]> = {
   publishers: [
     "uncovered",
     "needs",
@@ -78,14 +84,29 @@ const TAB_SORTS: Record<CitedTab, readonly string[]> = {
     "growth",
     "name",
   ],
-  trend: [],
-  age: [],
   journals: ["uncovered", "needs", "references", "share", "deal", "breadth", "age", "name"],
   works: ["citing_works", "cited_by", "year"],
   citing: ["year", "references", "title"],
   cocitation: [],
-  scenario: [],
+  trend: [],
+  age: [],
 };
+
+/** The explore view that applies to a param set: "publishers" is the
+ * sub-tab default, and only explore has sub-tabs. */
+export function citedView(p: { tab: CitedTab; view?: CitedView }): CitedView | undefined {
+  return p.tab === "explore" ? (p.view ?? "publishers") : undefined;
+}
+
+/** The citing years a view reads when the URL has no `cy` and the year
+ * lens is silent: overview, gaps and agreements judge current deals, so
+ * they default to the last three complete years (2023-2025 on
+ * 2026-12-04); units and explore keep all harvested years. */
+export function defaultCitingWindow(tab: CitedTab, today = new Date()): string | undefined {
+  if (tab !== "overview" && tab !== "gaps" && tab !== "agreements") return undefined;
+  const year = today.getFullYear();
+  return `${year - 3}-${year - 1}`;
+}
 
 /** `2021`, `2021-2023`, `2021-`, `-2024`; also negative/open age ranges like `-3--1` or `0-10`. */
 const RANGE_RE = /^(?:(?:-?\d+)?-(?:-?\d+)?|-?\d+)$/;
@@ -101,8 +122,25 @@ function readSeries(raw: string | null): string | undefined {
 
 export function readCitedParams(sp: URLSearchParams): CitedParams {
   const tabRaw = sp.get("tab");
-  const tab: CitedTab =
-    tabRaw && TABS.includes(tabRaw as CitedTab) ? (tabRaw as CitedTab) : "publishers";
+  let tab: CitedTab = "overview";
+  let view: CitedView | undefined;
+  if (tabRaw && TABS.includes(tabRaw as CitedTab)) {
+    tab = tabRaw as CitedTab;
+  } else if (tabRaw === "scenario") {
+    // The removed scenario tab lives on as the gaps view.
+    tab = "gaps";
+  } else if (tabRaw && VIEWS.includes(tabRaw as CitedView)) {
+    // Legacy URLs kept working: an old analyst tab reads as an explore
+    // sub-tab (the publishers default needs no explicit view).
+    tab = "explore";
+    if (tabRaw !== "publishers") view = tabRaw as CitedView;
+  }
+  if (tab === "explore") {
+    const viewRaw = sp.get("view");
+    if (viewRaw && viewRaw !== "publishers" && VIEWS.includes(viewRaw as CitedView)) {
+      view = viewRaw as CitedView;
+    }
+  }
 
   const filters: CitedSearchParams = {};
   for (const key of CITED_MULTI_KEYS) {
@@ -136,15 +174,16 @@ export function readCitedParams(sp: URLSearchParams): CitedParams {
     unitRaw && UNITS.includes(unitRaw as CitedUnit) ? (unitRaw as CitedUnit) : "references";
 
   const sortRaw = sp.get("sort");
-  const sort = sortRaw && TAB_SORTS[tab].includes(sortRaw) ? sortRaw : undefined;
+  const sorts = citedView({ tab, view });
+  const sort = sorts && sortRaw && VIEW_SORTS[sorts].includes(sortRaw) ? sortRaw : undefined;
   const dirRaw = sp.get("dir");
   const dir = sort && (dirRaw === "asc" || dirRaw === "desc") ? dirRaw : undefined;
 
   // Cocitation counts by works by default; its measures are works and
-  // references. The other tabs keep their own measure values.
+  // references. The other views keep their own measure values.
   const measureRaw = sp.get("measure");
   const measure =
-    tab === "cocitation"
+    citedView({ tab, view }) === "cocitation"
       ? measureRaw === "references"
         ? "references"
         : undefined
@@ -177,6 +216,7 @@ export function readCitedParams(sp: URLSearchParams): CitedParams {
 
   return {
     tab,
+    view,
     filters,
     unit,
     sort,
@@ -196,7 +236,8 @@ export function readCitedParams(sp: URLSearchParams): CitedParams {
 
 export function writeCitedParams(p: CitedParams): string {
   const sp = new URLSearchParams();
-  if (p.tab !== "publishers") sp.set("tab", p.tab);
+  if (p.tab !== "overview") sp.set("tab", p.tab);
+  if (p.tab === "explore" && p.view && p.view !== "publishers") sp.set("view", p.view);
   for (const key of CITED_MULTI_KEYS) {
     if (p.filters[key]?.length) sp.set(key, p.filters[key]!.join("|"));
   }
@@ -212,8 +253,8 @@ export function writeCitedParams(p: CitedParams): string {
   if (p.sort) sp.set("sort", p.sort);
   if (p.dir) sp.set("dir", p.dir);
   if (p.series && p.series !== "top:10") sp.set("series", p.series);
-  // "works" is the cocitation default, "references" the other tabs'.
-  if (p.measure && p.measure !== (p.tab === "cocitation" ? "works" : "references"))
+  // "works" is the cocitation default, "references" the other views'.
+  if (p.measure && p.measure !== (citedView(p) === "cocitation" ? "works" : "references"))
     sp.set("measure", p.measure);
   if (p.smooth) sp.set("smooth", String(p.smooth));
   if (p.split) sp.set("split", p.split);

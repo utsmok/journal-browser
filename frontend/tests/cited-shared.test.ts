@@ -4,6 +4,7 @@ import cited from "@/messages/en/cited.json";
 
 import { citedTrendRequest } from "@/lib/api";
 import {
+  fmtGrowthPp,
   needsDefKey,
   needGroups,
   NO_PUBLISHER_ID,
@@ -46,6 +47,23 @@ describe("needsDefKey", () => {
 
   it("keeps the stack order for counting while the key order is fixed", () => {
     expect(needGroups(["bronze", "closed"])).toEqual(["bronze", "closed"]);
+  });
+});
+
+describe("fmtGrowthPp", () => {
+  it("reads an API growth fraction as percentage points", () => {
+    expect(fmtGrowthPp(0.017)).toBe("+1.7 pp");
+    expect(fmtGrowthPp(-0.0094)).toBe("-0.9 pp");
+    expect(fmtGrowthPp(-0.00004)).toBe("0.0 pp");
+    expect(fmtGrowthPp(0)).toBe("0.0 pp");
+    expect(fmtGrowthPp(-0)).toBe("0.0 pp");
+    expect(fmtGrowthPp(0.0999)).toBe("+10.0 pp");
+  });
+
+  it("shows an em dash for null, undefined and NaN", () => {
+    expect(fmtGrowthPp(null)).toBe("—");
+    expect(fmtGrowthPp(undefined)).toBe("—");
+    expect(fmtGrowthPp(Number.NaN)).toBe("—");
   });
 });
 

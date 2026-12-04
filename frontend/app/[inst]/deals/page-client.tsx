@@ -294,7 +294,7 @@ function DealCard({ deal, archived }: { deal: DealOut; archived?: boolean }) {
   );
 }
 
-type DealTab = "current" | "archive" | "read";
+export type DealTab = "current" | "archive" | "read";
 type DealSort = "journals_desc" | "title_asc" | "oa_desc";
 
 const SELECT_CLASS =
@@ -369,14 +369,14 @@ function toggleOption(prev: string[], value: string): string[] {
   return prev.includes(value) ? prev.filter((v) => v !== value) : [...prev, value];
 }
 
-export default function DealsPageClient() {
+export default function DealsPageClient({ initialTab = "current" }: { initialTab?: DealTab }) {
   const t = useTranslations("deals");
   const tc = useTranslations("common");
   const site = useSiteMeta();
   const current = useDeals("current");
   const archive = useDeals("archive");
   const read = useReadDeals();
-  const [tab, setTab] = useState<DealTab>("current");
+  const [tab, setTab] = useState<DealTab>(initialTab);
   const [sort, setSort] = useState<DealSort>("journals_desc");
   const [query, setQuery] = useState("");
   const [eligibility, setEligibility] = useState<string[]>([]);

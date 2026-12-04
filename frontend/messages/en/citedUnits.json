@@ -1,0 +1,50 @@
+{
+  "picker": {
+    "levelLabel": "Org level",
+    "unitLabel": "Unit",
+    "unitPlaceholder": "Choose a unit",
+    "prompt": "Choose a faculty, research group or institute to see its citing profile.",
+    "coverage": "The organisational units recorded on the publications cover {share} of the citing works in the current selection."
+  },
+  "perWork": {
+    "title": "References per work per citing year",
+    "aria": "Line chart of references per citing work per citing year"
+  },
+  "works": {
+    "title": "Citing works per year",
+    "aria": "Bar chart of citing works per citing year",
+    "caption": "The bars show how many citing works stand behind the per-year charts on this page. Small bars mean noisy numbers."
+  },
+  "small": {
+    "title": "Shares and median age per citing year",
+    "needsAccess": "Needs access",
+    "readCovered": "Covered by read access",
+    "medianAge": "Median age",
+    "oa": "Open access",
+    "aria": "Small chart of {name} per citing year",
+    "stripAria": "Citing works per citing year"
+  },
+  "journals": {
+    "title": "Most cited journals",
+    "journal": "Journal",
+    "references": "References",
+    "share": "Share",
+    "relative": "Relative to the university",
+    "relativeHint": "The share of this unit's references divided by the share of all references of the university.",
+    "floor": "The relative share shows a dash when the unit cited fewer than 20 references in the selected years, because the comparison with the university is then too noisy."
+  },
+  "mix": {
+    "title": "Journal mix change",
+    "caption": "Share of references per journal in {a} compared with {b}. The change is in percentage points.",
+    "journal": "Journal",
+    "shareA": "Share in {period}",
+    "shareB": "Share in {period}",
+    "change": "Change"
+  },
+  "similarity": {
+    "title": "Journal mix similarity per year",
+    "caption": "Similarity says how much the journal mix of one citing year resembles the mix of the year before, on a scale from 0 to 1, where 1 means the same journals with the same shares. The first year has no predecessor, so it reads 1.",
+    "aria": "Line chart of journal mix similarity per citing year"
+  },
+  "empty": "No references match this unit with the current filters."
+}
