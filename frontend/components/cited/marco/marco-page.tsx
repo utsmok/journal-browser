@@ -1,0 +1,433 @@
+"use client";
+
+import Link from "next/link";
+import * as React from "react";
+
+import { CitedError, pct } from "@/components/cited/shared";
+import { GapCsvButton } from "@/components/gap-csv-button";
+import { LoadingBar } from "@/components/loading-bar";
+import { ListSkeletonRows } from "@/components/states";
+import { Card, CardContent } from "@/components/ui/card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { useCitedCocitation, useCitedCoverage, useCitedJournals } from "@/hooks/use-api";
+import {
+  citedCocitationCsvHref,
+  citedReferencesCsvHref,
+  citedReferencesQuery,
+  type CitedSearchParams,
+} from "@/lib/api";
+import { formatInt } from "@/lib/format";
+
+const CY = "2023-2025";
+const ITC = "Faculty of Geo-Information Science and Earth Observation";
+const EEMCS = "Faculty of Electrical Engineering, Mathematics and Computer Science";
+
+const UT_FILTERS: CitedSearchParams = { cy: CY, stype: ["journal"] };
+const ITC_FILTERS: CitedSearchParams = { ...UT_FILTERS, level: "faculty", units: [ITC] };
+const EEMCS_FILTERS: CitedSearchParams = { ...UT_FILTERS, level: "faculty", units: [EEMCS] };
+
+const TOP = { sort: "references", dir: "desc", offset: 0, limit: 15 } as const;
+const DASH = "/cited?cy=2023-2025";
+
+const linkClass =
+  "inline-flex min-h-11 items-center text-sm text-[var(--primary-text)] underline-offset-2 hover:underline min-[1024px]:min-h-0";
+
+function Section({
+  id,
+  title,
+  children,
+}: {
+  id: string;
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section aria-labelledby={id} className="mt-8">
+      <h2 id={id} className="text-base font-semibold">
+        {title}
+      </h2>
+      <div className="mt-2">{children}</div>
+    </section>
+  );
+}
+
+function CoverageBlock() {
+  const coverage = useCitedCoverage({ cy: CY });
+  const rows = coverage.data?.rows ?? [];
+  return (
+    <Card className="relative overflow-hidden">
+      <LoadingBar active={coverage.isFetching && !coverage.isPending} />
+      <CardContent className="pt-6">
+        {coverage.isPending && <ListSkeletonRows rows={4} />}
+        {coverage.isError && <CitedError error={coverage.error} retry={() => coverage.refetch()} />}
+        {coverage.data && (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Publicatiejaar</TableHead>
+                <TableHead className="text-right">Pure publicaties</TableHead>
+                <TableHead className="text-right">Met DOI</TableHead>
+                <TableHead className="text-right">Gevonden in OpenAlex</TableHead>
+                <TableHead className="text-right">Met referenties</TableHead>
+                <TableHead className="text-right">Referenties</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((row) => (
+                <TableRow key={row.year}>
+                  <TableCell>{row.year}</TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {formatInt(row.pure_works)}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {formatInt(row.with_doi)}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {formatInt(row.openalex_matched)}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {formatInt(row.with_references)}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {formatInt(row.references)}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function DownloadList({
+  inst,
+  label,
+  filters,
+}: {
+  inst: string;
+  label: string;
+  filters: CitedSearchParams;
+}) {
+  const qs = citedReferencesQuery(filters);
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <span className="w-16 text-sm font-medium">{label}</span>
+      <GapCsvButton href={`/api/v1/${inst}/cited/references.xlsx?${qs}`} label="Excel" />
+      <GapCsvButton href={citedReferencesCsvHref(inst, filters)} label="CSV" />
+    </div>
+  );
+}
+
+function JournalsBlock({
+  title,
+  filters,
+  dashboardHref,
+  withRelative = false,
+}: {
+  title: string;
+  filters: CitedSearchParams;
+  dashboardHref: string;
+  withRelative?: boolean;
+}) {
+  const journals = useCitedJournals(filters, "references", TOP);
+  const rows = journals.data?.rows ?? [];
+  return (
+    <div>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-sm font-semibold">{title}</h3>
+        <Link href={dashboardHref} className={linkClass}>
+          Bekijk in dashboard
+        </Link>
+      </div>
+      <Card className="relative mt-2 overflow-hidden">
+        <LoadingBar active={journals.isFetching && !journals.isPending} />
+        <CardContent className="pt-6">
+          {journals.isPending && <ListSkeletonRows rows={5} />}
+          {journals.isError && (
+            <CitedError error={journals.error} retry={() => journals.refetch()} />
+          )}
+          {journals.data && (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Tijdschrift</TableHead>
+                  <TableHead>Uitgever</TableHead>
+                  <TableHead className="text-right">Referenties</TableHead>
+                  <TableHead className="text-right">Aandeel</TableHead>
+                  {withRelative && (
+                    <TableHead
+                      className="text-right"
+                      title="Aandeel binnen de selectie gedeeld door het aandeel binnen heel de UT"
+                    >
+                      t.o.v. UT
+                    </TableHead>
+                  )}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((row) => (
+                  <TableRow key={row.source_id}>
+                    <TableCell className="max-w-72 truncate">{row.name ?? row.source_id}</TableCell>
+                    <TableCell className="max-w-52 truncate text-[var(--muted-foreground)]">
+                      {row.publisher_name ?? ""}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {formatInt(row.references)}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">{pct(row.share)}</TableCell>
+                    {withRelative && (
+                      <TableCell className="text-right tabular-nums">
+                        {row.relative_share != null ? pct(row.relative_share) : ""}
+                      </TableCell>
+                    )}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function CocitationBlock({
+  inst,
+  title,
+  issn,
+  filters,
+}: {
+  inst: string;
+  title: string;
+  issn: string;
+  filters: CitedSearchParams;
+}) {
+  const cocitation = useCitedCocitation(filters, issn, "works");
+  const rows = (cocitation.data?.rows ?? []).slice(0, 10);
+  const overlap = cocitation.data?.overlap ?? null;
+  const dashHref = `${DASH}&tab=cocitation&focus=${issn}&level=faculty&units=${encodeURIComponent(filters.units?.[0] ?? "")}`;
+  return (
+    <div>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-sm font-semibold">{title}</h3>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <GapCsvButton
+            href={citedCocitationCsvHref(inst, filters, 200)}
+            label="Paren als CSV (top 200)"
+          />
+          <Link href={dashHref} className={linkClass}>
+            Open in dashboard
+          </Link>
+        </div>
+      </div>
+      <Card className="relative mt-2 overflow-hidden">
+        <LoadingBar active={cocitation.isFetching && !cocitation.isPending} />
+        <CardContent className="pt-6">
+          {cocitation.isPending && <ListSkeletonRows rows={5} />}
+          {cocitation.isError && (
+            <CitedError error={cocitation.error} retry={() => cocitation.refetch()} />
+          )}
+          {cocitation.data && rows.length === 0 && (
+            <p className="text-xs text-[var(--muted-foreground)]">
+              Geen tijdschriften zijn samen met dit tijdschrift geciteerd onder deze filters.
+            </p>
+          )}
+          {cocitation.data && rows.length > 0 && (
+            <>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-8">#</TableHead>
+                    <TableHead>Tijdschrift</TableHead>
+                    <TableHead className="text-right">Samen geciteerd door</TableHead>
+                    <TableHead className="text-right">Cosine</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((row, i) => (
+                    <TableRow key={row.source_id}>
+                      <TableCell className="tabular-nums text-[var(--muted-foreground)]">
+                        {i + 1}
+                      </TableCell>
+                      <TableCell className="max-w-72">
+                        <span className="font-medium">{row.name ?? row.source_id}</span>
+                        <span className="block max-w-72 truncate text-xs text-[var(--muted-foreground)]">
+                          {row.publisher_name ?? ""}
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {formatInt(row.co_citing_works)}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {row.cosine.toFixed(3)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+              {overlap && (
+                <p className="mt-2 text-xs text-[var(--muted-foreground)]">
+                  Van de top 10 staan er {overlap.shared} ook in de lijst op tekstgelijkenis.
+                </p>
+              )}
+            </>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+/** One-off answer page for Marco about cited journals in UT publications. */
+export default function MarcoPage({ inst }: { inst: string }) {
+  return (
+    <div className="mx-auto max-w-screen-2xl px-4 py-10">
+      <header>
+        <h1 className="text-3xl font-bold text-balance">
+          Voor Marco: geciteerde tijdschriften in UT-publicaties 2023 tot en met 2025
+        </h1>
+        <p className="mt-3 max-w-prose text-sm">
+          Ja, dat kan. OpenAlex bevat de referentielijsten van UT-publicaties en koppelt elke
+          referentie aan een tijdschrift met titel, ISSN-L en uitgever. Die stap deed u eerder zelf
+          met uw eigen bronnentabel, en die is dus niet meer nodig.
+        </p>
+        <p className="mt-2 max-w-prose text-sm">
+          Op deze pagina staat hoe volledig de data is, de downloads voor heel de UT en voor ITC en
+          EEMCS apart, de meest geciteerde tijdschriften, en twee co-citatievoorbeelden. Alle
+          getallen komen live uit dezelfde database als het dashboard, met publicatiejaren 2023 tot
+          en met 2025.
+        </p>
+      </header>
+
+      <Section id="marco-coverage" title="Volledigheid">
+        <p className="mb-3 max-w-prose text-sm">
+          De tabel laat per publicatiejaar zien hoeveel UT-publicaties Pure kent, hoeveel een DOI
+          hebben, hoeveel OpenAlex daarbij heeft gevonden, en hoeveel daarvan een referentielijst
+          hebben. Publicaties zonder referentielijst in OpenAlex kunnen niet meegeteld worden.
+        </p>
+        <CoverageBlock />
+        <p className="mt-3 max-w-prose text-sm">
+          Een steekproef van 79 UT-artikelen en conferentiebijdragen uit 2024 met open
+          Crossref-referentielijsten geeft 2.939 referenties in OpenAlex tegen 3.137 bij Crossref,
+          ongeveer 94%. Van de Crossref-referenties heeft 54% een veld met een tijdschrifttitel en
+          heeft 17% geen DOI. Tijdschriften toewijzen via OpenAlex levert dus een completere tabel
+          op dan referentiestrings uitlezen, ook al mist OpenAlex ongeveer 6% van de referenties.
+          Van 100 publicaties zonder referenties in OpenAlex had geen enkele publicatie referenties
+          bij Crossref.
+        </p>
+      </Section>
+
+      <Section id="marco-downloads" title="Downloads">
+        <p className="max-w-prose text-sm">
+          De bestanden bevatten alle referenties van de gekozen selectie. De eerste download van een
+          grote selectie kan een halve minuut duren; daarna gaan herhaalde downloads direct.
+        </p>
+        <div className="mt-3 flex flex-col gap-2">
+          <DownloadList inst={inst} label="UT" filters={{ cy: CY }} />
+          <DownloadList inst={inst} label="ITC" filters={ITC_FILTERS} />
+          <DownloadList inst={inst} label="EEMCS" filters={EEMCS_FILTERS} />
+        </div>
+        <ul className="mt-4 max-w-prose list-disc space-y-1 pl-5 text-sm">
+          <li>
+            references, een rij per referentie, met de titel van het tijdschrift en het ISSN-L.
+          </li>
+          <li>
+            per_doi, uw gevraagde formaat. Een rij per UT-DOI met alle tijdschriften in een cel,
+            gescheiden door het teken ¦.
+          </li>
+          <li>
+            unmatched, met DOIs die geen rijen opleveren. Dit blad verschijnt alleen als u een eigen
+            DOI-lijst meestuurt.
+          </li>
+          <li>coverage en about, met de volledigheid per jaar en toelichting.</li>
+        </ul>
+        <p className="mt-3 max-w-prose text-sm">
+          Heeft u een eigen DOI-lijst, plak die dan in het dashboard op de tab{" "}
+          <Link href={`/${inst}${DASH}&tab=citing`} className="underline underline-offset-2">
+            Citing works
+          </Link>{" "}
+          en download daar hetzelfde werkboek voor precies uw lijst.
+        </p>
+      </Section>
+
+      <Section id="marco-top" title="Meest geciteerde tijdschriften">
+        <p className="mb-3 max-w-prose text-sm">
+          De top 15 per selectie, op aantal referenties. De kolom t.o.v. UT vergelijkt het aandeel
+          binnen de selectie met het aandeel binnen heel de UT, zodat u ziet welke tijdschriften
+          specifiek voor ITC of EEMCS belangrijk zijn. Alleen bronnen van het type tijdschrift staan
+          in de lijst.
+        </p>
+        <div className="flex flex-col gap-6">
+          <JournalsBlock
+            title="Universiteit Twente"
+            filters={UT_FILTERS}
+            dashboardHref={`/${inst}${DASH}&tab=journals`}
+          />
+          <JournalsBlock
+            title="ITC"
+            filters={ITC_FILTERS}
+            dashboardHref={`/${inst}${DASH}&tab=journals&level=faculty&units=${encodeURIComponent(ITC)}`}
+            withRelative
+          />
+          <JournalsBlock
+            title="EEMCS"
+            filters={EEMCS_FILTERS}
+            dashboardHref={`/${inst}${DASH}&tab=journals&level=faculty&units=${encodeURIComponent(EEMCS)}`}
+            withRelative
+          />
+        </div>
+      </Section>
+
+      <Section id="marco-cocitation" title="Co-citatie">
+        <p className="mb-3 max-w-prose text-sm">
+          Twee tijdschriften zijn co-geciteerd wanneer een UT-publicatie beide citeert. Vaak samen
+          voorkomen betekent meestal dat de tijdschriften over hetzelfde vakgebied gaan. Met het
+          filter op faculteit beperkt u de berekening tot de publicaties van die faculteit, zoals in
+          uw oude matrices per ITC of EEMCS.
+        </p>
+        <div className="flex flex-col gap-6">
+          <CocitationBlock
+            inst={inst}
+            title="ITC, focus Remote Sensing of Environment"
+            issn="0034-4257"
+            filters={ITC_FILTERS}
+          />
+          <CocitationBlock
+            inst={inst}
+            title="EEMCS, focus IEEE Transactions on Automatic Control"
+            issn="0018-9286"
+            filters={EEMCS_FILTERS}
+          />
+        </div>
+      </Section>
+
+      <Section id="marco-caveats" title="Kanttekeningen">
+        <ul className="max-w-prose list-disc space-y-1 pl-5 text-sm">
+          <li>
+            Referentielijsten in OpenAlex zijn niet overal compleet, vooral bij conferentiebijdragen
+            en oudere publicaties.
+          </li>
+          <li>
+            OpenAlex koppelt referenties aan bronrecords, niet alleen aan tijdschriften.
+            Boekenreeksen en conferentieproceedings kunnen dus ook in de lijsten staan. In het
+            dashboard filtert u op brontype.
+          </li>
+          <li>
+            Citeren is een benadering van lezen. De getallen tonen vraag naar toegang, geen
+            bevestigde lezers.
+          </li>
+          <li>De getallen op deze pagina zijn de actuele stand van de database.</li>
+        </ul>
+      </Section>
+    </div>
+  );
+}
