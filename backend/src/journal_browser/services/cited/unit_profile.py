@@ -13,7 +13,7 @@ from typing import Any
 from sqlalchemy import distinct, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...models import Institution
+from ...models import CitedWork, Institution, Journal
 from ...queries import cache_epoch
 from ...schemas import (
     CitedMixPeriods,
@@ -39,6 +39,8 @@ from .filters import (
 
 #: Journals listed per unit.
 TOP_JOURNAL_CAP = 20
+#: Journals listed in the mix-change table, by the size of their change.
+MIX_CAP = 25
 
 
 def _journal_name_sq(conds: list[Any]) -> Any:
@@ -84,13 +86,13 @@ def _journal_names_stmt(institution: Institution, filters: CitedFilters) -> Any:
     """Per source: references and display name (0 source_id, 1 refs,
     2 name), capped to the top journals."""
     cw_sq, jn_sq, name = _journal_name_sq(conditions(institution, filters))
-    sid = func.coalesce(_F.source_id, "none")
+    sid = _F.source_id
     return (
         select(sid, unit_count("references"), name)
         .select_from(_F)
         .outerjoin(jn_sq, jn_sq.c.openalex_id == _F.source_id)
         .outerjoin(cw_sq, cw_sq.c.w_id == _F.cited_w_id)
-        .where(*conditions(institution, filters))
+        .where(*conditions(institution, filters), _F.source_id.is_not(None))
         .group_by(sid, name, _F.source_id)
         .order_by(unit_count("references").desc(), sid)
         .limit(TOP_JOURNAL_CAP)
@@ -122,7 +124,39 @@ def _mix_rows(
         if refs_a[j] or refs_b[j]
     ]
     rows.sort(key=lambda r: abs(r.change), reverse=True)
-    return rows
+    return rows[:MIX_CAP]
+
+
+async def _source_names(
+    session: AsyncSession, institution: Institution, ids: list[str]
+) -> dict[str, str | None]:
+    """Display names for source ids: the journals table first, then the
+    source name stored on one cited work of that source. cited_works has
+    no source_id index, so the fallback reaches it through the facts'
+    source index and the cited_works primary key."""
+    if not ids:
+        return {}
+    names: dict[str, str | None] = {
+        str(r[0]): r[1]
+        for r in await session.execute(
+            select(Journal.openalex_id, Journal.title).where(Journal.openalex_id.in_(ids))
+        )
+    }
+    missing = [i for i in ids if not names.get(i)]
+    if missing:
+        stmt = (
+            select(_F.source_id, CitedWork.source_name)
+            .distinct(_F.source_id)
+            .join(CitedWork, CitedWork.w_id == _F.cited_w_id)
+            .where(
+                _F.institution_id == institution.id,
+                _F.source_id.in_(missing),
+                CitedWork.source_name.is_not(None),
+            )
+            .order_by(_F.source_id)
+        )
+        names.update({str(r[0]): r[1] for r in await session.execute(stmt)})
+    return names
 
 
 def _cosine(v1: dict[str, float], v2: dict[str, float]) -> float:
@@ -198,10 +232,12 @@ async def unit_profile(
         return list((await own.execute(_journal_names_stmt(institution, scoped))).all())
 
     async def _q_per_journal_year(own: AsyncSession) -> dict[int, dict[str, int]]:
-        sid = func.coalesce(_F.source_id, "none")
+        # References without a source (missing metadata, mostly cited works
+        # not fetched yet) say nothing about the journal mix.
+        sid = _F.source_id
         stmt = (
             select(_F.citing_year, sid, unit_count("references"))
-            .where(*conditions(institution, scoped))
+            .where(*conditions(institution, scoped), _F.source_id.is_not(None))
             .group_by(_F.citing_year, sid)
             .offset(0)
         )
@@ -271,7 +307,13 @@ async def unit_profile(
         for j, n in per_year.items():
             per_journal[j] = per_journal.get(j, 0) + n
     mix = _mix_rows(per_journal, a_years, b_years, per_journal_year, names)
-    year_total = {int(r[0]): int(r[1] or 0) for r in year_rows}
+    unnamed = [r.source_id for r in mix if not r.name]
+    if unnamed:
+        resolved = await _source_names(session, institution, unnamed)
+        for r in mix:
+            if not r.name:
+                r.name = resolved.get(r.source_id)
+    year_total = {y: sum(per.values()) for y, per in per_journal_year.items()}
     similarity = _mix_similarity(years, per_journal_year, year_total)
     res = CitedUnitProfileResponse(
         level=level,

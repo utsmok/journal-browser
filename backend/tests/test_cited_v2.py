@@ -306,6 +306,8 @@ async def test_unit_profile_shape_and_mix(cited_api, client, db):  # noqa: F811
     assert data["mix"] and {"source_id", "share_a", "share_b", "change"} <= set(
         data["mix"][0].keys()
     )
+    # References without a source never enter the mix or the top journals.
+    assert all(r["source_id"] != "none" for r in data["mix"] + data["top_journals"])
     assert data["mix_similarity"][0]["similarity"] == pytest.approx(1.0)
     # Unknown unit -> 404.
     resp = await client.get("/api/v1/ut/cited/unit-profile?level=faculty&unit=Nope")
