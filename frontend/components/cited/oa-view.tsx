@@ -18,7 +18,9 @@ import {
   CitedError,
   citedOaColor,
   fmtGrowthPp,
+  needGroups,
   pct,
+  READ_SPLIT_COLORS,
   selectClass,
   useCitedOaLabels,
   type CitedOaGroup,
@@ -78,23 +80,28 @@ export function OaView({ params, update }: { params: CitedParams; update: Update
   const relianceChange =
     first && last ? change(first.needs_read / first.known, last.needs_read / last.known) : null;
 
-  // 100% stacked area: the seven OA groups minus unknown, plus the two
-  // needs-access parts; shares of the known references per year.
+  // 100% stacked area: the open groups (those the need switch does not
+  // count as needing access, unknown left out) plus the two needs-access
+  // parts, which replace the groups they cover; shares of the known
+  // references per year, so the layers sum to 100%.
+  const needs = needGroups(params.filters.need);
   const knownOf = (p: CitedOaTrendPoint) => p.known || null;
   const stackLines: LineSeries[] = [
-    ...CITED_OA_GROUPS.filter((g) => g !== "unknown").map((group: CitedOaGroup) => ({
-      id: group,
-      label: oaLabels[group],
-      color: citedOaColor(group),
-      points: points.map((p) => {
-        const known = knownOf(p);
-        return { x: p.year, y: known == null ? null : p.oa[group] / known };
+    ...CITED_OA_GROUPS.filter((g) => g !== "unknown" && !needs.includes(g)).map(
+      (group: CitedOaGroup) => ({
+        id: group,
+        label: oaLabels[group],
+        color: citedOaColor(group),
+        points: points.map((p) => {
+          const known = knownOf(p);
+          return { x: p.year, y: known == null ? null : p.oa[group] / known };
+        }),
       }),
-    })),
+    ),
     {
       id: "needs_read",
       label: t("tabs.openaccess.stackedNeedsRead"),
-      color: "var(--chart-3)",
+      color: READ_SPLIT_COLORS.covered,
       points: points.map((p) => {
         const known = knownOf(p);
         return { x: p.year, y: known == null ? null : p.needs_read / known };
@@ -103,7 +110,7 @@ export function OaView({ params, update }: { params: CitedParams; update: Update
     {
       id: "needs_uncovered",
       label: t("tabs.openaccess.stackedNeedsUncovered"),
-      color: "var(--chart-5)",
+      color: READ_SPLIT_COLORS.uncovered,
       points: points.map((p) => {
         const known = knownOf(p);
         return { x: p.year, y: known == null ? null : p.needs_uncovered / known };
