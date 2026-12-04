@@ -100,3 +100,33 @@ async def test_journals_relative_share(cited_api, client):  # noqa: F811
 
     resp = await client.get("/api/v1/ut/cited/journals")
     assert all(r["relative_share"] is None for r in resp.json()["rows"])
+
+
+@requires_db
+async def test_cocitation_issn_focus_and_embedding_names(cited_api, client, monkeypatch):  # noqa: F811
+    """The focus is given as ISSN-L: its name/publisher resolve like a
+    source-id focus, and similar-journal items expose their title as
+    `name` (services/search/similar.py returns it under `title`)."""
+    import importlib
+
+    co = importlib.import_module("journal_browser.services.cited.cocitation")
+
+    async def fake_similar(session, issn_l, institution_id):
+        return {
+            "all": [
+                {"issn_l": "2222-2222", "title": "Journal B", "similarity": 0.9},
+                {"issn_l": "1111-1111", "title": None, "similarity": 0.5},
+            ]
+        }
+
+    monkeypatch.setattr(co, "similar_journals", fake_similar)
+    resp = await client.get("/api/v1/ut/cited/cocitation?focus=1111-1111")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["focus"]["name"] == "Journal A"
+    assert data["focus"]["source_id"] == "S1111111111"
+    emb = {e["issn_l"]: e for e in data["embedding"]}
+    assert emb["2222-2222"]["name"] == "Journal B"
+    assert emb["1111-1111"]["name"] is None
+    assert emb["2222-2222"]["similarity"] == 0.9
+    assert data["overlap"] is None or data["overlap"]["k"] == 10

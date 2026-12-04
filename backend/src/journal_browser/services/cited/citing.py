@@ -60,21 +60,35 @@ async def _faculty_map(
 
 
 def _covered_work_stmt(institution: Institution, filters: CitedFilters, with_units: bool) -> Any:
-    """The coverage population: active works inside the filters' citing
-    years that the references harvest seeded a citing_work_refs row for
-    (rows carry the work's normalized type; legacy rows may be NULL, and
-    a seeded row is membership in itself). `with_units` restricts to the
-    unit-qualifying works."""
+    """The coverage population: every active Pure work inside the filters'
+    citing years with a confirmed OpenAlex identity — the citable set the
+    references harvest seeds (harvest.cited_works._SEED_PREDICATE).
+    `openalex_matched` is the subset a citing_work_refs row exists for,
+    `has_refs` the subset whose fetched list produced references.
+    `with_units` restricts to the unit-qualifying works."""
     lo, hi = filters.year_range
+
+    def _ref_row(*extra: Any) -> Any:
+        return exists(
+            select(1).where(
+                CitingWorkRef.institution_id == Work.institution_id,
+                CitingWorkRef.pure_uuid == Work.pure_uuid,
+                *extra,
+            )
+        )
+
     conds = [
         Work.institution_id == institution.id,
         Work.retired_at.is_(None),
         Work.year >= lo,
         Work.year <= hi,
-        exists(
-            select(1).where(
-                CitingWorkRef.institution_id == Work.institution_id,
-                CitingWorkRef.pure_uuid == Work.pure_uuid,
+        # The harvested citing types (same set the seed copies into
+        # citing_work_refs.citing_work_type): a NULL type on a legacy row
+        # matches nothing, as in SQL's IN.
+        work_type_normalized(Work.work_type).in_(
+            select(work_type_normalized(CitingWorkRef.citing_work_type)).where(
+                CitingWorkRef.institution_id == institution.id,
+                CitingWorkRef.citing_work_type.is_not(None),
             )
         ),
     ]
@@ -85,19 +99,8 @@ def _covered_work_stmt(institution: Institution, filters: CitedFilters, with_uni
             Work.pure_uuid,
             Work.year,
             Work.doi_normalized.is_not(None).label("has_doi"),
-            exists(
-                select(1).where(
-                    CitingWorkRef.institution_id == Work.institution_id,
-                    CitingWorkRef.pure_uuid == Work.pure_uuid,
-                )
-            ).label("matched"),
-            exists(
-                select(1).where(
-                    CitingWorkRef.institution_id == Work.institution_id,
-                    CitingWorkRef.pure_uuid == Work.pure_uuid,
-                    CitingWorkRef.refs_count > 0,
-                )
-            ).label("has_refs"),
+            _ref_row().label("matched"),
+            _ref_row(CitingWorkRef.refs_count > 0).label("has_refs"),
         )
         .where(*conds)
         .subquery()
@@ -115,7 +118,7 @@ async def coverage_rows(
     key = ("cited_citing_coverage", institution.id, filters, epoch)
     hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
     if hit is not None:
-        return hit.rows
+        return hit
 
     per_unit = bool(filters.units)
     qual = _covered_work_stmt(institution, filters, with_units=per_unit)

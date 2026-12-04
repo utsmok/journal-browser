@@ -175,7 +175,10 @@ def _read_deals_factory(iid: int) -> Any:
 
         async with async_sessionmaker(get_engine(), expire_on_commit=False)() as session:
             inst = (await session.scalars(select(Institution).where(Institution.id == iid))).one()
-            return await _build_read_deals(session, inst)
+            # swr_schedule expects (epoch, bundle); read the epoch first so
+            # a harvest bump during the build leaves the entry stale.
+            epoch = await cache_epoch(session)
+            return epoch, await _build_read_deals(session, inst)
 
     return _factory
 

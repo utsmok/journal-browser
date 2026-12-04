@@ -170,16 +170,15 @@ deals:
       - {type: deal_journals}
       - {type: publisher, value: P4310320556, source_types: [journal], note: "whole RSC journal list"}
   - key: mary-ann-liebert
-    name: Mary Ann Liebert (UKB read + publish)
+    name: Mary Ann Liebert (UKB)
     publisher_name: Mary Ann Liebert, Inc.
-    kind: read_publish
+    kind: read_only
     deal_id: null
     platform_url: https://www.liebertpub.com/
     evidence: budget_list
-    evidence_note: "UKB Mary Ann Liebert contract 2025-2027; budget row 60614. No current publishing deal exists for Liebert yet, so deal_id is null and the deal_journals rule matches nothing until one is added."
+    evidence_note: "UKB Mary Ann Liebert contract 2025-2027; budget row 60614. The register has no publishing deal for Liebert, so this is recorded as read access only."
     summary: "Read access to the Mary Ann Liebert journal portfolio under the UKB contract."
     rules:
-      - {type: deal_journals}
       - {type: publisher, value: P4310320443, source_types: [journal], note: "whole Liebert journal list"}
   - key: amsterdam-university-press
     name: Amsterdam University Press (UKB read + publish)

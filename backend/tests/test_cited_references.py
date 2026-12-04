@@ -264,3 +264,15 @@ def test_per_doi_truncation():
     cell = group.as_row()[9]
     assert len(cell) <= CELL_MAX
     assert DELIM not in cell  # whole entries only: the second never joined
+
+
+@requires_db
+async def test_coverage_endpoint_cached_hit(cited_api, client):  # noqa: F811
+    """The cached second call must return the same document, not its rows
+    list (a ResponseValidationError regression)."""
+    r1 = await client.get("/api/v1/ut/cited/coverage?cy=2021-2022")
+    assert r1.status_code == 200
+    r2 = await client.get("/api/v1/ut/cited/coverage?cy=2021-2022")
+    assert r2.status_code == 200
+    assert r2.json() == r1.json()
+    assert {r["year"] for r in r2.json()["rows"]} == {2021, 2022}

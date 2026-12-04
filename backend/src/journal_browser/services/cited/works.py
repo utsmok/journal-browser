@@ -227,8 +227,8 @@ def _work_row(row: Any, authors: dict[str, int]) -> CitedWorkRow:
         citing_authors=int(authors.get(values[0]) or 0),
         is_own=bool(values[15]),
         in_deal=bool(values[17]),
-        read_deal_name=values[18],
-        in_read=bool(values[19]),
+        read_deal_name=values[19],
+        in_read=bool(values[20]),
         cited_by_count=values[13],
     )
 
@@ -316,8 +316,8 @@ async def works_csv(
             authors.get(values[0], 0),
             values[15],
             bool(values[17]),
-            values[18],
-            bool(values[19]),
+            values[19],
+            bool(values[20]),
             values[13],
         ]
 

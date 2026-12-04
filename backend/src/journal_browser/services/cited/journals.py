@@ -706,20 +706,41 @@ async def journals(
     limit: int,
     unit: str,
 ) -> CitedJournalsResponse:
-    """Paged source aggregates under the selected unit and filters."""
+    """Paged source aggregates under the selected unit and filters. The
+    built page is kept in the SWR cache per (unit, sort, direction,
+    offset, limit): the aggregates are shared across visitors, so repeat
+    views of the same tab cost a cache read, not ten facts queries."""
+    epoch = await cache_epoch(session)
+    key = (
+        "cited_journals_page",
+        institution.id,
+        filters,
+        unit,
+        sort,
+        direction,
+        offset,
+        limit,
+        epoch,
+    )
+    hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
+    if hit is not None:
+        return hit
+
     if sort in _PAGE_FIRST_SORTS:
         lean = await _lean_journals_bundle(session, institution, filters, unit)
         rows = list(lean.rows)
         _order_journals(rows, sort, direction)
         page_rows = rows[offset : offset + limit]
         page = await _enrich_page_journals(session, institution, filters, unit, page_rows)
-        return CitedJournalsResponse(total=len(rows), rows=page)
-
-    bundle = await _journals_bundle(session, institution, filters, unit)
-    rows = list(bundle.rows)
-    _order_journals(rows, sort, direction)
-    page = [CitedJournalRow.model_validate(r) for r in rows[offset : offset + limit]]
-    return CitedJournalsResponse(total=bundle.total, rows=page)
+        doc = CitedJournalsResponse(total=len(rows), rows=page)
+    else:
+        bundle = await _journals_bundle(session, institution, filters, unit)
+        rows = list(bundle.rows)
+        _order_journals(rows, sort, direction)
+        page = [CitedJournalRow.model_validate(r) for r in rows[offset : offset + limit]]
+        doc = CitedJournalsResponse(total=bundle.total, rows=page)
+    cache_put(FACET_CACHE, key, doc)
+    return doc
 
 
 def _flat_journal_row(r: dict[str, Any]) -> list[Any]:

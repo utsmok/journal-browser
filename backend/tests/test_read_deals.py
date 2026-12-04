@@ -460,3 +460,85 @@ async def test_seed_job_idempotent(db, institution_factory):
     }
     with pytest.raises(ValueError, match="bad"):
         await seed_read_deals(db, bad)
+
+
+@requires_db
+async def test_works_row_read_deal_name(client, db, institution_factory, monkeypatch):
+    """A works row with a read deal carries the deal's NAME, not its id
+    (regression: the JSON row and the CSV once emitted read_deal_id)."""
+    from journal_browser.config import reset_settings_cache
+
+    monkeypatch.setenv("JB_ENABLE_CITED_WORKS", "true")
+    reset_settings_cache()
+    try:
+        ut = await institution_factory(code="ut", data_window_start=2020)
+        rd = ReadDeal(
+            institution_id=ut.id,
+            key="ieee-iel",
+            name="IEEE/IEL Read",
+            kind="read_only",
+            evidence="budget_list",
+        )
+        db.add(rd)
+        await db.flush()
+        run = HarvestRun(
+            source="pure",
+            entity_type="works",
+            institution_id=ut.id,
+            status="completed",
+            config_fingerprint="test",
+        )
+        db.add(run)
+        await db.flush()
+        db.add(
+            Work(
+                institution_id=ut.id,
+                pure_uuid="w1",
+                title="Citing work",
+                norm_title="citing work",
+                year=2023,
+                work_type="article",
+                first_seen_run=run.id,
+                last_seen_run=run.id,
+            )
+        )
+        await db.flush()
+        db.add(
+            CitedWork(
+                w_id="Wread",
+                status="ok",
+                publication_year=2018,
+                work_type="article",
+                source_type="journal",
+                journal_issn_l=ISSN_A,
+                is_retracted=False,
+                is_paratext=False,
+            )
+        )
+        await db.flush()
+        db.add(
+            CitedReferenceFact(
+                institution_id=ut.id,
+                pure_uuid="w1",
+                cited_w_id="Wread",
+                citing_year=2023,
+                cited_is_own=False,
+                publication_year=2018,
+                read_deal_id=rd.id,
+                is_retracted=False,
+                is_paratext=False,
+                oa_status="closed",
+            )
+        )
+        await db.commit()
+
+        data = (await client.get("/api/v1/ut/cited/works")).json()
+        row = data["rows"][0]
+        assert row["read_deal_name"] == "IEEE/IEL Read"
+        assert row["in_read"] is True
+
+        csv = (await client.get("/api/v1/ut/cited/works.csv")).text
+        assert ",IEEE/IEL Read,true," in csv
+    finally:
+        monkeypatch.undo()
+        reset_settings_cache()

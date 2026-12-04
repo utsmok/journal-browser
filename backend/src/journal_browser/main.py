@@ -382,6 +382,22 @@ async def _warm_snapshots_task() -> None:
                             "journal_browser.services.cited.cocitation"
                         )
                         await cited_cocitation.cocitation_sources(session, inst, cited_filters)
+                    # The journals tab's default view (references desc,
+                    # first page): lean bundle plus the enriched page.
+                    async with maker() as session:
+                        cited_journals = importlib.import_module(
+                            "journal_browser.services.cited.journals"
+                        )
+                        await cited_journals.journals(
+                            session,
+                            inst,
+                            cited_filters,
+                            sort="references",
+                            direction="desc",
+                            offset=0,
+                            limit=50,
+                            unit="references",
+                        )
                 except Exception:
                     logger.exception("warm cited references failed for %s", inst.code)
 

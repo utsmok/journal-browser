@@ -183,8 +183,10 @@ async def cocitation(
     page.sort(key=lambda r: (-r["co_citing_works"], -r["cosine"], r["source_id"]))
     page = page[:limit]
 
-    page_sids = [r["source_id"] for r in page]
-    names, publisher_names = await _page_names(session, page_sids)
+    # The focus itself may sit outside the returned page but still needs
+    # its name and publisher resolved.
+    page_sids = ([f_sid] if f_sid else []) + [r["source_id"] for r in page]
+    names, publisher_names, pub_display = await _page_names(session, page_sids)
     deal_issns = await _dealt_issns(
         session, institution, [i for i in (r["issn_l"] for r in page) if i]
     )
@@ -200,7 +202,7 @@ async def cocitation(
         if any(r["read_deal_id"] for r in page)
         else {}
     )
-    focus_publisher = publisher_names.get(f_pid) if f_pid else None
+    focus_publisher = pub_display.get(f_pid) if f_pid else None
 
     rows = []
     for r in page:
@@ -233,6 +235,8 @@ async def cocitation(
             similar = await similar_journals(session, f_issn, institution.id)
             embedding = list((similar or {}).get("all", []))
             for item in embedding:
+                # similar_journals items carry the journal under "title".
+                item["name"] = item.get("title")
                 rank_co = co_rank.get(item.get("issn_l"))
                 item["cocitation_rank"] = rank_co[0] if rank_co else None
                 item["co_citing_works"] = rank_co[1] if rank_co else None
@@ -266,12 +270,16 @@ async def cocitation(
 
 async def _page_names(
     session: AsyncSession, sids: list[str]
-) -> tuple[dict[str, tuple[str | None, str | None]], dict[str, str | None]]:
+) -> tuple[
+    dict[str, tuple[str | None, str | None]],
+    dict[str, str | None],
+    dict[str, str | None],
+]:
     """(source_id -> (title, issn_l), source_id -> top publisher display
     name) for a page of sources: canonical journal titles first, the
     cited_works source name as fallback."""
     if not sids:
-        return {}, {}
+        return {}, {}, {}
     journal_names = {
         row[0]: (row[1], row[2])
         for row in await session.execute(
@@ -318,7 +326,7 @@ async def _page_names(
         else {}
     )
     publisher_names = {sid: pub_names.get(v[1]) for sid, v in fallback.items() if sid and v[1]}
-    return names, publisher_names
+    return names, publisher_names, pub_names
 
 
 async def _dealt_issns(
@@ -457,7 +465,7 @@ async def cocitation_pairs(
     )
 
     sids = sorted(works_of)
-    names, _publisher_names = await _page_names(session, sids)
+    names, _publisher_names, _pub_display = await _page_names(session, sids)
     out = []
     for sid_a, sid_b, co in pair_rows:
         works_a, works_b = works_of[sid_a], works_of[sid_b]
