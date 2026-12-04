@@ -25,6 +25,7 @@ import { useCitedParams } from "@/components/cited/use-cited-params";
 import { UnitsView } from "@/components/cited/units-view";
 import { OverviewView } from "@/components/cited/overview-view";
 import { GapsView } from "@/components/cited/gaps-view";
+import { OaView } from "@/components/cited/oa-view";
 import { AgreementsView } from "@/components/cited/agreements-view";
 import { CitedError, sourceTypeLabel, useCitedOaLabels } from "@/components/cited/shared";
 import { FilterLayout } from "@/components/filter-layout";
@@ -44,7 +45,7 @@ import type { components } from "@/lib/api-types";
 
 type CitedFacets = components["schemas"]["CitedFacets"];
 
-const TABS = ["overview", "gaps", "agreements", "units", "explore"] as const;
+const TABS = ["overview", "gaps", "agreements", "openaccess", "units", "explore"] as const;
 const EXPLORE_VIEWS = [
   "publishers",
   "journals",
@@ -233,6 +234,8 @@ function CitedPageInner() {
       q: next.view === undefined ? undefined : keepQ ? params.q : undefined,
       focus: undefined,
       pick: next.view === "trend" ? params.pick : [],
+      oaAxis: undefined,
+      oaRows: undefined,
     });
   };
 
@@ -363,6 +366,8 @@ function CitedPageInner() {
                   </div>
                 )}
               </>
+            ) : params.tab === "openaccess" ? (
+              <OaView params={scoped} update={update} />
             ) : params.tab === "units" ? (
               <UnitsView
                 params={scoped}

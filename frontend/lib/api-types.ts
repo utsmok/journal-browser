@@ -1273,6 +1273,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/{institution_code}/cited/oa-trend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cited Oa Trend
+         * @description Open-access trend of the filtered references, with the part that
+         *     depends on a read agreement, per year and per row.
+         */
+        get: operations["cited_oa_trend_api_v1__institution_code__cited_oa_trend_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/{institution_code}/cited/unit-profile": {
         parameters: {
             query?: never;
@@ -3422,6 +3443,75 @@ export interface components {
              * @default 0
              */
             unknown: number;
+        };
+        /**
+         * CitedOaTrendPoint
+         * @description One year of the whole-selection open-access trend.
+         */
+        CitedOaTrendPoint: {
+            /** Year */
+            year: number;
+            /** References */
+            references: number;
+            /** Known */
+            known: number;
+            oa: components["schemas"]["CitedOaSplit"];
+            /** Needs Read */
+            needs_read: number;
+            /** Needs Uncovered */
+            needs_uncovered: number;
+        };
+        /**
+         * CitedOaTrendResponse
+         * @description The open-access trend with the read-agreement reliance.
+         */
+        CitedOaTrendResponse: {
+            /**
+             * Axis
+             * @enum {string}
+             */
+            axis: "citing" | "published";
+            /** Years */
+            years: number[];
+            /**
+             * Earlier
+             * @default 0
+             */
+            earlier: number;
+            /** Series */
+            series: components["schemas"]["CitedOaTrendPoint"][];
+            /** Rows */
+            rows: components["schemas"]["CitedOaTrendRow"][];
+        };
+        /**
+         * CitedOaTrendRow
+         * @description One unit, publisher or read agreement across the trend years.
+         *
+         *     `open_share` divides the references that need no access by `known`;
+         *     `reliance` divides the covered needs-access references by `known`. A
+         *     year with fewer than 30 known references is null. `*_first` and
+         *     `*_last` average the first two and last two complete years, so the
+         *     incomplete current year never moves them.
+         */
+        CitedOaTrendRow: {
+            /** Key */
+            key: string;
+            /** Name */
+            name?: string | null;
+            /** References */
+            references: number;
+            /** Open Share */
+            open_share: (number | null)[];
+            /** Reliance */
+            reliance: (number | null)[];
+            /** Open First */
+            open_first?: number | null;
+            /** Open Last */
+            open_last?: number | null;
+            /** Reliance First */
+            reliance_first?: number | null;
+            /** Reliance Last */
+            reliance_last?: number | null;
         };
         /** CitedPublisherDetail */
         CitedPublisherDetail: {
@@ -10509,6 +10599,85 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cited_oa_trend_api_v1__institution_code__cited_oa_trend_get: {
+        parameters: {
+            query?: {
+                /** @description Series years: the citing year, or the cited work's publication year (1990 onward) */
+                axis?: "citing" | "published";
+                /** @description What one row of the rows table is */
+                rows?: "faculty" | "group" | "institute" | "publisher" | "agreement";
+                /** @description Maximum number of rows, ranked by references */
+                rows_limit?: number;
+                /** @description Citing-work publication years or range, e.g. 2021 or 2021-2023 */
+                cy?: string | null;
+                level?: "faculty" | "group" | "institute";
+                /** @description Org unit names at `level` (pipe-joined multi-select) */
+                units?: string[] | null;
+                /** @description Content kinds (pipe-joined multi-select) */
+                kind?: ("serial" | "book" | "repository" | "unknown")[] | null;
+                /** @description Citing work types (pipe-joined multi-select) */
+                ctype?: string[] | null;
+                /** @description Cited work OA statuses (pipe-joined multi-select) */
+                oa?: string[] | null;
+                /** @description Cited work fields of science (pipe-joined multi-select) */
+                field?: string[] | null;
+                /** @description Cited work languages (pipe-joined multi-select) */
+                lang?: string[] | null;
+                /** @description Cited work source types (pipe-joined multi-select) */
+                stype?: string[] | null;
+                /** @description Cited work types (pipe-joined multi-select) */
+                wtype?: string[] | null;
+                /** @description Cited-work publisher IDs (pipe-joined multi-select) */
+                pub?: string[] | null;
+                /** @description Cited-work imprint IDs (pipe-joined multi-select) */
+                imprint?: string[] | null;
+                /** @description Cited-work source IDs (pipe-joined multi-select) */
+                src?: string[] | null;
+                /** @description Best OA licences (pipe-joined multi-select) */
+                lic?: string[] | null;
+                /** @description Cited-work publication years or range */
+                py?: string | null;
+                /** @description Citation age in years, e.g. 2 or 0-5 */
+                age?: string | null;
+                /** @description Cited works inside an applicable deal: yes or no */
+                deal?: ("yes" | "no") | null;
+                /** @description Cited works with current read access: yes or no */
+                read?: ("yes" | "no") | null;
+                /** @description Only metadata-complete cited works */
+                clean?: boolean;
+                /** @description Self-citations: include or exclude */
+                own?: "include" | "exclude";
+                /** @description Access-needed categories (pipe-joined multi-select) */
+                need?: ("closed" | "bronze" | "green")[] | null;
+            };
+            header?: never;
+            path: {
+                institution_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CitedOaTrendResponse"];
                 };
             };
             /** @description Validation Error */

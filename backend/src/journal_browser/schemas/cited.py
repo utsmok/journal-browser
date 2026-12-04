@@ -278,6 +278,50 @@ class CitedTrendResponse(BaseModel):
     split: CitedTrendParts | None = None
 
 
+class CitedOaTrendPoint(BaseModel):
+    """One year of the whole-selection open-access trend."""
+
+    year: int
+    references: int
+    #: References with a known oa_status; the denominator of every share.
+    known: int
+    oa: CitedOaSplit
+    #: References that need access with and without current read access.
+    needs_read: int
+    needs_uncovered: int
+
+
+class CitedOaTrendRow(BaseModel):
+    """One unit, publisher or read agreement across the trend years.
+
+    `open_share` divides the references that need no access by `known`;
+    `reliance` divides the covered needs-access references by `known`. A
+    year with fewer than 30 known references is null. `*_first` and
+    `*_last` average the first two and last two complete years, so the
+    incomplete current year never moves them."""
+
+    key: str
+    name: str | None = None
+    references: int
+    open_share: list[float | None]
+    reliance: list[float | None]
+    open_first: float | None = None
+    open_last: float | None = None
+    reliance_first: float | None = None
+    reliance_last: float | None = None
+
+
+class CitedOaTrendResponse(BaseModel):
+    """The open-access trend with the read-agreement reliance."""
+
+    axis: Literal["citing", "published"]
+    years: list[int]
+    #: References published before 1990 on the published axis, else 0.
+    earlier: int = 0
+    series: list[CitedOaTrendPoint]
+    rows: list[CitedOaTrendRow]
+
+
 class CitedReadSplit(BaseModel):
     """Read access within one bucket: needs-access references with and
     without current read access, plus the references that need no

@@ -113,6 +113,8 @@ export const qk = {
     split?: string,
     other?: boolean,
   ) => ["cited-trend", i, p, unit, series, measure, smooth, split ?? null, other ?? false] as const,
+  citedOaTrend: (i: string, p: CitedSearchParams, axis: string, rows: string) =>
+    ["cited-oa-trend", i, p, axis, rows] as const,
   citedAge: (i: string, p: CitedSearchParams, unit: CitedUnit, threshold: number) =>
     ["cited-age", i, p, unit, threshold] as const,
   citedJournals: (

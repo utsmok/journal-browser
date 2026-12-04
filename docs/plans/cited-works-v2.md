@@ -106,3 +106,27 @@ Keep the page; switch its faculty lists to the work-level units, apply the 20-re
 ## Backfill
 
 The citing window extends to 2010 (`JB_CITED_WORKS_FROM_YEAR=2010` in `.env`). The backfill run started on 2026-12-04 by hand.
+
+## Addendum (2026-12-04): open access and the need for read agreements
+
+Question: how much of what our researchers cite can they read without a read agreement, and is that changing? Per citing year (or per publication year of the cited work), per unit, per publisher and per read agreement, with the open access split.
+
+A first look at the rollup (citing years 2020 to 2025, all references): gold, diamond and hybrid rose from 16% to 31%, green stayed near 19%, and closed references with read access fell from 45% to 33%.
+
+### API
+
+`GET /api/v1/{inst}/cited/oa-trend`, standard filters plus `unit`, and:
+
+- `axis`: `citing` (default, citing year) or `published` (publication year of the cited work, 1990 onward; older works are left out of the series and counted in `earlier`).
+- `rows`: `faculty` (default), `group`, `institute`, `publisher` or `agreement`; `rows_limit` (default 25, max 100), rows ranked by references.
+
+Response:
+
+- `axis`, `years`, `earlier` (references before 1990 on the published axis, else 0).
+- `series`: per year `{year, references, known, oa: CitedOaSplit, needs_read, needs_uncovered}`. `known` excludes the unknown status. `needs_read` counts references that need access (the `need` switch) and have read access; `needs_uncovered` those without.
+- `rows`: `{key, name, references, open_share: [float|null per year], reliance: [float|null per year], open_first, open_last, reliance_first, reliance_last}`. Shares divide by `known`. `open` means not needing access under the `need` switch. `reliance` is `needs_read / known`: the part of reading that depends on an agreement. A year with fewer than 30 known references in a row is null. `*_first` and `*_last` average the first two and last two complete years (the current year is incomplete and left out).
+- For `rows=agreement`, a row is a read agreement and its references are the ones that agreement covers, so `reliance` is the part of the agreement's covered references that is closed (the part researchers could not read without it).
+
+### Frontend
+
+A tab "Open access" between Agreements and Units, default window all harvested years. Three cards for the last complete year (open share, reliance on read agreements, change in reliance since the first year in percentage points), a 100% stacked area per year (gold, diamond, hybrid, bronze, green, needs access with read access, needs access without, with unknown left out), an axis toggle, and a rows table with a level selector, two sparklines and the two changes. Clicking a row sets the matching filter, so faculty by publisher combinations come from filter plus rows. A note says that open access status is today's status, so a trend by citing year shows how much of what researchers cited in a year is open now.

@@ -1,7 +1,11 @@
 import { CITED_MULTI_KEYS, type CitedSearchParams, type CitedUnit } from "@/lib/api";
 
 /** The four question views plus Explore, which keeps the analyst tools. */
-export type CitedTab = "overview" | "gaps" | "agreements" | "units" | "explore";
+export type CitedTab = "overview" | "gaps" | "agreements" | "openaccess" | "units" | "explore";
+
+/** Open access view: the series years and what one rows-table row is. */
+export type CitedOaAxis = "citing" | "published";
+export type CitedOaRows = "faculty" | "group" | "institute" | "publisher" | "agreement";
 
 /** Explore sub-tabs; each renders one existing component. */
 export type CitedView =
@@ -44,6 +48,10 @@ export type CitedParams = {
   focus?: string;
   /** Trend view: the picked publishers behind the "picked" series option. */
   pick: string[];
+  /** Open access view: the series years; unset reads as citing year. */
+  oaAxis?: CitedOaAxis;
+  /** Open access view: what one row of the rows table is. */
+  oaRows?: CitedOaRows;
 };
 
 export type UpdateCitedParams = (patch: Partial<CitedParams>) => void;
@@ -55,7 +63,14 @@ export const CITED_DEFAULTS: CitedParams = {
   pick: [],
 };
 
-const TABS: readonly CitedTab[] = ["overview", "gaps", "agreements", "units", "explore"];
+const TABS: readonly CitedTab[] = [
+  "overview",
+  "gaps",
+  "agreements",
+  "openaccess",
+  "units",
+  "explore",
+];
 const VIEWS: readonly CitedView[] = [
   "publishers",
   "journals",
@@ -69,6 +84,7 @@ const UNITS: readonly CitedUnit[] = ["references", "cited", "citing", "authors"]
 const LEVELS = ["faculty", "group", "institute"] as const;
 const MEASURES = ["references", "share", "per1000", "needs", "needs_share"] as const;
 const NEED_VALUES = ["closed", "bronze", "green"] as const;
+const OA_ROWS: readonly CitedOaRows[] = ["faculty", "group", "institute", "publisher", "agreement"];
 
 /** Sort values the API accepts, per explore view; anything else falls back
  * to the endpoint's own default. */
@@ -214,6 +230,13 @@ export function readCitedParams(sp: URLSearchParams): CitedParams {
   const pick = (sp.get("pick") ?? "").split("|").filter(Boolean);
   const focus = sp.get("focus")?.trim() || undefined;
 
+  const oaAxisRaw = sp.get("oaAxis");
+  const oaAxis = oaAxisRaw === "citing" || oaAxisRaw === "published" ? oaAxisRaw : undefined;
+  const oaRowsRaw = sp.get("oaRows");
+  const oaRows = (OA_ROWS as readonly string[]).includes(oaRowsRaw ?? "")
+    ? (oaRowsRaw as CitedOaRows)
+    : undefined;
+
   return {
     tab,
     view,
@@ -231,6 +254,8 @@ export function readCitedParams(sp: URLSearchParams): CitedParams {
     q,
     pick,
     focus,
+    oaAxis,
+    oaRows,
   };
 }
 
@@ -264,6 +289,8 @@ export function writeCitedParams(p: CitedParams): string {
   if (p.q) sp.set("q", p.q);
   if (p.pick?.length) sp.set("pick", p.pick.join("|"));
   if (p.focus) sp.set("focus", p.focus);
+  if (p.oaAxis) sp.set("oaAxis", p.oaAxis);
+  if (p.oaRows) sp.set("oaRows", p.oaRows);
   return sp.toString();
 }
 

@@ -969,6 +969,9 @@ export type CitedPublishersResponse = Schemas["CitedPublishersResponse"];
 export type CitedPublisherRow = Schemas["CitedPublisherRow"];
 export type CitedPublisherDetail = Schemas["CitedPublisherDetail"];
 export type CitedTrendResponse = Schemas["CitedTrendResponse"];
+export type CitedOaTrendResponse = Schemas["CitedOaTrendResponse"];
+export type CitedOaTrendPoint = Schemas["CitedOaTrendPoint"];
+export type CitedOaTrendRow = Schemas["CitedOaTrendRow"];
 export type CitedAgeResponse = Schemas["CitedAgeResponse"];
 export type CitedJournalsResponse = Schemas["CitedJournalsResponse"];
 export type CitedJournalRow = Schemas["CitedJournalRow"];
@@ -1171,6 +1174,28 @@ export function fetchCitedTrend(
     citedTrendRequest(inst, p, unit, series, measure, smooth, split, other),
     signal,
   );
+}
+
+export function citedOaTrendRequest(
+  inst: string,
+  p: CitedSearchParams,
+  axis: "citing" | "published" = "citing",
+  rows: string = "faculty",
+): ApiRequest {
+  return {
+    path: `/${inst}/cited/oa-trend`,
+    query: { ...citedParams(p), axis, rows },
+  };
+}
+
+export function fetchCitedOaTrend(
+  inst: string,
+  p: CitedSearchParams,
+  axis?: "citing" | "published",
+  rows?: string,
+  signal?: AbortSignal,
+): Promise<CitedOaTrendResponse> {
+  return getRequest<CitedOaTrendResponse>(citedOaTrendRequest(inst, p, axis, rows), signal);
 }
 
 export function citedAgeRequest(

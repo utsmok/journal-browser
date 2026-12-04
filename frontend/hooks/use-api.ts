@@ -34,6 +34,7 @@ import {
   fetchCitedSummary,
   fetchCitedTrend,
   fetchCitedAgreements,
+  fetchCitedOaTrend,
   fetchCitedScenario,
   fetchCitedUnitProfile,
   fetchCitedWorks,
@@ -664,6 +665,20 @@ export function useCitedTrend(
     queryKey: qk.citedTrend(inst, params, unit, series, measure, smooth, split, other),
     queryFn: ({ signal }) =>
       fetchCitedTrend(inst, params, unit, series, measure, smooth, split, other, signal),
+    enabled: inst !== "",
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useCitedOaTrend(
+  params: CitedSearchParams,
+  axis: "citing" | "published" = "citing",
+  rows: string = "faculty",
+) {
+  const inst = useInstitution();
+  return useQuery({
+    queryKey: qk.citedOaTrend(inst, params, axis, rows),
+    queryFn: ({ signal }) => fetchCitedOaTrend(inst, params, axis, rows, signal),
     enabled: inst !== "",
     placeholderData: keepPreviousData,
   });

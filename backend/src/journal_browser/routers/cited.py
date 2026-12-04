@@ -25,6 +25,7 @@ from ..schemas import (
     CitedCoverageResponse,
     CitedDoiMatchResponse,
     CitedJournalsResponse,
+    CitedOaTrendResponse,
     CitedPublisherDetail,
     CitedPublishersResponse,
     CitedReferencesExportRequest,
@@ -276,6 +277,34 @@ async def cited_agreements_csv(
     """The agreements table as CSV."""
     return await cited_service.agreements_csv(
         session, institution, filters, unit=unit, direction=dir
+    )
+
+
+@router.get("/oa-trend", response_model=CitedOaTrendResponse)
+async def cited_oa_trend(
+    session: SessionDep,
+    institution: InstitutionDep,
+    filters: FiltersDep,
+    axis: Annotated[
+        Literal["citing", "published"],
+        Query(
+            description=(
+                "Series years: the citing year, or the cited work's publication year (1990 onward)"
+            )
+        ),
+    ] = "citing",
+    rows: Annotated[
+        Literal["faculty", "group", "institute", "publisher", "agreement"],
+        Query(description="What one row of the rows table is"),
+    ] = "faculty",
+    rows_limit: Annotated[
+        int, Query(ge=1, le=100, description="Maximum number of rows, ranked by references")
+    ] = 25,
+) -> CitedOaTrendResponse:
+    """Open-access trend of the filtered references, with the part that
+    depends on a read agreement, per year and per row."""
+    return await cited_service.oa_trend(
+        session, institution, filters, axis=axis, rows=rows, rows_limit=rows_limit
     )
 
 

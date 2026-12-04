@@ -99,6 +99,46 @@
         "paretoCaption": "Publishers sorted by uncovered references; the curve shows the cumulative share of the uncovered serial references."
       }
     },
+    "openaccess": {
+      "title": "Open access",
+      "question": "How much of what our researchers cite can they read without a read agreement, and is that changing?",
+      "axisLabel": "Series years",
+      "axisCiting": "Citing year",
+      "axisPublished": "Publication year of the cited work",
+      "earlier": "{count} references were published before 1990 and sit outside the series.",
+      "empty": "No references for these filters.",
+      "cards": {
+        "open": "Open access",
+        "reliance": "Reliance on read agreements",
+        "relianceChange": "Change in reliance",
+        "yearSub": "Share of the known references in {year}, the last complete year.",
+        "changeSub": "Percentage points between {first} and {last}, averaged over two years."
+      },
+      "stackedNeedsRead": "Needs access with read access",
+      "stackedNeedsUncovered": "Needs access without read access",
+      "chartTitle": "Open access per year",
+      "chartAria": "Stacked chart of the open access groups and the references that need access, as a share of the known references per year",
+      "chartCaption": "Share of the references with a known open access status per year. The references with unknown status stay out of every share.",
+      "rowsTitle": "Per row",
+      "rowsLevelLabel": "Rows show",
+      "rowsLevel": {
+        "faculty": "Faculties",
+        "group": "Research groups",
+        "institute": "Institutes",
+        "publisher": "Publishers",
+        "agreement": "Read agreements"
+      },
+      "rowsName": "Name",
+      "rowsReferences": "References",
+      "rowsOpen": "Open share",
+      "rowsReliance": "Reliance",
+      "rowsOpenChange": "Open change",
+      "rowsRelianceChange": "Reliance change",
+      "openAria": "Open share per year for {name}",
+      "relianceAria": "Reliance on read agreements per year for {name}",
+      "rowsCaption": "A sparkline point stays empty when the row has fewer than 30 known references in that year. The changes average the first two and the last two complete years. Click a faculty, institute, group or publisher row to filter by it.",
+      "note": "Open access status is today's status, so a trend by citing year shows how much of what researchers cited in a year is open now."
+    },
     "agreements": {
       "title": "Agreements",
       "question": "How much closed literature does each read agreement serve, and which agreements serve little?",
