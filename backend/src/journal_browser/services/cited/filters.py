@@ -14,9 +14,8 @@ from typing import Any
 
 from sqlalchemy import and_, case, distinct, func, or_, select
 
-from ...models import Author, AuthorWork, CitedReferenceFact, CitedReferenceRollup
+from ...models import Author, AuthorWork, CitedReferenceFact, CitedReferenceRollup, CitedWorkUnit
 from ...queries import work_type_normalized
-from ...services.works_query import unit_key
 
 #: OA groups every split names; "unknown" covers a null oa_status.
 OA_GROUPS = ("gold", "hybrid", "diamond", "bronze", "green", "closed", "unknown")
@@ -99,6 +98,7 @@ class CitedFilters:
     year_range: Range
     level: str = "faculty"
     units: tuple[str, ...] | None = None
+    kinds: tuple[str, ...] | None = None
     ctypes: tuple[str, ...] | None = None
     pubs: tuple[str | None, ...] | None = None
     imprints: tuple[str | None, ...] | None = None
@@ -144,30 +144,29 @@ def _oa_condition(column: Any, values: tuple[str, ...] | None) -> Any | None:
     return or_(*parts) if parts else None
 
 
-def qualifying_works(institution: Any, filters: CitedFilters) -> Any:
-    """The citing works behind the units filter, as a subquery of
-    author_works ids: the works with at least one confirmed author in
-    the selected units. `conditions()` filters facts with
-    `pure_uuid IN (this)`, which keeps author-less references out and
-    needs no author join in the aggregating statement."""
-    unit_cond = unit_key(filters.level).in_(list(filters.units or ()))
-    _, author_cond = author_joins(institution)
-    return (
-        select(AuthorWork.work_pure_uuid)
-        .join(Author, and_(author_cond, unit_cond))
-        .where(AuthorWork.institution_id == institution.id)
-    )
-
-
-def author_unit_condition(filters: CitedFilters) -> Any | None:
-    """The units predicate on the joined authors columns. Statements
-    that still join author_works + authors (the authors unit, and the
-    breadth queries' author counts) apply this so they count only the
-    unit-qualifying author rows, as the pre-rewrite join-side filter
-    did."""
-    if not filters.units:
+def _kind_condition(column: Any, values: tuple[str, ...] | None) -> Any | None:
+    """Kind filter; `unknown` also matches rows not yet stamped (NULL),
+    which read as unknown."""
+    if not values:
         return None
-    return unit_key(filters.level).in_(list(filters.units))
+    named = [v for v in values if v != "unknown"]
+    parts = [column.in_(named)] if named else []
+    if "unknown" in values:
+        parts.append(column.is_(None))
+    return or_(*parts) if parts else None
+
+
+def qualifying_works(institution: Any, filters: CitedFilters) -> Any:
+    """The citing works behind the units filter: the works with a
+    cited_work_units row at the filter's level and unit (work-level
+    affiliations, profile fallback included). `conditions()` filters
+    facts with `pure_uuid IN (this)`, which keeps author-less references
+    out and needs no author join in the aggregating statement."""
+    return select(CitedWorkUnit.pure_uuid).where(
+        CitedWorkUnit.institution_id == institution.id,
+        CitedWorkUnit.level == filters.level,
+        CitedWorkUnit.unit.in_(list(filters.units or ())),
+    )
 
 
 def author_joins(institution: Any) -> list[Any]:
@@ -207,6 +206,10 @@ def conditions(institution: Any, filters: CitedFilters, *, drop: str | None = No
         conds.append(
             CitedReferenceFact.pure_uuid.in_(qualifying_works(institution, filters)),
         )
+    if filters.kinds and drop != "kind":
+        cond = _kind_condition(CitedReferenceFact.kind, filters.kinds)
+        if cond is not None:
+            conds.append(cond)
     if filters.ctypes and drop != "ctype":
         conds.append(
             work_type_normalized(CitedReferenceFact.citing_work_type).in_(list(filters.ctypes))
@@ -307,6 +310,15 @@ def rollup_conditions(
         ]
     if filters.own == "exclude":
         conds.append(CitedReferenceRollup.cited_is_own.is_(False))
+    if filters.units and drop != "units":
+        # The rollup has no work id; a units filter can never ride the
+        # rollup (can_use_rollup refuses), so this only documents the
+        # drop contract.
+        raise ValueError("units filter on the rollup path")
+    if filters.kinds and drop != "kind":
+        cond = _kind_condition(CitedReferenceRollup.kind, filters.kinds)
+        if cond is not None:
+            conds.append(cond)
     if filters.ctypes and drop != "ctype":
         conds.append(
             work_type_normalized(CitedReferenceRollup.citing_work_type).in_(list(filters.ctypes))

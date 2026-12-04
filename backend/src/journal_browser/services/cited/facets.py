@@ -13,15 +13,14 @@ from ...models import (
     AuthorWork,
     CitedReferenceFact,
     CitedReferenceRollup,
+    CitedWorkUnit,
     OpenalexPublisher,
 )
 from ...queries import work_type_normalized
 from ...schemas import FacetCount
-from ...services.works_query import unit_key
 from .common import _cw_name_sq, _journal_title_sq
 from .filters import (
     author_joins,
-    author_unit_condition,
     can_use_rollup,
     conditions,
     deal_value_expr,
@@ -115,25 +114,33 @@ def _facet_target(unit: str) -> Any | None:
 
 
 def _units_pairs_sq(institution: Any, filters: Any, *, with_author: bool = False) -> Any:
-    """Distinct (citing work, unit) pairs of the confirmed authors,
-    restricted to the units filter when one is active (the dimension's
-    own filter is dropped by the caller for the units facet). With
-    `with_author`, one row per (work, unit, author): the authors unit
-    counts the author behind each pair."""
-    unit_cond = author_unit_condition(filters)
-    _, author_cond = author_joins(institution)
-    cols = [AuthorWork.work_pure_uuid, unit_key(filters.level).label("uv")]
-    groups = [AuthorWork.work_pure_uuid, unit_key(filters.level)]
+    """Distinct (citing work, unit) pairs from cited_work_units at the
+    filter's level, restricted to the units filter when one is active
+    (the dimension's own filter is dropped by the caller for the units
+    facet). With `with_author`, one row per (work, unit, author): the
+    authors unit counts the author behind each pair."""
+    cols = [CitedWorkUnit.pure_uuid, CitedWorkUnit.unit.label("uv")]
+    groups = [CitedWorkUnit.pure_uuid, CitedWorkUnit.unit]
+    stmt = select(*cols).where(
+        CitedWorkUnit.institution_id == institution.id,
+        CitedWorkUnit.level == filters.level,
+    )
     if with_author:
         cols.append(Author.pure_uuid.label("av"))
         groups.append(Author.pure_uuid)
-    return (
-        select(*cols)
-        .join(Author, and_(author_cond, *([unit_cond] if unit_cond is not None else [])))
-        .where(AuthorWork.institution_id == institution.id)
-        .group_by(*groups)
-        .subquery()
-    )
+        _, author_cond = author_joins(institution)
+        stmt = (
+            stmt.add_columns(Author.pure_uuid.label("av"))
+            .join(
+                AuthorWork,
+                and_(
+                    AuthorWork.institution_id == CitedWorkUnit.institution_id,
+                    AuthorWork.work_pure_uuid == CitedWorkUnit.pure_uuid,
+                ),
+            )
+            .join(Author, author_cond)
+        )
+    return stmt.group_by(*groups).subquery()
 
 
 def _rollup_value_expr(dim: str) -> Any:
@@ -259,10 +266,9 @@ def facet_select(
             .subquery()
         )
         _, author_cond = author_joins(institution)
-        unit_cond = author_unit_condition(filters)
         au_sq = (
             select(AuthorWork.work_pure_uuid, Author.pure_uuid.label("target"))
-            .join(Author, and_(author_cond, *([unit_cond] if unit_cond is not None else [])))
+            .join(Author, author_cond)
             .where(AuthorWork.institution_id == institution.id)
             .group_by(AuthorWork.work_pure_uuid, Author.pure_uuid)
             .subquery()
@@ -286,12 +292,14 @@ def facet_select(
 
 
 def _units_facet_stmt(institution: Any, filters: Any, unit: str) -> Any:
-    """The units facet: distinct (citing work, unit) pairs of the
-    confirmed authors joined to the filtered facts, so author-less
-    references drop out exactly as the per-fact author join did.
-    `references` counts rows (a fact meets each unit of its work once);
-    other units count their distinct target over (unit, target)
-    groups."""
+    """The units facet: distinct (citing work, unit) pairs of
+    cited_work_units joined to the filtered facts. A work with no row at
+    the level joins on nothing and lands in the "none" bucket, which
+    counts works (references: their facts) without a unit there. `references`
+    counts rows (a fact meets each unit of its work once); other units
+    count their distinct target over (unit, target) groups. The authors
+    unit keeps the inner pair join: its target is the author behind each
+    (work, unit) pair."""
     fact = CitedReferenceFact
     # The units facet drops its own filter, so the (work, unit) pairs
     # must not carry the units restriction either. The authors unit needs
@@ -300,12 +308,27 @@ def _units_facet_stmt(institution: Any, filters: Any, unit: str) -> Any:
     wf = _units_pairs_sq(institution, replace(filters, units=None), with_author=by_author)
     conds = conditions(institution, filters, drop="units")
     uval = func.coalesce(wf.c.uv, "none")
-    target = wf.c.av if by_author else _facet_target(unit)
+    if by_author:
+        sq = (
+            select(uval.label("value"), wf.c.av.label("target"))
+            .select_from(fact)
+            .join(wf, wf.c.pure_uuid == fact.pure_uuid)
+            .where(*conds)
+            .group_by(uval, wf.c.av)
+            .subquery()
+        )
+        return (
+            select(sq.c.value, sq.c.value.label("label"), func.count().label("count"))
+            .group_by(sq.c.value)
+            .order_by(desc("count"), "value")
+            .limit(FACET_CAP)
+        )
+    target = _facet_target(unit)
     if target is None:
         return (
             select(uval.label("value"), uval.label("label"), func.count().label("count"))
             .select_from(fact)
-            .join(wf, wf.c.work_pure_uuid == fact.pure_uuid)
+            .outerjoin(wf, wf.c.pure_uuid == fact.pure_uuid)
             .where(*conds)
             .group_by(uval)
             .order_by(desc("count"), "value")
@@ -314,7 +337,7 @@ def _units_facet_stmt(institution: Any, filters: Any, unit: str) -> Any:
     sq = (
         select(uval.label("value"), target.label("target"))
         .select_from(fact)
-        .join(wf, wf.c.work_pure_uuid == fact.pure_uuid)
+        .outerjoin(wf, wf.c.pure_uuid == fact.pure_uuid)
         .where(*conds)
         .group_by(uval, target)
         .subquery()

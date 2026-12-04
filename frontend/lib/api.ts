@@ -974,12 +974,18 @@ export type CitedJournalsResponse = Schemas["CitedJournalsResponse"];
 export type CitedJournalRow = Schemas["CitedJournalRow"];
 export type CitedWorksResponse = Schemas["CitedWorksResponse"];
 export type CitedScenarioResponse = Schemas["CitedScenarioResponse"];
+export type CitedAgreementsResponse = Schemas["CitedAgreementsResponse"];
+export type CitedAgreementRow = Schemas["CitedAgreementRow"];
+export type CitedUnitProfileResponse = Schemas["CitedUnitProfileResponse"];
+export type CitedUnitProfileYear = Schemas["CitedUnitProfileYear"];
+export type CitedUnitJournal = Schemas["CitedUnitJournal"];
 export type CitedScenarioRow = Schemas["CitedScenarioRow"];
 export type CitedWorkRow = Schemas["CitedWorkRow"];
 
 /** Multi-select filters; the API splits each of them on "|". */
 export const CITED_MULTI_KEYS = [
   "units",
+  "kind",
   "ctype",
   "oa",
   "field",
@@ -1272,6 +1278,62 @@ export function fetchCitedScenario(
   signal?: AbortSignal,
 ): Promise<CitedScenarioResponse> {
   return getRequest<CitedScenarioResponse>(citedScenarioRequest(inst, p, unit), signal);
+}
+
+export type CitedUnitProfileLevel = "faculty" | "group" | "institute";
+
+export function citedAgreementsRequest(
+  inst: string,
+  p: CitedSearchParams,
+  unit: CitedUnit = "references",
+  direction: "asc" | "desc" = "desc",
+): ApiRequest {
+  return {
+    path: `/${inst}/cited/agreements`,
+    query: { ...citedParams(p), unit, dir: direction },
+  };
+}
+
+export function fetchCitedAgreements(
+  inst: string,
+  p: CitedSearchParams,
+  unit: CitedUnit = "references",
+  direction: "asc" | "desc" = "desc",
+  signal?: AbortSignal,
+): Promise<CitedAgreementsResponse> {
+  return getRequest<CitedAgreementsResponse>(
+    citedAgreementsRequest(inst, p, unit, direction),
+    signal,
+  );
+}
+
+export function citedUnitProfileRequest(
+  inst: string,
+  p: CitedSearchParams,
+  level: CitedUnitProfileLevel,
+  unit: string,
+  pa?: string,
+  pb?: string,
+): ApiRequest {
+  return {
+    path: `/${inst}/cited/unit-profile`,
+    query: { ...citedParams(p), level, unit, pa, pb },
+  };
+}
+
+export function fetchCitedUnitProfile(
+  inst: string,
+  p: CitedSearchParams,
+  level: CitedUnitProfileLevel,
+  unit: string,
+  pa?: string,
+  pb?: string,
+  signal?: AbortSignal,
+): Promise<CitedUnitProfileResponse> {
+  return getRequest<CitedUnitProfileResponse>(
+    citedUnitProfileRequest(inst, p, level, unit, pa, pb),
+    signal,
+  );
 }
 
 // --- Cited citing works, coverage and co-citation ---

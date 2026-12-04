@@ -18,6 +18,13 @@ OaGroups = Literal["gold", "hybrid", "diamond", "bronze", "green", "closed", "un
 #: What one row of a cited table counts.
 CitedUnit = Literal["references", "cited", "citing", "authors"]
 
+#: Content kind of a reference (vocab.CitedKind); "unknown" covers rows
+#: not yet stamped (kind NULL).
+CitedKindName = Literal["serial", "book", "repository", "unknown"]
+
+#: Work-unit level (cited_work_units.level).
+CitedUnitLevel = Literal["faculty", "group", "institute"]
+
 
 class CitedOaSplit(BaseModel):
     gold: int = 0
@@ -103,6 +110,25 @@ class CitedFacets(BaseModel):
     lang: list[FacetCount] = []
     ctype: list[FacetCount] = []
     units: list[FacetCount] = []
+    kind: list[FacetCount] = []
+
+
+class CitedAccessKind(BaseModel):
+    """Needs-access and read coverage of one content kind."""
+
+    kind: CitedKindName
+    references: int
+    needs_access: int
+    read_covered: int
+    uncovered: int
+
+
+class CitedAccessByYear(BaseModel):
+    """Needs access and its read coverage per citing year."""
+
+    year: int
+    needs_access: int
+    read_covered: int
 
 
 class CitedSummaryResponse(BaseModel):
@@ -110,6 +136,13 @@ class CitedSummaryResponse(BaseModel):
     totals: CitedTotals
     year_range: CitedYearRange
     facets: CitedFacets
+    #: Per content kind: references, needs access, read coverage, gap.
+    access: list[CitedAccessKind] = []
+    #: Needs access and read coverage per citing year.
+    access_by_year: list[CitedAccessByYear] = []
+    #: Share of citing works with a unit at the filter's level (units
+    #: filter dropped), when a unit level is in use; None otherwise.
+    unit_coverage: float | None = None
 
 
 class CitedImprint(BaseModel):
@@ -120,6 +153,13 @@ class CitedImprint(BaseModel):
     references: int
     needs_access: int
     oa: CitedOaSplit
+
+
+class CitedReadAgreementBrief(BaseModel):
+    """A read agreement serving any reference of one publisher."""
+
+    id: int
+    name: str | None = None
 
 
 class CitedPublisherRow(BaseModel):
@@ -144,6 +184,7 @@ class CitedPublisherRow(BaseModel):
     in_read: int = 0
     in_read_share: float = 0.0
     deal: CitedDealBrief | None = None
+    read_agreements: list[CitedReadAgreementBrief] = []
     citing_authors: int
     faculties: int
     median_age: float | None = None
@@ -237,10 +278,21 @@ class CitedTrendResponse(BaseModel):
     split: CitedTrendParts | None = None
 
 
+class CitedReadSplit(BaseModel):
+    """Read access within one bucket: needs-access references with and
+    without current read access, plus the references that need no
+    access (`open`)."""
+
+    covered: int = 0
+    uncovered: int = 0
+    open: int = 0
+
+
 class CitedAgeBucket(BaseModel):
     label: str
     max_age: int | None = None
     oa: CitedOaSplit
+    read: CitedReadSplit = Field(default_factory=CitedReadSplit)
 
 
 class CitedAgeStats(BaseModel):
@@ -347,11 +399,111 @@ class CitedWorksResponse(BaseModel):
     rows: list[CitedWorkRow]
 
 
+class CitedAgreementRow(BaseModel):
+    """One current read agreement and what it serves in the selection."""
+
+    id: int
+    name: str
+    kind: Literal["read_only", "read_publish"]
+    evidence: str
+    publisher_name: str | None = None
+    #: The linked publishing deal of a read_publish contract.
+    deal: CitedDealBrief | None = None
+    publisher_id: str | None = None
+    references: int
+    needs_access_served: int
+    share: float
+    citing_works: int
+    faculties: int
+    groups: int
+    median_age: float | None = None
+    trend: CitedTrend
+
+
+class CitedAgreementsResponse(BaseModel):
+    #: Needs-access references served by all listed agreements together;
+    #: the denominator of each row's `share`.
+    served_needs_access: int
+    rows: list[CitedAgreementRow]
+
+
+class CitedUnitProfileYear(BaseModel):
+    """One citing year of a unit's profile."""
+
+    year: int
+    citing_works: int
+    references: int
+    refs_per_work: float
+    needs_access_share: float
+    read_covered_share: float
+    median_age: float | None = None
+    oa: CitedOaSplit
+
+
+class CitedUnitJournal(BaseModel):
+    """One top journal of a unit, with its share and relative share
+    against the university (null below 20 references in the unit)."""
+
+    source_id: str
+    name: str | None = None
+    references: int
+    share: float
+    relative_share: float | None = None
+
+
+class CitedMixPeriods(BaseModel):
+    """The two journal-mix periods (year ranges, inclusive)."""
+
+    a_from: int
+    a_to: int
+    b_from: int
+    b_to: int
+
+
+class CitedMixRow(BaseModel):
+    """One journal's share in each mix period and the change (a fraction;
+    the frontend multiplies by 100 for percentage points)."""
+
+    source_id: str
+    name: str | None = None
+    share_a: float
+    share_b: float
+    change: float
+
+
+class CitedMixSimilarityPoint(BaseModel):
+    """Cosine similarity of the unit's journal shares with the previous
+    year (1.0 for the first year with no predecessor)."""
+
+    year: int
+    similarity: float
+
+
+class CitedUnitProfileResponse(BaseModel):
+    level: CitedUnitLevel
+    unit: str
+    years: list[CitedUnitProfileYear]
+    top_journals: list[CitedUnitJournal]
+    mix_periods: CitedMixPeriods
+    mix: list[CitedMixRow]
+    mix_similarity: list[CitedMixSimilarityPoint]
+
+
+class CitedScenarioExcluded(BaseModel):
+    """Uncovered needs-access references the serial ranking leaves out:
+    not attributable to a publisher's collection."""
+
+    unknown: int = 0
+    repository: int = 0
+    book: int = 0
+
+
 class CitedScenarioRow(BaseModel):
     publisher_id: str | None = None
     publisher_name: str | None = None
     references: int
     needs_access: int
+    # Uncovered needs-access references of kind serial (the ranking key).
     needs_access_uncovered: int
     in_deal: int
     deal: CitedDealBrief | None = None
@@ -362,6 +514,7 @@ class CitedScenarioResponse(BaseModel):
     total_needs_access: int
     total_needs_access_uncovered: int
     rows: list[CitedScenarioRow]
+    excluded: CitedScenarioExcluded = Field(default_factory=CitedScenarioExcluded)
 
 
 class CitedCitingRow(BaseModel):

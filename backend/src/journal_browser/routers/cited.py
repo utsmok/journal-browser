@@ -18,6 +18,7 @@ from ..db import get_session
 from ..deps import InstitutionDep
 from ..schemas import (
     CitedAgeResponse,
+    CitedAgreementsResponse,
     CitedCitingResponse,
     CitedCocitationResponse,
     CitedCocitationSearchResponse,
@@ -30,6 +31,7 @@ from ..schemas import (
     CitedScenarioResponse,
     CitedSummaryResponse,
     CitedTrendResponse,
+    CitedUnitProfileResponse,
     CitedWorksResponse,
 )
 from ..services import cited as cited_service
@@ -69,6 +71,11 @@ def cited_filters(
         list[str] | None,
         BeforeValidator(split_pipe),
         Query(description="Org unit names at `level` (pipe-joined multi-select)"),
+    ] = None,
+    kind: Annotated[
+        list[Literal["serial", "book", "repository", "unknown"]] | None,
+        BeforeValidator(split_pipe),
+        Query(description="Content kinds (pipe-joined multi-select)"),
     ] = None,
     ctype: Annotated[
         list[str] | None,
@@ -155,6 +162,7 @@ def cited_filters(
         year_range=year_range,
         level=level,
         units=tuple(units or ()),
+        kinds=tuple(kind or ()),
         ctypes=tuple(ctype or ()),
         pubs=tuple(pub or ()),
         imprints=tuple(imprint or ()),
@@ -239,6 +247,63 @@ async def cited_scenario(
     """Publisher scenario: ranked publishers with cumulative impact,
     counted against current read access (in_deal carries the in-read count)."""
     return await cited_service.scenario(session, institution, filters, unit=unit)
+
+
+@router.get("/agreements", response_model=CitedAgreementsResponse)
+async def cited_agreements(
+    session: SessionDep,
+    institution: InstitutionDep,
+    filters: FiltersDep,
+    unit: UnitDep = "references",
+    dir: Annotated[
+        Literal["asc", "desc"],
+        Query(description="Sort direction on needs-access served"),
+    ] = "desc",
+) -> CitedAgreementsResponse:
+    """One row per current read agreement: what it serves of the
+    filtered references."""
+    return await cited_service.agreements(session, institution, filters, unit=unit, direction=dir)
+
+
+@router.get("/agreements.csv")
+async def cited_agreements_csv(
+    session: SessionDep,
+    institution: InstitutionDep,
+    filters: FiltersDep,
+    unit: UnitDep = "references",
+    dir: Literal["asc", "desc"] = "desc",
+) -> Response:
+    """The agreements table as CSV."""
+    return await cited_service.agreements_csv(
+        session, institution, filters, unit=unit, direction=dir
+    )
+
+
+@router.get("/unit-profile", response_model=CitedUnitProfileResponse)
+async def cited_unit_profile(
+    session: SessionDep,
+    institution: InstitutionDep,
+    filters: FiltersDep,
+    unit: Annotated[str, Query(min_length=1, max_length=200, description="Unit name at `level`")],
+    level: Literal["faculty", "group", "institute"] = "faculty",
+    pa: Annotated[
+        str | None,
+        Query(description="First journal-mix period, e.g. 2016-2019"),
+    ] = None,
+    pb: Annotated[
+        str | None,
+        Query(description="Second journal-mix period, e.g. 2022-2025"),
+    ] = None,
+) -> CitedUnitProfileResponse:
+    """One unit's citing profile: per-year counts and shares, top
+    journals with relative share, journal-mix change between two
+    periods, and the per-year mix similarity."""
+    result = await cited_service.unit_profile(
+        session, institution, filters, level=level, unit=unit, pa=pa, pb=pb
+    )
+    if result is None:
+        raise HTTPException(status_code=404)
+    return result
 
 
 @router.get("/publishers.csv")

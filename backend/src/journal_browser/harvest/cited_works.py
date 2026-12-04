@@ -39,6 +39,7 @@ from ..identifiers import normalize_doi
 from ..ingest import IngestSession, bump_cache_epoch
 from ..models import CitedWork, Institution
 from ..models.cited import NO_PUBLISHER_ID
+from ..queries import CITED_WORK_UNITS_SQL, cited_kind_sql
 from .common import canonical_oa_status, openalex_budget_ok, paced_single_gets, run_harvest
 from .publishers import cache_publishers
 
@@ -455,7 +456,7 @@ _PROJECT_SQL_TEMPLATE = """
         publication_year, work_type, language, source_id, source_type,
         resolved_w_id, journal_issn_l, host_org_id, host_org_name,
         top_publisher_id, top_publisher_name, is_oa, oa_status, best_oa_host,
-        best_oa_license, primary_topic_id, subfield, field, domain,
+        best_oa_license, primary_topic_id, subfield, field, domain, kind,
         is_retracted, is_paratext
     )
     SELECT
@@ -491,6 +492,7 @@ _PROJECT_SQL_TEMPLATE = """
         cw.subfield,
         cw.field,
         cw.domain,
+        {kind},
         cw.is_retracted,
         cw.is_paratext
     FROM work_references wr
@@ -516,7 +518,7 @@ _PROJECT_SQL_TEMPLATE = """
     WHERE wr.institution_id = :iid
     """
 
-_PROJECT_SQL = text(_PROJECT_SQL_TEMPLATE.format(gates=_READ_RULE_GATES))
+_PROJECT_SQL = text(_PROJECT_SQL_TEMPLATE.format(gates=_READ_RULE_GATES, kind=cited_kind_sql("cw")))
 
 
 def _rowcount(result: Any) -> int:
@@ -1199,6 +1201,14 @@ async def project(session: AsyncSession, institution: Institution) -> dict[str, 
         {"iid": institution.id},
     )
     rollup = _rowcount(await session.execute(_PROJECT_ROLLUP_SQL, {"iid": institution.id}))
+    await session.execute(
+        text("DELETE FROM cited_work_units WHERE institution_id = :iid"),
+        {"iid": institution.id},
+    )
+    await session.execute(
+        text(CITED_WORK_UNITS_SQL),
+        {"iid": institution.id, "confirmed": institution.require_confirmed_affiliation},
+    )
     await bump_cache_epoch(session)
     await session.commit()
     logger.info("cited_works project[%s]: facts=%d rollup=%d", institution.code, facts, rollup)
@@ -1220,6 +1230,7 @@ _PROJECT_ROLLUP_SQL = text(
         oa_status,
         best_oa_license,
         field,
+        kind,
         deal_id,
         read_deal_id,
         language,
@@ -1241,6 +1252,7 @@ _PROJECT_ROLLUP_SQL = text(
         oa_status,
         best_oa_license,
         field,
+        kind,
         deal_id,
         read_deal_id,
         language,
@@ -1263,6 +1275,7 @@ _PROJECT_ROLLUP_SQL = text(
         oa_status,
         best_oa_license,
         field,
+        kind,
         deal_id,
         read_deal_id,
         language,

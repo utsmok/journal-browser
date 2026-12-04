@@ -240,6 +240,11 @@ class CitedReferenceFact(Base):
     subfield: Mapped[str | None] = mapped_column(Text, nullable=True)
     field: Mapped[str | None] = mapped_column(Text, nullable=True)
     domain: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Content kind derived from the cited work (journal_browser.queries
+    # .cited_kind_sql): unknown | repository | book | serial. Nullable
+    # until the projection (or migration 0028) stamps it; reads treat
+    # NULL as unknown.
+    kind: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_retracted: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     is_paratext: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
 
@@ -248,6 +253,10 @@ class CitedReferenceFact(Base):
             ["institution_id", "pure_uuid"],
             ["works.institution_id", "works.pure_uuid"],
             ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "kind IN ('unknown', 'repository', 'book', 'serial')",
+            name="ck_cited_reference_facts_kind",
         ),
         Index("ix_cited_reference_facts_inst_year", "institution_id", "citing_year"),
         Index("ix_cited_reference_facts_inst_publisher", "institution_id", "top_publisher_id"),
@@ -286,12 +295,48 @@ class CitedReferenceRollup(Base):
         ForeignKey("read_deals.id", ondelete="SET NULL"), nullable=True
     )
     language: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Content kind twin of the facts column (ck_cited_reference_rollup_kind).
+    kind: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_retracted: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     is_paratext: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     cited_is_own: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     ref_count: Mapped[int] = mapped_column(Integer, nullable=False)
 
     __table_args__ = (
+        CheckConstraint(
+            "kind IN ('unknown', 'repository', 'book', 'serial')",
+            name="ck_cited_reference_rollup_kind",
+        ),
         Index("ix_cited_reference_rollup_inst_year", "institution_id", "citing_year"),
         Index("ix_cited_reference_rollup_inst_pub", "institution_id", "top_publisher_id"),
+    )
+
+
+class CitedWorkUnit(Base):
+    """Organisational unit of one citing work, derived from the work's own
+    Pure affiliations (work_pure_authors.affiliations walked through
+    pure_org_parents), not from the authors' current profiles; a work with
+    no affiliation-derived unit at a level falls back to its confirmed
+    authors' profile units (journal_browser.queries.CITED_WORK_UNITS_SQL,
+    rebuilt per institution by harvest.cited_works.project). One row per
+    distinct (work, level, unit); a work with no unit at a level has no
+    row at that level. `unit` carries the org display name (the profile
+    columns' vocabulary), so the units filter keeps one value space.
+    Levels: faculty | group | institute."""
+
+    __tablename__ = "cited_work_units"
+
+    institution_id: Mapped[int] = mapped_column(
+        ForeignKey("institutions.id", ondelete="CASCADE"), primary_key=True
+    )
+    pure_uuid: Mapped[str] = mapped_column(Text, primary_key=True)
+    level: Mapped[str] = mapped_column(Text, primary_key=True)
+    unit: Mapped[str] = mapped_column(Text, primary_key=True)
+
+    __table_args__ = (
+        CheckConstraint(
+            "level IN ('faculty', 'group', 'institute')",
+            name="ck_cited_work_units_level",
+        ),
+        Index("ix_cited_work_units_inst_level_unit", "institution_id", "level", "unit"),
     )

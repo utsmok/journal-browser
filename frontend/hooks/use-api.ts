@@ -33,7 +33,9 @@ import {
   fetchCitedPublishers,
   fetchCitedSummary,
   fetchCitedTrend,
+  fetchCitedAgreements,
   fetchCitedScenario,
+  fetchCitedUnitProfile,
   fetchCitedWorks,
   freshnessRequest,
   funderDirectoryRequest,
@@ -699,6 +701,36 @@ export function useCitedWorks(
     queryKey: qk.citedWorks(inst, params, unit, page, fetched, q),
     queryFn: ({ signal }) => fetchCitedWorks(inst, params, unit, page, signal, fetched, q),
     enabled: inst !== "",
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useCitedAgreements(
+  params: CitedSearchParams,
+  unit: CitedUnit,
+  direction: "asc" | "desc" = "desc",
+) {
+  const inst = useInstitution();
+  return useQuery({
+    queryKey: qk.citedAgreements(inst, params, unit, direction),
+    queryFn: ({ signal }) => fetchCitedAgreements(inst, params, unit, direction, signal),
+    enabled: inst !== "",
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useCitedUnitProfile(
+  params: CitedSearchParams,
+  level: "faculty" | "group" | "institute",
+  unit: string,
+  pa?: string,
+  pb?: string,
+) {
+  const inst = useInstitution();
+  return useQuery({
+    queryKey: qk.citedUnitProfile(inst, params, level, unit, pa, pb),
+    queryFn: ({ signal }) => fetchCitedUnitProfile(inst, params, level, unit, pa, pb, signal),
+    enabled: inst !== "" && unit !== "",
     placeholderData: keepPreviousData,
   });
 }

@@ -23,6 +23,7 @@ from journal_browser.models import (
     AuthorWork,
     CitedReferenceFact,
     CitedWork,
+    CitedWorkUnit,
     CitingWorkRef,
     Deal,
     DealInstitution,
@@ -152,6 +153,14 @@ async def cited_api(client, db, institution_factory, monkeypatch):
             AuthorWork(institution_id=ut.id, author_pure_uuid="a1", work_pure_uuid="w1"),
             AuthorWork(institution_id=ut.id, author_pure_uuid="a2", work_pure_uuid="w2"),
             AuthorWork(institution_id=ut.id, author_pure_uuid="a3", work_pure_uuid="w3"),
+        ]
+    )
+    # Cited-unit rows replacing the old author-profile unit filter path.
+    db.add_all(
+        [
+            CitedWorkUnit(institution_id=ut.id, pure_uuid="w1", level="faculty", unit="Science"),
+            CitedWorkUnit(institution_id=ut.id, pure_uuid="w2", level="faculty", unit="Health"),
+            CitedWorkUnit(institution_id=ut.id, pure_uuid="w3", level="faculty", unit="Science"),
         ]
     )
 
@@ -1089,9 +1098,9 @@ async def test_cited_regression_fixes(cited_api, client, db, institution_factory
     await db.flush()
     db.add(AuthorWork(institution_id=other.id, author_pure_uuid="a_vu", work_pure_uuid="w1"))
 
-    # 2. A Health co-author on w1 (alongside Science author a1): filtering
-    # by units=Science under unit=authors must count only a1 and a3 (2),
-    # never a_co or OtherFac across summary, facets, publishers, drawer, age.
+    # 2. A Health co-author on w1 (a Science work): the units filter now
+    # selects works (cited_work_units), so a_co IS counted alongside a1
+    # and a3 (3 authors); OtherFac (other institution) still never shows.
     db.add(
         Author(
             institution_id=ut.id,
@@ -1128,25 +1137,25 @@ async def test_cited_regression_fixes(cited_api, client, db, institution_factory
     await db.commit()
 
     sum_sci = (await client.get("/api/v1/ut/cited?unit=authors&units=Science")).json()
-    assert sum_sci["totals"]["count"] == 2
-    assert sum_sci["totals"]["citing_authors"] == 2
+    assert sum_sci["totals"]["count"] == 3
+    assert sum_sci["totals"]["citing_authors"] == 3
     unit_labels = {f["label"] for f in sum_sci["facets"]["units"]}
     assert "OtherFac" not in unit_labels
     pub_facets = {f["value"]: f["count"] for f in sum_sci["facets"]["pub"]}
-    assert pub_facets[P1] == 1  # only a1, not a_co or a_vu
+    assert pub_facets[P1] == 2  # author count behind the pair: a1 + a_co
 
     pubs_sci = (await client.get("/api/v1/ut/cited/publishers?unit=authors&units=Science")).json()
     p1_row = next(r for r in pubs_sci["rows"] if r["publisher_id"] == P1)
-    assert p1_row["references"] == 1
+    assert p1_row["references"] == 2  # (author, ref) pairs: a1 + a_co
 
     drawer_sci = (
         await client.get(f"/api/v1/ut/cited/publishers/{P1}?unit=authors&units=Science")
     ).json()
-    assert drawer_sci["references"] == 1
+    assert drawer_sci["references"] == 2
 
     age_sci = (await client.get("/api/v1/ut/cited/age?unit=authors&units=Science")).json()
     age_p1 = next(r for r in age_sci["publishers"] if r["publisher_id"] == P1)
-    assert age_p1["references"] == 1
+    assert age_p1["references"] == 2
 
     no_pub = (await client.get(f"/api/v1/ut/cited/publishers/{NO_PUBLISHER_ID}")).json()
     assert no_pub["in_deal"] == 0

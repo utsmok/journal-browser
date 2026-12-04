@@ -17,12 +17,14 @@ from ...schemas import (
     CitedAgeStats,
     CitedHeatmap,
     CitedOaSplit,
+    CitedReadSplit,
 )
 from ..cache import FACET_CACHE, SNAPSHOT_TTL, cache_fetch, cache_put
 from ..concurrency import together
 from ..export_cache import export_keep
 from .common import (
     _F,
+    _OA_N,
     _as_float,
     _export,
     _join_authors,
@@ -66,11 +68,19 @@ def _age_shares_stmt(
 
 
 def _age_histogram_stmt(institution: Institution, filters: CitedFilters, unit: str) -> Any:
-    """Per-age OA splits for all non-null ages: (age, count per group...)."""
+    """Per-age OA splits + read-access splits for all non-null ages:
+    (age, count per OA group..., covered, uncovered, open). covered and
+    uncovered split the needs-access references by current read access;
+    open counts references that need no access."""
     join_authors = unit == "authors"
-    stmt = select(_F.age_years, *oa_split_counts(unit, author_joined=join_authors)).where(
-        *conditions(institution, filters), _F.age_years.is_not(None)
-    )
+    need = need_condition(filters)
+    stmt = select(
+        _F.age_years,
+        *oa_split_counts(unit, author_joined=join_authors),
+        unit_count(unit, and_(need, _F.read_deal_id.is_not(None)), author_joined=join_authors),
+        unit_count(unit, and_(need, _F.read_deal_id.is_(None)), author_joined=join_authors),
+        unit_count(unit, ~need, author_joined=join_authors),
+    ).where(*conditions(institution, filters), _F.age_years.is_not(None))
     if join_authors:
         stmt = _join_authors(stmt, institution, filters)
     return stmt.group_by(_F.age_years)
@@ -300,6 +310,13 @@ async def _load_age_base(
     return base
 
 
+def _hist_counts(counts: tuple[int, ...]) -> tuple[tuple[int, ...], int, int, int]:
+    """(OA groups, covered, uncovered, open) from one histogram row."""
+    oa = tuple(int(v or 0) for v in counts[:_OA_N])
+    covered, uncovered, open_n = (int(v or 0) for v in counts[_OA_N : _OA_N + 3])
+    return oa, covered, uncovered, open_n
+
+
 async def age(
     session: AsyncSession,
     institution: Institution,
@@ -327,28 +344,44 @@ async def age(
     hist_buckets = []
     under = CitedOaSplit()
     has_under = False
+    under_read = CitedReadSplit()
     over = CitedOaSplit()
+    over_read = CitedReadSplit()
     for age_value, counts in hist_map.items():
+        oa, covered, uncovered, open_n = _hist_counts(counts)
         if age_value < 0:
             for gi, group in enumerate(OA_GROUPS):
-                val = counts[gi]
-                if val > 0:
+                if oa[gi] > 0:
                     has_under = True
-                setattr(under, group, getattr(under, group) + val)
+                setattr(under, group, getattr(under, group) + oa[gi])
+            under_read = CitedReadSplit(
+                covered=under_read.covered + covered,
+                uncovered=under_read.uncovered + uncovered,
+                open=under_read.open + open_n,
+            )
         elif age_value > HISTOGRAM_MAX_AGE:
             for gi, group in enumerate(OA_GROUPS):
-                setattr(over, group, getattr(over, group) + counts[gi])
+                setattr(over, group, getattr(over, group) + oa[gi])
+            over_read = CitedReadSplit(
+                covered=over_read.covered + covered,
+                uncovered=over_read.uncovered + uncovered,
+                open=over_read.open + open_n,
+            )
     if has_under:
-        hist_buckets.append(CitedAgeBucket(label="<0", max_age=-1, oa=under))
+        hist_buckets.append(CitedAgeBucket(label="<0", max_age=-1, oa=under, read=under_read))
     for age_value in range(0, HISTOGRAM_MAX_AGE + 1):
         counts = hist_map.get(age_value)
-        bucket = (
-            CitedOaSplit(**dict(zip(OA_GROUPS, counts, strict=True)))
-            if counts is not None
-            else CitedOaSplit()
+        if counts is not None:
+            oa, covered, uncovered, open_n = _hist_counts(counts)
+            bucket = CitedOaSplit(**dict(zip(OA_GROUPS, oa, strict=True)))
+            read = CitedReadSplit(covered=covered, uncovered=uncovered, open=open_n)
+        else:
+            bucket = CitedOaSplit()
+            read = CitedReadSplit()
+        hist_buckets.append(
+            CitedAgeBucket(label=str(age_value), max_age=age_value, oa=bucket, read=read)
         )
-        hist_buckets.append(CitedAgeBucket(label=str(age_value), max_age=age_value, oa=bucket))
-    hist_buckets.append(CitedAgeBucket(label="30+", max_age=None, oa=over))
+    hist_buckets.append(CitedAgeBucket(label="30+", max_age=None, oa=over, read=over_read))
 
     y_years = sorted(set(cells_map) | set(earlier_map))
     x_years = list(range(HEATMAP_FROM_YEAR, date.today().year + 1))
@@ -453,13 +486,24 @@ async def age_csv(
     if kept is not None:
         return kept
     data = await age(session, institution, filters, threshold=threshold, unit=unit)
-    header = ["label", "max_age", "total", *OA_GROUPS]
+    header = [
+        "label",
+        "max_age",
+        "total",
+        *OA_GROUPS,
+        "read_covered",
+        "read_uncovered",
+        "read_open",
+    ]
     rows = [
         [
             b.label,
             b.max_age,
             sum(getattr(b.oa, g) for g in OA_GROUPS),
             *(getattr(b.oa, g) for g in OA_GROUPS),
+            b.read.covered,
+            b.read.uncovered,
+            b.read.open,
         ]
         for b in data.histogram
     ]

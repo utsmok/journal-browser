@@ -18,6 +18,7 @@ from ...models import (
     CitedReferenceFact,
     CitedReferenceRollup,
     CitedWork,
+    CitedWorkUnit,
     Deal,
     DealInstitution,
     DealJournal,
@@ -35,12 +36,10 @@ from ...schemas import (
 from ..csv_export import csv_cells, csv_response, safe_filename
 from ..deal_coverage import dj_scope
 from ..export_cache import export_hit, export_key
-from ..works_query import unit_key
 from .filters import (
     OA_GROUPS,
     CitedFilters,
     author_joins,
-    author_unit_condition,
     conditions,
     covered_need_condition,
     need_condition,
@@ -129,16 +128,15 @@ def _join_authors(
     """Join author_works + authors for one institution. `outer` keeps the
     facts whose citing work has no linked author; a statement that adds
     breadth columns (citing authors, faculties) to a whole population
-    needs it, or author-less references drop out of its counts. With
-    `filters`, the units predicate rides on the joined authors columns,
-    so a joined statement counts only the unit-qualifying author rows."""
+    needs it, or author-less references drop out of its counts. The
+    units filter rides in conditions() (a cited_work_units IN on the
+    facts' work id), so the join needs no unit predicate of its own."""
     aw_cond, author_cond = author_joins(institution)
     if outer:
         stmt = stmt.outerjoin(AuthorWork, aw_cond).outerjoin(Author, author_cond)
     else:
         stmt = stmt.join(AuthorWork, aw_cond).join(Author, author_cond)
-    unit_cond = author_unit_condition(filters) if filters is not None else None
-    return stmt.where(unit_cond) if unit_cond is not None else stmt
+    return stmt
 
 
 def _ratio(part: Any, total: Any) -> float:
@@ -485,8 +483,7 @@ def _distinct_by_group(
     # facts subquery hides its row count, so a plain join makes the
     # planner expect a few thousand rows and probe `authors` once per
     # author-work row (about 0.5M index scans). A subquery has no index
-    # to probe, so it hash-joins the few thousand authors instead.
-    unit_cond = author_unit_condition(filters)
+    # probe, so it hash-joins the few thousand authors instead.
     author_sq = (
         select(
             Author.institution_id,
@@ -496,7 +493,6 @@ def _distinct_by_group(
         .where(
             Author.institution_id == institution.id,
             *([Author.confirmed.is_(True)] if institution.require_confirmed_affiliation else []),
-            *([unit_cond] if unit_cond is not None else []),
         )
         .offset(0)
         .subquery()
@@ -539,11 +535,64 @@ def _distinct_facts_count_stmt(group_col: Any, value_col: Any, conds: list[Any])
 
 
 def _publisher_breadth_stmt(institution: Institution, filters: CitedFilters) -> Any:
-    """Per top publisher: distinct citing authors, then distinct org units
-    at the filter's level."""
-    return _distinct_by_group(
-        institution, filters, _F.top_publisher_id, (Author.pure_uuid, unit_key(filters.level))
+    """Per top publisher: distinct citing authors, then distinct work-level
+    units (cited_work_units) at the filter's level; works without a unit
+    at that level stay uncounted in the unit column."""
+    facts_sq = (
+        select(_F.top_publisher_id, _F.pure_uuid, _F.institution_id)
+        .where(*conditions(institution, filters))
+        .group_by(_F.top_publisher_id, _F.pure_uuid, _F.institution_id)
+        .offset(0)
+    ).subquery()
+    author_sq = (
+        select(Author.institution_id, Author.pure_uuid)
+        .where(
+            Author.institution_id == institution.id,
+            *([Author.confirmed.is_(True)] if institution.require_confirmed_affiliation else []),
+        )
+        .offset(0)
+        .subquery()
     )
+    wu_sq = (
+        select(CitedWorkUnit.institution_id, CitedWorkUnit.pure_uuid, CitedWorkUnit.unit)
+        .where(CitedWorkUnit.institution_id == institution.id, CitedWorkUnit.level == filters.level)
+        .offset(0)
+        .subquery()
+    )
+    pairs = (
+        select(
+            facts_sq.c.top_publisher_id.label("grp"),
+            author_sq.c.pure_uuid.label("av"),
+            wu_sq.c.unit.label("uv"),
+        )
+        .select_from(facts_sq)
+        .join(
+            AuthorWork,
+            and_(
+                AuthorWork.institution_id == facts_sq.c.institution_id,
+                AuthorWork.work_pure_uuid == facts_sq.c.pure_uuid,
+            ),
+        )
+        .join(
+            author_sq,
+            and_(
+                author_sq.c.institution_id == AuthorWork.institution_id,
+                author_sq.c.pure_uuid == AuthorWork.author_pure_uuid,
+            ),
+        )
+        .outerjoin(
+            wu_sq,
+            and_(
+                wu_sq.c.institution_id == facts_sq.c.institution_id,
+                wu_sq.c.pure_uuid == facts_sq.c.pure_uuid,
+            ),
+        )
+        .group_by(facts_sq.c.top_publisher_id, author_sq.c.pure_uuid, wu_sq.c.unit)
+        .subquery()
+    )
+    return select(
+        pairs.c.grp, func.count(distinct(pairs.c.av)), func.count(distinct(pairs.c.uv))
+    ).group_by(pairs.c.grp)
 
 
 def _journal_authors_stmt(institution: Institution, filters: CitedFilters) -> Any:
@@ -561,7 +610,6 @@ def _work_authors_stmt(
     first, then joined to the facts; the OFFSET 0 in the facts subquery
     stops the planner from flattening it and falling back to a
     row-by-row index probe per author-work row."""
-    unit_cond = author_unit_condition(filters)
     au_sq = (
         select(AuthorWork.work_pure_uuid, AuthorWork.author_pure_uuid)
         .join(
@@ -574,7 +622,6 @@ def _work_authors_stmt(
                     if institution.require_confirmed_affiliation
                     else []
                 ),
-                *([unit_cond] if unit_cond is not None else []),
             ),
         )
         .where(AuthorWork.institution_id == institution.id)

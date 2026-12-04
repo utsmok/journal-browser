@@ -54,7 +54,6 @@ from .filters import (
     OA_GROUPS,
     CitedFilters,
     author_joins,
-    author_unit_condition,
     conditions,
     need_condition,
     oa_split_counts,
@@ -105,12 +104,20 @@ def _oa_group_cond(group: str) -> Any:
     return _F.oa_status == group
 
 
+#: Journals with fewer references in the selection get no relative
+#: share (the number is noise below this floor).
+RELATIVE_SHARE_MIN = 20
+
+
 def _relative_share(
     refs: int, total_sel: int, refs_inst: int | None, total_inst: int | None
 ) -> float | None:
     """Row share within the selection over row share for the whole
-    institution, same filters minus units; None without a units filter
-    or when either side is empty."""
+    institution, same filters minus units; None without a units filter,
+    when either side is empty, or when the journal has fewer than
+    RELATIVE_SHARE_MIN references in the selection."""
+    if refs < RELATIVE_SHARE_MIN:
+        return None
     if not total_sel or not total_inst or refs_inst is None:
         return None
     inst_share = _ratio(refs_inst, total_inst)
@@ -174,9 +181,6 @@ def _lean_journal_agg_stmt(institution: Institution, filters: CitedFilters, unit
             .outerjoin(AuthorWork, aw_cond)
             .outerjoin(Author, author_cond)
         )
-        unit_cond = author_unit_condition(filters)
-        if unit_cond is not None:
-            stmt = stmt.where(unit_cond)
         return stmt.group_by(l1.c.sid)
 
     return (

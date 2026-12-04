@@ -8316,6 +8316,33 @@
             "description": "Org unit names at `level` (pipe-joined multi-select)"
           },
           {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "serial",
+                      "book",
+                      "repository",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Content kinds (pipe-joined multi-select)",
+              "title": "Kind"
+            },
+            "description": "Content kinds (pipe-joined multi-select)"
+          },
+          {
             "name": "ctype",
             "in": "query",
             "required": false,
@@ -8843,6 +8870,33 @@
             "description": "Org unit names at `level` (pipe-joined multi-select)"
           },
           {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "serial",
+                      "book",
+                      "repository",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Content kinds (pipe-joined multi-select)",
+              "title": "Kind"
+            },
+            "description": "Content kinds (pipe-joined multi-select)"
+          },
+          {
             "name": "ctype",
             "in": "query",
             "required": false,
@@ -9302,6 +9356,33 @@
             "description": "Org unit names at `level` (pipe-joined multi-select)"
           },
           {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "serial",
+                      "book",
+                      "repository",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Content kinds (pipe-joined multi-select)",
+              "title": "Kind"
+            },
+            "description": "Content kinds (pipe-joined multi-select)"
+          },
+          {
             "name": "ctype",
             "in": "query",
             "required": false,
@@ -9670,6 +9751,1523 @@
         }
       }
     },
+    "/api/v1/{institution_code}/cited/agreements": {
+      "get": {
+        "tags": [
+          "cited"
+        ],
+        "summary": "Cited Agreements",
+        "description": "One row per current read agreement: what it serves of the\nfiltered references.",
+        "operationId": "cited_agreements_api_v1__institution_code__cited_agreements_get",
+        "parameters": [
+          {
+            "name": "institution_code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Institution Code"
+            }
+          },
+          {
+            "name": "unit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "references",
+                "cited",
+                "citing",
+                "authors"
+              ],
+              "type": "string",
+              "description": "Counting unit for every number in the answer",
+              "default": "references",
+              "title": "Unit"
+            },
+            "description": "Counting unit for every number in the answer"
+          },
+          {
+            "name": "dir",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string",
+              "description": "Sort direction on needs-access served",
+              "default": "desc",
+              "title": "Dir"
+            },
+            "description": "Sort direction on needs-access served"
+          },
+          {
+            "name": "cy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Citing-work publication years or range, e.g. 2021 or 2021-2023",
+              "title": "Cy"
+            },
+            "description": "Citing-work publication years or range, e.g. 2021 or 2021-2023"
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "faculty",
+                "group",
+                "institute"
+              ],
+              "type": "string",
+              "default": "faculty",
+              "title": "Level"
+            }
+          },
+          {
+            "name": "units",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Org unit names at `level` (pipe-joined multi-select)",
+              "title": "Units"
+            },
+            "description": "Org unit names at `level` (pipe-joined multi-select)"
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "serial",
+                      "book",
+                      "repository",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Content kinds (pipe-joined multi-select)",
+              "title": "Kind"
+            },
+            "description": "Content kinds (pipe-joined multi-select)"
+          },
+          {
+            "name": "ctype",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Citing work types (pipe-joined multi-select)",
+              "title": "Ctype"
+            },
+            "description": "Citing work types (pipe-joined multi-select)"
+          },
+          {
+            "name": "oa",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited work OA statuses (pipe-joined multi-select)",
+              "title": "Oa"
+            },
+            "description": "Cited work OA statuses (pipe-joined multi-select)"
+          },
+          {
+            "name": "field",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited work fields of science (pipe-joined multi-select)",
+              "title": "Field"
+            },
+            "description": "Cited work fields of science (pipe-joined multi-select)"
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited work languages (pipe-joined multi-select)",
+              "title": "Lang"
+            },
+            "description": "Cited work languages (pipe-joined multi-select)"
+          },
+          {
+            "name": "stype",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited work source types (pipe-joined multi-select)",
+              "title": "Stype"
+            },
+            "description": "Cited work source types (pipe-joined multi-select)"
+          },
+          {
+            "name": "wtype",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited work types (pipe-joined multi-select)",
+              "title": "Wtype"
+            },
+            "description": "Cited work types (pipe-joined multi-select)"
+          },
+          {
+            "name": "pub",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited-work publisher IDs (pipe-joined multi-select)",
+              "title": "Pub"
+            },
+            "description": "Cited-work publisher IDs (pipe-joined multi-select)"
+          },
+          {
+            "name": "imprint",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited-work imprint IDs (pipe-joined multi-select)",
+              "title": "Imprint"
+            },
+            "description": "Cited-work imprint IDs (pipe-joined multi-select)"
+          },
+          {
+            "name": "src",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited-work source IDs (pipe-joined multi-select)",
+              "title": "Src"
+            },
+            "description": "Cited-work source IDs (pipe-joined multi-select)"
+          },
+          {
+            "name": "lic",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Best OA licences (pipe-joined multi-select)",
+              "title": "Lic"
+            },
+            "description": "Best OA licences (pipe-joined multi-select)"
+          },
+          {
+            "name": "py",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited-work publication years or range",
+              "title": "Py"
+            },
+            "description": "Cited-work publication years or range"
+          },
+          {
+            "name": "age",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Citation age in years, e.g. 2 or 0-5",
+              "title": "Age"
+            },
+            "description": "Citation age in years, e.g. 2 or 0-5"
+          },
+          {
+            "name": "deal",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "yes",
+                    "no"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited works inside an applicable deal: yes or no",
+              "title": "Deal"
+            },
+            "description": "Cited works inside an applicable deal: yes or no"
+          },
+          {
+            "name": "read",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "yes",
+                    "no"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited works with current read access: yes or no",
+              "title": "Read"
+            },
+            "description": "Cited works with current read access: yes or no"
+          },
+          {
+            "name": "clean",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Only metadata-complete cited works",
+              "default": true,
+              "title": "Clean"
+            },
+            "description": "Only metadata-complete cited works"
+          },
+          {
+            "name": "own",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "include",
+                "exclude"
+              ],
+              "type": "string",
+              "description": "Self-citations: include or exclude",
+              "default": "include",
+              "title": "Own"
+            },
+            "description": "Self-citations: include or exclude"
+          },
+          {
+            "name": "need",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "closed",
+                      "bronze",
+                      "green"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Access-needed categories (pipe-joined multi-select)",
+              "title": "Need"
+            },
+            "description": "Access-needed categories (pipe-joined multi-select)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CitedAgreementsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{institution_code}/cited/agreements.csv": {
+      "get": {
+        "tags": [
+          "cited"
+        ],
+        "summary": "Cited Agreements Csv",
+        "description": "The agreements table as CSV.",
+        "operationId": "cited_agreements_csv_api_v1__institution_code__cited_agreements_csv_get",
+        "parameters": [
+          {
+            "name": "institution_code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Institution Code"
+            }
+          },
+          {
+            "name": "unit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "references",
+                "cited",
+                "citing",
+                "authors"
+              ],
+              "type": "string",
+              "description": "Counting unit for every number in the answer",
+              "default": "references",
+              "title": "Unit"
+            },
+            "description": "Counting unit for every number in the answer"
+          },
+          {
+            "name": "dir",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string",
+              "default": "desc",
+              "title": "Dir"
+            }
+          },
+          {
+            "name": "cy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Citing-work publication years or range, e.g. 2021 or 2021-2023",
+              "title": "Cy"
+            },
+            "description": "Citing-work publication years or range, e.g. 2021 or 2021-2023"
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "faculty",
+                "group",
+                "institute"
+              ],
+              "type": "string",
+              "default": "faculty",
+              "title": "Level"
+            }
+          },
+          {
+            "name": "units",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Org unit names at `level` (pipe-joined multi-select)",
+              "title": "Units"
+            },
+            "description": "Org unit names at `level` (pipe-joined multi-select)"
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "serial",
+                      "book",
+                      "repository",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Content kinds (pipe-joined multi-select)",
+              "title": "Kind"
+            },
+            "description": "Content kinds (pipe-joined multi-select)"
+          },
+          {
+            "name": "ctype",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Citing work types (pipe-joined multi-select)",
+              "title": "Ctype"
+            },
+            "description": "Citing work types (pipe-joined multi-select)"
+          },
+          {
+            "name": "oa",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited work OA statuses (pipe-joined multi-select)",
+              "title": "Oa"
+            },
+            "description": "Cited work OA statuses (pipe-joined multi-select)"
+          },
+          {
+            "name": "field",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited work fields of science (pipe-joined multi-select)",
+              "title": "Field"
+            },
+            "description": "Cited work fields of science (pipe-joined multi-select)"
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited work languages (pipe-joined multi-select)",
+              "title": "Lang"
+            },
+            "description": "Cited work languages (pipe-joined multi-select)"
+          },
+          {
+            "name": "stype",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited work source types (pipe-joined multi-select)",
+              "title": "Stype"
+            },
+            "description": "Cited work source types (pipe-joined multi-select)"
+          },
+          {
+            "name": "wtype",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited work types (pipe-joined multi-select)",
+              "title": "Wtype"
+            },
+            "description": "Cited work types (pipe-joined multi-select)"
+          },
+          {
+            "name": "pub",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited-work publisher IDs (pipe-joined multi-select)",
+              "title": "Pub"
+            },
+            "description": "Cited-work publisher IDs (pipe-joined multi-select)"
+          },
+          {
+            "name": "imprint",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited-work imprint IDs (pipe-joined multi-select)",
+              "title": "Imprint"
+            },
+            "description": "Cited-work imprint IDs (pipe-joined multi-select)"
+          },
+          {
+            "name": "src",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited-work source IDs (pipe-joined multi-select)",
+              "title": "Src"
+            },
+            "description": "Cited-work source IDs (pipe-joined multi-select)"
+          },
+          {
+            "name": "lic",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Best OA licences (pipe-joined multi-select)",
+              "title": "Lic"
+            },
+            "description": "Best OA licences (pipe-joined multi-select)"
+          },
+          {
+            "name": "py",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited-work publication years or range",
+              "title": "Py"
+            },
+            "description": "Cited-work publication years or range"
+          },
+          {
+            "name": "age",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Citation age in years, e.g. 2 or 0-5",
+              "title": "Age"
+            },
+            "description": "Citation age in years, e.g. 2 or 0-5"
+          },
+          {
+            "name": "deal",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "yes",
+                    "no"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited works inside an applicable deal: yes or no",
+              "title": "Deal"
+            },
+            "description": "Cited works inside an applicable deal: yes or no"
+          },
+          {
+            "name": "read",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "yes",
+                    "no"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited works with current read access: yes or no",
+              "title": "Read"
+            },
+            "description": "Cited works with current read access: yes or no"
+          },
+          {
+            "name": "clean",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Only metadata-complete cited works",
+              "default": true,
+              "title": "Clean"
+            },
+            "description": "Only metadata-complete cited works"
+          },
+          {
+            "name": "own",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "include",
+                "exclude"
+              ],
+              "type": "string",
+              "description": "Self-citations: include or exclude",
+              "default": "include",
+              "title": "Own"
+            },
+            "description": "Self-citations: include or exclude"
+          },
+          {
+            "name": "need",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "closed",
+                      "bronze",
+                      "green"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Access-needed categories (pipe-joined multi-select)",
+              "title": "Need"
+            },
+            "description": "Access-needed categories (pipe-joined multi-select)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{institution_code}/cited/unit-profile": {
+      "get": {
+        "tags": [
+          "cited"
+        ],
+        "summary": "Cited Unit Profile",
+        "description": "One unit's citing profile: per-year counts and shares, top\njournals with relative share, journal-mix change between two\nperiods, and the per-year mix similarity.",
+        "operationId": "cited_unit_profile_api_v1__institution_code__cited_unit_profile_get",
+        "parameters": [
+          {
+            "name": "institution_code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Institution Code"
+            }
+          },
+          {
+            "name": "unit",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Unit name at `level`",
+              "title": "Unit"
+            },
+            "description": "Unit name at `level`"
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "faculty",
+                "group",
+                "institute"
+              ],
+              "type": "string",
+              "default": "faculty",
+              "title": "Level"
+            }
+          },
+          {
+            "name": "pa",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "First journal-mix period, e.g. 2016-2019",
+              "title": "Pa"
+            },
+            "description": "First journal-mix period, e.g. 2016-2019"
+          },
+          {
+            "name": "pb",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Second journal-mix period, e.g. 2022-2025",
+              "title": "Pb"
+            },
+            "description": "Second journal-mix period, e.g. 2022-2025"
+          },
+          {
+            "name": "cy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Citing-work publication years or range, e.g. 2021 or 2021-2023",
+              "title": "Cy"
+            },
+            "description": "Citing-work publication years or range, e.g. 2021 or 2021-2023"
+          },
+          {
+            "name": "units",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Org unit names at `level` (pipe-joined multi-select)",
+              "title": "Units"
+            },
+            "description": "Org unit names at `level` (pipe-joined multi-select)"
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "serial",
+                      "book",
+                      "repository",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Content kinds (pipe-joined multi-select)",
+              "title": "Kind"
+            },
+            "description": "Content kinds (pipe-joined multi-select)"
+          },
+          {
+            "name": "ctype",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Citing work types (pipe-joined multi-select)",
+              "title": "Ctype"
+            },
+            "description": "Citing work types (pipe-joined multi-select)"
+          },
+          {
+            "name": "oa",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited work OA statuses (pipe-joined multi-select)",
+              "title": "Oa"
+            },
+            "description": "Cited work OA statuses (pipe-joined multi-select)"
+          },
+          {
+            "name": "field",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited work fields of science (pipe-joined multi-select)",
+              "title": "Field"
+            },
+            "description": "Cited work fields of science (pipe-joined multi-select)"
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited work languages (pipe-joined multi-select)",
+              "title": "Lang"
+            },
+            "description": "Cited work languages (pipe-joined multi-select)"
+          },
+          {
+            "name": "stype",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited work source types (pipe-joined multi-select)",
+              "title": "Stype"
+            },
+            "description": "Cited work source types (pipe-joined multi-select)"
+          },
+          {
+            "name": "wtype",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited work types (pipe-joined multi-select)",
+              "title": "Wtype"
+            },
+            "description": "Cited work types (pipe-joined multi-select)"
+          },
+          {
+            "name": "pub",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited-work publisher IDs (pipe-joined multi-select)",
+              "title": "Pub"
+            },
+            "description": "Cited-work publisher IDs (pipe-joined multi-select)"
+          },
+          {
+            "name": "imprint",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited-work imprint IDs (pipe-joined multi-select)",
+              "title": "Imprint"
+            },
+            "description": "Cited-work imprint IDs (pipe-joined multi-select)"
+          },
+          {
+            "name": "src",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited-work source IDs (pipe-joined multi-select)",
+              "title": "Src"
+            },
+            "description": "Cited-work source IDs (pipe-joined multi-select)"
+          },
+          {
+            "name": "lic",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Best OA licences (pipe-joined multi-select)",
+              "title": "Lic"
+            },
+            "description": "Best OA licences (pipe-joined multi-select)"
+          },
+          {
+            "name": "py",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited-work publication years or range",
+              "title": "Py"
+            },
+            "description": "Cited-work publication years or range"
+          },
+          {
+            "name": "age",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Citation age in years, e.g. 2 or 0-5",
+              "title": "Age"
+            },
+            "description": "Citation age in years, e.g. 2 or 0-5"
+          },
+          {
+            "name": "deal",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "yes",
+                    "no"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited works inside an applicable deal: yes or no",
+              "title": "Deal"
+            },
+            "description": "Cited works inside an applicable deal: yes or no"
+          },
+          {
+            "name": "read",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "yes",
+                    "no"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cited works with current read access: yes or no",
+              "title": "Read"
+            },
+            "description": "Cited works with current read access: yes or no"
+          },
+          {
+            "name": "clean",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Only metadata-complete cited works",
+              "default": true,
+              "title": "Clean"
+            },
+            "description": "Only metadata-complete cited works"
+          },
+          {
+            "name": "own",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "include",
+                "exclude"
+              ],
+              "type": "string",
+              "description": "Self-citations: include or exclude",
+              "default": "include",
+              "title": "Own"
+            },
+            "description": "Self-citations: include or exclude"
+          },
+          {
+            "name": "need",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "closed",
+                      "bronze",
+                      "green"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Access-needed categories (pipe-joined multi-select)",
+              "title": "Need"
+            },
+            "description": "Access-needed categories (pipe-joined multi-select)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CitedUnitProfileResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/{institution_code}/cited/publishers.csv": {
       "get": {
         "tags": [
@@ -9759,6 +11357,33 @@
               "title": "Units"
             },
             "description": "Org unit names at `level` (pipe-joined multi-select)"
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "serial",
+                      "book",
+                      "repository",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Content kinds (pipe-joined multi-select)",
+              "title": "Kind"
+            },
+            "description": "Content kinds (pipe-joined multi-select)"
           },
           {
             "name": "ctype",
@@ -10225,6 +11850,33 @@
               "title": "Units"
             },
             "description": "Org unit names at `level` (pipe-joined multi-select)"
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "serial",
+                      "book",
+                      "repository",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Content kinds (pipe-joined multi-select)",
+              "title": "Kind"
+            },
+            "description": "Content kinds (pipe-joined multi-select)"
           },
           {
             "name": "ctype",
@@ -10759,6 +12411,33 @@
             "description": "Org unit names at `level` (pipe-joined multi-select)"
           },
           {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "serial",
+                      "book",
+                      "repository",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Content kinds (pipe-joined multi-select)",
+              "title": "Kind"
+            },
+            "description": "Content kinds (pipe-joined multi-select)"
+          },
+          {
             "name": "ctype",
             "in": "query",
             "required": false,
@@ -11285,6 +12964,33 @@
             "description": "Org unit names at `level` (pipe-joined multi-select)"
           },
           {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "serial",
+                      "book",
+                      "repository",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Content kinds (pipe-joined multi-select)",
+              "title": "Kind"
+            },
+            "description": "Content kinds (pipe-joined multi-select)"
+          },
+          {
             "name": "ctype",
             "in": "query",
             "required": false,
@@ -11755,6 +13461,33 @@
             "description": "Org unit names at `level` (pipe-joined multi-select)"
           },
           {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "serial",
+                      "book",
+                      "repository",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Content kinds (pipe-joined multi-select)",
+              "title": "Kind"
+            },
+            "description": "Content kinds (pipe-joined multi-select)"
+          },
+          {
             "name": "ctype",
             "in": "query",
             "required": false,
@@ -12223,6 +13956,33 @@
               "title": "Units"
             },
             "description": "Org unit names at `level` (pipe-joined multi-select)"
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "serial",
+                      "book",
+                      "repository",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Content kinds (pipe-joined multi-select)",
+              "title": "Kind"
+            },
+            "description": "Content kinds (pipe-joined multi-select)"
           },
           {
             "name": "ctype",
@@ -12747,6 +14507,33 @@
             "description": "Org unit names at `level` (pipe-joined multi-select)"
           },
           {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "serial",
+                      "book",
+                      "repository",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Content kinds (pipe-joined multi-select)",
+              "title": "Kind"
+            },
+            "description": "Content kinds (pipe-joined multi-select)"
+          },
+          {
             "name": "ctype",
             "in": "query",
             "required": false,
@@ -13204,6 +14991,33 @@
               "title": "Units"
             },
             "description": "Org unit names at `level` (pipe-joined multi-select)"
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "serial",
+                      "book",
+                      "repository",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Content kinds (pipe-joined multi-select)",
+              "title": "Kind"
+            },
+            "description": "Content kinds (pipe-joined multi-select)"
           },
           {
             "name": "ctype",
@@ -13755,6 +15569,33 @@
             "description": "Org unit names at `level` (pipe-joined multi-select)"
           },
           {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "serial",
+                      "book",
+                      "repository",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Content kinds (pipe-joined multi-select)",
+              "title": "Kind"
+            },
+            "description": "Content kinds (pipe-joined multi-select)"
+          },
+          {
             "name": "ctype",
             "in": "query",
             "required": false,
@@ -14243,6 +16084,33 @@
               "title": "Units"
             },
             "description": "Org unit names at `level` (pipe-joined multi-select)"
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "serial",
+                      "book",
+                      "repository",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Content kinds (pipe-joined multi-select)",
+              "title": "Kind"
+            },
+            "description": "Content kinds (pipe-joined multi-select)"
           },
           {
             "name": "ctype",
@@ -14763,6 +16631,33 @@
             "description": "Org unit names at `level` (pipe-joined multi-select)"
           },
           {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "serial",
+                      "book",
+                      "repository",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Content kinds (pipe-joined multi-select)",
+              "title": "Kind"
+            },
+            "description": "Content kinds (pipe-joined multi-select)"
+          },
+          {
             "name": "ctype",
             "in": "query",
             "required": false,
@@ -15204,6 +17099,33 @@
             "description": "Org unit names at `level` (pipe-joined multi-select)"
           },
           {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "serial",
+                      "book",
+                      "repository",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Content kinds (pipe-joined multi-select)",
+              "title": "Kind"
+            },
+            "description": "Content kinds (pipe-joined multi-select)"
+          },
+          {
             "name": "ctype",
             "in": "query",
             "required": false,
@@ -15643,6 +17565,33 @@
               "title": "Units"
             },
             "description": "Org unit names at `level` (pipe-joined multi-select)"
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "serial",
+                      "book",
+                      "repository",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Content kinds (pipe-joined multi-select)",
+              "title": "Kind"
+            },
+            "description": "Content kinds (pipe-joined multi-select)"
           },
           {
             "name": "ctype",
@@ -16096,6 +18045,33 @@
             "description": "Org unit names at `level` (pipe-joined multi-select)"
           },
           {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "serial",
+                      "book",
+                      "repository",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Content kinds (pipe-joined multi-select)",
+              "title": "Kind"
+            },
+            "description": "Content kinds (pipe-joined multi-select)"
+          },
+          {
             "name": "ctype",
             "in": "query",
             "required": false,
@@ -16535,6 +18511,33 @@
             "description": "Org unit names at `level` (pipe-joined multi-select)"
           },
           {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "serial",
+                      "book",
+                      "repository",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Content kinds (pipe-joined multi-select)",
+              "title": "Kind"
+            },
+            "description": "Content kinds (pipe-joined multi-select)"
+          },
+          {
             "name": "ctype",
             "in": "query",
             "required": false,
@@ -16970,6 +18973,33 @@
               "title": "Units"
             },
             "description": "Org unit names at `level` (pipe-joined multi-select)"
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "serial",
+                      "book",
+                      "repository",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Content kinds (pipe-joined multi-select)",
+              "title": "Kind"
+            },
+            "description": "Content kinds (pipe-joined multi-select)"
           },
           {
             "name": "ctype",
@@ -17458,6 +19488,33 @@
             "description": "Org unit names at `level` (pipe-joined multi-select)"
           },
           {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "serial",
+                      "book",
+                      "repository",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Content kinds (pipe-joined multi-select)",
+              "title": "Kind"
+            },
+            "description": "Content kinds (pipe-joined multi-select)"
+          },
+          {
             "name": "ctype",
             "in": "query",
             "required": false,
@@ -17908,6 +19965,33 @@
               "title": "Units"
             },
             "description": "Org unit names at `level` (pipe-joined multi-select)"
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "serial",
+                      "book",
+                      "repository",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Content kinds (pipe-joined multi-select)",
+              "title": "Kind"
+            },
+            "description": "Content kinds (pipe-joined multi-select)"
           },
           {
             "name": "ctype",
@@ -18363,6 +20447,33 @@
               "title": "Units"
             },
             "description": "Org unit names at `level` (pipe-joined multi-select)"
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "serial",
+                      "book",
+                      "repository",
+                      "unknown"
+                    ],
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Content kinds (pipe-joined multi-select)",
+              "title": "Kind"
+            },
+            "description": "Content kinds (pipe-joined multi-select)"
           },
           {
             "name": "ctype",
@@ -22104,6 +24215,70 @@
         "title": "ChapterBook",
         "description": "One parent book of the parts rollup: a distinct volume parent of\nthe page's chapter-kind gap works, with its chapter count and up to\n3 sample chapter titles."
       },
+      "CitedAccessByYear": {
+        "properties": {
+          "year": {
+            "type": "integer",
+            "title": "Year"
+          },
+          "needs_access": {
+            "type": "integer",
+            "title": "Needs Access"
+          },
+          "read_covered": {
+            "type": "integer",
+            "title": "Read Covered"
+          }
+        },
+        "type": "object",
+        "required": [
+          "year",
+          "needs_access",
+          "read_covered"
+        ],
+        "title": "CitedAccessByYear",
+        "description": "Needs access and its read coverage per citing year."
+      },
+      "CitedAccessKind": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "serial",
+              "book",
+              "repository",
+              "unknown"
+            ],
+            "title": "Kind"
+          },
+          "references": {
+            "type": "integer",
+            "title": "References"
+          },
+          "needs_access": {
+            "type": "integer",
+            "title": "Needs Access"
+          },
+          "read_covered": {
+            "type": "integer",
+            "title": "Read Covered"
+          },
+          "uncovered": {
+            "type": "integer",
+            "title": "Uncovered"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "references",
+          "needs_access",
+          "read_covered",
+          "uncovered"
+        ],
+        "title": "CitedAccessKind",
+        "description": "Needs-access and read coverage of one content kind."
+      },
       "CitedAgeBucket": {
         "properties": {
           "label": {
@@ -22123,6 +24298,9 @@
           },
           "oa": {
             "$ref": "#/components/schemas/CitedOaSplit"
+          },
+          "read": {
+            "$ref": "#/components/schemas/CitedReadSplit"
           }
         },
         "type": "object",
@@ -22297,6 +24475,137 @@
           "window_closed_share"
         ],
         "title": "CitedAgeStats"
+      },
+      "CitedAgreementRow": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "read_only",
+              "read_publish"
+            ],
+            "title": "Kind"
+          },
+          "evidence": {
+            "type": "string",
+            "title": "Evidence"
+          },
+          "publisher_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publisher Name"
+          },
+          "deal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CitedDealBrief"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "publisher_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publisher Id"
+          },
+          "references": {
+            "type": "integer",
+            "title": "References"
+          },
+          "needs_access_served": {
+            "type": "integer",
+            "title": "Needs Access Served"
+          },
+          "share": {
+            "type": "number",
+            "title": "Share"
+          },
+          "citing_works": {
+            "type": "integer",
+            "title": "Citing Works"
+          },
+          "faculties": {
+            "type": "integer",
+            "title": "Faculties"
+          },
+          "groups": {
+            "type": "integer",
+            "title": "Groups"
+          },
+          "median_age": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Age"
+          },
+          "trend": {
+            "$ref": "#/components/schemas/CitedTrend"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "evidence",
+          "references",
+          "needs_access_served",
+          "share",
+          "citing_works",
+          "faculties",
+          "groups",
+          "trend"
+        ],
+        "title": "CitedAgreementRow",
+        "description": "One current read agreement and what it serves in the selection."
+      },
+      "CitedAgreementsResponse": {
+        "properties": {
+          "served_needs_access": {
+            "type": "integer",
+            "title": "Served Needs Access"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/CitedAgreementRow"
+            },
+            "type": "array",
+            "title": "Rows"
+          }
+        },
+        "type": "object",
+        "required": [
+          "served_needs_access",
+          "rows"
+        ],
+        "title": "CitedAgreementsResponse"
       },
       "CitedCitingResponse": {
         "properties": {
@@ -23291,6 +25600,14 @@
             "type": "array",
             "title": "Units",
             "default": []
+          },
+          "kind": {
+            "items": {
+              "$ref": "#/components/schemas/FacetCount"
+            },
+            "type": "array",
+            "title": "Kind",
+            "default": []
           }
         },
         "type": "object",
@@ -23591,6 +25908,94 @@
         ],
         "title": "CitedJournalsResponse"
       },
+      "CitedMixPeriods": {
+        "properties": {
+          "a_from": {
+            "type": "integer",
+            "title": "A From"
+          },
+          "a_to": {
+            "type": "integer",
+            "title": "A To"
+          },
+          "b_from": {
+            "type": "integer",
+            "title": "B From"
+          },
+          "b_to": {
+            "type": "integer",
+            "title": "B To"
+          }
+        },
+        "type": "object",
+        "required": [
+          "a_from",
+          "a_to",
+          "b_from",
+          "b_to"
+        ],
+        "title": "CitedMixPeriods",
+        "description": "The two journal-mix periods (year ranges, inclusive)."
+      },
+      "CitedMixRow": {
+        "properties": {
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "share_a": {
+            "type": "number",
+            "title": "Share A"
+          },
+          "share_b": {
+            "type": "number",
+            "title": "Share B"
+          },
+          "change": {
+            "type": "number",
+            "title": "Change"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_id",
+          "share_a",
+          "share_b",
+          "change"
+        ],
+        "title": "CitedMixRow",
+        "description": "One journal's share in each mix period and the change (a fraction;\nthe frontend multiplies by 100 for percentage points)."
+      },
+      "CitedMixSimilarityPoint": {
+        "properties": {
+          "year": {
+            "type": "integer",
+            "title": "Year"
+          },
+          "similarity": {
+            "type": "number",
+            "title": "Similarity"
+          }
+        },
+        "type": "object",
+        "required": [
+          "year",
+          "similarity"
+        ],
+        "title": "CitedMixSimilarityPoint",
+        "description": "Cosine similarity of the unit's journal shares with the previous\nyear (1.0 for the first year with no predecessor)."
+      },
       "CitedOaShare": {
         "properties": {
           "years": {
@@ -23882,6 +26287,14 @@
               }
             ]
           },
+          "read_agreements": {
+            "items": {
+              "$ref": "#/components/schemas/CitedReadAgreementBrief"
+            },
+            "type": "array",
+            "title": "Read Agreements",
+            "default": []
+          },
           "citing_authors": {
             "type": "integer",
             "title": "Citing Authors"
@@ -23968,6 +26381,53 @@
         ],
         "title": "CitedPublishersResponse"
       },
+      "CitedReadAgreementBrief": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "CitedReadAgreementBrief",
+        "description": "A read agreement serving any reference of one publisher."
+      },
+      "CitedReadSplit": {
+        "properties": {
+          "covered": {
+            "type": "integer",
+            "title": "Covered",
+            "default": 0
+          },
+          "uncovered": {
+            "type": "integer",
+            "title": "Uncovered",
+            "default": 0
+          },
+          "open": {
+            "type": "integer",
+            "title": "Open",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "CitedReadSplit",
+        "description": "Read access within one bucket: needs-access references with and\nwithout current read access, plus the references that need no\naccess (`open`)."
+      },
       "CitedReferencesExportRequest": {
         "properties": {
           "dois": {
@@ -23985,6 +26445,28 @@
         ],
         "title": "CitedReferencesExportRequest",
         "description": "DOIs of the citing works an export restricts itself to."
+      },
+      "CitedScenarioExcluded": {
+        "properties": {
+          "unknown": {
+            "type": "integer",
+            "title": "Unknown",
+            "default": 0
+          },
+          "repository": {
+            "type": "integer",
+            "title": "Repository",
+            "default": 0
+          },
+          "book": {
+            "type": "integer",
+            "title": "Book",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "CitedScenarioExcluded",
+        "description": "Uncovered needs-access references the serial ranking leaves out:\nnot attributable to a publisher's collection."
       },
       "CitedScenarioResponse": {
         "properties": {
@@ -24006,6 +26488,9 @@
             },
             "type": "array",
             "title": "Rows"
+          },
+          "excluded": {
+            "$ref": "#/components/schemas/CitedScenarioExcluded"
           }
         },
         "type": "object",
@@ -24090,6 +26575,33 @@
           },
           "facets": {
             "$ref": "#/components/schemas/CitedFacets"
+          },
+          "access": {
+            "items": {
+              "$ref": "#/components/schemas/CitedAccessKind"
+            },
+            "type": "array",
+            "title": "Access",
+            "default": []
+          },
+          "access_by_year": {
+            "items": {
+              "$ref": "#/components/schemas/CitedAccessByYear"
+            },
+            "type": "array",
+            "title": "Access By Year",
+            "default": []
+          },
+          "unit_coverage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Coverage"
           }
         },
         "type": "object",
@@ -24339,6 +26851,165 @@
         },
         "type": "object",
         "title": "CitedTrendSeries"
+      },
+      "CitedUnitJournal": {
+        "properties": {
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "references": {
+            "type": "integer",
+            "title": "References"
+          },
+          "share": {
+            "type": "number",
+            "title": "Share"
+          },
+          "relative_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relative Share"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_id",
+          "references",
+          "share"
+        ],
+        "title": "CitedUnitJournal",
+        "description": "One top journal of a unit, with its share and relative share\nagainst the university (null below 20 references in the unit)."
+      },
+      "CitedUnitProfileResponse": {
+        "properties": {
+          "level": {
+            "type": "string",
+            "enum": [
+              "faculty",
+              "group",
+              "institute"
+            ],
+            "title": "Level"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "years": {
+            "items": {
+              "$ref": "#/components/schemas/CitedUnitProfileYear"
+            },
+            "type": "array",
+            "title": "Years"
+          },
+          "top_journals": {
+            "items": {
+              "$ref": "#/components/schemas/CitedUnitJournal"
+            },
+            "type": "array",
+            "title": "Top Journals"
+          },
+          "mix_periods": {
+            "$ref": "#/components/schemas/CitedMixPeriods"
+          },
+          "mix": {
+            "items": {
+              "$ref": "#/components/schemas/CitedMixRow"
+            },
+            "type": "array",
+            "title": "Mix"
+          },
+          "mix_similarity": {
+            "items": {
+              "$ref": "#/components/schemas/CitedMixSimilarityPoint"
+            },
+            "type": "array",
+            "title": "Mix Similarity"
+          }
+        },
+        "type": "object",
+        "required": [
+          "level",
+          "unit",
+          "years",
+          "top_journals",
+          "mix_periods",
+          "mix",
+          "mix_similarity"
+        ],
+        "title": "CitedUnitProfileResponse"
+      },
+      "CitedUnitProfileYear": {
+        "properties": {
+          "year": {
+            "type": "integer",
+            "title": "Year"
+          },
+          "citing_works": {
+            "type": "integer",
+            "title": "Citing Works"
+          },
+          "references": {
+            "type": "integer",
+            "title": "References"
+          },
+          "refs_per_work": {
+            "type": "number",
+            "title": "Refs Per Work"
+          },
+          "needs_access_share": {
+            "type": "number",
+            "title": "Needs Access Share"
+          },
+          "read_covered_share": {
+            "type": "number",
+            "title": "Read Covered Share"
+          },
+          "median_age": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Age"
+          },
+          "oa": {
+            "$ref": "#/components/schemas/CitedOaSplit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "year",
+          "citing_works",
+          "references",
+          "refs_per_work",
+          "needs_access_share",
+          "read_covered_share",
+          "oa"
+        ],
+        "title": "CitedUnitProfileYear",
+        "description": "One citing year of a unit's profile."
       },
       "CitedWorkRow": {
         "properties": {

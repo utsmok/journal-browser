@@ -47,36 +47,17 @@ from ..models import (
     WorkPureAuthor,
 )
 from ..topics import topic_mass
+from ..vocab import (
+    FACULTIES,
+    FACULTY_ALIASES,
+    UNIVERSITY_ROOT_NAME,
+    canonical_faculty,
+)
 from .author_names import bare_orcid, bare_ror
 
 logger = logging.getLogger(__name__)
 
-#: Canonical faculty names; org display names matching one of these (exactly,
-#: so "Faculty Council of EEMCS" & co. never match) decide the faculty.
-FACULTIES = (
-    "Faculty of Science and Technology",
-    "Faculty of Engineering Technology",
-    "Faculty of Behavioural, Management and Social Sciences",
-    "Faculty of Geo-Information Science and Earth Observation",
-    "Faculty of Electrical Engineering, Mathematics and Computer Science",
-)
-
-#: Short codes map onto the canonical full name.
-_FACULTY_ALIASES = {
-    "TNW": FACULTIES[0],
-    "ET": FACULTIES[1],
-    "BMS": FACULTIES[2],
-    "ITC": FACULTIES[3],
-    "EEMCS": FACULTIES[4],
-}
-_FACULTY_SET = frozenset(FACULTIES) | frozenset(_FACULTY_ALIASES)
-
-UNIVERSITY_ROOT_NAME = "University of Twente"
-
-
-def canonical_faculty(name: str) -> str:
-    """Full faculty name for any member of the faculty name set."""
-    return _FACULTY_ALIASES.get(name, name)
+_FACULTY_SET = frozenset(FACULTIES) | frozenset(FACULTY_ALIASES)
 
 
 @dataclass

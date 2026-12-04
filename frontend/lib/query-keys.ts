@@ -131,6 +131,16 @@ export const qk = {
   ) => ["cited-works", i, p, unit, page, fetched, q?.trim() || ""] as const,
   citedScenario: (i: string, p: CitedSearchParams, unit: CitedUnit) =>
     ["cited-scenario", i, p, unit] as const,
+  citedAgreements: (i: string, p: CitedSearchParams, unit: CitedUnit, dir: "asc" | "desc") =>
+    ["cited-agreements", i, p, unit, dir] as const,
+  citedUnitProfile: (
+    i: string,
+    p: CitedSearchParams,
+    level: string,
+    unit: string,
+    pa?: string,
+    pb?: string,
+  ) => ["cited-unit-profile", i, p, level, unit, pa, pb] as const,
   citedCiting: (
     i: string,
     p: CitedSearchParams,

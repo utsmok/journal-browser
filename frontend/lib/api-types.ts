@@ -1232,6 +1232,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/{institution_code}/cited/agreements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cited Agreements
+         * @description One row per current read agreement: what it serves of the
+         *     filtered references.
+         */
+        get: operations["cited_agreements_api_v1__institution_code__cited_agreements_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{institution_code}/cited/agreements.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cited Agreements Csv
+         * @description The agreements table as CSV.
+         */
+        get: operations["cited_agreements_csv_api_v1__institution_code__cited_agreements_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{institution_code}/cited/unit-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cited Unit Profile
+         * @description One unit's citing profile: per-year counts and shares, top
+         *     journals with relative share, journal-mix change between two
+         *     periods, and the per-year mix similarity.
+         */
+        get: operations["cited_unit_profile_api_v1__institution_code__cited_unit_profile_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/{institution_code}/cited/publishers.csv": {
         parameters: {
             query?: never;
@@ -2685,6 +2748,37 @@ export interface components {
              */
             sample: string[];
         };
+        /**
+         * CitedAccessByYear
+         * @description Needs access and its read coverage per citing year.
+         */
+        CitedAccessByYear: {
+            /** Year */
+            year: number;
+            /** Needs Access */
+            needs_access: number;
+            /** Read Covered */
+            read_covered: number;
+        };
+        /**
+         * CitedAccessKind
+         * @description Needs-access and read coverage of one content kind.
+         */
+        CitedAccessKind: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "serial" | "book" | "repository" | "unknown";
+            /** References */
+            references: number;
+            /** Needs Access */
+            needs_access: number;
+            /** Read Covered */
+            read_covered: number;
+            /** Uncovered */
+            uncovered: number;
+        };
         /** CitedAgeBucket */
         CitedAgeBucket: {
             /** Label */
@@ -2692,6 +2786,7 @@ export interface components {
             /** Max Age */
             max_age?: number | null;
             oa: components["schemas"]["CitedOaSplit"];
+            read?: components["schemas"]["CitedReadSplit"];
         };
         /** CitedAgePublisher */
         CitedAgePublisher: {
@@ -2735,6 +2830,50 @@ export interface components {
             older_share: number;
             /** Window Closed Share */
             window_closed_share: number;
+        };
+        /**
+         * CitedAgreementRow
+         * @description One current read agreement and what it serves in the selection.
+         */
+        CitedAgreementRow: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "read_only" | "read_publish";
+            /** Evidence */
+            evidence: string;
+            /** Publisher Name */
+            publisher_name?: string | null;
+            deal?: components["schemas"]["CitedDealBrief"] | null;
+            /** Publisher Id */
+            publisher_id?: string | null;
+            /** References */
+            references: number;
+            /** Needs Access Served */
+            needs_access_served: number;
+            /** Share */
+            share: number;
+            /** Citing Works */
+            citing_works: number;
+            /** Faculties */
+            faculties: number;
+            /** Groups */
+            groups: number;
+            /** Median Age */
+            median_age?: number | null;
+            trend: components["schemas"]["CitedTrend"];
+        };
+        /** CitedAgreementsResponse */
+        CitedAgreementsResponse: {
+            /** Served Needs Access */
+            served_needs_access: number;
+            /** Rows */
+            rows: components["schemas"]["CitedAgreementRow"][];
         };
         /** CitedCitingResponse */
         CitedCitingResponse: {
@@ -3088,6 +3227,11 @@ export interface components {
              * @default []
              */
             units: components["schemas"]["FacetCount"][];
+            /**
+             * Kind
+             * @default []
+             */
+            kind: components["schemas"]["FacetCount"][];
         };
         /** CitedHeatmap */
         CitedHeatmap: {
@@ -3189,6 +3333,48 @@ export interface components {
             total: number;
             /** Rows */
             rows: components["schemas"]["CitedJournalRow"][];
+        };
+        /**
+         * CitedMixPeriods
+         * @description The two journal-mix periods (year ranges, inclusive).
+         */
+        CitedMixPeriods: {
+            /** A From */
+            a_from: number;
+            /** A To */
+            a_to: number;
+            /** B From */
+            b_from: number;
+            /** B To */
+            b_to: number;
+        };
+        /**
+         * CitedMixRow
+         * @description One journal's share in each mix period and the change (a fraction;
+         *     the frontend multiplies by 100 for percentage points).
+         */
+        CitedMixRow: {
+            /** Source Id */
+            source_id: string;
+            /** Name */
+            name?: string | null;
+            /** Share A */
+            share_a: number;
+            /** Share B */
+            share_b: number;
+            /** Change */
+            change: number;
+        };
+        /**
+         * CitedMixSimilarityPoint
+         * @description Cosine similarity of the unit's journal shares with the previous
+         *     year (1.0 for the first year with no predecessor).
+         */
+        CitedMixSimilarityPoint: {
+            /** Year */
+            year: number;
+            /** Similarity */
+            similarity: number;
         };
         /** CitedOaShare */
         CitedOaShare: {
@@ -3351,6 +3537,11 @@ export interface components {
              */
             in_read_share: number;
             deal?: components["schemas"]["CitedDealBrief"] | null;
+            /**
+             * Read Agreements
+             * @default []
+             */
+            read_agreements: components["schemas"]["CitedReadAgreementBrief"][];
             /** Citing Authors */
             citing_authors: number;
             /** Faculties */
@@ -3379,12 +3570,67 @@ export interface components {
             rows: components["schemas"]["CitedPublisherRow"][];
         };
         /**
+         * CitedReadAgreementBrief
+         * @description A read agreement serving any reference of one publisher.
+         */
+        CitedReadAgreementBrief: {
+            /** Id */
+            id: number;
+            /** Name */
+            name?: string | null;
+        };
+        /**
+         * CitedReadSplit
+         * @description Read access within one bucket: needs-access references with and
+         *     without current read access, plus the references that need no
+         *     access (`open`).
+         */
+        CitedReadSplit: {
+            /**
+             * Covered
+             * @default 0
+             */
+            covered: number;
+            /**
+             * Uncovered
+             * @default 0
+             */
+            uncovered: number;
+            /**
+             * Open
+             * @default 0
+             */
+            open: number;
+        };
+        /**
          * CitedReferencesExportRequest
          * @description DOIs of the citing works an export restricts itself to.
          */
         CitedReferencesExportRequest: {
             /** Dois */
             dois: string[];
+        };
+        /**
+         * CitedScenarioExcluded
+         * @description Uncovered needs-access references the serial ranking leaves out:
+         *     not attributable to a publisher's collection.
+         */
+        CitedScenarioExcluded: {
+            /**
+             * Unknown
+             * @default 0
+             */
+            unknown: number;
+            /**
+             * Repository
+             * @default 0
+             */
+            repository: number;
+            /**
+             * Book
+             * @default 0
+             */
+            book: number;
         };
         /** CitedScenarioResponse */
         CitedScenarioResponse: {
@@ -3396,6 +3642,7 @@ export interface components {
             total_needs_access_uncovered: number;
             /** Rows */
             rows: components["schemas"]["CitedScenarioRow"][];
+            excluded?: components["schemas"]["CitedScenarioExcluded"];
         };
         /** CitedScenarioRow */
         CitedScenarioRow: {
@@ -3419,6 +3666,18 @@ export interface components {
             totals: components["schemas"]["CitedTotals"];
             year_range: components["schemas"]["CitedYearRange"];
             facets: components["schemas"]["CitedFacets"];
+            /**
+             * Access
+             * @default []
+             */
+            access: components["schemas"]["CitedAccessKind"][];
+            /**
+             * Access By Year
+             * @default []
+             */
+            access_by_year: components["schemas"]["CitedAccessByYear"][];
+            /** Unit Coverage */
+            unit_coverage?: number | null;
         };
         /** CitedTotals */
         CitedTotals: {
@@ -3524,6 +3783,63 @@ export interface components {
              * @default []
              */
             values: number[];
+        };
+        /**
+         * CitedUnitJournal
+         * @description One top journal of a unit, with its share and relative share
+         *     against the university (null below 20 references in the unit).
+         */
+        CitedUnitJournal: {
+            /** Source Id */
+            source_id: string;
+            /** Name */
+            name?: string | null;
+            /** References */
+            references: number;
+            /** Share */
+            share: number;
+            /** Relative Share */
+            relative_share?: number | null;
+        };
+        /** CitedUnitProfileResponse */
+        CitedUnitProfileResponse: {
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "faculty" | "group" | "institute";
+            /** Unit */
+            unit: string;
+            /** Years */
+            years: components["schemas"]["CitedUnitProfileYear"][];
+            /** Top Journals */
+            top_journals: components["schemas"]["CitedUnitJournal"][];
+            mix_periods: components["schemas"]["CitedMixPeriods"];
+            /** Mix */
+            mix: components["schemas"]["CitedMixRow"][];
+            /** Mix Similarity */
+            mix_similarity: components["schemas"]["CitedMixSimilarityPoint"][];
+        };
+        /**
+         * CitedUnitProfileYear
+         * @description One citing year of a unit's profile.
+         */
+        CitedUnitProfileYear: {
+            /** Year */
+            year: number;
+            /** Citing Works */
+            citing_works: number;
+            /** References */
+            references: number;
+            /** Refs Per Work */
+            refs_per_work: number;
+            /** Needs Access Share */
+            needs_access_share: number;
+            /** Read Covered Share */
+            read_covered_share: number;
+            /** Median Age */
+            median_age?: number | null;
+            oa: components["schemas"]["CitedOaSplit"];
         };
         /**
          * CitedWorkRow
@@ -9832,6 +10148,8 @@ export interface operations {
                 level?: "faculty" | "group" | "institute";
                 /** @description Org unit names at `level` (pipe-joined multi-select) */
                 units?: string[] | null;
+                /** @description Content kinds (pipe-joined multi-select) */
+                kind?: ("serial" | "book" | "repository" | "unknown")[] | null;
                 /** @description Citing work types (pipe-joined multi-select) */
                 ctype?: string[] | null;
                 /** @description Cited work OA statuses (pipe-joined multi-select) */
@@ -9911,6 +10229,8 @@ export interface operations {
                 level?: "faculty" | "group" | "institute";
                 /** @description Org unit names at `level` (pipe-joined multi-select) */
                 units?: string[] | null;
+                /** @description Content kinds (pipe-joined multi-select) */
+                kind?: ("serial" | "book" | "repository" | "unknown")[] | null;
                 /** @description Citing work types (pipe-joined multi-select) */
                 ctype?: string[] | null;
                 /** @description Cited work OA statuses (pipe-joined multi-select) */
@@ -9984,6 +10304,8 @@ export interface operations {
                 level?: "faculty" | "group" | "institute";
                 /** @description Org unit names at `level` (pipe-joined multi-select) */
                 units?: string[] | null;
+                /** @description Content kinds (pipe-joined multi-select) */
+                kind?: ("serial" | "book" | "repository" | "unknown")[] | null;
                 /** @description Citing work types (pipe-joined multi-select) */
                 ctype?: string[] | null;
                 /** @description Cited work OA statuses (pipe-joined multi-select) */
@@ -10047,6 +10369,238 @@ export interface operations {
             };
         };
     };
+    cited_agreements_api_v1__institution_code__cited_agreements_get: {
+        parameters: {
+            query?: {
+                /** @description Counting unit for every number in the answer */
+                unit?: "references" | "cited" | "citing" | "authors";
+                /** @description Sort direction on needs-access served */
+                dir?: "asc" | "desc";
+                /** @description Citing-work publication years or range, e.g. 2021 or 2021-2023 */
+                cy?: string | null;
+                level?: "faculty" | "group" | "institute";
+                /** @description Org unit names at `level` (pipe-joined multi-select) */
+                units?: string[] | null;
+                /** @description Content kinds (pipe-joined multi-select) */
+                kind?: ("serial" | "book" | "repository" | "unknown")[] | null;
+                /** @description Citing work types (pipe-joined multi-select) */
+                ctype?: string[] | null;
+                /** @description Cited work OA statuses (pipe-joined multi-select) */
+                oa?: string[] | null;
+                /** @description Cited work fields of science (pipe-joined multi-select) */
+                field?: string[] | null;
+                /** @description Cited work languages (pipe-joined multi-select) */
+                lang?: string[] | null;
+                /** @description Cited work source types (pipe-joined multi-select) */
+                stype?: string[] | null;
+                /** @description Cited work types (pipe-joined multi-select) */
+                wtype?: string[] | null;
+                /** @description Cited-work publisher IDs (pipe-joined multi-select) */
+                pub?: string[] | null;
+                /** @description Cited-work imprint IDs (pipe-joined multi-select) */
+                imprint?: string[] | null;
+                /** @description Cited-work source IDs (pipe-joined multi-select) */
+                src?: string[] | null;
+                /** @description Best OA licences (pipe-joined multi-select) */
+                lic?: string[] | null;
+                /** @description Cited-work publication years or range */
+                py?: string | null;
+                /** @description Citation age in years, e.g. 2 or 0-5 */
+                age?: string | null;
+                /** @description Cited works inside an applicable deal: yes or no */
+                deal?: ("yes" | "no") | null;
+                /** @description Cited works with current read access: yes or no */
+                read?: ("yes" | "no") | null;
+                /** @description Only metadata-complete cited works */
+                clean?: boolean;
+                /** @description Self-citations: include or exclude */
+                own?: "include" | "exclude";
+                /** @description Access-needed categories (pipe-joined multi-select) */
+                need?: ("closed" | "bronze" | "green")[] | null;
+            };
+            header?: never;
+            path: {
+                institution_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CitedAgreementsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cited_agreements_csv_api_v1__institution_code__cited_agreements_csv_get: {
+        parameters: {
+            query?: {
+                /** @description Counting unit for every number in the answer */
+                unit?: "references" | "cited" | "citing" | "authors";
+                dir?: "asc" | "desc";
+                /** @description Citing-work publication years or range, e.g. 2021 or 2021-2023 */
+                cy?: string | null;
+                level?: "faculty" | "group" | "institute";
+                /** @description Org unit names at `level` (pipe-joined multi-select) */
+                units?: string[] | null;
+                /** @description Content kinds (pipe-joined multi-select) */
+                kind?: ("serial" | "book" | "repository" | "unknown")[] | null;
+                /** @description Citing work types (pipe-joined multi-select) */
+                ctype?: string[] | null;
+                /** @description Cited work OA statuses (pipe-joined multi-select) */
+                oa?: string[] | null;
+                /** @description Cited work fields of science (pipe-joined multi-select) */
+                field?: string[] | null;
+                /** @description Cited work languages (pipe-joined multi-select) */
+                lang?: string[] | null;
+                /** @description Cited work source types (pipe-joined multi-select) */
+                stype?: string[] | null;
+                /** @description Cited work types (pipe-joined multi-select) */
+                wtype?: string[] | null;
+                /** @description Cited-work publisher IDs (pipe-joined multi-select) */
+                pub?: string[] | null;
+                /** @description Cited-work imprint IDs (pipe-joined multi-select) */
+                imprint?: string[] | null;
+                /** @description Cited-work source IDs (pipe-joined multi-select) */
+                src?: string[] | null;
+                /** @description Best OA licences (pipe-joined multi-select) */
+                lic?: string[] | null;
+                /** @description Cited-work publication years or range */
+                py?: string | null;
+                /** @description Citation age in years, e.g. 2 or 0-5 */
+                age?: string | null;
+                /** @description Cited works inside an applicable deal: yes or no */
+                deal?: ("yes" | "no") | null;
+                /** @description Cited works with current read access: yes or no */
+                read?: ("yes" | "no") | null;
+                /** @description Only metadata-complete cited works */
+                clean?: boolean;
+                /** @description Self-citations: include or exclude */
+                own?: "include" | "exclude";
+                /** @description Access-needed categories (pipe-joined multi-select) */
+                need?: ("closed" | "bronze" | "green")[] | null;
+            };
+            header?: never;
+            path: {
+                institution_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cited_unit_profile_api_v1__institution_code__cited_unit_profile_get: {
+        parameters: {
+            query: {
+                /** @description Unit name at `level` */
+                unit: string;
+                level?: "faculty" | "group" | "institute";
+                /** @description First journal-mix period, e.g. 2016-2019 */
+                pa?: string | null;
+                /** @description Second journal-mix period, e.g. 2022-2025 */
+                pb?: string | null;
+                /** @description Citing-work publication years or range, e.g. 2021 or 2021-2023 */
+                cy?: string | null;
+                /** @description Org unit names at `level` (pipe-joined multi-select) */
+                units?: string[] | null;
+                /** @description Content kinds (pipe-joined multi-select) */
+                kind?: ("serial" | "book" | "repository" | "unknown")[] | null;
+                /** @description Citing work types (pipe-joined multi-select) */
+                ctype?: string[] | null;
+                /** @description Cited work OA statuses (pipe-joined multi-select) */
+                oa?: string[] | null;
+                /** @description Cited work fields of science (pipe-joined multi-select) */
+                field?: string[] | null;
+                /** @description Cited work languages (pipe-joined multi-select) */
+                lang?: string[] | null;
+                /** @description Cited work source types (pipe-joined multi-select) */
+                stype?: string[] | null;
+                /** @description Cited work types (pipe-joined multi-select) */
+                wtype?: string[] | null;
+                /** @description Cited-work publisher IDs (pipe-joined multi-select) */
+                pub?: string[] | null;
+                /** @description Cited-work imprint IDs (pipe-joined multi-select) */
+                imprint?: string[] | null;
+                /** @description Cited-work source IDs (pipe-joined multi-select) */
+                src?: string[] | null;
+                /** @description Best OA licences (pipe-joined multi-select) */
+                lic?: string[] | null;
+                /** @description Cited-work publication years or range */
+                py?: string | null;
+                /** @description Citation age in years, e.g. 2 or 0-5 */
+                age?: string | null;
+                /** @description Cited works inside an applicable deal: yes or no */
+                deal?: ("yes" | "no") | null;
+                /** @description Cited works with current read access: yes or no */
+                read?: ("yes" | "no") | null;
+                /** @description Only metadata-complete cited works */
+                clean?: boolean;
+                /** @description Self-citations: include or exclude */
+                own?: "include" | "exclude";
+                /** @description Access-needed categories (pipe-joined multi-select) */
+                need?: ("closed" | "bronze" | "green")[] | null;
+            };
+            header?: never;
+            path: {
+                institution_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CitedUnitProfileResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     cited_publishers_csv_api_v1__institution_code__cited_publishers_csv_get: {
         parameters: {
             query?: {
@@ -10057,6 +10611,8 @@ export interface operations {
                 level?: "faculty" | "group" | "institute";
                 /** @description Org unit names at `level` (pipe-joined multi-select) */
                 units?: string[] | null;
+                /** @description Content kinds (pipe-joined multi-select) */
+                kind?: ("serial" | "book" | "repository" | "unknown")[] | null;
                 /** @description Citing work types (pipe-joined multi-select) */
                 ctype?: string[] | null;
                 /** @description Cited work OA statuses (pipe-joined multi-select) */
@@ -10130,6 +10686,8 @@ export interface operations {
                 level?: "faculty" | "group" | "institute";
                 /** @description Org unit names at `level` (pipe-joined multi-select) */
                 units?: string[] | null;
+                /** @description Content kinds (pipe-joined multi-select) */
+                kind?: ("serial" | "book" | "repository" | "unknown")[] | null;
                 /** @description Citing work types (pipe-joined multi-select) */
                 ctype?: string[] | null;
                 /** @description Cited work OA statuses (pipe-joined multi-select) */
@@ -10212,6 +10770,8 @@ export interface operations {
                 level?: "faculty" | "group" | "institute";
                 /** @description Org unit names at `level` (pipe-joined multi-select) */
                 units?: string[] | null;
+                /** @description Content kinds (pipe-joined multi-select) */
+                kind?: ("serial" | "book" | "repository" | "unknown")[] | null;
                 /** @description Citing work types (pipe-joined multi-select) */
                 ctype?: string[] | null;
                 /** @description Cited work OA statuses (pipe-joined multi-select) */
@@ -10290,6 +10850,8 @@ export interface operations {
                 level?: "faculty" | "group" | "institute";
                 /** @description Org unit names at `level` (pipe-joined multi-select) */
                 units?: string[] | null;
+                /** @description Content kinds (pipe-joined multi-select) */
+                kind?: ("serial" | "book" | "repository" | "unknown")[] | null;
                 /** @description Citing work types (pipe-joined multi-select) */
                 ctype?: string[] | null;
                 /** @description Cited work OA statuses (pipe-joined multi-select) */
@@ -10365,6 +10927,8 @@ export interface operations {
                 level?: "faculty" | "group" | "institute";
                 /** @description Org unit names at `level` (pipe-joined multi-select) */
                 units?: string[] | null;
+                /** @description Content kinds (pipe-joined multi-select) */
+                kind?: ("serial" | "book" | "repository" | "unknown")[] | null;
                 /** @description Citing work types (pipe-joined multi-select) */
                 ctype?: string[] | null;
                 /** @description Cited work OA statuses (pipe-joined multi-select) */
@@ -10439,6 +11003,8 @@ export interface operations {
                 level?: "faculty" | "group" | "institute";
                 /** @description Org unit names at `level` (pipe-joined multi-select) */
                 units?: string[] | null;
+                /** @description Content kinds (pipe-joined multi-select) */
+                kind?: ("serial" | "book" | "repository" | "unknown")[] | null;
                 /** @description Citing work types (pipe-joined multi-select) */
                 ctype?: string[] | null;
                 /** @description Cited work OA statuses (pipe-joined multi-select) */
@@ -10517,6 +11083,8 @@ export interface operations {
                 level?: "faculty" | "group" | "institute";
                 /** @description Org unit names at `level` (pipe-joined multi-select) */
                 units?: string[] | null;
+                /** @description Content kinds (pipe-joined multi-select) */
+                kind?: ("serial" | "book" | "repository" | "unknown")[] | null;
                 /** @description Citing work types (pipe-joined multi-select) */
                 ctype?: string[] | null;
                 /** @description Cited work OA statuses (pipe-joined multi-select) */
@@ -10590,6 +11158,8 @@ export interface operations {
                 level?: "faculty" | "group" | "institute";
                 /** @description Org unit names at `level` (pipe-joined multi-select) */
                 units?: string[] | null;
+                /** @description Content kinds (pipe-joined multi-select) */
+                kind?: ("serial" | "book" | "repository" | "unknown")[] | null;
                 /** @description Citing work types (pipe-joined multi-select) */
                 ctype?: string[] | null;
                 /** @description Cited work OA statuses (pipe-joined multi-select) */
@@ -10672,6 +11242,8 @@ export interface operations {
                 level?: "faculty" | "group" | "institute";
                 /** @description Org unit names at `level` (pipe-joined multi-select) */
                 units?: string[] | null;
+                /** @description Content kinds (pipe-joined multi-select) */
+                kind?: ("serial" | "book" | "repository" | "unknown")[] | null;
                 /** @description Citing work types (pipe-joined multi-select) */
                 ctype?: string[] | null;
                 /** @description Cited work OA statuses (pipe-joined multi-select) */
@@ -10749,6 +11321,8 @@ export interface operations {
                 level?: "faculty" | "group" | "institute";
                 /** @description Org unit names at `level` (pipe-joined multi-select) */
                 units?: string[] | null;
+                /** @description Content kinds (pipe-joined multi-select) */
+                kind?: ("serial" | "book" | "repository" | "unknown")[] | null;
                 /** @description Citing work types (pipe-joined multi-select) */
                 ctype?: string[] | null;
                 /** @description Cited work OA statuses (pipe-joined multi-select) */
@@ -10827,6 +11401,8 @@ export interface operations {
                 level?: "faculty" | "group" | "institute";
                 /** @description Org unit names at `level` (pipe-joined multi-select) */
                 units?: string[] | null;
+                /** @description Content kinds (pipe-joined multi-select) */
+                kind?: ("serial" | "book" | "repository" | "unknown")[] | null;
                 /** @description Citing work types (pipe-joined multi-select) */
                 ctype?: string[] | null;
                 /** @description Cited work OA statuses (pipe-joined multi-select) */
@@ -10898,6 +11474,8 @@ export interface operations {
                 level?: "faculty" | "group" | "institute";
                 /** @description Org unit names at `level` (pipe-joined multi-select) */
                 units?: string[] | null;
+                /** @description Content kinds (pipe-joined multi-select) */
+                kind?: ("serial" | "book" | "repository" | "unknown")[] | null;
                 /** @description Citing work types (pipe-joined multi-select) */
                 ctype?: string[] | null;
                 /** @description Cited work OA statuses (pipe-joined multi-select) */
@@ -10969,6 +11547,8 @@ export interface operations {
                 level?: "faculty" | "group" | "institute";
                 /** @description Org unit names at `level` (pipe-joined multi-select) */
                 units?: string[] | null;
+                /** @description Content kinds (pipe-joined multi-select) */
+                kind?: ("serial" | "book" | "repository" | "unknown")[] | null;
                 /** @description Citing work types (pipe-joined multi-select) */
                 ctype?: string[] | null;
                 /** @description Cited work OA statuses (pipe-joined multi-select) */
@@ -11044,6 +11624,8 @@ export interface operations {
                 level?: "faculty" | "group" | "institute";
                 /** @description Org unit names at `level` (pipe-joined multi-select) */
                 units?: string[] | null;
+                /** @description Content kinds (pipe-joined multi-select) */
+                kind?: ("serial" | "book" | "repository" | "unknown")[] | null;
                 /** @description Citing work types (pipe-joined multi-select) */
                 ctype?: string[] | null;
                 /** @description Cited work OA statuses (pipe-joined multi-select) */
@@ -11115,6 +11697,8 @@ export interface operations {
                 level?: "faculty" | "group" | "institute";
                 /** @description Org unit names at `level` (pipe-joined multi-select) */
                 units?: string[] | null;
+                /** @description Content kinds (pipe-joined multi-select) */
+                kind?: ("serial" | "book" | "repository" | "unknown")[] | null;
                 /** @description Citing work types (pipe-joined multi-select) */
                 ctype?: string[] | null;
                 /** @description Cited work OA statuses (pipe-joined multi-select) */
@@ -11186,6 +11770,8 @@ export interface operations {
                 level?: "faculty" | "group" | "institute";
                 /** @description Org unit names at `level` (pipe-joined multi-select) */
                 units?: string[] | null;
+                /** @description Content kinds (pipe-joined multi-select) */
+                kind?: ("serial" | "book" | "repository" | "unknown")[] | null;
                 /** @description Citing work types (pipe-joined multi-select) */
                 ctype?: string[] | null;
                 /** @description Cited work OA statuses (pipe-joined multi-select) */
@@ -11265,6 +11851,8 @@ export interface operations {
                 level?: "faculty" | "group" | "institute";
                 /** @description Org unit names at `level` (pipe-joined multi-select) */
                 units?: string[] | null;
+                /** @description Content kinds (pipe-joined multi-select) */
+                kind?: ("serial" | "book" | "repository" | "unknown")[] | null;
                 /** @description Citing work types (pipe-joined multi-select) */
                 ctype?: string[] | null;
                 /** @description Cited work OA statuses (pipe-joined multi-select) */
@@ -11337,6 +11925,8 @@ export interface operations {
                 level?: "faculty" | "group" | "institute";
                 /** @description Org unit names at `level` (pipe-joined multi-select) */
                 units?: string[] | null;
+                /** @description Content kinds (pipe-joined multi-select) */
+                kind?: ("serial" | "book" | "repository" | "unknown")[] | null;
                 /** @description Citing work types (pipe-joined multi-select) */
                 ctype?: string[] | null;
                 /** @description Cited work OA statuses (pipe-joined multi-select) */
@@ -11410,6 +12000,8 @@ export interface operations {
                 level?: "faculty" | "group" | "institute";
                 /** @description Org unit names at `level` (pipe-joined multi-select) */
                 units?: string[] | null;
+                /** @description Content kinds (pipe-joined multi-select) */
+                kind?: ("serial" | "book" | "repository" | "unknown")[] | null;
                 /** @description Citing work types (pipe-joined multi-select) */
                 ctype?: string[] | null;
                 /** @description Cited work OA statuses (pipe-joined multi-select) */

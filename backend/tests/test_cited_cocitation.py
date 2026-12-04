@@ -5,7 +5,8 @@ the journals tab's relative_share."""
 import pytest
 
 from conftest import requires_db
-from test_cited_api import cited_api  # noqa: F401
+from journal_browser.services.cache import FACET_CACHE
+from test_cited_api import _cited, _fact, cited_api  # noqa: F401
 
 
 @requires_db
@@ -90,16 +91,35 @@ async def test_citing_list(cited_api, client):  # noqa: F811
 
 
 @requires_db
-async def test_journals_relative_share(cited_api, client):  # noqa: F811
+async def test_journals_relative_share(cited_api, client, db):  # noqa: F811
+    ut = cited_api
+    # The small fixture stays under the 20-reference floor: no relative share.
+    resp = await client.get("/api/v1/ut/cited/journals?units=Science&level=faculty")
+    assert all(r["relative_share"] is None for r in resp.json()["rows"])
+
+    # Push S1 in the Science selection over the floor: 24 more refs from w1,
+    # and 24 refs to S2 from w2 so the institution share differs.
+    db.add_all([_cited(f"XS{i:04d}") for i in range(48)])
+    await db.flush()
+    db.add_all(
+        [_fact(ut.id, "w1", f"XS{i:04d}", 2021, 2018, source_id="S1111111111") for i in range(24)]
+        + [
+            _fact(ut.id, "w2", f"XS{i:04d}", 2021, 2018, source_id="S2222222222")
+            for i in range(24, 48)
+        ]
+    )
+    await db.commit()
+    FACET_CACHE.clear()
+
     resp = await client.get("/api/v1/ut/cited/journals?units=Science&level=faculty")
     rows = {r["source_id"]: r for r in resp.json()["rows"]}
-    # Science selection: 4 facts, S1 cited once (w1); institution: 6 facts,
-    # S1 three times (w1 and w2 cite C1, w2 also C3, both Journal A).
-    assert rows["S1111111111"]["relative_share"] == pytest.approx(0.5)
-    assert rows["none"]["relative_share"] == pytest.approx(1.5)  # 1/4 over 1/6
-
-    resp = await client.get("/api/v1/ut/cited/journals")
-    assert all(r["relative_share"] is None for r in resp.json()["rows"])
+    # Science selection: 4 + 24 = 28 facts, S1 has 1 + 24 = 25.
+    # Institution: 6 + 48 = 54 facts, S1 has 3 + 24 = 27.
+    # relative share = (25/28) / (27/54) = (25 * 54) / (28 * 27)
+    assert rows["S1111111111"]["relative_share"] == pytest.approx((25 * 54) / (28 * 27))
+    # S2 has 1 ref in the Science selection, 'none' 4: both under the floor.
+    assert rows["S2222222222"]["relative_share"] is None
+    assert rows["none"]["relative_share"] is None
 
 
 @requires_db

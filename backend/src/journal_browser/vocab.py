@@ -154,3 +154,49 @@ class FreshnessStatus(StrEnum):
     OK = "ok"
     OVERDUE = "overdue"
     FAILED = "failed"
+
+
+class CitedKind(StrEnum):
+    """Content kind of one cited reference (cited_reference_facts.kind and
+    cited_reference_rollup.kind; ck_cited_reference_*_kind), derived from
+    the cited work in this order: `unknown` when the publisher lineage is
+    missing (top_publisher_id NULL), `repository` for the no-publisher
+    bundle and repository sources, `book` for book work types and e-book
+    platforms, `serial` for everything else with a known publisher. The
+    rules live in journal_browser.queries.cited_kind_sql."""
+
+    UNKNOWN = "unknown"
+    REPOSITORY = "repository"
+    BOOK = "book"
+    SERIAL = "serial"
+
+
+#: Canonical UT faculty names; an org display name matching one of these
+#: (exactly, so "Faculty Council of EEMCS" and friends never match) decides
+#: the faculty, in the authors harvest and the work-unit derivation
+#: (journal_browser.queries.CITED_WORK_UNITS_SQL). The short codes are the
+#: aliases the Pure profiles carry; they canonicalize to the full name.
+FACULTIES = (
+    "Faculty of Science and Technology",
+    "Faculty of Engineering Technology",
+    "Faculty of Behavioural, Management and Social Sciences",
+    "Faculty of Geo-Information Science and Earth Observation",
+    "Faculty of Electrical Engineering, Mathematics and Computer Science",
+)
+
+#: Short codes map onto the canonical full name.
+FACULTY_ALIASES = {
+    "TNW": FACULTIES[0],
+    "ET": FACULTIES[1],
+    "BMS": FACULTIES[2],
+    "ITC": FACULTIES[3],
+    "EEMCS": FACULTIES[4],
+}
+
+#: The university root's display name in the Pure org tree.
+UNIVERSITY_ROOT_NAME = "University of Twente"
+
+
+def canonical_faculty(name: str) -> str:
+    """Full faculty name for any member of the faculty name set."""
+    return FACULTY_ALIASES.get(name, name)

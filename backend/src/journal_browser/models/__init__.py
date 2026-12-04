@@ -23,6 +23,7 @@ from .cited import (
     CitedReferenceFact,
     CitedReferenceRollup,
     CitedWork,
+    CitedWorkUnit,
     CitingWorkRef,
     WorkReference,
 )
@@ -96,6 +97,7 @@ __all__ = [
     "CitedReferenceFact",
     "CitedReferenceRollup",
     "CitedWork",
+    "CitedWorkUnit",
     "CitingWorkRef",
     "Deal",
     "DealInstitution",

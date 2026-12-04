@@ -6,7 +6,7 @@ from datetime import date
 from typing import Any
 
 from fastapi.responses import Response
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...models import (
@@ -19,6 +19,7 @@ from ...models import (
     Institution,
     OpenalexPublisher,
     Publisher,
+    ReadDeal,
 )
 from ...queries import cache_epoch
 from ...schemas import (
@@ -32,6 +33,8 @@ from ...schemas import (
     CitedPublisherDetail,
     CitedPublisherRow,
     CitedPublishersResponse,
+    CitedReadAgreementBrief,
+    CitedScenarioExcluded,
     CitedScenarioResponse,
     CitedScenarioRow,
     CitedTrendParts,
@@ -100,6 +103,7 @@ from .filters import (
     unit_count,
 )
 from .journals import _read_deal_names_by_sid
+from .summary import KIND_ORDER
 
 #: Drawer and card caps.
 DETAIL_JOURNAL_CAP = 10
@@ -141,6 +145,12 @@ def _publisher_agg_stmt(institution: Institution, filters: CitedFilters, unit: s
                 rollup_count(_R.deal_id.is_not(None)).label("in_deal"),
                 *[c.label(f"oa{i}") for i, c in enumerate(oa_cols)],
                 rollup_count(_R.read_deal_id.is_not(None)).label("in_read"),
+                rollup_count(
+                    and_(
+                        rollup_uncovered_need_condition(filters),
+                        func.coalesce(_R.kind, "unknown") == "serial",
+                    )
+                ).label("uncovered_serial"),
             )
             .where(*rollup_conditions(institution, filters))
             .select_from(_R)
@@ -168,6 +178,14 @@ def _publisher_agg_stmt(institution: Institution, filters: CitedFilters, unit: s
                 unit_count(unit, _F.read_deal_id.is_not(None), author_joined=join_authors).label(
                     "in_read"
                 ),
+                unit_count(
+                    unit,
+                    and_(
+                        uncovered_need_condition(filters),
+                        func.coalesce(_F.kind, "unknown") == "serial",
+                    ),
+                    author_joined=join_authors,
+                ).label("uncovered_serial"),
             )
             .where(*conds)
             .select_from(CitedReferenceFact)
@@ -187,6 +205,7 @@ def _publisher_agg_stmt(institution: Institution, filters: CitedFilters, unit: s
             sq.c.in_deal,
             *[sq.c[f"oa{i}"] for i in range(len(oa_cols))],
             sq.c.in_read,
+            sq.c.uncovered_serial,
         )
         .select_from(sq)
         .outerjoin(OpenalexPublisher, OpenalexPublisher.openalex_id == sq.c.top_publisher_id)
@@ -545,7 +564,7 @@ def _publisher_rows(pieces: dict[str, Any]) -> list[CitedPublisherRow]:
                 in_read=in_read,
                 in_read_share=_ratio(in_read, refs),
                 deal=None
-                if pid == NO_PUBLISHER_ID
+                if pid in (NO_PUBLISHER_ID, None)
                 else _best_deal_weighted(pieces["deals"].get(pid, [])),
                 citing_authors=breadth[0] if breadth else 0,
                 faculties=breadth[1] if breadth else 0,
@@ -648,12 +667,17 @@ async def publishers(
                 total=total,
             )
             rows.update((r.publisher_id, r) for r in _publisher_rows(pieces))
-        return CitedPublishersResponse(
-            total=len(light_rows), rows=[rows[r.publisher_id] for r in page_light]
-        )
+        out_rows = [rows[r.publisher_id] for r in page_light]
+        deals_map = await _read_agreements_by_pub(session, institution)
+        for r in out_rows:
+            r.read_agreements = deals_map.get(r.publisher_id, [])
+        return CitedPublishersResponse(total=len(light_rows), rows=out_rows)
 
     bundle = await _publishers_bundle(session, institution, filters, unit)
     rows = list(bundle.rows)
+    deals_map = await _read_agreements_by_pub(session, institution)
+    for r in rows:
+        r.read_agreements = deals_map.get(r.publisher_id, [])
     _order_publishers(rows, sort, direction)
     return CitedPublishersResponse(total=bundle.total, rows=rows[offset : offset + limit])
 
@@ -734,27 +758,105 @@ async def publishers_csv(
     )
 
 
+async def _read_agreements_by_pub(
+    session: AsyncSession, institution: Institution
+) -> dict[Any, list[CitedReadAgreementBrief]]:
+    """Per top publisher: the read agreements serving any of its
+    references in the unfiltered clean set (cited_reference_rollup),
+    most-serving first. Cached per institution per epoch."""
+    epoch = await cache_epoch(session)
+    key = ("cited_read_agreements_by_pub", institution.id, epoch)
+    hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
+    if hit is not None:
+        return hit
+    rows = (
+        await session.execute(
+            select(
+                CitedReferenceRollup.top_publisher_id,
+                CitedReferenceRollup.read_deal_id,
+                func.sum(CitedReferenceRollup.ref_count),
+            )
+            .where(
+                CitedReferenceRollup.institution_id == institution.id,
+                CitedReferenceRollup.is_retracted.is_(False),
+                CitedReferenceRollup.is_paratext.is_(False),
+                CitedReferenceRollup.read_deal_id.is_not(None),
+                CitedReferenceRollup.top_publisher_id.is_not(None),
+                CitedReferenceRollup.top_publisher_id != NO_PUBLISHER_ID,
+            )
+            .group_by(CitedReferenceRollup.top_publisher_id, CitedReferenceRollup.read_deal_id)
+        )
+    ).all()
+    names = {
+        rd.id: rd.name for rd in (await session.execute(select(ReadDeal.id, ReadDeal.name))).all()
+    }
+    votes: dict[Any, list[tuple[int, int]]] = {}
+    for pid, rd_id, n in rows:
+        if rd_id is None:
+            continue
+        votes.setdefault(pid, []).append((int(n or 0), int(rd_id)))
+    out: dict[Any, list[CitedReadAgreementBrief]] = {}
+    for pid, items in votes.items():
+        out[pid] = [
+            CitedReadAgreementBrief(id=rd_id, name=names.get(rd_id))
+            for _, rd_id in sorted(items, reverse=True)
+        ]
+    cache_put(FACET_CACHE, key, out)
+    return out
+
+
+async def _excluded_kinds(
+    session: AsyncSession, institution: Institution, filters: CitedFilters, unit: str
+) -> dict[str, int]:
+    """Uncovered needs-access references per non-serial kind: the gap the
+    serial-only scenario ranking cannot act on."""
+    if can_use_rollup(filters, unit):
+        stmt = (
+            select(
+                CitedReferenceRollup.kind,
+                rollup_count(rollup_uncovered_need_condition(filters)),
+            )
+            .where(*rollup_conditions(institution, filters))
+            .group_by(CitedReferenceRollup.kind)
+        )
+    else:
+        stmt = (
+            select(
+                func.coalesce(_F.kind, "unknown"),
+                unit_count(unit, uncovered_need_condition(filters)),
+            )
+            .where(*conditions(institution, filters))
+            .group_by(_F.kind)
+        )
+    counts = {str(row[0] or "unknown"): int(row[1] or 0) for row in await session.execute(stmt)}
+    return {kind: counts.get(kind, 0) for kind in KIND_ORDER}
+
+
 async def scenario(
     session: AsyncSession, institution: Institution, filters: CitedFilters, *, unit: str
 ) -> CitedScenarioResponse:
-    """Cached publisher-level scenario planning data: per publisher, the
-    need that stays uncovered against current READ access (`uncovered`
-    is read-based), how many references existing read deals already
-    cover (`in_deal` keeps its field name but counts read access), and
-    the publishing deal of the publisher's journals for comparison."""
+    """Cached publisher-level scenario planning data: publishers Pareto-
+    ranked by their uncovered needs-access references of kind `serial`
+    (books, repository records and unknown-publisher references are not
+    attributable to a publisher's collection and land in `excluded`),
+    how many references existing read deals already cover (`in_deal`
+    keeps its field name but counts read access), and the publishing
+    deal of the publisher's journals for comparison."""
     epoch = await cache_epoch(session)
     key = ("cited_scenario", institution.id, filters, unit, epoch)
     hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
     if hit is not None:
         return hit
 
-    (agg_rows, _total), deals_by_pid = await together(
+    (agg_rows, _total), deals_by_pid, excluded_map = await together(
         session,
         [
             lambda own: _publisher_agg_and_total(own, institution, filters, unit),
             lambda own: _deals_with_pids(own, institution, filters),
+            lambda own: _excluded_kinds(own, institution, filters, unit),
         ],
     )
+    serial_i = 6 + _OA_N + 1
     rows: list[CitedScenarioRow] = []
     total_refs = 0
     total_needs = 0
@@ -774,7 +876,7 @@ async def scenario(
                 publisher_name=row[1] if pid is not None else None,
                 references=refs,
                 needs_access=needs,
-                needs_access_uncovered=uncovered,
+                needs_access_uncovered=int(row[serial_i] or 0),
                 in_deal=in_read,
                 deal=(
                     None
@@ -787,11 +889,17 @@ async def scenario(
         key=lambda r: (r.needs_access_uncovered, r.needs_access, r.references),
         reverse=True,
     )
+    excluded = CitedScenarioExcluded(
+        unknown=excluded_map.get("unknown", 0),
+        repository=excluded_map.get("repository", 0),
+        book=excluded_map.get("book", 0),
+    )
     res = CitedScenarioResponse(
         total_references=total_refs,
         total_needs_access=total_needs,
         total_needs_access_uncovered=total_uncovered,
         rows=rows,
+        excluded=excluded,
     )
     cache_put(FACET_CACHE, key, res)
     return res

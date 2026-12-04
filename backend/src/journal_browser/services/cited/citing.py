@@ -4,13 +4,12 @@ the DOI paste box."""
 
 from typing import Any
 
-from sqlalchemy import and_, distinct, exists, func, or_, select
+from sqlalchemy import distinct, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...identifiers import normalize_doi
 from ...models import (
-    Author,
-    AuthorWork,
+    CitedWorkUnit,
     CitingWorkRef,
     Institution,
     Work,
@@ -36,27 +35,29 @@ _CITING_SORTS = {"year": "desc", "references": "desc", "title": "asc"}
 async def _faculty_map(
     session: AsyncSession, institution: Institution
 ) -> dict[str, tuple[str | None, str | None]]:
-    """(faculties, groups) as '; '-joined distinct names per citing work.
-    The author gate follows the institution's require_confirmed_
-    affiliation, as author_joins does for the cited-works statements."""
-    confirmed = [Author.confirmed.is_(True)] if institution.require_confirmed_affiliation else []
-    author_cond = and_(
-        Author.institution_id == AuthorWork.institution_id,
-        Author.pure_uuid == AuthorWork.author_pure_uuid,
-        *confirmed,
-    )
-    stmt = (
-        select(
-            AuthorWork.work_pure_uuid,
-            func.string_agg(distinct(Author.faculty), "; "),
-            func.string_agg(distinct(Author.research_group), "; "),
+    """(faculties, groups) as '; '-joined distinct work-level unit names
+    per citing work, from cited_work_units at the faculty and group
+    levels (docs/plans/cited-works-v2.md: the export no longer reads the
+    authors' current profiles)."""
+    works: set[str] = set()
+    out: dict[str, list[str | None]] = {}
+
+    async def _level(level: str, slot: int) -> None:
+        stmt = (
+            select(
+                CitedWorkUnit.pure_uuid,
+                func.string_agg(distinct(CitedWorkUnit.unit), "; "),
+            )
+            .where(CitedWorkUnit.institution_id == institution.id, CitedWorkUnit.level == level)
+            .group_by(CitedWorkUnit.pure_uuid)
         )
-        .select_from(AuthorWork)
-        .join(Author, author_cond)
-        .where(AuthorWork.institution_id == institution.id)
-        .group_by(AuthorWork.work_pure_uuid)
-    )
-    return {row[0]: (row[1], row[2]) for row in await session.execute(stmt)}
+        for pure, names in await session.execute(stmt):
+            works.add(pure)
+            out.setdefault(pure, [None, None])[slot] = names
+
+    await _level("faculty", 0)
+    await _level("group", 1)
+    return {pure: (out[pure][0], out[pure][1]) for pure in works}
 
 
 def _covered_work_stmt(institution: Institution, filters: CitedFilters, with_units: bool) -> Any:
@@ -123,24 +124,15 @@ async def coverage_rows(
     per_unit = bool(filters.units)
     qual = _covered_work_stmt(institution, filters, with_units=per_unit)
     if per_unit:
-        unit_col = func.coalesce(
-            Author.faculty if filters.level == "faculty" else Author.research_group, ""
-        ).label("unit")
-        confirmed = (
-            [Author.confirmed.is_(True)] if institution.require_confirmed_affiliation else []
-        )
         unit_sq = (
-            select(unit_col, AuthorWork.work_pure_uuid)
-            .select_from(AuthorWork)
-            .join(
-                Author,
-                and_(
-                    Author.institution_id == AuthorWork.institution_id,
-                    Author.pure_uuid == AuthorWork.author_pure_uuid,
-                    *confirmed,
-                ),
+            select(
+                CitedWorkUnit.unit.label("unit"),
+                CitedWorkUnit.pure_uuid.label("work_pure_uuid"),
             )
-            .where(AuthorWork.institution_id == institution.id)
+            .where(
+                CitedWorkUnit.institution_id == institution.id,
+                CitedWorkUnit.level == filters.level,
+            )
             .distinct()
             .subquery()
         )
