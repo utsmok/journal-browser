@@ -4,113 +4,113 @@
 # Counts that motivated each rule are in docs/dev/read-deals-curation.md.
 institution: ut
 deals:
-  # --- UKB read + publish contracts (kind read_publish, deal_id = current publishing deal) ---
+  # --- UKB read-and-publish contracts (kind read_publish, deal_id = current publishing deal) ---
   - key: elsevier
-    name: Elsevier (UKB read + publish)
+    name: Elsevier (UKB)
     publisher_name: Elsevier
     kind: read_publish
     deal_id: 21
     platform_url: https://www.sciencedirect.com/
     evidence: budget_list
-    evidence_note: "UKB Elsevier read+publish 2025-2027; budget rows 60663 (read) and notes. Read side excludes a residual set of titles (flagship The Lancet is not in the deal title list); covered via separate the-lancet deal."
-    summary: "Read access to the Elsevier journals in the UKB ScienceDirect agreement, as listed in deal 21's covered-journal list."
+    evidence_note: "UKB Elsevier read-and-publish 2025 to 2027; budget row 60663 (read and publish). The read side excludes a residual set of titles (the flagship The Lancet is not in the deal title list); covered by the separate the-lancet agreement."
+    summary: "Read access to the Elsevier journals in the UKB ScienceDirect agreement, limited to the journal list of the Elsevier publishing deal."
     rules:
       - {type: deal_journals}
   - key: springer
-    name: Springer (UKB read + publish)
+    name: Springer (UKB)
     publisher_name: Springer Nature
     kind: read_publish
     deal_id: 53
     platform_url: https://link.springer.com/
     evidence: budget_list
-    evidence_note: "UKB Springer read+publish 2024-2026; budget rows 60605 (read) and 227133 (publish). Springer Nature states the deal gives full access to all Springer subscription journal content; Nature Portfolio and Springer e-books/book series are not included."
+    evidence_note: "UKB Springer read-and-publish 2024 to 2026; budget rows 60605 (read) and 227133 (publish). Springer Nature states the deal gives full access to all Springer subscription journal content; Nature Portfolio and Springer e-books and book series are not included."
     summary: "Read access to Springer subscription journals (SpringerLink) under the UKB agreement; Nature Portfolio journals and Springer e-books are excluded."
     rules:
       - {type: deal_journals}
       - {type: publisher, value: P4310319900, source_types: [journal], note: "Springer Science+Business Media journals on SpringerLink (Springer Nature parent would also match Nature Portfolio, so the child imprint is used)"}
   - key: wiley
-    name: Wiley (UKB read + publish)
+    name: Wiley (UKB)
     publisher_name: Wiley
     kind: read_publish
     deal_id: 66
     platform_url: https://onlinelibrary.wiley.com/
     evidence: budget_list
-    evidence_note: "UKB Wiley read+publish 2024-2026; budget rows 60642 (read, 95.73%) and 227145 (publish). Read side covers the Wiley Online Library journal collection; residuals are mostly renamed or archive Wiley titles absent from the hybrid-eligible JCT list."
+    evidence_note: "UKB Wiley read-and-publish 2024 to 2026; budget rows 60642 (read, 95.73%) and 227145 (publish). The read side covers the Wiley Online Library journal collection; the remaining titles are mostly renamed or archive Wiley titles absent from the hybrid-eligible JCT list."
     summary: "Read access to Wiley journals on Wiley Online Library under the UKB agreement."
     rules:
       - {type: deal_journals}
       - {type: publisher, value: P4310320595, source_types: [journal], note: "whole Wiley journal list on Wiley Online Library"}
   - key: taylor-francis
-    name: Taylor & Francis (UKB read + publish)
+    name: Taylor & Francis (UKB)
     publisher_name: Taylor & Francis
     kind: read_publish
     deal_id: 57
     platform_url: https://www.tandfonline.com/
     evidence: budget_list
-    evidence_note: "UKB Taylor & Francis read+publish 2024-2026; budget rows 60438 (read, 98.73%) and 227135 (publish). No publisher rule: the deal excludes some society-hosted titles (e.g. Academy of Management Annals is absent from the title list), so a whole-publisher rule would over-claim."
-    summary: "Read access to the Taylor & Francis journals in the UKB agreement, as listed in deal 57's covered-journal list."
+    evidence_note: "UKB Taylor & Francis read-and-publish 2024 to 2026; budget rows 60438 (read, 98.73%) and 227135 (publish). No publisher rule: the deal excludes some society-hosted titles (for example Academy of Management Annals is absent from the title list), so a whole-publisher rule would over-claim."
+    summary: "Read access to the Taylor & Francis journals in the UKB agreement, limited to the journal list of the Taylor & Francis publishing deal."
     rules:
       - {type: deal_journals}
   - key: oxford-university-press
-    name: Oxford University Press (UKB read + publish)
+    name: Oxford University Press (UKB)
     publisher_name: Oxford University Press
     kind: read_publish
     deal_id: 39
     platform_url: https://academic.oup.com/
     evidence: budget_list
-    evidence_note: "UKB OUP read+publish 2024-2026; budget rows 60610 (read) and 231109 (publish). No publisher rule: the OpenAlex OUP node also covers society-hosted journals on Oxford Academic that the deal list (374 titles) does not include."
-    summary: "Read access to the Oxford University Press journals in the UKB agreement, as listed in deal 39's covered-journal list."
+    evidence_note: "UKB OUP read-and-publish 2024 to 2026; budget rows 60610 (read) and 231109 (publish). No publisher rule: the OpenAlex OUP node also covers society-hosted journals on Oxford Academic that the deal list (374 titles) does not include."
+    summary: "Read access to the Oxford University Press journals in the UKB agreement, limited to the journal list of the OUP publishing deal."
     rules:
       - {type: deal_journals}
   - key: cambridge-university-press
-    name: Cambridge University Press (UKB read + publish)
+    name: Cambridge University Press (UKB)
     publisher_name: Cambridge University Press
     kind: read_publish
     deal_id: 11
     platform_url: https://www.cambridge.org/core
     evidence: budget_list
-    evidence_note: "UKB CUP read+publish 2024-2026; budget rows 60433 (read) and 231444 (publish). The deal title list covers the Cambridge Core journal collection; residuals are CUP's own renamed or archive titles."
+    evidence_note: "UKB CUP read-and-publish 2024 to 2026; budget rows 60433 (read) and 231444 (publish). The deal title list covers the Cambridge Core journal collection; the remaining titles are CUP's own renamed or archive titles."
     summary: "Read access to Cambridge University Press journals on Cambridge Core under the UKB agreement."
     rules:
       - {type: deal_journals}
       - {type: publisher, value: P4310311721, source_types: [journal], note: "whole CUP journal list on Cambridge Core"}
   - key: sage
-    name: Sage (UKB read + publish)
+    name: Sage (UKB)
     publisher_name: Sage
     kind: read_publish
     deal_id: 48
     platform_url: https://journals.sagepub.com/
     evidence: budget_list
-    evidence_note: "UKB Sage read+publish 2025-2026; budget rows 60589 (read, 94.1%) and 227137 (publish). No publisher rule: the OpenAlex Sage node covers many hosted society journals (IMechE Proceedings, Journal of Palliative Medicine, ...) that are not clearly part of the deal read side."
-    summary: "Read access to the Sage journals in the UKB agreement, as listed in deal 48's covered-journal list."
+    evidence_note: "UKB Sage read-and-publish 2025 to 2026; budget rows 60589 (read, 94.1%) and 227137 (publish). No publisher rule: the OpenAlex Sage node covers many hosted society journals (for example IMechE Proceedings and the Journal of Palliative Medicine) that are not clearly part of the deal read side."
+    summary: "Read access to the Sage journals in the UKB agreement, limited to the journal list of the Sage publishing deal."
     rules:
       - {type: deal_journals}
   - key: aip
-    name: AIP Publishing (UKB read + publish)
+    name: AIP Publishing (UKB)
     publisher_name: American Institute of Physics
     kind: read_publish
     deal_id: 2
     platform_url: https://pubs.aip.org/
     evidence: budget_list
-    evidence_note: "UKB AIP read+publish 2022-2025; budget row 75892. The AIP parent node owns only AIP Publishing content, so a publisher rule on it covers the whole journal list."
+    evidence_note: "UKB AIP read-and-publish 2022 to 2025; budget row 75892. The AIP parent node owns only AIP Publishing content, so a publisher rule on it covers the whole journal list."
     summary: "Read access to the AIP journal portfolio under the UKB agreement."
     rules:
       - {type: deal_journals}
       - {type: publisher, value: P4310320257, source_types: [journal], note: "whole AIP journal list (parent node, covers the AIP Publishing child)"}
   - key: acs
-    name: American Chemical Society (UKB read + publish)
+    name: American Chemical Society (UKB)
     publisher_name: American Chemical Society
     kind: read_publish
     deal_id: 4
     platform_url: https://pubs.acs.org/
     evidence: manual
-    evidence_note: "UKB ACS read+publish contract; no budget row (covered by the UKB block). EZproxy stanza pubs.acs.org confirms live access."
+    evidence_note: "UKB ACS read-and-publish contract; no budget row (covered by the UKB block). EZproxy stanza pubs.acs.org confirms live access."
     summary: "Read access to the ACS journal portfolio under the UKB agreement."
     rules:
       - {type: deal_journals}
       - {type: publisher, value: P4310320006, source_types: [journal], note: "whole ACS journal list"}
   - key: acm
-    name: ACM (UKB read + publish + ACM Digital Library)
+    name: ACM (UKB and ACM Digital Library)
     publisher_name: Association for Computing Machinery
     kind: read_publish
     deal_id: 1
@@ -122,49 +122,49 @@ deals:
       - {type: deal_journals}
       - {type: publisher, value: P4310319798, source_types: [journal, conference], note: "ACM Digital Library covers the full ACM journal and proceedings portfolio"}
   - key: emerald
-    name: Emerald (UKB read + publish)
+    name: Emerald (UKB)
     publisher_name: Emerald Publishing
     kind: read_publish
     deal_id: 363
     platform_url: https://www.emerald.com/
     evidence: manual
-    evidence_note: "UKB Emerald read+publish contract; no separate budget row. EZproxy stanzas emerald.com and emeraldinsight.com. Residual titles are Emerald's own renamed or acquired journals (ICE Publishing, Foundations and Trends)."
+    evidence_note: "UKB Emerald read-and-publish contract; no separate budget row. EZproxy stanzas emerald.com and emeraldinsight.com. The remaining titles are Emerald's own renamed or acquired journals (ICE Publishing, Foundations and Trends)."
     summary: "Read access to the Emerald journal portfolio under the UKB agreement."
     rules:
       - {type: deal_journals}
       - {type: publisher, value: P4310319811, source_types: [journal], note: "whole Emerald journal list incl. acquired ICE Publishing titles"}
   - key: iop
-    name: IOP Publishing (UKB read + publish)
+    name: IOP Publishing (UKB)
     publisher_name: IOP Publishing
     kind: read_publish
     deal_id: 1715
     platform_url: https://iopscience.iop.org/
     evidence: manual
-    evidence_note: "UKB IOP read+publish contract; no separate budget row. EZproxy stanza iopscience.iop.org. Small over-claim risk on IOP-hosted partner journals (Astrophysical Journal, Chinese Physics) counted at roughly a dozen refs."
+    evidence_note: "UKB IOP read-and-publish contract; no separate budget row. EZproxy stanza iopscience.iop.org. Small over-claim risk on IOP-hosted partner journals (Astrophysical Journal, Chinese Physics), about a dozen references."
     summary: "Read access to the IOP Publishing journal portfolio on IOPscience under the UKB agreement."
     rules:
       - {type: deal_journals}
       - {type: publisher, value: P4310320083, source_types: [journal], note: "whole IOP Publishing journal list on IOPscience"}
   - key: ios
-    name: IOS Press (UKB read + publish)
+    name: IOS Press (UKB)
     publisher_name: IOS Press
     kind: read_publish
     deal_id: 29
     platform_url: https://content.iospress.com/
     evidence: budget_list
-    evidence_note: "UKB IOS read+publish 2023-2025; budget row 60613. EZproxy stanza content.iospress.com."
+    evidence_note: "UKB IOS read-and-publish 2023 to 2025; budget row 60613. EZproxy stanza content.iospress.com."
     summary: "Read access to the IOS Press journal portfolio under the UKB agreement."
     rules:
       - {type: deal_journals}
       - {type: publisher, value: P4310318577, source_types: [journal], note: "whole IOS journal list"}
   - key: rsc
-    name: Royal Society of Chemistry (UKB read + publish)
+    name: Royal Society of Chemistry (UKB)
     publisher_name: Royal Society of Chemistry
     kind: read_publish
     deal_id: 43
     platform_url: https://pubs.rsc.org/
     evidence: manual
-    evidence_note: "UKB RSC read+publish contract; no separate budget row. EZproxy stanza pubs.rsc.org."
+    evidence_note: "UKB RSC read-and-publish contract; no separate budget row. EZproxy stanza pubs.rsc.org."
     summary: "Read access to the RSC journal portfolio under the UKB agreement."
     rules:
       - {type: deal_journals}
@@ -176,18 +176,18 @@ deals:
     deal_id: null
     platform_url: https://www.liebertpub.com/
     evidence: budget_list
-    evidence_note: "UKB Mary Ann Liebert contract 2025-2027; budget row 60614. The register has no publishing deal for Liebert, so this is recorded as read access only."
+    evidence_note: "UKB Mary Ann Liebert contract 2025 to 2027; budget row 60614. The register has no publishing deal for Liebert, so this is recorded as read access only."
     summary: "Read access to the Mary Ann Liebert journal portfolio under the UKB contract."
     rules:
       - {type: publisher, value: P4310320443, source_types: [journal], note: "whole Liebert journal list"}
   - key: amsterdam-university-press
-    name: Amsterdam University Press (UKB read + publish)
+    name: Amsterdam University Press (UKB)
     publisher_name: Amsterdam University Press
     kind: read_publish
     deal_id: 7
     platform_url: https://en.aup.nl/
     evidence: ezproxy
-    evidence_note: "UKB AUP read+publish contract; EZproxy stanzas en.aup.nl and www.aup-online.com. AUP journals are open access, so this deal has almost no effect on the uncovered gap (0 closed refs 2023-2025)."
+    evidence_note: "UKB AUP read-and-publish contract; EZproxy stanzas en.aup.nl and www.aup-online.com. AUP journals are open access, so this deal has almost no effect on the uncovered gap (0 closed references in 2023 to 2025)."
     summary: "Read access to Amsterdam University Press journals under the UKB contract; the portfolio is open access."
     rules:
       - {type: deal_journals}
@@ -202,7 +202,7 @@ deals:
     start_year: null
     end_year: null
     evidence: ezproxy
-    evidence_note: "EZproxy stanza www.nature.com (updated 20260106). The UKB Springer deal explicitly excludes Nature Portfolio, so it is modelled as a separate subscription per the owner's ezproxy rule. Journals only: Springer e-books and book series stay excluded."
+    evidence_note: "EZproxy stanza www.nature.com (updated 20260106). The UKB Springer deal explicitly excludes Nature Portfolio, so it is modelled as a separate subscription per the owner's EZproxy rule. Journals only: Springer e-books and book series stay excluded."
     summary: "Nature Portfolio journals (Nature, Nature Physics and siblings) on nature.com."
     rules:
       - {type: publisher, value: P4310319908, source_types: [journal], note: "Nature Portfolio imprint node (child of Springer Nature); e-books and book series excluded via source_types"}
@@ -256,8 +256,8 @@ deals:
     start_year: null
     end_year: null
     evidence: budget_list
-    evidence_note: "Library budget list 2025, row 60644. From 1 January 2026 the INFORMS journals move to Business Source Complete (EBSCO, paid by BMS), full text 1998-present; access therefore continues, so no end_year is set."
-    summary: "INFORMS journals (Operations Research, Management Science and siblings), from 2026 read via EBSCO Business Source Complete."
+    evidence_note: "Library budget list 2025, row 60644. From 1 January 2026 the INFORMS journals moved to Business Source Complete (EBSCO, paid by BMS), with full text from 1998 onward; access therefore continues, so no end_year is set."
+    summary: "INFORMS journals (Operations Research, Management Science and siblings); read from 2026 via EBSCO Business Source Complete."
     rules:
       - {type: publisher, value: P4310315699, source_types: [journal], note: "INFORMS journal portfolio; EBSCO route from 2026, archive before 1998 only in Business Source Ultimate"}
   - key: siam
@@ -348,7 +348,7 @@ deals:
     start_year: null
     end_year: null
     evidence: ezproxy
-    evidence_note: "EZproxy stanza psycnet.apa.org. Journals only; PsycINFO/PsycBOOKS are databases and e-books and are not covered."
+    evidence_note: "EZproxy stanza psycnet.apa.org. Journals only; PsycINFO and PsycBOOKS are a database and e-books, so they are not covered."
     summary: "The American Psychological Association journals on APA PsycNET."
     rules:
       - {type: publisher, value: P4310320262, source_types: [journal], note: "APA journal portfolio (PsycINFO database excluded via source_types)"}
@@ -426,7 +426,7 @@ deals:
     start_year: null
     end_year: null
     evidence: ezproxy
-    evidence_note: "EZproxy stanza projecteuclid.org. Modelled via the Institute of Mathematical Statistics publisher node (the Annals journals); the individual IMS budget lines were removed, but platform access remains. Mathematical Sciences Publishers titles (2 closed refs) are not claimed."
+    evidence_note: "EZproxy stanza projecteuclid.org. Modelled via the Institute of Mathematical Statistics publisher node (the Annals journals); the individual IMS budget lines were removed, but platform access remains. Mathematical Sciences Publishers titles (2 closed references) are not claimed."
     summary: "The Institute of Mathematical Statistics Annals journals on Project Euclid."
     rules:
       - {type: publisher, value: P4310319881, source_types: [journal], note: "IMS Annals of Statistics / Probability / Applied Probability / AOAS"}
@@ -439,7 +439,7 @@ deals:
     start_year: null
     end_year: null
     evidence: ezproxy
-    evidence_note: "EZproxy stanza www.pnas.org. PNAS makes most content free after six months, so closed refs are rare (0 in 2023-2025)."
+    evidence_note: "EZproxy stanza www.pnas.org. PNAS makes most content free after six months, so closed references are rare (0 in 2023 to 2025)."
     summary: "Proceedings of the National Academy of Sciences on pnas.org."
     rules:
       - {type: source, value: S125754415, note: "PNAS source in OpenAlex"}
@@ -478,7 +478,7 @@ deals:
     start_year: null
     end_year: null
     evidence: ezproxy
-    evidence_note: "EZproxy stanza www.degruyterbrill.com (updated 20251110). The De Gruyter parent node covers its imprints and the Brill journals that moved under it; Sciendo-hosted third parties are matched by lineage too but contribute 0 closed refs."
+    evidence_note: "EZproxy stanza www.degruyterbrill.com (updated 20251110). The De Gruyter parent node covers its imprints and the Brill journals that moved under it; Sciendo-hosted third parties are matched by lineage too but contribute 0 closed references."
     summary: "The De Gruyter journal portfolio (including Brill titles) on degruyterbrill.com."
     rules:
       - {type: publisher, value: P4310313990, source_types: [journal], note: "De Gruyter parent node (covers Brill, Vandenhoeck & Ruprecht, Böhlau and other imprints)"}
@@ -543,7 +543,7 @@ deals:
     start_year: null
     end_year: null
     evidence: ezproxy
-    evidence_note: "EZproxy stanzas www.ecsdl.org, esl.ecsdl.org, jes.ecsdl.org and www.electrochem.org. Small impact (8 closed refs; ECS Meeting Abstracts are open)."
+    evidence_note: "EZproxy stanzas www.ecsdl.org, esl.ecsdl.org, jes.ecsdl.org and www.electrochem.org. Small impact (8 closed references; ECS Meeting Abstracts are open)."
     summary: "Electrochemical Society journals, including the Journal of The Electrochemical Society."
     rules:
       - {type: publisher, value: P4310320195, source_types: [journal], note: "ECS journal portfolio"}
@@ -673,7 +673,7 @@ deals:
     start_year: null
     end_year: null
     evidence: ezproxy
-    evidence_note: "EZproxy stanza bristoluniversitypressdigital.com. Modelled via the Policy Press node (the only one with closed refs; 4 in 2023-2025)."
+    evidence_note: "EZproxy stanza bristoluniversitypressdigital.com. Modelled via the Policy Press node (the only one with closed references; 4 in 2023 to 2025)."
     summary: "Bristol University Press and Policy Press journals."
     rules:
       - {type: publisher, value: P4310320460, source_types: [journal], note: "Policy Press node"}

@@ -39,9 +39,9 @@ Each deal appears on publisher pages under the parent publisher that dominates i
 
 ## Read agreements
 
-The Read tab on the deals page lists the library's reading agreements: subscriptions and the read side of read-and-publish contracts. Read agreements only describe what researchers can read. They never appear in journal search, journal pages, publisher pages, or the publishing deal counts, and the cited literature page is the only analysis that uses them.
+The Read tab on the deals page lists the library's read agreements: subscriptions and the read side of read-and-publish contracts. Read agreements describe only what researchers can read. They never appear in journal search, journal pages, publisher pages, or the publishing deal counts, and the cited literature page is the only analysis that uses them.
 
-Each read agreement names its evidence. `budget_list` agreements come from the library's budget list, and `ezproxy` agreements come from the library's EZproxy platform list, which shows that the library proxies the platform but not which titles it subscribes to. An agreement covers cited works through rules: a journal ISSN-L, a single OpenAlex source such as a conference or book series, or a publisher in the OpenAlex lineage limited to certain source types and publication years. A read-and-publish agreement also covers the journal list of its publishing deal.
+Each read agreement names its evidence. `budget_list` agreements come from the library's budget list, and `ezproxy` agreements come from the library's EZproxy platform list, which shows that the library proxies the platform, but it does not show which titles the library subscribes to. An agreement covers cited works through rules: a journal ISSN-L, a single OpenAlex source such as a conference or book series, or a publisher in the OpenAlex lineage limited to certain source types and publication years. A read-and-publish agreement also covers the journal list of its publishing deal.
 
 The agreements live in a reviewed file, `backend/data/read_deals/ut.yaml`, which the `seed_read_deals` job loads. Library holdings in KBART format can later replace the platform-wide rules with title lists.
 

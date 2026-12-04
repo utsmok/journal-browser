@@ -21,7 +21,7 @@
     "uncoveredTitle": "Works that need access and have no current read access.",
     "publishingDeal": "Publishing deal",
     "publishingDealSub": "{share} of all references",
-    "publishingDealTitle": "Cited works whose publisher had a publishing deal with the university."
+    "publishingDealTitle": "Cited works whose publisher has a current publishing deal with the university."
   },
   "need": {
     "label": "Counts as needing access",
@@ -119,7 +119,7 @@
       "readHead": "Read access",
       "readTitle": "The read agreement covering this journal, or the share of its references with read access.",
       "relShareHead": "Relative share",
-      "relShareTitle": "Share in the selection divided by the share across the university. 1.8x means the journal takes 1.8 times its expected share.",
+      "relShareTitle": "Share in the selection divided by the share across the university. A value of 1.8 means the journal gets 1.8 times its expected share.",
       "citingWorksHead": "Citing works",
       "authorsHead": "Citing authors",
       "ageHead": "Median age",
@@ -161,9 +161,9 @@
     },
     "citing": {
       "title": "Citing works",
-      "intro": "The university publications behind the filtered references, with their reference counts.",
+      "intro": "The tab lists the university publications behind the filtered references, with their reference counts.",
       "coverageTitle": "Harvest coverage",
-      "coverageNote": "Works without a reference list in OpenAlex cannot be counted, so the shares are shares of all Pure works.",
+      "coverageNote": "Works without a reference list in OpenAlex cannot be counted, so each share uses all Pure works as its base.",
       "coverageEmpty": "No coverage rows for these filters.",
       "yearHead": "Citing year",
       "unitHead": "Unit",
@@ -183,7 +183,7 @@
         "downloadError": "The download failed. Try again.",
         "matchDoiHead": "DOI",
         "matchStatusHead": "Status",
-        "sheetsNote": "The workbook has five sheets: references (one row per reference), per DOI (one row per citing work, its cited journals in one cell separated by ¦), unmatched (DOIs that produced no rows), coverage, and about. The first download of a large selection can take about half a minute; repeat downloads are instant."
+        "sheetsNote": "The workbook has five sheets: references (one row per reference), per DOI (one row per citing work with its cited journals in one cell, separated by ¦), unmatched (DOIs that produced no rows), coverage, and about. The first download of a large selection can take about half a minute; repeat downloads are instant."
       },
       "matchStatus": {
         "ok": "Has references",
@@ -200,7 +200,7 @@
       "typeHead": "Type",
       "facultiesHead": "Faculties",
       "journalsHead": "Distinct journals",
-      "readShareHead": "Read-covered share"
+      "readShareHead": "Read access share"
     },
     "cocitation": {
       "title": "Co-citation",
@@ -238,8 +238,8 @@
       "noEmbedding": "This journal has no ISSN-L in the journal catalogue, so there is no text embedding to compare with.",
       "noEmbeddingMatches": "No journal with a text embedding matches this one.",
       "overlapNote": "{shared} of the top {k} journals appear in both lists (Jaccard {jaccard}).",
-      "cosineNote": "The cosine compares how the citing works spread their references over the two journals: 1 means they always appear together, 0 means never.",
-      "methodsNote": "Both lists answer which journals are related to the focus. Co-citation uses what our researchers cite together; embeddings use the textual similarity of journal content.",
+      "cosineNote": "The cosine compares how the citing works spread their references over the two journals. A value of 1 means they always appear together, and 0 means never.",
+      "methodsNote": "Both lists show which journals relate to the focus. Co-citation uses what our researchers cite together; embeddings use the textual similarity of journal content.",
       "empty": "No journals are co-cited with this focus under the current filters."
     },
     "scenario": {

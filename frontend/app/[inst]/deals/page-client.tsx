@@ -628,7 +628,9 @@ export default function DealsPageClient() {
 
       {tab === "read" ? (
         <div>
-          <p className="mb-4 max-w-2xl text-sm text-[var(--muted-foreground)]">{t("read.intro")}</p>
+          <p className="mb-4 max-w-2xl text-sm text-[var(--muted-foreground)]">
+            {t("read.intro", { institution: site.short })}
+          </p>
           <ReadDealsSection />
         </div>
       ) : (

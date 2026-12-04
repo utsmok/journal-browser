@@ -308,17 +308,12 @@ export function WorksTab({ params, update }: { params: CitedParams; update: Upda
                               <span className="text-[var(--muted-foreground)]">—</span>
                             )}
                           </TableCell>
-                          <TableCell className="max-w-52 truncate">
+                          <TableCell>
                             {row.in_read ? (
                               <span title={row.read_deal_name ?? undefined}>
                                 <Badge variant="muted" className="text-[10px] font-normal">
                                   {t("tabs.works.readBadge")}
                                 </Badge>
-                                {row.read_deal_name && (
-                                  <span className="ml-1 text-[var(--muted-foreground)]">
-                                    {row.read_deal_name}
-                                  </span>
-                                )}
                               </span>
                             ) : (
                               <span className="text-[var(--muted-foreground)]">—</span>
