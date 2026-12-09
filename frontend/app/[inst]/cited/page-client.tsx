@@ -262,7 +262,10 @@ function CitedPageInner() {
       update({ filters: { ...f, cy, partial: true } });
     } else {
       if (cy && rangeEnd(cy) === currentYear) cy = withEnd(cy, completeMax);
-      if (cy && cy === defaultCy && !lensCy) cy = undefined;
+      // Compare with the complete-years default: `defaultCy` still follows
+      // the partial flag this clear is about to remove.
+      const completeDefault = defaultCitingWindow(params.tab, completeMax);
+      if (cy && cy === completeDefault && !lensCy) cy = undefined;
       update({ filters: { ...f, cy, partial: undefined } });
     }
   };
