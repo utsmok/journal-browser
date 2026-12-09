@@ -10,6 +10,19 @@ harvest internals, operations).
 - `backend/` — FastAPI + SQLAlchemy 2 (async), Python 3.12, managed with
   `uv`. Source: `src/journal_browser`; harvest jobs: `jobs/`; tests:
   `tests/`; offline schema dump: `scripts/dump_openapi.py`.
+  `backend/src/websources/` holds the fetch and parse modules for sites
+  read by parsing pages built for people (`openaccessnl`, `oaforward`,
+  `peopleutwente`, `scimago`). Only harvest code imports it; `services`
+  and `routers` never do, and `websources` never imports
+  `journal_browser` — the contracts live in `[tool.importlinter]` in
+  `backend/pyproject.toml` and are checked by `uv run lint-imports`.
+  `backend/data/` holds tracked seeds that ship with the repo:
+  `org_edges/` (owner-approved parent edges for orgunits the Pure OAI
+  snapshot lists without a parent, applied by `apply_org_edges` after
+  each `pure-entities` rebuild), `read_deals/` (the curated local read
+  agreement register per institution, loaded by `seed_read_deals`), and
+  `scimagojr/` (gzipped SCImago export CSVs that first boot materializes
+  into the landing store; updates follow the procedure in DEPLOYMENT.md).
 - `frontend/` — Next.js (App Router) + TypeScript, managed with npm.
   `lib/api-types.ts` is generated from `openapi.json` — never hand-edit.
 - `openapi.json` — committed API schema (repo root); CI verifies it has not

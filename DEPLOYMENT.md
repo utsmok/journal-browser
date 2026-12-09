@@ -278,13 +278,13 @@ wave" below) repeats a subset of these stages.
 | `harvest_journals` | OpenAlex | The journal universe (~186k rows), ISSNs, topics, OA status. Default route is credit-free (deal seed + singleton delta for missing journals; singleton GETs bill $0); `--refresh` re-fetches every stored journal via $0 singleton GETs to pick up upstream corrections (counts fields). `--refresh-stale` (used by the weekly source wave) re-fetches stored journals whose latest payload is older than 30 days, capped at 25,000 per run. `--sweep-all` lists every source (credit-priced, $0.0001 per 100-source page, about $0.19 in all; needs an API key). The first boot runs it, every page commits with its cursor, and a rerun after a stop continues from that cursor |
 | `harvest_publishers` | OpenAlex | Publisher lineage: `journals.publisher_canonical` groups sub-brands (e.g. IEEE Communications Society) under their root publisher. Ids absent from a response cache as NULL-lineage rows and are retried after a week. Credit-priced only on a fresh install |
 | `scrape_openaccess_nl` | openaccess.nl | Deal pages: narrative, conditions, participation text. Fetching and parsing live in `websources.openaccessnl` (see "The websources package and the drop guard" below); the run fails when the publisher or deal counts drop more than 30 percent below the last full run unless it is started with `--allow-drop` |
-| `ingest_jct` | cOAlition S JCT public dump | ESAC agreements + journal lists |
-| `ingest_oaforward` | OA Forward registry of open publishing agreements | Agreements a hosted institution signed itself (no journal lists) |
+| `ingest_jct` | cOAlition S JCT public dump, read through `bibliofabric.jct` | ESAC agreements + journal lists |
+| `ingest_oaforward` | OA Forward registry of open publishing agreements, read through `websources.oaforward` (WordPress REST route first, the rendered page as fallback) | Agreements a hosted institution signed itself (no journal lists); the run fails when the agreement or term counts drop more than 30 percent below the last full run unless it is started with `--allow-drop` (see "The websources package and the drop guard" below) |
 | `reconcile` | the two above | The deal register; participation per hosted institution (non-participation = no `deal_institutions` row; shared deals are never deleted) |
 | `backfill_issn_l` | issn_map | Links deal journal ISSNs to the canonical ISSN-L |
 | `harvest_issn_portal` | ISSN Portal (free, no key) | Resolves the deal journal ISSNs `backfill_issn_l` still flags, one JSON-LD request per ISSN at one request per second, and writes `issn_map` rows with source `issn_portal`. Cancelled ISSNs (the old identifiers of renamed journals) resolve through their successor. Rows whose ISSN-L now matches a journal lose the `needs_curation` flag; the rest stay flagged. Only flagged ISSNs are asked about, so a finished database makes no calls |
 | `harvest_publisher_ror` | OpenAlex publishers (cached responses, free route) and ROR API (free, no key) | For publishers without a ROR link: confirms the match from the registry ids on the OpenAlex record (ROR, Wikidata, GRID) and stores `ror_id`, `ror_match_method`, `ror_matched_at`, country, and types. A single exact name match is only logged as a review candidate; ambiguous names are never written. Only unmatched publishers are asked about, so a finished database makes no calls |
-| `ingest_openapc` | OpenAPC dataset | APC evidence and per-journal aggregates |
+| `ingest_openapc` | OpenAPC dataset, read through `bibliofabric.openapc` from the Zenodo release pinned by `RELEASE_PIN` in `harvest/openapc.py` (`v5.17.2-1-0` on 2026-12-09; the pin follows a versioned release instead of the moving `master` branch, and bumping it is a deliberate data change because aggregates and evidence rows shift with the release) | APC evidence and per-journal aggregates |
 | `ingest_scimagojr` | tracked seed CSVs, materialized into landing on first use | Quartiles (scimagojr.com is behind Cloudflare protection; the update procedure is under "Manual and repair jobs" below; `backend/data/` holds the tracked first-boot seeds only) |
 | `backfill_flags` | register + stats | Curation flags, browse visibility |
 | `harvest_oa_colors` | locally stored OpenAlex works | Observed OA status on journals. Fills NULLs only; it never refreshes a color already set, so rerunning is safe but never corrects old values |
@@ -339,10 +339,22 @@ search apply the same two filters by default; users can switch each off
 ### The websources package and the drop guard
 
 `backend/src/websources/` holds the fetching and parsing for sites we
-read by parsing pages built for people. One subpackage per site
-(`openaccessnl`, `oaforward`, `peopleutwente`, `scimago`); `openaccessnl`
-is implemented today and the other three are stubs for their stages in
-docs/plans/web-sources-apis.md. The contract for every module:
+read by parsing pages built for people. One subpackage per site, all
+four implemented:
+
+- `openaccessnl` — the openaccess.nl deal pages
+  (`scrape_openaccess_nl`).
+- `oaforward` — the OA Forward agreement pages (`ingest_oaforward`).
+  The client asks the site's WordPress REST route
+  (`/wp-json/wp/v2/pages?slug=...`) for the page object first and falls
+  back to the rendered HTML page when the route answers with an error;
+  both land apart, and the same parser reads either.
+- `peopleutwente` — the people.utwente.nl profile search, profiles and
+  photos behind `harvest_people_utwente`.
+- `scimago` — the SCImago Journal and Country Rank export parser behind
+  `ingest_scimagojr`.
+
+The contract for every module:
 
 - A client takes an injected fetch function, returns typed models, and
   never touches the database or the settings. journal-browser injects a
@@ -367,9 +379,15 @@ fewer rows, and no selector check catches that. `run_harvest`
 (harvest/common.py) therefore compares a run's count keys with the last
 completed full run of the same source, entity type and institution, and
 fails the run when a count drops more than 30 percent. A job opts in by
-naming its count keys; `scrape_openaccess_nl` names `publishers` and
-`deals_parsed`. The failure message names the key, both counts and the
-flag:
+naming its count keys. Three jobs do:
+
+| Job | Keys |
+|---|---|
+| `scrape_openaccess_nl` | `publishers`, `deals_parsed` |
+| `ingest_oaforward` | `agreements`, `with_terms` |
+| `ingest_scimagojr` | one `rows_<year>` key per loaded export |
+
+The failure message names the key, both counts and the flag:
 
     openaccess.nl: deals_parsed fell from 70 to 18 (-74%, more than the
     30% drop guard); rerun with --allow-drop to accept
@@ -386,10 +404,9 @@ Rules of the guard:
   parse failure, as before; the guard catches the case where many fail
   or the pages themselves state less.
 
-A `scimagojr` run names one `rows_<year>` key per loaded export (the
-export row counts), and the ingest fails when a year's count drops more
-than 30 percent below the last full run. The jobs that parse further page
-sites (OA Forward, people.utwente.nl) opt in as their stages land.
+`harvest_people_utwente` does not use the drop guard: its runs are
+incremental and only ask about authors without a people row yet, so a
+smaller count is a finished sweep, not a site change.
 
 #### The live check
 
@@ -400,6 +417,7 @@ from the last completed run. It writes nothing to the database or the
 landing store:
 
     cd backend && uv run python scripts/verify_websources.py --source openaccessnl --limit 5
+    cd backend && uv run python scripts/verify_websources.py --source oaforward --limit 5
 
 Run it after a suspected break (the failed run's landing files are the
 input for the repair loop) and at the end of the weekly source wave, as
