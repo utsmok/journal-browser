@@ -357,10 +357,20 @@ export default function MarcoPage({ inst }: { inst: string }) {
           <DownloadList inst={inst} label="EEMCS" filters={EEMCS_FILTERS} />
         </div>
         <ul className="mt-4 max-w-prose list-disc space-y-1 pl-5 text-sm">
-          <li>references, een rij per referentie, met de titel van het journal en het ISSN-L.</li>
+          <li>
+            references, een rij per referentie. De kolommen citing_journal_title en citing_issn_l
+            geven het journal waarin de UT-publicatie verscheen; journal_title en issn_l het journal
+            van het geciteerde werk.
+          </li>
           <li>
             per_doi, het formaat dat je vroeg. Een rij per UT-DOI met alle journals in een cel,
-            gescheiden door het teken ¦.
+            gescheiden door het teken ¦, en met de titel en het ISSN-L van het journal waarin de
+            UT-publicatie verscheen.
+          </li>
+          <li>
+            citing_journals, een rij per journal waarin de UT-publicaties verschenen, met het aantal
+            UT-publicaties, hun referenties, het aantal referenties per publicatie, het aantal
+            geciteerde journals en het aandeel met leestoegang.
           </li>
           <li>
             unmatched, met DOIs die geen rijen opleveren. Dit blad verschijnt alleen als je een
@@ -368,6 +378,11 @@ export default function MarcoPage({ inst }: { inst: string }) {
           </li>
           <li>coverage en about, met de volledigheid per jaar en toelichting.</li>
         </ul>
+        <p className="mt-3 max-w-prose text-sm">
+          Conferentiebijdragen en boekhoofdstukken hebben geen journal. Zij staan met de naam van
+          hun OpenAlex-bron, zoals de proceedings of de boekenreeks, en zonder ISSN-L in de kolom.
+          Publicaties zonder bron blijven leeg.
+        </p>
         <p className="mt-3 max-w-prose text-sm">
           Heb je een eigen DOI-lijst, plak die dan in het dashboard op de tab{" "}
           <Link

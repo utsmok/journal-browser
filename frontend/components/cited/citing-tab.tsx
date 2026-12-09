@@ -1,13 +1,14 @@
 "use client";
 
 import { ArrowDown, ArrowUp, Download, Loader2 } from "lucide-react";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import * as React from "react";
 
 import { Pager } from "@/components/collaborations/pager";
 import { type CitedParams, type UpdateCitedParams } from "@/components/cited/cited-params";
 import { hasActiveCitedFilters } from "@/components/cited/cited-params";
-import { CitedEmpty, CitedError, pct } from "@/components/cited/shared";
+import { CitedEmpty, CitedError, fmtOne, pct } from "@/components/cited/shared";
 import { doiHref } from "@/components/gap-entries";
 import { GapCsvButton } from "@/components/gap-csv-button";
 import { LoadingBar } from "@/components/loading-bar";
@@ -23,13 +24,20 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useCitedCiting, useCitedCoverage, type CitedPage } from "@/hooks/use-api";
+import {
+  useCitedCiting,
+  useCitedCitingJournals,
+  useCitedCoverage,
+  type CitedPage,
+} from "@/hooks/use-api";
 import { useInstitution } from "@/hooks/use-institution";
 import {
+  citedCitingJournalsCsvHref,
   citedReferencesCsvHref,
   citedReferencesQuery,
   downloadCitedFile,
   matchCitedDois,
+  type CitedCitingJournalRow,
   type CitedCitingRow,
   type CitedCoverageRow,
   type CitedDoiMatchRow,
@@ -42,7 +50,16 @@ const PAGE_SIZE = 50;
 
 type CitingSortKey = "year" | "references" | "title";
 
-type Column = { key: CitingSortKey; label: string; numeric?: boolean };
+/** Sortable columns of the citing-journals table. */
+type JournalSortKey =
+  | "title"
+  | "citing_works"
+  | "references"
+  | "references_per_work"
+  | "cited_journals"
+  | "read_covered_share";
+
+type Column<K extends string = CitingSortKey> = { key: K; label: string; numeric?: boolean };
 
 /** Match statuses in display order; the API's enum values are the keys. */
 const MATCH_STATUSES = [
@@ -56,20 +73,21 @@ const MATCH_STATUSES = [
 const TEXTAREA_CLASS =
   "h-24 w-full rounded-[var(--radius)] border border-[var(--input)] bg-[var(--card)] px-2 py-1.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]";
 
-function SortButton({
+function SortButton<K extends string>({
   column,
   sort,
   dir,
   onSort,
 }: {
-  column: Column;
-  sort: CitingSortKey;
+  column: Column<K>;
+  sort: K;
   dir: "asc" | "desc";
-  onSort: (sort: CitingSortKey, dir: "asc" | "desc") => void;
+  onSort: (sort: K, dir: "asc" | "desc") => void;
 }) {
   const t = useTranslations("cited");
   const active = sort === column.key;
-  const nextDir = active ? (dir === "asc" ? "desc" : "asc") : "desc";
+  // The first click starts numbers from the largest and text from A.
+  const nextDir = active ? (dir === "asc" ? "desc" : "asc") : column.numeric ? "desc" : "asc";
   const Icon = active ? (dir === "asc" ? ArrowUp : ArrowDown) : null;
   return (
     <button
@@ -84,16 +102,16 @@ function SortButton({
   );
 }
 
-function SortHead({
+function SortHead<K extends string>({
   column,
   sort,
   dir,
   onSort,
 }: {
-  column: Column;
-  sort: CitingSortKey;
+  column: Column<K>;
+  sort: K;
   dir: "asc" | "desc";
-  onSort: (sort: CitingSortKey, dir: "asc" | "desc") => void;
+  onSort: (sort: K, dir: "asc" | "desc") => void;
 }) {
   const active = sort === column.key;
   return (
@@ -133,6 +151,166 @@ function CountCell({ count, of }: { count: number; of: number }) {
         </span>
       )}
     </td>
+  );
+}
+
+/** The journal a citing work appeared in: its title, linked to the
+ * journal page when the catalogue knows the ISSN-L, with the ISSN-L
+ * underneath. A source without an ISSN-L (conference proceedings, a
+ * book series) shows its name alone. */
+function JournalCell({
+  title,
+  issnL,
+  fallback = "—",
+}: {
+  title: string | null | undefined;
+  issnL: string | null | undefined;
+  fallback?: string;
+}) {
+  const inst = useInstitution();
+  const name = title ?? fallback;
+  return (
+    <div className="min-w-0" title={title ?? undefined}>
+      {issnL ? (
+        <Link
+          href={`/${inst}/journals/${issnL}`}
+          className="block truncate font-medium underline-offset-2 hover:text-[var(--primary-text)] hover:underline"
+        >
+          {name}
+        </Link>
+      ) : (
+        <span className={`block truncate ${title ? undefined : "text-[var(--muted-foreground)]"}`}>
+          {name}
+        </span>
+      )}
+      {issnL && (
+        <div className="truncate font-mono text-xs text-[var(--muted-foreground)]">{issnL}</div>
+      )}
+    </div>
+  );
+}
+
+/** The citing journals table: every journal of the citing works in the
+ * filters. The endpoint returns all rows, so sorting and paging happen
+ * in the browser. */
+function CitingJournalsTable({
+  filters,
+  hasFilters,
+  onClear,
+}: {
+  filters: CitedSearchParams;
+  hasFilters: boolean;
+  onClear: () => void;
+}) {
+  const t = useTranslations("cited");
+  const inst = useInstitution();
+  const journals = useCitedCitingJournals(filters);
+  const [sort, setSort] = React.useState<{ key: JournalSortKey; dir: "asc" | "desc" }>({
+    key: "citing_works",
+    dir: "desc",
+  });
+  const [offset, setOffset] = React.useState(0);
+  React.useEffect(() => {
+    setOffset(0);
+  }, [filters, sort]);
+
+  const columns: Column<JournalSortKey>[] = [
+    { key: "title", label: t("tabs.citing.journalHead") },
+    { key: "citing_works", label: t("tabs.citing.citingJournals.worksHead"), numeric: true },
+    { key: "references", label: t("tabs.citing.refsHead"), numeric: true },
+    {
+      key: "references_per_work",
+      label: t("tabs.citing.citingJournals.perWorkHead"),
+      numeric: true,
+    },
+    { key: "cited_journals", label: t("tabs.citing.citingJournals.citedHead"), numeric: true },
+    { key: "read_covered_share", label: t("tabs.citing.readShareHead"), numeric: true },
+  ];
+
+  const rows = React.useMemo(() => {
+    const { key, dir } = sort;
+    const factor = dir === "asc" ? 1 : -1;
+    return [...(journals.data?.rows ?? [])].sort((a, b) => {
+      if (key === "title") {
+        // Named sources first, whichever way the column is sorted.
+        if (!a.title || !b.title) return a.title ? -1 : b.title ? 1 : 0;
+        return factor * a.title.localeCompare(b.title);
+      }
+      return factor * (a[key] - b[key]);
+    });
+  }, [journals.data, sort]);
+  const page = rows.slice(offset, offset + PAGE_SIZE);
+  const onSort = (key: JournalSortKey, dir: "asc" | "desc") => setSort({ key, dir });
+  const num = "text-right tabular-nums";
+
+  return (
+    <Card className="relative overflow-hidden">
+      <LoadingBar active={journals.isFetching && !journals.isPending} />
+      <CardContent className="pt-6">
+        {journals.isPending && <ListSkeletonRows rows={8} />}
+        {journals.isError && <CitedError error={journals.error} retry={() => journals.refetch()} />}
+        {journals.data && rows.length === 0 && (
+          <CitedEmpty
+            message={t("tabs.citing.citingJournals.empty")}
+            hasFilters={hasFilters}
+            onClear={onClear}
+          />
+        )}
+        {journals.data && rows.length > 0 && (
+          <>
+            <div className="flex justify-end">
+              <GapCsvButton
+                href={citedCitingJournalsCsvHref(inst, filters)}
+                label={t("tabs.citing.citingJournals.csvLabel")}
+              />
+            </div>
+            <Table className="mt-3">
+              <TableHeader>
+                <TableRow>
+                  {columns.map((column) => (
+                    <SortHead
+                      key={column.key}
+                      column={column}
+                      sort={sort.key}
+                      dir={sort.dir}
+                      onSort={onSort}
+                    />
+                  ))}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {page.map((row: CitedCitingJournalRow) => (
+                  <TableRow key={`${row.issn_l ?? ""}|${row.title ?? ""}`}>
+                    <TableCell className="max-w-72">
+                      <JournalCell
+                        title={row.title}
+                        issnL={row.issn_l}
+                        fallback={t("tabs.citing.citingJournals.noJournal")}
+                      />
+                    </TableCell>
+                    <TableCell className={num}>{formatInt(row.citing_works)}</TableCell>
+                    <TableCell className={num}>{formatInt(row.references)}</TableCell>
+                    <TableCell className={num}>{fmtOne(row.references_per_work)}</TableCell>
+                    <TableCell className={num}>{formatInt(row.cited_journals)}</TableCell>
+                    <TableCell className={num}>{pct(row.read_covered_share)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            {rows.length > PAGE_SIZE && (
+              <Pager
+                offset={offset}
+                shown={page.length}
+                total={rows.length}
+                pageSize={PAGE_SIZE}
+                onOffset={setOffset}
+                isFetching={journals.isFetching}
+              />
+            )}
+          </>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -337,7 +515,7 @@ function DownloadsPanel({ filters }: { filters: CitedSearchParams }) {
 }
 
 /** Citing works tab: the UT publications behind the filtered references,
- * their harvest coverage, and the reference exports. */
+ * their harvest coverage and journals, and the reference exports. */
 export function CitingTab({ params, update }: { params: CitedParams; update: UpdateCitedParams }) {
   const t = useTranslations("cited");
   const tc = useTranslations("common");
@@ -399,6 +577,20 @@ export function CitingTab({ params, update }: { params: CitedParams; update: Upd
           </div>
         </div>
 
+        <div className="mt-4">
+          <h3 className="text-sm font-semibold">{t("tabs.citing.citingJournals.title")}</h3>
+          <p className="mt-1 max-w-prose text-xs text-[var(--muted-foreground)]">
+            {t("tabs.citing.citingJournals.intro")}
+          </p>
+          <div className="mt-3">
+            <CitingJournalsTable
+              filters={params.filters}
+              hasFilters={hasActiveCitedFilters(params)}
+              onClear={() => update({ filters: {} })}
+            />
+          </div>
+        </div>
+
         <Card className="mt-4">
           <CardContent className="pt-6">
             <DownloadsPanel filters={params.filters} />
@@ -439,6 +631,7 @@ export function CitingTab({ params, update }: { params: CitedParams; update: Upd
                       <SortHead column={columns[0]} sort={sort} dir={dir} onSort={onSort} />
                       <TableHead>{t("tabs.citing.titleHead")}</TableHead>
                       <TableHead>{t("tabs.citing.typeHead")}</TableHead>
+                      <TableHead>{t("tabs.citing.journalHead")}</TableHead>
                       <TableHead>{t("tabs.citing.facultiesHead")}</TableHead>
                       <SortHead column={columns[1]} sort={sort} dir={dir} onSort={onSort} />
                       <TableHead className="text-right">{t("tabs.citing.journalsHead")}</TableHead>
@@ -467,6 +660,9 @@ export function CitingTab({ params, update }: { params: CitedParams; update: Upd
                           </TableCell>
                           <TableCell className="max-w-40 truncate">
                             {workTypeLabel(tc, row.type) ?? "—"}
+                          </TableCell>
+                          <TableCell className="max-w-72">
+                            <JournalCell title={row.journal_title} issnL={row.issn_l} />
                           </TableCell>
                           <TableCell className="max-w-52 truncate text-[var(--muted-foreground)]">
                             {row.faculties ?? "—"}

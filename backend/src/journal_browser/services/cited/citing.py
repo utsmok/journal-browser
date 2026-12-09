@@ -1,9 +1,11 @@
-"""UT citing works: the citing list, the harvest-coverage table behind
-the references export's coverage sheet, and per-DOI match statuses for
-the DOI paste box."""
+"""UT citing works: the citing list with each work's journal, the
+per-journal summary (table, CSV, workbook sheet), the harvest-coverage
+table behind the references export's coverage sheet, and per-DOI match
+statuses for the DOI paste box."""
 
 from typing import Any
 
+from fastapi.responses import Response
 from sqlalchemy import distinct, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,10 +14,14 @@ from ...models import (
     CitedWorkUnit,
     CitingWorkRef,
     Institution,
+    Journal,
+    OpenalexWork,
     Work,
 )
 from ...queries import cache_epoch, work_type_normalized
 from ...schemas import (
+    CitedCitingJournalRow,
+    CitedCitingJournalsResponse,
     CitedCitingResponse,
     CitedCitingRow,
     CitedCoverageResponse,
@@ -25,11 +31,27 @@ from ...schemas import (
     CitedDoiStatus,
 )
 from ..cache import FACET_CACHE, SNAPSHOT_TTL, cache_fetch, cache_put
-from .common import _F
+from ..export_cache import export_keep
+from .common import _F, _export, _ratio, _raw_csv
 from .filters import CitedFilters, conditions, qualifying_works
 
 #: Sort keys the citing list accepts; default direction per key.
 _CITING_SORTS = {"year": "desc", "references": "desc", "title": "asc"}
+
+#: Columns of the citing-journals table in the CSV and the workbook.
+_CITING_JOURNAL_FIELDS = [
+    "journal_title",
+    "issn_l",
+    "citing_works",
+    "references",
+    "references_per_work",
+    "cited_journals",
+    "read_covered_share",
+]
+
+#: journal_title cell of the row that collects the citing works without a
+#: journal ISSN-L or a named source.
+NO_CITING_JOURNAL = "[no journal]"
 
 
 async def _faculty_map(
@@ -58,6 +80,60 @@ async def _faculty_map(
     await _level("faculty", 0)
     await _level("group", 1)
     return {pure: (out[pure][0], out[pure][1]) for pure in works}
+
+
+def _venue_sq(institution: Institution, pure_uuids: list[str] | None = None) -> Any:
+    """Per citing work, the name of the OpenAlex source it is filed under
+    (openalex_works.venue_name through citing_work_refs): pure_uuid,
+    venue_name, NULL where OpenAlex names none. `pure_uuids` restricts it
+    to those works."""
+    stmt = (
+        select(
+            CitingWorkRef.pure_uuid,
+            func.max(func.nullif(OpenalexWork.venue_name, "")).label("venue_name"),
+        )
+        .join(
+            OpenalexWork,
+            (OpenalexWork.institution_id == CitingWorkRef.institution_id)
+            & (OpenalexWork.w_id == CitingWorkRef.w_id),
+        )
+        .where(CitingWorkRef.institution_id == institution.id)
+    )
+    if pure_uuids is not None:
+        stmt = stmt.where(CitingWorkRef.pure_uuid.in_(pure_uuids))
+    return stmt.group_by(CitingWorkRef.pure_uuid).subquery()
+
+
+async def _journal_map(
+    session: AsyncSession, institution: Institution, pure_uuids: list[str] | None = None
+) -> dict[str, tuple[str | None, str | None]]:
+    """(journal_title, issn_l) per citing work: the journals table's
+    title for works.journal_issn_l. A work without a journal ISSN-L takes
+    the name of the OpenAlex source it is filed under (a conference's
+    proceedings, a book series), as the publication lists do. Works with
+    neither are left out, so the (None, None) lookup default covers them.
+    `pure_uuids` restricts the map to those works, for one page of the
+    citing list."""
+    venue_sq = _venue_sq(institution, pure_uuids)
+    stmt = select(Work.pure_uuid, Work.journal_issn_l).where(Work.institution_id == institution.id)
+    if pure_uuids is not None:
+        stmt = stmt.where(Work.pure_uuid.in_(pure_uuids))
+    rows = await session.execute(
+        stmt.add_columns(func.coalesce(Journal.title, venue_sq.c.venue_name))
+        .outerjoin(Journal, Journal.issn_l == Work.journal_issn_l)
+        .outerjoin(venue_sq, venue_sq.c.pure_uuid == Work.pure_uuid)
+        .where(or_(Work.journal_issn_l.is_not(None), venue_sq.c.venue_name.is_not(None)))
+        .distinct()
+    )
+    return {pure: (title, issn_l) for pure, issn_l, title in rows}
+
+
+def _doi_works(institution: Institution, dois: list[str]) -> Any:
+    """Selects the pure_uuid of the institution's works carrying one of
+    `dois`; meant as an IN subquery."""
+    return select(Work.pure_uuid).where(
+        Work.institution_id == institution.id, Work.doi_normalized.in_(dois)
+    )
 
 
 def _covered_work_stmt(institution: Institution, filters: CitedFilters, with_units: bool) -> Any:
@@ -246,25 +322,30 @@ async def coverage_rows(
     return doc
 
 
-def _citing_core(institution: Institution, filters: CitedFilters, q: str | None) -> Any:
-    """Per-UT-work aggregates over the filtered facts, joined with the
-    works columns. Columns: 0 pure_uuid, 1 doi, 2 title, 3 year, 4 type,
-    5 references, 6 journals, 7 read_covered. The distinct-journal count
-    goes through a two-level aggregate (facts grouped by work and journal
-    key, then counted) so Postgres can use hash aggregates instead of
-    sorting 540k rows per request."""
+def _by_cited_source(conds: list[Any]) -> Any:
+    """The facts matching `conds` grouped by citing work and cited
+    source: pure_uuid, jkey, refs, read_covered. The source key is the
+    cited journal's ISSN-L, else its source id. Grouping here first lets
+    Postgres hash-aggregate instead of sorting every fact per request."""
     jkey = func.coalesce(func.nullif(_F.journal_issn_l, ""), _F.source_id)
-    by_journal = (
+    return (
         select(
             _F.pure_uuid,
             jkey.label("jkey"),
             func.count().label("refs"),
             func.count().filter(_F.read_deal_id.is_not(None)).label("read_covered"),
         )
-        .where(*conditions(institution, filters))
+        .where(*conds)
         .group_by(_F.pure_uuid, jkey)
         .subquery()
     )
+
+
+def _citing_core(institution: Institution, filters: CitedFilters, q: str | None) -> Any:
+    """Per-UT-work aggregates over the filtered facts, joined with the
+    works columns. Columns: 0 pure_uuid, 1 doi, 2 title, 3 year, 4 type,
+    5 references, 6 journals, 7 read_covered."""
+    by_journal = _by_cited_source(list(conditions(institution, filters)))
     refs_sq = (
         select(
             by_journal.c.pure_uuid,
@@ -336,6 +417,7 @@ async def citing(
         ).all()
     )
     names = await _faculty_map(session, institution)
+    journals = await _journal_map(session, institution, [row[0] for row in page])
     rows = [
         CitedCitingRow(
             pure_uuid=row[0],
@@ -343,6 +425,8 @@ async def citing(
             title=row[2],
             year=int(row[3]),
             type=row[4],
+            journal_title=journals.get(row[0], (None, None))[0],
+            issn_l=journals.get(row[0], (None, None))[1],
             faculties=names.get(row[0], (None, None))[0],
             references=int(row[5]),
             journals=int(row[6]),
@@ -353,6 +437,117 @@ async def citing(
     built = CitedCitingResponse(total=total, rows=rows)
     cache_put(FACET_CACHE, key, built)
     return built
+
+
+def _citing_journals_stmt(
+    institution: Institution, filters: CitedFilters, dois: list[str] | None
+) -> Any:
+    """One row per journal of the citing works inside the filters, titled
+    the way _journal_map titles a work: the catalogue title of its journal
+    ISSN-L, else the name of its OpenAlex source. The works with neither
+    share the row where issn_l and title are NULL, so the rows add up to
+    the filter set. Columns: 0 issn_l, 1 title, 2 citing_works,
+    3 references, 4 cited_journals, 5 read_covered. `dois` restricts the
+    works to the supplied DOIs."""
+    conds = list(conditions(institution, filters))
+    if dois is not None:
+        conds.append(_F.pure_uuid.in_(_doi_works(institution, dois)))
+    pairs = _by_cited_source(conds)
+    venue_sq = _venue_sq(institution)
+    title = func.coalesce(Journal.title, venue_sq.c.venue_name)
+    works = func.count(distinct(pairs.c.pure_uuid))
+    return (
+        select(
+            Work.journal_issn_l,
+            title,
+            works.label("citing_works"),
+            func.sum(pairs.c.refs).label("references"),
+            func.count(distinct(pairs.c.jkey)).label("cited_journals"),
+            func.sum(pairs.c.read_covered).label("read_covered"),
+        )
+        .select_from(pairs)
+        .join(
+            Work,
+            (Work.institution_id == institution.id) & (Work.pure_uuid == pairs.c.pure_uuid),
+        )
+        .outerjoin(Journal, Journal.issn_l == Work.journal_issn_l)
+        .outerjoin(venue_sq, venue_sq.c.pure_uuid == Work.pure_uuid)
+        .group_by(Work.journal_issn_l, title)
+        .order_by(works.desc(), func.sum(pairs.c.refs).desc(), title)
+    )
+
+
+async def _citing_journal_rows(
+    session: AsyncSession,
+    institution: Institution,
+    filters: CitedFilters,
+    dois: list[str] | None,
+) -> list[CitedCitingJournalRow]:
+    return [
+        CitedCitingJournalRow(
+            issn_l=row[0],
+            title=row[1],
+            citing_works=int(row[2]),
+            references=int(row[3]),
+            references_per_work=_ratio(row[3], row[2]),
+            cited_journals=int(row[4]),
+            read_covered_share=_ratio(row[5], row[3]),
+        )
+        for row in await session.execute(_citing_journals_stmt(institution, filters, dois))
+    ]
+
+
+async def citing_journals(
+    session: AsyncSession, institution: Institution, filters: CitedFilters
+) -> CitedCitingJournalsResponse:
+    """One row per journal of the citing works, most citing works
+    first."""
+    epoch = await cache_epoch(session)
+    key = ("cited_citing_journals", institution.id, filters, epoch)
+    hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
+    if hit is not None:
+        return hit
+    rows = await _citing_journal_rows(session, institution, filters, None)
+    doc = CitedCitingJournalsResponse(total=len(rows), rows=rows)
+    cache_put(FACET_CACHE, key, doc)
+    return doc
+
+
+def _citing_journal_cells(rows: list[CitedCitingJournalRow]) -> list[list[Any]]:
+    """The citing-journals table as CSV and workbook cells: the model's
+    fields in _CITING_JOURNAL_FIELDS order."""
+    return [
+        [
+            row.title or row.issn_l or NO_CITING_JOURNAL,
+            row.issn_l or "",
+            row.citing_works,
+            row.references,
+            row.references_per_work,
+            row.cited_journals,
+            row.read_covered_share,
+        ]
+        for row in rows
+    ]
+
+
+async def citing_journals_csv(
+    session: AsyncSession, institution: Institution, filters: CitedFilters
+) -> Response:
+    """The citing-journals table as CSV, kept as a file after the first
+    download (export_cache.py)."""
+    key, kept = await _export(session, institution, "cited-citing-journals", filters)
+    if kept is not None:
+        return kept
+    data = await citing_journals(session, institution, filters)
+    return export_keep(
+        key,
+        _raw_csv(
+            institution,
+            "cited-citing-journals",
+            _CITING_JOURNAL_FIELDS,
+            _citing_journal_cells(data.rows),
+        ),
+    )
 
 
 async def match_dois(

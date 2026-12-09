@@ -1,8 +1,8 @@
 """Marco's reference-level export: every filtered cited reference on one
-row, one Excel workbook (references, per_doi, unmatched, coverage,
-about) or the references sheet alone as CSV. The xlsx writer streams
-sheet XML through lxml into a zip so the 500k-row unfiltered export
-stays bounded in memory and finishes in well under two minutes
+row, one Excel workbook (references, per_doi, citing_journals, unmatched,
+coverage, about) or the references sheet alone as CSV. The xlsx writer
+streams sheet XML through lxml into a zip so the 500k-row unfiltered
+export stays bounded in memory and finishes in well under two minutes
 (openpyxl's write_only append measured 6x slower, 2026-12-04)."""
 
 import contextlib
@@ -32,7 +32,16 @@ from ...models import (
 from ...queries import work_type_normalized
 from ..csv_export import FLUSH_EVERY, csv_cells, csv_response, safe_filename
 from ..export_cache import export_hit, export_keep, export_key
-from .citing import _faculty_map, coverage_rows, match_dois
+from .citing import (
+    _CITING_JOURNAL_FIELDS,
+    _citing_journal_cells,
+    _citing_journal_rows,
+    _doi_works,
+    _faculty_map,
+    _journal_map,
+    coverage_rows,
+    match_dois,
+)
 from .common import _F, _publisher_name_expr, csv_filename
 from .filters import CitedFilters, conditions
 
@@ -51,6 +60,8 @@ _REFERENCES_FIELDS = [
     "citing_title",
     "citing_year",
     "citing_type",
+    "citing_journal_title",
+    "citing_issn_l",
     "citing_faculties",
     "citing_groups",
     "cited_w_id",
@@ -72,6 +83,8 @@ _PER_DOI_FIELDS = [
     "title",
     "year",
     "type",
+    "journal_title",
+    "issn_l",
     "faculties",
     "groups",
     "n_references",
@@ -301,14 +314,7 @@ def _references_stmt(
     prefix, with deal_id and read_deal_id in place of their names."""
     conds = list(conditions(institution, filters))
     if dois is not None:
-        conds.append(
-            _F.pure_uuid.in_(
-                select(Work.pure_uuid).where(
-                    Work.institution_id == institution.id,
-                    Work.doi_normalized.in_(dois),
-                )
-            )
-        )
+        conds.append(_F.pure_uuid.in_(_doi_works(institution, dois)))
     return (
         select(
             Work.doi_normalized,
@@ -360,15 +366,18 @@ async def _name_maps(
 def _reference_row(
     row: Any,
     faculties: tuple[str | None, str | None],
+    journal: tuple[str | None, str | None],
     deals: dict[int, str],
     reads: dict[int, str],
 ) -> list[Any]:
     """One references-sheet row: the statement columns reordered into
-    _REFERENCES_FIELDS order, deal_id and read_deal_id replaced by the
+    _REFERENCES_FIELDS order, the citing work's journal and units
+    inserted after its type, deal_id and read_deal_id replaced by the
     deal names."""
     values = list(row)
     return [
         *values[:5],
+        *journal,
         *faculties,
         *values[5:14],
         deals.get(values[14], "") if values[14] is not None else "",
@@ -397,6 +406,8 @@ class _PerDoiGroup:
         "entries",
         "faculties",
         "groups",
+        "issn_l",
+        "journal_title",
         "n_with_journal",
         "pure",
         "title",
@@ -411,18 +422,26 @@ class _PerDoiGroup:
         self.title: str | None = None
         self.year: int | None = None
         self.type: str | None = None
+        self.journal_title: str | None = None
+        self.issn_l: str | None = None
         self.faculties: str | None = None
         self.groups: str | None = None
         self.entries: list[str] = []
         self.n_with_journal = 0
         self.truncated = False
 
-    def add(self, row: Any, faculties: tuple[str | None, str | None]) -> None:
+    def add(
+        self,
+        row: Any,
+        faculties: tuple[str | None, str | None],
+        journal: tuple[str | None, str | None],
+    ) -> None:
         self.doi = row[0]
         self.pure = row[1]
         self.title = row[2]
         self.year = row[3]
         self.type = row[4]
+        self.journal_title, self.issn_l = journal
         self.faculties, self.groups = faculties
         entry = _journal_entry(row[9], row[10], row[7], row[6], row[5])
         if row[9]:
@@ -443,6 +462,8 @@ class _PerDoiGroup:
             self.title,
             self.year,
             self.type,
+            self.journal_title,
+            self.issn_l,
             self.faculties,
             self.groups,
             len(self.entries),
@@ -477,16 +498,33 @@ def _about_rows(
         [
             "references sheet",
             "One row per reference: a citing UT work (DOI and Pure uuid) citing one cited "
-            "work. citing_* columns describe the citing work; the rest describe the cited work.",
+            "work. citing_* columns describe the citing work, its journal included; the "
+            "rest describe the cited work.",
         ],
         [
             "per_doi sheet",
-            "One row per citing work. journals lists every reference's journal in the same "
-            "order as the references sheet, entries separated by the delimiter ' ¦ ' "
-            "(broken bar with spaces); each entry is 'Title [ISSN-L]', or '[no source] "
-            "title-or-DOI' when OpenAlex knows no journal for the reference. A long list "
-            "is cut below Excel's 32767-character cell limit and the truncated column "
-            "says so.",
+            "One row per citing work. journal_title and issn_l name the journal the citing "
+            "work appeared in. journals lists every reference's journal in the same order "
+            "as the references sheet, entries separated by the delimiter ' ¦ ' (broken bar "
+            "with spaces); each entry is 'Title [ISSN-L]', or '[no source] title-or-DOI' "
+            "when OpenAlex knows no journal for the reference. A long list is cut below "
+            "Excel's 32767-character cell limit and the truncated column says so.",
+        ],
+        [
+            "citing_journal_title, citing_issn_l",
+            "The journal the citing UT work appeared in. issn_l is the journal's ISSN-L "
+            "from the journal catalogue. A conference paper or chapter without a journal "
+            "ISSN-L carries the name of its OpenAlex source (the proceedings or book "
+            "series) and an empty ISSN-L. Publications with neither, such as preprints and "
+            "reports, leave both cells empty.",
+        ],
+        [
+            "citing_journals sheet",
+            "One row per journal of the citing works, most citing works first, with the UT "
+            "works it holds, their references, references per work, distinct cited "
+            "journals, and the share of references that a current read agreement covers. "
+            "Works without a journal ISSN-L are grouped by the name of their OpenAlex "
+            "source; works with neither share the row '[no journal]'.",
         ],
         [
             "reference order",
@@ -539,17 +577,17 @@ async def _stream_reference_rows(
     session: AsyncSession,
     stmt: Any,
     names: dict[str, tuple[str | None, str | None]],
-    deals: dict[int, str],
-    reads: dict[int, str],
-    sink: Callable[[Any, tuple[str | None, str | None]], Any],
+    journals: dict[str, tuple[str | None, str | None]],
+    sink: Callable[[Any, tuple[str | None, str | None], tuple[str | None, str | None]], Any],
 ) -> None:
     """Stream the reference rows from a server-side cursor, handing each
-    to `sink(row, faculties)`."""
+    to `sink(row, faculties, journal)`."""
     result = await session.stream(stmt.execution_options(yield_per=FLUSH_EVERY))
     try:
         async for partition in result.partitions(FLUSH_EVERY):
             for row in partition:
-                sink(row, names.get(row[1], (None, None)))
+                pure = row[1]
+                sink(row, names.get(pure, (None, None)), journals.get(pure, (None, None)))
     finally:
         await result.close()
 
@@ -569,6 +607,7 @@ async def references_csv(
         return kept
     deals, reads = await _name_maps(session, institution)
     names = await _faculty_map(session, institution)
+    journals = await _journal_map(session, institution)
     stmt = _references_stmt(institution, filters, dois)
 
     async def _lines() -> AsyncIterator[list[str]]:
@@ -577,7 +616,8 @@ async def references_csv(
             async for partition in result.partitions(FLUSH_EVERY):
                 for row in partition:
                     faculties = names.get(row[1], (None, None))
-                    yield csv_cells(_reference_row(row, faculties, deals, reads))
+                    journal = journals.get(row[1], (None, None))
+                    yield csv_cells(_reference_row(row, faculties, journal, deals, reads))
         finally:
             await result.close()
 
@@ -598,6 +638,7 @@ async def _build_xlsx(
     os.close(fd)
     deals, reads = await _name_maps(session, institution)
     names = await _faculty_map(session, institution)
+    journals = await _journal_map(session, institution)
     book = _XlsxWriter(path)
     try:
         book.add_sheet("references")
@@ -607,9 +648,10 @@ async def _build_xlsx(
             session,
             stmt,
             names,
-            deals,
-            reads,
-            lambda row, faculties: book.row(_reference_row(row, faculties, deals, reads)),
+            journals,
+            lambda row, faculties, journal: book.row(
+                _reference_row(row, faculties, journal, deals, reads)
+            ),
         )
 
         # Second pass for the per-DOI sheet: groups close when the next
@@ -618,16 +660,26 @@ async def _build_xlsx(
         book.row(_PER_DOI_FIELDS)
         group = _PerDoiGroup()
 
-        def _sink(row: Any, faculties: tuple[str | None, str | None]) -> None:
+        def _sink(
+            row: Any,
+            faculties: tuple[str | None, str | None],
+            journal: tuple[str | None, str | None],
+        ) -> None:
             nonlocal group
             if group.pure is not None and row[1] != group.pure:
                 book.row(group.as_row())
                 group = _PerDoiGroup()
-            group.add(row, faculties)
+            group.add(row, faculties, journal)
 
-        await _stream_reference_rows(session, stmt, names, deals, reads, _sink)
+        await _stream_reference_rows(session, stmt, names, journals, _sink)
         if group.pure is not None:
             book.row(group.as_row())
+
+        book.add_sheet("citing_journals")
+        book.row(_CITING_JOURNAL_FIELDS)
+        summary = await _citing_journal_rows(session, institution, filters, dois)
+        for row in _citing_journal_cells(summary):
+            book.row(row)
 
         if dois is not None:
             book.add_sheet("unmatched")
@@ -686,7 +738,8 @@ async def references_xlsx(
     *,
     dois: list[str] | None = None,
 ) -> Response:
-    """The five-sheet workbook, kept as a file after the first download."""
+    """The workbook (references, per_doi, citing_journals, unmatched,
+    coverage, about), kept as a file after the first download."""
     key = await export_key(session, "cited-references-xlsx", institution.id, filters, dois)
     filename = f"{safe_filename(institution.code or 'cited')}-references.xlsx"
     kept = await export_hit(key, filename)

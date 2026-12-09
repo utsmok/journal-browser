@@ -569,6 +569,11 @@ class CitedCitingRow(BaseModel):
     title: str | None = None
     year: int
     type: str | None = None
+    #: Journal the work appeared in: the catalogue title for its ISSN-L,
+    #: else the name of the OpenAlex source (a conference's proceedings,
+    #: a book series) when the work has no journal ISSN-L.
+    journal_title: str | None = None
+    issn_l: str | None = None
     #: '; '-joined distinct faculty names of the work's authors.
     faculties: str | None = None
     references: int
@@ -581,6 +586,30 @@ class CitedCitingRow(BaseModel):
 class CitedCitingResponse(BaseModel):
     total: int
     rows: list[CitedCitingRow]
+
+
+class CitedCitingJournalRow(BaseModel):
+    """One journal the citing works appeared in, with what its works
+    reference. `title` is the catalogue title of `issn_l`. Works without
+    a journal ISSN-L are grouped by the name of their OpenAlex source (a
+    conference's proceedings, a book series) with `issn_l` None; works
+    with neither share the row where both are None."""
+
+    issn_l: str | None = None
+    title: str | None = None
+    citing_works: int
+    references: int
+    #: References divided by citing works.
+    references_per_work: float
+    #: Distinct cited journals/sources behind those references.
+    cited_journals: int
+    #: Share of the references covered by a current read deal.
+    read_covered_share: float
+
+
+class CitedCitingJournalsResponse(BaseModel):
+    total: int
+    rows: list[CitedCitingJournalRow]
 
 
 class CitedCoverageRow(BaseModel):

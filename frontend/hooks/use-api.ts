@@ -28,6 +28,7 @@ import {
   fetchCitedCocitationSearch,
   fetchCitedCoverage,
   fetchCitedCiting,
+  fetchCitedCitingJournals,
   fetchCitedJournals,
   fetchCitedPublisher,
   fetchCitedPublishers,
@@ -775,6 +776,16 @@ export function useCitedCoverage(params: CitedSearchParams) {
   return useQuery({
     queryKey: qk.citedCoverage(inst, params),
     queryFn: ({ signal }) => fetchCitedCoverage(inst, params, signal),
+    enabled: inst !== "",
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useCitedCitingJournals(params: CitedSearchParams) {
+  const inst = useInstitution();
+  return useQuery({
+    queryKey: qk.citedCitingJournals(inst, params),
+    queryFn: ({ signal }) => fetchCitedCitingJournals(inst, params, signal),
     enabled: inst !== "",
     placeholderData: keepPreviousData,
   });

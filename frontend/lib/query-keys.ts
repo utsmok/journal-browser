@@ -150,6 +150,8 @@ export const qk = {
     q?: string,
   ) => ["cited-citing", i, p, page, q?.trim() || ""] as const,
   citedCoverage: (i: string, p: CitedSearchParams) => ["cited-coverage", i, p] as const,
+  citedCitingJournals: (i: string, p: CitedSearchParams) =>
+    ["cited-citing-journals", i, p] as const,
   citedCocitation: (i: string, p: CitedSearchParams, focus: string, measure?: string) =>
     ["cited-cocitation", i, p, focus, measure ?? null] as const,
   citedCocitationSearch: (i: string, p: CitedSearchParams, q: string) =>

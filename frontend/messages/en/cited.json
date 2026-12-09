@@ -312,7 +312,7 @@
         "downloadError": "The download failed. Try again.",
         "matchDoiHead": "DOI",
         "matchStatusHead": "Status",
-        "sheetsNote": "The workbook has five sheets: references (one row per reference), per DOI (one row per citing work with its cited journals in one cell, separated by ¦), unmatched (DOIs that produced no rows), coverage, and about. The first download of a large selection can take about a minute; repeat downloads are instant."
+        "sheetsNote": "The workbook has six sheets: references (one row per reference), per DOI (one row per citing work with its cited journals in one cell, separated by ¦), citing journals (one row per journal of the citing works), unmatched (DOIs that produced no rows), coverage, and about. The references and per DOI sheets carry the journal title and ISSN-L of the citing work. The first download of a large selection can take about a minute; repeat downloads are instant."
       },
       "matchStatus": {
         "ok": "Has references",
@@ -329,7 +329,18 @@
       "typeHead": "Type",
       "facultiesHead": "Faculties",
       "journalsHead": "Distinct journals",
-      "readShareHead": "Read access share"
+      "readShareHead": "Read access share",
+      "journalHead": "Journal",
+      "citingJournals": {
+        "title": "Citing journals",
+        "intro": "The journals the citing works appeared in, most citing works first. Conference proceedings and book series have no journal ISSN-L and are listed by name only.",
+        "worksHead": "Citing works",
+        "perWorkHead": "References per work",
+        "citedHead": "Cited journals",
+        "csvLabel": "Download citing journals (CSV)",
+        "noJournal": "No journal",
+        "empty": "No citing journals for these filters."
+      }
     },
     "cocitation": {
       "title": "Co-citation",

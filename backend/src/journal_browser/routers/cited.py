@@ -19,6 +19,7 @@ from ..deps import InstitutionDep
 from ..schemas import (
     CitedAgeResponse,
     CitedAgreementsResponse,
+    CitedCitingJournalsResponse,
     CitedCitingResponse,
     CitedCocitationResponse,
     CitedCocitationSearchResponse,
@@ -570,6 +571,26 @@ async def cited_citing(
         limit=limit,
         q=q,
     )
+
+
+@router.get("/citing-journals", response_model=CitedCitingJournalsResponse)
+async def cited_citing_journals(
+    session: SessionDep,
+    institution: InstitutionDep,
+    filters: FiltersDep,
+) -> CitedCitingJournalsResponse:
+    """The journals of the UT citing works, most citing works first."""
+    return await cited_service.citing_journals(session, institution, filters)
+
+
+@router.get("/citing-journals.csv")
+async def cited_citing_journals_csv(
+    session: SessionDep,
+    institution: InstitutionDep,
+    filters: FiltersDep,
+) -> Response:
+    """The citing-journals table as CSV, without paging."""
+    return await cited_service.citing_journals_csv(session, institution, filters)
 
 
 @router.get("/coverage", response_model=CitedCoverageResponse)

@@ -1444,6 +1444,27 @@ export function fetchCitedCoverage(
   return getRequest<CitedCoverageResponse>(citedCoverageRequest(inst, p), signal);
 }
 
+export type CitedCitingJournalsResponse = Schemas["CitedCitingJournalsResponse"];
+export type CitedCitingJournalRow = Schemas["CitedCitingJournalRow"];
+
+export function citedCitingJournalsRequest(inst: string, p: CitedSearchParams): ApiRequest {
+  return { path: `/${inst}/cited/citing-journals`, query: citedParams(p) };
+}
+
+export function fetchCitedCitingJournals(
+  inst: string,
+  p: CitedSearchParams,
+  signal?: AbortSignal,
+): Promise<CitedCitingJournalsResponse> {
+  return getRequest<CitedCitingJournalsResponse>(citedCitingJournalsRequest(inst, p), signal);
+}
+
+/** Download URL for the citing-journals table of the current filters. */
+export function citedCitingJournalsCsvHref(inst: string, p: CitedSearchParams): string {
+  const search = new URLSearchParams(citedReferencesQuery(p));
+  return `/api/v1/${inst}/cited/citing-journals.csv?${search.toString()}`;
+}
+
 export function citedCocitationRequest(
   inst: string,
   p: CitedSearchParams,

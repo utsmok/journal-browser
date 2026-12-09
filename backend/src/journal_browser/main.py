@@ -375,6 +375,7 @@ async def _warm_snapshots_task() -> None:
                             offset=0,
                             limit=50,
                         )
+                        await cited_citing.citing_journals(session, inst, cited_filters)
                     async with maker() as session:
                         await cited_references.references_xlsx(session, inst, cited_filters)
                     async with maker() as session:

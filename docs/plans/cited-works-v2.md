@@ -130,3 +130,24 @@ Response:
 ### Frontend
 
 A tab "Open access" between Agreements and Units, default window all harvested years. Three cards for the last complete year (open share, reliance on read agreements, change in reliance since the first year in percentage points), a 100% stacked area per year (gold, diamond, hybrid, bronze, green, needs access with read access, needs access without, with unknown left out), an axis toggle, and a rows table with a level selector, two sparklines and the two changes. Clicking a row sets the matching filter, so faculty by publisher combinations come from filter plus rows. A note says that open access status is today's status, so a trend by citing year shows how much of what researchers cited in a year is open now.
+
+## Addendum (2026-12-09): the journal of the citing work
+
+Marco asked for the journal title and ISSN-L of the UT articles that cite, next to those of the cited works, so that a pivot can cross the citing journal against the cited journal.
+
+### API
+
+- `GET /api/v1/{inst}/cited/citing`: each row gains `journal_title` and `issn_l`.
+- `GET /api/v1/{inst}/cited/citing-journals` and `.csv`: one row per journal of the citing works inside the filters, `{issn_l, title, citing_works, references, references_per_work, cited_journals, read_covered_share}`, ordered by citing works, then references, then title. `cited_journals` counts the distinct cited journals and other sources. The rows add up to the filtered works and references.
+
+### Where the journal comes from
+
+`works.journal_issn_l` is a foreign key to `journals`, so a work with an ISSN-L always has a catalogue title. On 2026-12-09 UT had 52,249 citing works with references. 41,606 carry a journal ISSN-L, 5,833 carry no ISSN-L but a named OpenAlex source (`openalex_works.venue_name`), and 4,810 carry neither. A work without an ISSN-L takes the name of its OpenAlex source, the rule the author and unit publication lists already use (`services/authors.py`, `services/orgunits.py`). That source is often not a journal. The two largest are "University of Twente Research Information" (654 works) and "Springer eBooks" (356). A pivot on `citing_journal_title` reproduces the citing-journals table, which groups by ISSN-L and source name. Works with neither share one row, printed as `[no journal]` in the CSV and the workbook.
+
+### Export
+
+The references sheet gains `citing_journal_title` and `citing_issn_l` after `citing_type`. The per_doi sheet gains `journal_title` and `issn_l` after `type`. A sheet `citing_journals` after per_doi repeats the endpoint's rows for the export's filters and DOI list. Sheet order is references, per_doi, citing_journals, unmatched (with a DOI list), coverage, about.
+
+### Frontend
+
+The Citing works tab shows a Journal column in the works table, with the title linked to the journal page, and a "Citing journals" table between the harvest coverage and the downloads. The endpoint returns every row, so the table sorts and pages in the browser. The Marco page lists the new sheet.

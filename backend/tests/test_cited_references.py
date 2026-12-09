@@ -1,16 +1,47 @@
 """References-export tests: the Marco xlsx/csv endpoints, per-DOI
-statuses, and the coverage table — every number asserted on the
-scenario seeded by test_cited_api's cited_api fixture (ut 2020+,
-citing years 2021/2022, 6 facts)."""
+statuses, the coverage table and the citing journals — every number
+asserted on the scenario seeded by test_cited_api's cited_api fixture
+(ut 2020+, citing years 2021/2022, 6 facts)."""
 
+import csv
 import io
 
 import openpyxl
 from sqlalchemy import select
 
-from conftest import requires_db
-from journal_browser.models import CitingWorkRef, HarvestRun, Work
-from test_cited_api import ISSN_A, cited_api  # noqa: F401
+from conftest import journal_factory, requires_db
+from journal_browser.models import (
+    CitedReferenceFact,
+    CitingWorkRef,
+    HarvestRun,
+    OpenalexWork,
+    ReadDeal,
+    Work,
+)
+from test_cited_api import C2, ISSN_A, ISSN_B, S2, cited_api  # noqa: F401
+
+
+async def _give_citing_journals(db, ut):
+    """w1 appeared in Journal A and w2 in Journal B. w3 carries no journal
+    ISSN-L; only its OpenAlex source names the venue. The Journal B
+    references (C2) fall under a read agreement."""
+    (await db.get(Work, (ut.id, "w1"))).journal_issn_l = ISSN_A
+    (await db.get(Work, (ut.id, "w2"))).journal_issn_l = ISSN_B
+    db.add(journal_factory(ISSN_B, openalex_id=S2, title="Journal B"))
+    db.add(OpenalexWork(institution_id=ut.id, w_id="W3", venue_name="NeurIPS Proceedings"))
+    rd = ReadDeal(
+        institution_id=ut.id,
+        key="citing-deal",
+        name="Citing Deal",
+        kind="read_only",
+        evidence="budget_list",
+    )
+    db.add(rd)
+    await db.flush()
+    facts = await db.scalars(select(CitedReferenceFact).where(CitedReferenceFact.cited_w_id == C2))
+    for fact in facts:
+        fact.read_deal_id = rd.id
+    await db.commit()
 
 
 @requires_db
@@ -23,7 +54,7 @@ async def test_references_xlsx(cited_api, client, db):  # noqa: F811
     assert resp.headers["content-disposition"].endswith('ut-references.xlsx"')
 
     book = openpyxl.load_workbook(io.BytesIO(resp.content))
-    assert book.sheetnames == ["references", "per_doi", "coverage", "about"]
+    assert book.sheetnames == ["references", "per_doi", "citing_journals", "coverage", "about"]
 
     refs = list(book["references"].iter_rows(values_only=True))
     assert refs[0] == (
@@ -32,6 +63,8 @@ async def test_references_xlsx(cited_api, client, db):  # noqa: F811
         "citing_title",
         "citing_year",
         "citing_type",
+        "citing_journal_title",
+        "citing_issn_l",
         "citing_faculties",
         "citing_groups",
         "cited_w_id",
@@ -51,23 +84,27 @@ async def test_references_xlsx(cited_api, client, db):  # noqa: F811
     for row in refs[1:]:
         by_work.setdefault(row[1], []).append(row)
     w1_rows = by_work["w1"]
-    assert {r[7] for r in w1_rows} == {"W1000000000", "W2000000000"}
-    deal_row = next(r for r in w1_rows if r[7] == "W1000000000")
-    assert deal_row[11] == "Journal A"  # journal_title
-    assert deal_row[12] == ISSN_A
-    assert deal_row[16] == "Deal Publisher A"  # publishing_deal
-    assert deal_row[17] == ""  # read_access, no read deals seeded
-    own_row = next(r for r in by_work["w3"] if r[7] == "W4000000000")
-    assert own_row[11] is None  # no journal
-    assert own_row[14] in (None, "")  # publisher
+    assert {r[9] for r in w1_rows} == {"W1000000000", "W2000000000"}
+    deal_row = next(r for r in w1_rows if r[9] == "W1000000000")
+    assert deal_row[13] == "Journal A"  # journal_title
+    assert deal_row[14] == ISSN_A
+    assert deal_row[18] == "Deal Publisher A"  # publishing_deal
+    assert deal_row[19] == ""  # read_access, no read deals seeded
+    own_row = next(r for r in by_work["w3"] if r[9] == "W4000000000")
+    assert own_row[13] is None  # no journal
+    assert own_row[16] in (None, "")  # publisher
+    # No citing work in the scenario has a journal.
+    assert all(r[5] is None and r[6] is None for r in refs[1:])
 
     per_doi = list(book["per_doi"].iter_rows(values_only=True))
-    assert per_doi[0][:11] == (
+    assert per_doi[0] == (
         "citing_doi",
         "pure_uuid",
         "title",
         "year",
         "type",
+        "journal_title",
+        "issn_l",
         "faculties",
         "groups",
         "n_references",
@@ -76,12 +113,25 @@ async def test_references_xlsx(cited_api, client, db):  # noqa: F811
         "truncated",
     )
     rows = {r[1]: r for r in per_doi[1:]}
-    assert rows["w1"][7] == 2
-    assert rows["w1"][8] == 2
-    assert rows["w1"][9] == "Journal A [1111-1111] ¦ Journal B [2222-2222]"
-    assert rows["w1"][10] is False
-    assert rows["w3"][8] == 1  # C4 has no journal
-    assert rows["w3"][9].count("[no source]") == 1
+    assert rows["w1"][9] == 2
+    assert rows["w1"][10] == 2
+    assert rows["w1"][11] == "Journal A [1111-1111] ¦ Journal B [2222-2222]"
+    assert rows["w1"][12] is False
+    assert rows["w3"][10] == 1  # C4 has no journal
+    assert rows["w3"][11].count("[no source]") == 1
+
+    # No citing work in the scenario has a journal: one row for all three.
+    citing = list(book["citing_journals"].iter_rows(values_only=True))
+    assert citing[0] == (
+        "journal_title",
+        "issn_l",
+        "citing_works",
+        "references",
+        "references_per_work",
+        "cited_journals",
+        "read_covered_share",
+    )
+    assert citing[1:] == [("[no journal]", "", 3, 6, 2.0, 2, 0.0)]
 
     coverage = list(book["coverage"].iter_rows(values_only=True))
     assert coverage[0] == (
@@ -110,6 +160,7 @@ async def test_references_xlsx_with_dois(cited_api, client, db):  # noqa: F811
     w1 = await db.get(Work, (ut.id, "w1"))
     w1.doi_normalized = "10.1/citing-w1"
     await db.commit()
+    await _give_citing_journals(db, ut)
     resp = await client.post(
         "/api/v1/ut/cited/references.xlsx?cy=2021-2022",
         json={
@@ -122,7 +173,14 @@ async def test_references_xlsx_with_dois(cited_api, client, db):  # noqa: F811
     )
     assert resp.status_code == 200
     book = openpyxl.load_workbook(io.BytesIO(resp.content))
-    assert "unmatched" in book.sheetnames
+    assert book.sheetnames == [
+        "references",
+        "per_doi",
+        "citing_journals",
+        "unmatched",
+        "coverage",
+        "about",
+    ]
     unmatched = {r[0]: r[1] for r in list(book["unmatched"].iter_rows(values_only=True))[1:]}
     assert unmatched == {
         "10.9999/unknown": "not_in_pure",
@@ -131,8 +189,12 @@ async def test_references_xlsx_with_dois(cited_api, client, db):  # noqa: F811
     refs = list(book["references"].iter_rows(values_only=True))
     assert len(refs) - 1 == 2  # w1's two facts only
     assert {r[1] for r in refs[1:]} == {"w1"}
+    assert {(r[5], r[6]) for r in refs[1:]} == {("Journal A", ISSN_A)}
     per_doi = list(book["per_doi"].iter_rows(values_only=True))
     assert len(per_doi) - 1 == 1
+    assert per_doi[1][5:7] == ("Journal A", ISSN_A)
+    citing = list(book["citing_journals"].iter_rows(values_only=True))[1:]
+    assert [(r[0], r[1], r[2], r[3]) for r in citing] == [("Journal A", ISSN_A, 1, 2)]
 
 
 @requires_db
@@ -222,7 +284,10 @@ async def test_references_csv(cited_api, client):  # noqa: F811
     assert resp.status_code == 200
     assert resp.headers["content-type"].startswith("text/csv")
     lines = resp.text.strip().split("\n")
-    assert lines[0].startswith("citing_doi,citing_pure_uuid,citing_title")
+    assert lines[0].startswith(
+        "citing_doi,citing_pure_uuid,citing_title,citing_year,citing_type,"
+        "citing_journal_title,citing_issn_l"
+    )
     assert len(lines) - 1 == 6
 
 
@@ -253,15 +318,15 @@ def test_per_doi_truncation():
     group = _PerDoiGroup()
     long_title = "J" * 20000
     row = [None, "w1", None, 2021, None, None, "W1", None, None, long_title, "1111-1111"]
-    group.add(row, (None, None))
+    group.add(row, (None, None), (None, None))
     row2 = list(row)
     row2[5], row2[7] = "W2", "W2"
-    cell = group.as_row()[9]
+    cell = group.as_row()[11]
     assert cell == f"{long_title} [1111-1111]"
     assert group.truncated is False
-    group.add(row2, (None, None))  # two 20k entries cannot share one cell
+    group.add(row2, (None, None), (None, None))  # two 20k entries cannot share one cell
     assert group.truncated is True
-    cell = group.as_row()[9]
+    cell = group.as_row()[11]
     assert len(cell) <= CELL_MAX
     assert DELIM not in cell  # whole entries only: the second never joined
 
@@ -276,3 +341,60 @@ async def test_coverage_endpoint_cached_hit(cited_api, client):  # noqa: F811
     assert r2.status_code == 200
     assert r2.json() == r1.json()
     assert {r["year"] for r in r2.json()["rows"]} == {2021, 2022}
+
+
+@requires_db
+async def test_citing_journals(cited_api, client, db):  # noqa: F811
+    """One row per journal of the citing works; the rows add up to the
+    filtered works and references."""
+    await _give_citing_journals(db, cited_api)
+    resp = await client.get("/api/v1/ut/cited/citing-journals?cy=2021-2022")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["total"] == 3
+    assert [(r["title"], r["issn_l"]) for r in data["rows"]] == [
+        ("Journal A", ISSN_A),
+        ("Journal B", ISSN_B),
+        ("NeurIPS Proceedings", None),  # venue name, no journal ISSN-L
+    ]
+    w1, w2, w3 = data["rows"]
+    assert (w1["citing_works"], w1["references"], w1["references_per_work"]) == (1, 2, 2.0)
+    assert w1["cited_journals"] == 2  # Journal A and Journal B
+    assert w1["read_covered_share"] == 0.5  # C2 only
+    assert (w2["cited_journals"], w2["read_covered_share"]) == (1, 0.0)
+    # w3 cites C2 (Journal B, read-covered) and C4 (no journal: not counted).
+    assert (w3["cited_journals"], w3["read_covered_share"]) == (1, 0.5)
+    assert sum(r["citing_works"] for r in data["rows"]) == 3
+    assert sum(r["references"] for r in data["rows"]) == 6
+
+    resp = await client.get("/api/v1/ut/cited/citing-journals.csv?cy=2021-2022")
+    assert resp.status_code == 200
+    lines = resp.text.strip().split("\n")
+    assert lines[0] == (
+        "journal_title,issn_l,citing_works,references,references_per_work,cited_journals,"
+        "read_covered_share"
+    )
+    assert lines[1] == f"Journal A,{ISSN_A},1,2,2.0,2,0.5"
+    assert lines[-1] == "NeurIPS Proceedings,,1,2,2.0,1,0.5"
+
+
+@requires_db
+async def test_citing_journal_columns(cited_api, client, db):  # noqa: F811
+    """The citing work's journal title and ISSN-L travel with every
+    reference row and with the citing list."""
+    await _give_citing_journals(db, cited_api)
+    resp = await client.get("/api/v1/ut/cited/citing")
+    rows = {r["pure_uuid"]: r for r in resp.json()["rows"]}
+    assert (rows["w1"]["journal_title"], rows["w1"]["issn_l"]) == ("Journal A", ISSN_A)
+    assert (rows["w2"]["journal_title"], rows["w2"]["issn_l"]) == ("Journal B", ISSN_B)
+    assert (rows["w3"]["journal_title"], rows["w3"]["issn_l"]) == ("NeurIPS Proceedings", None)
+
+    resp = await client.get("/api/v1/ut/cited/references.csv?cy=2021-2022")
+    assert resp.status_code == 200
+    records = list(csv.reader(io.StringIO(resp.text)))
+    assert records[0][5:7] == ["citing_journal_title", "citing_issn_l"]
+    assert {r[1]: (r[5], r[6]) for r in records[1:]} == {
+        "w1": ("Journal A", ISSN_A),
+        "w2": ("Journal B", ISSN_B),
+        "w3": ("NeurIPS Proceedings", ""),
+    }

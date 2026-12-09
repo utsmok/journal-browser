@@ -1536,6 +1536,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/{institution_code}/cited/citing-journals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cited Citing Journals
+         * @description The journals of the UT citing works, most citing works first.
+         */
+        get: operations["cited_citing_journals_api_v1__institution_code__cited_citing_journals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{institution_code}/cited/citing-journals.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cited Citing Journals Csv
+         * @description The citing-journals table as CSV, without paging.
+         */
+        get: operations["cited_citing_journals_csv_api_v1__institution_code__cited_citing_journals_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/{institution_code}/cited/coverage": {
         parameters: {
             query?: never;
@@ -2896,6 +2936,37 @@ export interface components {
             /** Rows */
             rows: components["schemas"]["CitedAgreementRow"][];
         };
+        /**
+         * CitedCitingJournalRow
+         * @description One journal the citing works appeared in, with what its works
+         *     reference. `title` is the catalogue title of `issn_l`. Works without
+         *     a journal ISSN-L are grouped by the name of their OpenAlex source (a
+         *     conference's proceedings, a book series) with `issn_l` None; works
+         *     with neither share the row where both are None.
+         */
+        CitedCitingJournalRow: {
+            /** Issn L */
+            issn_l?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Citing Works */
+            citing_works: number;
+            /** References */
+            references: number;
+            /** References Per Work */
+            references_per_work: number;
+            /** Cited Journals */
+            cited_journals: number;
+            /** Read Covered Share */
+            read_covered_share: number;
+        };
+        /** CitedCitingJournalsResponse */
+        CitedCitingJournalsResponse: {
+            /** Total */
+            total: number;
+            /** Rows */
+            rows: components["schemas"]["CitedCitingJournalRow"][];
+        };
         /** CitedCitingResponse */
         CitedCitingResponse: {
             /** Total */
@@ -2918,6 +2989,10 @@ export interface components {
             year: number;
             /** Type */
             type?: string | null;
+            /** Journal Title */
+            journal_title?: string | null;
+            /** Issn L */
+            issn_l?: string | null;
             /** Faculties */
             faculties?: string | null;
             /** References */
@@ -11622,6 +11697,152 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CitedCitingResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cited_citing_journals_api_v1__institution_code__cited_citing_journals_get: {
+        parameters: {
+            query?: {
+                /** @description Citing-work publication years or range, e.g. 2021 or 2021-2023 */
+                cy?: string | null;
+                level?: "faculty" | "group" | "institute";
+                /** @description Org unit names at `level` (pipe-joined multi-select) */
+                units?: string[] | null;
+                /** @description Content kinds (pipe-joined multi-select) */
+                kind?: ("serial" | "book" | "repository" | "unknown")[] | null;
+                /** @description Citing work types (pipe-joined multi-select) */
+                ctype?: string[] | null;
+                /** @description Cited work OA statuses (pipe-joined multi-select) */
+                oa?: string[] | null;
+                /** @description Cited work fields of science (pipe-joined multi-select) */
+                field?: string[] | null;
+                /** @description Cited work languages (pipe-joined multi-select) */
+                lang?: string[] | null;
+                /** @description Cited work source types (pipe-joined multi-select) */
+                stype?: string[] | null;
+                /** @description Cited work types (pipe-joined multi-select) */
+                wtype?: string[] | null;
+                /** @description Cited-work publisher IDs (pipe-joined multi-select) */
+                pub?: string[] | null;
+                /** @description Cited-work imprint IDs (pipe-joined multi-select) */
+                imprint?: string[] | null;
+                /** @description Cited-work source IDs (pipe-joined multi-select) */
+                src?: string[] | null;
+                /** @description Best OA licences (pipe-joined multi-select) */
+                lic?: string[] | null;
+                /** @description Cited-work publication years or range */
+                py?: string | null;
+                /** @description Citation age in years, e.g. 2 or 0-5 */
+                age?: string | null;
+                /** @description Cited works inside an applicable deal: yes or no */
+                deal?: ("yes" | "no") | null;
+                /** @description Cited works with current read access: yes or no */
+                read?: ("yes" | "no") | null;
+                /** @description Only metadata-complete cited works */
+                clean?: boolean;
+                /** @description Self-citations: include or exclude */
+                own?: "include" | "exclude";
+                /** @description Access-needed categories (pipe-joined multi-select) */
+                need?: ("closed" | "bronze" | "green")[] | null;
+            };
+            header?: never;
+            path: {
+                institution_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CitedCitingJournalsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cited_citing_journals_csv_api_v1__institution_code__cited_citing_journals_csv_get: {
+        parameters: {
+            query?: {
+                /** @description Citing-work publication years or range, e.g. 2021 or 2021-2023 */
+                cy?: string | null;
+                level?: "faculty" | "group" | "institute";
+                /** @description Org unit names at `level` (pipe-joined multi-select) */
+                units?: string[] | null;
+                /** @description Content kinds (pipe-joined multi-select) */
+                kind?: ("serial" | "book" | "repository" | "unknown")[] | null;
+                /** @description Citing work types (pipe-joined multi-select) */
+                ctype?: string[] | null;
+                /** @description Cited work OA statuses (pipe-joined multi-select) */
+                oa?: string[] | null;
+                /** @description Cited work fields of science (pipe-joined multi-select) */
+                field?: string[] | null;
+                /** @description Cited work languages (pipe-joined multi-select) */
+                lang?: string[] | null;
+                /** @description Cited work source types (pipe-joined multi-select) */
+                stype?: string[] | null;
+                /** @description Cited work types (pipe-joined multi-select) */
+                wtype?: string[] | null;
+                /** @description Cited-work publisher IDs (pipe-joined multi-select) */
+                pub?: string[] | null;
+                /** @description Cited-work imprint IDs (pipe-joined multi-select) */
+                imprint?: string[] | null;
+                /** @description Cited-work source IDs (pipe-joined multi-select) */
+                src?: string[] | null;
+                /** @description Best OA licences (pipe-joined multi-select) */
+                lic?: string[] | null;
+                /** @description Cited-work publication years or range */
+                py?: string | null;
+                /** @description Citation age in years, e.g. 2 or 0-5 */
+                age?: string | null;
+                /** @description Cited works inside an applicable deal: yes or no */
+                deal?: ("yes" | "no") | null;
+                /** @description Cited works with current read access: yes or no */
+                read?: ("yes" | "no") | null;
+                /** @description Only metadata-complete cited works */
+                clean?: boolean;
+                /** @description Self-citations: include or exclude */
+                own?: "include" | "exclude";
+                /** @description Access-needed categories (pipe-joined multi-select) */
+                need?: ("closed" | "bronze" | "green")[] | null;
+            };
+            header?: never;
+            path: {
+                institution_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
