@@ -56,7 +56,7 @@ from journal_browser.harvest.follow import (
 )
 from journal_browser.ingest import IngestSession
 from journal_browser.models import Journal
-from journal_browser.services.embeddings import MODEL_NAME, embed_text
+from journal_browser.services.embeddings import MODEL_NAME, embed_text, load_model
 
 if TYPE_CHECKING:
     from fastembed import TextEmbedding
@@ -348,11 +348,9 @@ def _load_model(follow: bool = False) -> TextEmbedding:
     cpuset, and the oversubscribed threads starved the sweep beside it).
     A follow run takes half of them: the journals sweep it runs next to
     parses each page in Python on one CPU, and Postgres needs another."""
-    from fastembed import TextEmbedding
-
     cpus = len(os.sched_getaffinity(0))
     threads = max(1, cpus // 2) if follow else cpus
-    model = TextEmbedding(model_name=MODEL_NAME, threads=threads)
+    model = load_model(threads)
     print(f"model={MODEL_NAME} backend=fastembed threads={threads}", flush=True)
     return model
 

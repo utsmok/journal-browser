@@ -41,10 +41,11 @@ RUN uv sync --frozen --no-install-project --no-dev
 COPY . .
 RUN uv sync --frozen --no-dev
 
-# Pre-fetch the ONNX query-encoding model so the first semantic search needs
-# no network at runtime (services/embeddings.py encode_query loads lazily).
+# Download one fixed commit of the ONNX query-encoding model, so the first
+# semantic search needs no network and a rebuild cannot change the vectors
+# (services/embeddings.py names the repo, commit and folder, and loads it).
 ENV FASTEMBED_CACHE_PATH=/app/.fastembed
-RUN uv run --no-dev python -c "from fastembed import TextEmbedding; list(TextEmbedding(model_name='BAAI/bge-small-en-v1.5').embed(['warmup']))" \
+RUN uv run --no-dev python -c "from huggingface_hub import snapshot_download; from journal_browser.services import embeddings as e; snapshot_download(e.PINNED_MODEL_REPO, revision=e.PINNED_MODEL_REVISION, local_dir=e.PINNED_MODEL_DIR); list(e.load_model(1).embed(['warmup']))" \
     && chown -R app:app /app
 
 USER app
