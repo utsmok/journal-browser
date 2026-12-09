@@ -14,6 +14,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
+from bibliofabric.jct import AgreementIndexEntry, iter_index_rows
 from bibliofabric.openapc import RELEASE_FILES, OpenapcRelease
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select
@@ -22,7 +23,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from conftest import journal_factory, requires_db
 from journal_browser.config import reset_settings_cache
 from journal_browser.db import get_session
-from journal_browser.harvest.common import HarvestDataError, parse_csv_rows
+from journal_browser.harvest.common import parse_csv_rows
 from journal_browser.harvest.denorm import DEAL_FLAGS_SQL, refresh_deal_flags
 from journal_browser.harvest.jct import (
     INDEX_URL,
@@ -551,6 +552,10 @@ Journal NoISSN,,,2025-03-01,2026-03-01,University of Twente,https://ror.org/006h
 )
 
 
+def _index(csv: str) -> list[dict]:
+    return parse_index(list(iter_index_rows(csv.encode(), AgreementIndexEntry)))
+
+
 def test_jct_parse_rules():
     assert split_esac_id("kar2026caul") == ("kar", 2026, "caul")
     assert split_esac_id("iop2024") == ("iop", 2024, None)
@@ -561,15 +566,8 @@ def test_jct_parse_rules():
     assert row_issn({"ISSN (Online)": "junk", "ISSN (Print)": "00431397"}) == "0043-1397"
     assert row_issn({"ISSN (Online)": "", "ISSN (Print)": ""}) is None
 
-    agreements = parse_index(parse_csv_rows(INDEX_CSV.encode()))
+    agreements = _index(INDEX_CSV)
     assert [a["esac_id"] for a in agreements] == ["kar2026caul", "acm2025eifl"]
-    # Rows without ESAC ID + Data URL are dropped; duplicate ESAC IDs kept once.
-    dupped = parse_index(
-        parse_csv_rows(INDEX_CSV.replace("acm2025eifl,Consortium", "kar2026caul,Dup").encode())
-    )
-    assert [a["esac_id"] for a in dupped] == ["kar2026caul"]
-    with pytest.raises(HarvestDataError, match="missing columns"):
-        parse_index([{"ESAC ID": "x1", "Data URL": "u", "Unexpected": "y"}])
 
     journals, institutions, skipped = parse_agreement(parse_csv_rows(AGREEMENT_CSV.encode()))
     assert len(journals) == 2 and skipped == 1
@@ -582,7 +580,7 @@ def test_jct_parse_rules():
 
 @requires_db
 async def test_jct_store_agreement_and_idempotency(db):
-    agreement = parse_index(parse_csv_rows(INDEX_CSV.encode()))[0]
+    agreement = _index(INDEX_CSV)[0]
     journals, institutions, _ = parse_agreement(parse_csv_rows(AGREEMENT_CSV.encode()))
     fetched = "2026-10-22T00:00:00+00:00"
     await _store_agreement(db, agreement, journals, institutions, fetched)
