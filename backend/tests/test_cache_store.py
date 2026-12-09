@@ -125,6 +125,7 @@ async def test_entries_survive_a_restart_with_their_types(store):
     await _settled()
 
     for memory in (cache.FACET_CACHE, cache.SNAPSHOT_CACHE, cache.SWR_CACHE):
+        assert all(entry.mirrored for entry in memory.values())
         memory.clear()  # the restart
 
     loaded = await cache.cache_fetch(cache.SNAPSHOT_CACHE, key, 3600)

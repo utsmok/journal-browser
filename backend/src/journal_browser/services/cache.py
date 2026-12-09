@@ -222,7 +222,7 @@ def swr_put(
         _delete_persisted(store, key)
         return
     _touch_and_evict(store, key, (epoch, bundle), max_entries)
-    _persist(store, key, (epoch, bundle))
+    _persist(store, key, (epoch, bundle), bundle)
 
 
 def swr_schedule(store: dict, key: tuple, factory: Any) -> bool:
@@ -272,7 +272,7 @@ def _limit(store: dict, max_entries: int | None) -> int:
 def cache_put(store: dict, key: tuple, value: Any, max_entries: int | None = None) -> None:
     _touch_and_evict(store, key, (time.monotonic(), value), _limit(store, max_entries))
     _stale_keys.discard(key)
-    _persist(store, key, value)
+    _persist(store, key, value, value)
 
 
 def invalidate_prefix(prefix: str) -> None:
@@ -768,13 +768,15 @@ def _spawn_store_task(coro: Coroutine[Any, Any, None]) -> None:
     task.add_done_callback(_store_tasks.discard)
 
 
-def _persist(store: dict, key: tuple, value: Any) -> None:
+def _persist(store: dict, key: tuple, value: Any, held: Any) -> None:
     """Mirror one accepted entry into the table from a background task, so
-    the request that built it does not wait. A value that cannot be
-    serialized stays memory-only, as before."""
+    the request that built it does not wait. `held` is the object the
+    memory entry keeps: `value`, or the bundle of a stale detail entry,
+    whose row starts with its epoch. A value that cannot be serialized
+    stays memory-only."""
     if _store_engine is None or _store_name(store) is None or not isinstance(key, tuple):
         return
-    _spawn_store_task(_write(store, key, value))
+    _spawn_store_task(_write(store, key, value, held))
 
 
 def _delete_persisted(store: dict, key: tuple) -> None:
@@ -824,7 +826,7 @@ async def _delete_prefix_rows(prefix: str) -> None:
         logger.debug("cache store: prefix delete skipped for %s", prefix, exc_info=True)
 
 
-async def _write(store: dict, key: tuple, value: Any) -> None:
+async def _write(store: dict, key: tuple, value: Any, held: Any) -> None:
     global _store_engine, _store_writes, _store_failures
     engine, name = _store_engine, _store_name(store)
     try:
@@ -856,7 +858,7 @@ async def _write(store: dict, key: tuple, value: Any) -> None:
         # The entry in memory for this key has its row now, unless a later
         # request replaced it while this one was being written.
         hit = store.get(key)
-        if hit is not None and hit.value is value:
+        if hit is not None and hit.value is held:
             store[key] = hit._replace(mirrored=True)
         if _store_writes % 64 == 0:
             await _prune(engine)
