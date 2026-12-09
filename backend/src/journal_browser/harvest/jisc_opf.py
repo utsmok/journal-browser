@@ -1,11 +1,12 @@
 """Jisc Open Policy Finder harvester: full sweeps into landing.
 
-API: https://api.openpolicyfinder.jisc.ac.uk/retrieve, `x-api-key` header,
-`item-type` + `format=Json` required, `search_after` paging past 10k
-records (echo back the `next_search_after` value from the response).
-Transport verified live 2026-11-02; key read from `JB_JISC_API_KEY`.
-Raw JSON lands per record (source jisc_opf, entity_type = item type);
-normalization is harvest/jisc_normalize.py.
+API: https://api.openpolicyfinder.jisc.ac.uk/retrieve via the
+bibliofabric.openpolicyfinder client (auth, retries and error mapping are
+the library's): `x-api-key` header, `item-type` + `format=Json` required,
+`search_after` paging past 10k records (echo back the `next_search_after`
+value from the response). Key read from `JB_JISC_API_KEY`. Raw JSON lands
+per record (source jisc_opf, entity_type = item type); normalization is
+harvest/jisc_normalize.py.
 """
 
 import asyncio
@@ -13,7 +14,11 @@ import json
 import logging
 from typing import Any, Protocol
 
-import httpx
+from bibliofabric.openpolicyfinder import (
+    RETRIEVE_PATH,
+    OpenPolicyFinderClient,
+    OpenPolicyFinderSettings,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
@@ -22,7 +27,6 @@ from .common import run_harvest
 logger = logging.getLogger(__name__)
 
 SOURCE = "jisc_opf"
-BASE_URL = "https://api.openpolicyfinder.jisc.ac.uk/retrieve"
 SWEEP_TYPES = (
     "publication",
     "publisher",
@@ -40,8 +44,14 @@ class _SweepIngest(Protocol):
     async def commit(self) -> Any: ...
 
 
+def _opf_client(api_key: str) -> OpenPolicyFinderClient:
+    """The bibliofabric Open Policy Finder client. Tests swap this factory
+    to inject a client with a mocked transport."""
+    return OpenPolicyFinderClient(api_key=api_key, settings=OpenPolicyFinderSettings(timeout=60.0))
+
+
 async def retrieve_page(
-    client: httpx.AsyncClient,
+    client: OpenPolicyFinderClient,
     *,
     item_type: str = "publication",
     limit: int = 100,
@@ -49,7 +59,9 @@ async def retrieve_page(
     search_after: str | None = None,
     filters: list[list[str]] | None = None,
 ) -> dict[str, Any]:
-    """One retrieve call; `search_after` (e.g. "[6]") replaces offset past 10k."""
+    """One retrieve call; `search_after` (e.g. "[6]") replaces offset past 10k.
+    Status errors raise the mapped bibliofabric error (AuthError on a bad
+    key, RateLimitError on 429, APIError otherwise)."""
     params: dict[str, Any] = {
         "item-type": item_type,
         "format": "Json",
@@ -60,13 +72,12 @@ async def retrieve_page(
         params["search_after"] = str(search_after)
     if filters:
         params["filter"] = json.dumps(filters, separators=(",", ":"))
-    response = await client.get(BASE_URL, params=params)
-    response.raise_for_status()
+    response = await client.request("GET", RETRIEVE_PATH, params=params)
     return response.json()
 
 
 async def sweep_type(
-    client: httpx.AsyncClient,
+    client: OpenPolicyFinderClient,
     ingest: _SweepIngest,
     item_type: str,
     *,
@@ -128,10 +139,9 @@ async def harvest_all(
         # instead so the wave and a fresh install move on.
         logger.info("jisc_opf: JB_JISC_API_KEY is not set; sweep skipped")
         return {item_type: {"skipped": "JB_JISC_API_KEY not set"} for item_type in item_types}
-    headers = {"x-api-key": api_key}
     results: dict[str, Any] = {}
     swept = 0
-    async with httpx.AsyncClient(timeout=60, headers=headers) as client:
+    async with _opf_client(api_key) as client:
         for item_type in item_types:
             max_records = None if limit_records is None else max(limit_records - swept, 0)
             stats = await run_harvest(

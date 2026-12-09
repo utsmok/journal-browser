@@ -17,6 +17,7 @@ import pytest
 from bibliofabric.doaj import DoajClient, DoajSettings
 from bibliofabric.exceptions import NotFoundError
 from bibliofabric.openalex import OpenAlexClient
+from bibliofabric.openpolicyfinder import OpenPolicyFinderClient
 from jobs.apply_org_edges import EDGE_DIR, load_edges
 from jobs.backfill_pure_authors import backfill_pure_work_authors
 from jobs.import_pure_export import import_pure_export
@@ -543,6 +544,16 @@ async def test_jisc_normalize(db):
 # ── JISC OPF retrieve sweep (mocked transport) ────────────────────────────
 
 
+def _opf_test_client(
+    handler,
+) -> tuple[OpenPolicyFinderClient, httpx.AsyncClient]:
+    """An Open Policy Finder client over the mocked transport, plus the
+    httpx client (bibliofabric never closes an injected one; the caller
+    does)."""
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    return OpenPolicyFinderClient(api_key="test-key", http_client=http), http
+
+
 class _FakeIngest:
     def __init__(self) -> None:
         self.pks: list[str] = []
@@ -556,16 +567,23 @@ class _FakeIngest:
 
 
 async def test_jisc_opf_sweep_pagination_and_cap():
+    """Paging walks the `next_search_after` token and a smoke cap truncates
+    exactly; the bibliofabric client sends item-type, format and the key
+    header on every page request."""
     pages = _load("jisc_opf_pages.json")
     seen: list[dict] = []
 
     async def paginated(request: httpx.Request) -> httpx.Response:
+        assert request.headers["x-api-key"] == "test-key"
         seen.append(dict(request.url.params))
         return httpx.Response(200, json=pages["pages"][len(seen) - 1])
 
     ingest = _FakeIngest()
-    async with httpx.AsyncClient(transport=httpx.MockTransport(paginated)) as client:
+    client, http = _opf_test_client(paginated)
+    try:
         stats = await jisc.sweep_type(client, ingest, "publisher", sleep_s=0)
+    finally:
+        await http.aclose()
     assert ingest.pks == ["1", "2", "3"]
     assert [p.get("search_after") for p in seen] == [None, "[9]"]
     assert seen[0]["item-type"] == "publisher" and seen[0]["format"] == "Json"
@@ -579,8 +597,11 @@ async def test_jisc_opf_sweep_pagination_and_cap():
         return httpx.Response(200, json=pages["cap_page"])
 
     ingest = _FakeIngest()
-    async with httpx.AsyncClient(transport=httpx.MockTransport(endless)) as client:
+    client, http = _opf_test_client(endless)
+    try:
         stats = await jisc.sweep_type(client, ingest, "publisher", sleep_s=0, max_records=2)
+    finally:
+        await http.aclose()
     assert ingest.pks == ["10", "11"] and served == 1
     assert stats == {"item_type": "publisher", "pages": 1, "records": 2, "skipped": 0}
 
