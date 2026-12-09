@@ -1,5 +1,6 @@
 import * as React from "react";
 
+import { Hint } from "@/components/ui/hint";
 import { cn } from "@/lib/utils";
 
 function Table({ className, ...props }: React.ComponentProps<"table">) {
@@ -32,16 +33,23 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
   );
 }
 
-function TableHead({ className, ...props }: React.ComponentProps<"th">) {
+function TableHead({
+  className,
+  hint,
+  children,
+  ...props
+}: React.ComponentProps<"th"> & { hint?: React.ReactNode }) {
   return (
     <th
       scope="col"
       className={cn(
-        "h-10 px-3 text-left align-middle text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]",
+        "h-10 px-3 text-left align-middle text-xs font-semibold text-[var(--muted-foreground)]",
         className,
       )}
       {...props}
-    />
+    >
+      {hint != null ? <Hint content={hint}>{children}</Hint> : children}
+    </th>
   );
 }
 

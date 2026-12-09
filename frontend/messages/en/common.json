@@ -300,6 +300,7 @@
     "clearAll": "Clear all",
     "remove": "Remove filter"
   },
+  "moreAbout": "More about {label}",
   "sortHead": {
     "sortBy": "Sort by {label}",
     "sortedAscReverse": "Sorted A to Z, low to high. Click to reverse.",

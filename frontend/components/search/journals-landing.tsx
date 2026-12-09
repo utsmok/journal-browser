@@ -373,11 +373,11 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
           <SortHead
             columnId="works"
             label={t("table.works")}
-            title={`${t("table.worksTitle", {
+            hint={t("table.worksTitle", {
               inst: instShort,
               windowStart: site.windowStart === undefined ? "none" : String(site.windowStart),
               yearRange: year_from === undefined ? "none" : `${year_from} to ${year_to}`,
-            })} ${t("table.sortHint")}`}
+            })}
             state={sortRef.current}
           />
         ),
@@ -390,7 +390,7 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
           <SortHead
             columnId="citedness"
             label={t("table.citedness")}
-            title={`${t("table.citednessTooltip")} ${t("table.sortHint")}`}
+            hint={t("table.citednessTooltip")}
             state={sortRef.current}
           />
         ),
@@ -412,7 +412,7 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
           <SortHead
             columnId="quartile"
             label={t("table.quartile")}
-            title={`${t("table.quartileTooltip")} ${t("table.sortHint")}`}
+            hint={t("table.quartileTooltip")}
             state={sortRef.current}
           />
         ),
@@ -425,7 +425,7 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
           <SortHead
             columnId="apc"
             label={t("table.apc")}
-            title={`${t("table.apcTooltip")} ${t("table.sortHint")}`}
+            hint={t("table.apcTooltip")}
             state={sortRef.current}
           />
         ),
@@ -438,7 +438,7 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
           <SortHead
             columnId="topic"
             label={t("table.topic")}
-            title={`${t("table.topicTooltip")} ${t("table.sortHint")}`}
+            hint={t("table.topicTooltip")}
             state={sortRef.current}
           />
         ),
