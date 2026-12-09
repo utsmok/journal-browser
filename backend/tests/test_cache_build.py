@@ -174,6 +174,22 @@ async def test_build_stale_answers_now_and_rebuilds_once(memory_only) -> None:
     assert await cache.cache_build_stale(STORE, KEY, 5.0, 60.0, builder) == "new"
 
 
+async def test_build_stale_keeps_answering_while_the_rebuild_runs(memory_only) -> None:
+    cache.cache_put(STORE, KEY, "old")
+    STORE[KEY] = STORE[KEY]._replace(stamp=time.monotonic() - 10.0)
+    builder = _Builder(value="new")
+
+    assert await cache.cache_build_stale(STORE, KEY, 5.0, 60.0, builder) == "old"
+    await asyncio.wait_for(builder.started.wait(), timeout=5)
+
+    assert await cache.cache_build_stale(STORE, KEY, 5.0, 60.0, builder) == "old"
+    assert KEY in STORE, "the stale answer stays until the rebuilt one replaces it"
+
+    builder.release.set()
+    await asyncio.wait_for(asyncio.gather(*list(cache._rebuilds.values())), timeout=5)
+    assert await cache.cache_build_stale(STORE, KEY, 5.0, 60.0, builder) == "new"
+
+
 async def test_build_stale_builds_inline_when_nothing_is_cached(memory_only) -> None:
     builder = _Builder(value="new")
     task = asyncio.create_task(cache.cache_build_stale(STORE, KEY, 5.0, 60.0, builder))
@@ -194,12 +210,13 @@ async def test_a_failed_rebuild_is_logged_and_the_key_can_be_scheduled_again(
     async def _work() -> Any:
         return "new"
 
-    assert cache.schedule_rebuild(STORE, KEY, TTL, _fail) is True
-    assert not cache.schedule_rebuild(STORE, KEY, TTL, _work), "one rebuild per key"
+    cache.cache_put(STORE, KEY, "old")
+    assert cache.schedule_rebuild(STORE, KEY, _fail) is True
+    assert not cache.schedule_rebuild(STORE, KEY, _work), "one rebuild per key"
     await asyncio.wait_for(asyncio.gather(*list(cache._rebuilds.values())), timeout=5)
     assert "rebuild failed" in caplog.text
-    assert KEY not in STORE
+    assert STORE[KEY][1] == "old", "a failed rebuild leaves the stale answer"
 
-    assert cache.schedule_rebuild(STORE, KEY, TTL, _work) is True
+    assert cache.schedule_rebuild(STORE, KEY, _work) is True
     await asyncio.wait_for(asyncio.gather(*list(cache._rebuilds.values())), timeout=5)
     assert STORE[KEY][1] == "new"

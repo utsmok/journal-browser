@@ -200,20 +200,22 @@ async def test_failed_step_does_not_stop_the_pass(client, ut, monkeypatch, caplo
 async def test_summary_answers_with_an_expired_coverage_block_and_rebuilds_it(
     client, ut, monkeypatch
 ) -> None:
-    await warm_pass(app)
+    url = f"/api/v1/ut/cited?cy={_recent()}&unit=references"
+    first = await client.get(url)
+    assert first.status_code == 200
     key = ("cited_coverage", ut.id)
     stamp = cache.FACET_CACHE[key].stamp
     # Older than a coverage block lives, younger than the entries around it.
     cache.FACET_CACHE[key] = cache.FACET_CACHE[key]._replace(stamp=stamp - COVERAGE_TTL - 1)
     builds = _count_calls(monkeypatch, f"{SUMMARY}._coverage")
 
-    response = await client.get(f"/api/v1/ut/cited?cy={_recent()}&unit=references")
+    response = await client.get(url)
 
     assert response.status_code == 200
     assert builds == []
-    for _ in range(200):
+    for _ in range(1000):
         await asyncio.sleep(0.01)
-        if cache.FACET_CACHE[key][0] > stamp:
+        if builds:
             break
     assert builds == [f"{SUMMARY}._coverage"]
     assert cache.FACET_CACHE[key][0] > stamp

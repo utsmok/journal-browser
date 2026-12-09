@@ -1076,6 +1076,13 @@ async def cache_build(
             if running.future.cancelled() and not _cancelling():
                 continue
             raise
+    return await _build_once(store, key, build)
+
+
+async def _build_once(store: dict, key: tuple, build: Callable[[], Awaitable[Any]]) -> Any:
+    """`build()` under the key's slot, for a caller that has just missed
+    or that replaces the entry on purpose. The entry in memory stays
+    until the new value replaces it."""
     slot = _Build(asyncio.get_running_loop().create_future())
     _building[key] = slot
     try:
@@ -1101,13 +1108,12 @@ async def cache_build(
 _rebuilds: dict[tuple, asyncio.Task] = {}
 
 
-def schedule_rebuild(
-    store: dict, key: tuple, ttl_seconds: float, build: Callable[[], Awaitable[Any]]
-) -> bool:
-    """Build `key` in the background for the next request. The build goes
-    through cache_build(), so a request that needs the same key meanwhile
-    waits for it instead of starting another. False when that rebuild is
-    already running."""
+def schedule_rebuild(store: dict, key: tuple, build: Callable[[], Awaitable[Any]]) -> bool:
+    """Build `key` in the background for the next request. A request that
+    needs the same key meanwhile waits for that build instead of starting
+    another. The old entry stays in memory until the new one replaces it,
+    so a request answered from it does not wait. False when that rebuild
+    is already running."""
     if key in _rebuilds:
         return False
 
@@ -1115,7 +1121,7 @@ def schedule_rebuild(
         # Build with the running code, as the boot warmer does.
         mark_revalidating()
         try:
-            await cache_build(store, key, ttl_seconds, build)
+            await _build_once(store, key, build)
         except Exception:
             logger.warning("cache rebuild failed for %r", key[:2], exc_info=True)
 
@@ -1140,6 +1146,6 @@ async def cache_build_stale(
     if value is not None and fresh:
         return value
     if value is not None:
-        schedule_rebuild(store, key, ttl_seconds, build)
+        schedule_rebuild(store, key, build)
         return value
     return await cache_build(store, key, ttl_seconds, build)
