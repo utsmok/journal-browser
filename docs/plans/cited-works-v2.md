@@ -607,3 +607,18 @@ Count and text source per file, under `frontend/`. The class count of the invent
 | `cited/marco/marco-page.tsx` | 1 | inline Dutch literal (line 179) |
 | `cited/units-view.tsx` | 1 | `citedUnits.json`: `journals.relativeHint` |
 | `cited/works-tab.tsx` | 1 | `cited.json`: `tabs.works.fetchedHint` |
+
+## Addendum (2026-12-09): the export size cap
+
+The workbook is shared by mail and chat, and one of several hundred MB fails to open on most machines. The default citing window (2010 to 2026) holds 2,297,611 references for UT. The workbook the warm pass built for five citing years came to 195 MB, and the CSV for the default window to 1.16 GB.
+
+### Decision
+
+- `EXPORT_MAX_REFERENCES = 750_000` in `services/cited/references.py` caps the workbook and the CSV alike. That is about four recent citing years for UT (540,824 references for 2023 to 2025).
+- `_refuse_oversized` counts the selection with one query and raises `ExportTooLarge`. It runs before the export cache is read, so a file kept for a larger selection is never sent. A warm count takes 230 ms on the live database and a cold one 4.5 s.
+- `GET references.csv`, `GET references.xlsx` and `POST references.xlsx` answer 413 with `{message, count, limit}` (`CitedExportTooLarge`). The download section of the Citing works tab words its message with the two counts. Its CSV button now fetches the file like the workbook button, so both can show the message. The links on the Marco page keep fixed selections that stay under the cap.
+- The writer stores repeated text in the shared-string table (`xl/sharedStrings.xml`), keeps text that occurs once inline, and leaves empty cells out, because a spreadsheet counts a cell that holds an empty text as filled. The repeated text is journal names, ISSNs, deal names and read agreements. The workbook for three citing years (540,824 references) is 101.0 MB and builds in about 40 s. Four citing years (714,655 references) give 132.9 MB in about 45 s. The build raises the memory of the process from 96 MiB to a high-water mark of 190 MiB.
+
+### Ruled out
+
+- A cap in bytes: the size is known only after the build, so a refused download would still cost the visitor a minute.
