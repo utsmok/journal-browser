@@ -3,16 +3,17 @@ snapshots, and cache_build(), which builds a cold key once for all the
 callers waiting on it. A harvest bump (cache_epoch in the key) invalidates
 sooner than the TTL.
 
-Every store is a dict in least-recently-used order, one entry per key:
-(stamp or epoch, value, size, seq). size estimates the RAM the value
-holds and seq orders reads and writes, so the one budget the three
-stores share (JB_CACHE_MAX_MB) drops the least recently used entry
-wherever it sits.
+Every store is a dict in least-recently-used order, one entry per key;
+see Entry for its fields. The one budget the three stores share
+(JB_CACHE_MAX_MB) drops the least recently used entry wherever it sits.
 
 The same entries are mirrored into the cache_store table once the app
 calls enable_store(), and cache_fetch()/swr_fetch() read them back on a
 memory miss, so a restart starts warm. The second level is off unless
 enabled: unit tests and one-off scripts keep the memory-only behaviour.
+A miss on an entry that has no row rebuilds it, which costs seconds for
+the big cited aggregates, so the byte budget drops entries that have a
+row before any that exist only in memory.
 Rows written by another build of the code (a deployment) are served and
 rebuilt in the background; see "rows of another build" below.
 """
@@ -28,17 +29,20 @@ import logging
 import math
 import sys
 import time
+from collections import defaultdict
 from collections.abc import Awaitable, Callable, Coroutine
 from contextvars import ContextVar
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from enum import Enum
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from pydantic import BaseModel
 from sqlalchemy import BigInteger, delete, func, literal, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.engine import Row
+from sqlalchemy.engine.result import SimpleResultMetaData
 from sqlalchemy.exc import OperationalError, ProgrammingError, SQLAlchemyError, TimeoutError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -53,9 +57,26 @@ SWR_MAX_ENTRIES = 512
 FACET_MAX_ENTRIES = 512
 SNAPSHOT_MAX_ENTRIES = 256
 
+
+class Entry(NamedTuple):
+    """One cached value. `stamp` is the monotonic time the value was
+    built, or the cache epoch of a stale-while-revalidate bundle. `seq`
+    orders reads and writes. `mirrored` is true while the table holds
+    this value: from the write that stored it, or from the read that
+    loaded it back."""
+
+    stamp: Any
+    value: Any
+    size: int
+    seq: int
+    mirrored: bool = False
+
+
 # Stores live here so the TTL/get/put pattern has exactly one home.
-FACET_CACHE: dict[tuple, tuple] = {}
-SNAPSHOT_CACHE: dict[tuple, tuple] = {}
+FACET_CACHE: dict[tuple, Entry] = {}
+SNAPSHOT_CACHE: dict[tuple, Entry] = {}
+SWR_CACHE: dict[tuple, Entry] = {}
+
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +85,6 @@ logger = logging.getLogger(__name__)
 # page pays its full cold build right after every harvest wave (60+ s under
 # load). SWR serves the previous epoch's bundle immediately and rebuilds in
 # the background, so visitors never wait on a rebuild they did not cause.
-SWR_CACHE: dict[tuple, tuple] = {}
 _rebuilding: set[tuple] = set()
 _rebuild_tasks: set[asyncio.Task] = set()
 
@@ -118,26 +138,55 @@ def _shared_stores(store: dict) -> list[dict]:
     return stores if any(s is store for s in stores) else [store]
 
 
-def _touch_and_evict(store: dict, key: tuple, entry: tuple, max_entries: int) -> None:
+def _lru_entry(stores: list[dict], mirrored: bool, keep: tuple) -> tuple[dict, tuple, int] | None:
+    """The least recently used entry of the `stores` that has a row in
+    the table (`mirrored`) or that has none, `keep` aside: (store, key,
+    size). Every store lists its entries from least to most recent."""
+    oldest: tuple[int, dict, tuple, int] | None = None
+    for store in stores:
+        for key, entry in store.items():
+            if key != keep and entry.mirrored == mirrored:
+                if oldest is None or entry.seq < oldest[0]:
+                    oldest = (entry.seq, store, key, entry.size)
+                break
+    if oldest is None:
+        return None
+    _, store, key, size = oldest
+    return store, key, size
+
+
+def _touch_and_evict(
+    store: dict, key: tuple, entry: tuple, max_entries: int, mirrored: bool = False
+) -> None:
     """Insert or refresh `key` as the most recent entry, then drop least
     recently used entries until the store fits its entry cap and the
     shared stores fit JB_CACHE_MAX_MB. The entry just written always
-    stays, even when it alone exceeds the byte cap."""
+    stays, even when it alone exceeds the byte cap.
+
+    `mirrored` says the table holds this value, as a read back knows.
+    The byte budget drops such entries first: the next request for one
+    reads it back. An entry without a row exists only here and a miss
+    rebuilds it, so those go once nothing else is left. Until its write
+    lands every entry is one of those, which keeps a warm pass from
+    dropping what it has just built."""
     store.pop(key, None)
     size = _nbytes(entry[1])
-    store[key] = (*entry, size, next(_seq))
+    store[key] = Entry(*entry, size, next(_seq), mirrored)
     _inserted[0] += 1
     _inserted[1] += size
     if len(store) > max_entries:
         store.pop(next(iter(store)))
     stores = _shared_stores(store)
     max_bytes = get_settings().cache_max_mb * 1024 * 1024
-    used = sum(e[2] for s in stores for e in s.values())
-    while sum(map(len, stores)) > 1 and used > max_bytes:
+    used = sum(e.size for s in stores for e in s.values())
+    while used > max_bytes and sum(map(len, stores)) > 1:
         # Every store is in its own recency order, so the oldest of their
         # first entries is the least recently used entry overall.
-        oldest = min((s for s in stores if s), key=lambda s: s[next(iter(s))][3])
-        used -= oldest.pop(next(iter(oldest)))[2]
+        victim = _lru_entry(stores, True, key) or _lru_entry(stores, False, key)
+        if victim is None:
+            break
+        victim[0].pop(victim[1])
+        used -= victim[2]
 
 
 def inserted() -> tuple[int, int]:
@@ -156,7 +205,7 @@ def swr_get(store: dict, key: tuple, epoch: Any) -> tuple[bool, Any]:
         return False, None
     # Refresh as most recent so eviction keeps hot pages.
     del store[key]
-    store[key] = (*hit[:3], next(_seq))
+    store[key] = hit._replace(seq=next(_seq))
     old_epoch, bundle = hit[:2]
     return old_epoch == epoch, bundle
 
@@ -206,7 +255,7 @@ def cache_get(store: dict, key: tuple, ttl_seconds: float) -> Any | None:
         return None
     if time.monotonic() - hit[0] < ttl_seconds:
         del store[key]
-        store[key] = (*hit[:3], next(_seq))
+        store[key] = hit._replace(seq=next(_seq))
         return hit[1]
     store.pop(key, None)
     return None
@@ -246,7 +295,10 @@ def invalidate_prefix(prefix: str) -> None:
 # harvest bump invalidates the table exactly as it invalidates memory. A
 # row of another build is served and rebuilt; see the next section.
 
-STORE_MAX_ENTRY_BYTES = 32 * 1024 * 1024
+#: The largest entry a default page builds is the publisher snapshot of an
+#: institution (35 MB for ut). Reading a row of that size back takes about
+#: a second, where building the entry again takes seconds to a minute.
+STORE_MAX_ENTRY_BYTES = 64 * 1024 * 1024
 STORE_MAX_ROWS = 20_000
 STORE_MAX_BYTES = 2 * 1024 * 1024 * 1024
 STORE_RETENTION = timedelta(days=2)
@@ -293,11 +345,16 @@ async def disable_store() -> None:
 
 async def truncate_store() -> None:
     """Drop every row and the memory entries that came from one: the
-    state of a deployment that never cached."""
+    state of a deployment that never cached. An entry that stays in
+    memory is from then on the only copy of its value."""
     for key in list(_stale_keys):
         FACET_CACHE.pop(key, None)
         SNAPSHOT_CACHE.pop(key, None)
     _stale_keys.clear()
+    for store in (FACET_CACHE, SNAPSHOT_CACHE, SWR_CACHE):
+        for key, entry in store.items():
+            if entry.mirrored:
+                store[key] = entry._replace(mirrored=False)
     if _store_engine is not None:
         async with _store_engine.begin() as conn:
             await conn.execute(delete(CacheStore))
@@ -483,8 +540,8 @@ def _model(fmt: str) -> type[BaseModel] | None:
 
 def _encode(value: Any) -> Any:
     """Convert Python values into tagged JSON structures. Raises TypeError
-    for uncacheable types (ORM rows, closures, external classes) so they
-    remain memory-only."""
+    for uncacheable types (ORM instances, closures, external classes) so
+    they remain memory-only."""
     cls = type(value)
     if cls in (str, bool, int, type(None)):
         return value
@@ -527,6 +584,23 @@ def _encode(value: Any) -> Any:
             "c": f"{cls.__module__}.{cls.__qualname__}",
             "v": {f.name: _encode(getattr(value, f.name)) for f in fields},
         }
+    if isinstance(value, Row):
+        # A row of a Core query is plain data with no session behind it.
+        # It comes back as a Row with the same column names.
+        return {
+            "__jb__": "row",
+            "k": list(value._mapping.keys()),
+            "v": [_encode(cell) for cell in value],
+        }
+    if cls is defaultdict:
+        factory = value.default_factory
+        if factory is not None and factory.__name__ not in _DEFAULTDICT_FACTORIES:
+            raise TypeError(f"cannot JSON-cache a defaultdict of {factory!r}")
+        return {
+            "__jb__": "defaultdict",
+            "f": "" if factory is None else factory.__name__,
+            "v": [[_encode(k), _encode(v)] for k, v in value.items()],
+        }
     if cls is tuple:
         return {"__jb__": "tuple", "v": [_encode(item) for item in value]}
     if cls is set:
@@ -540,6 +614,21 @@ def _encode(value: Any) -> Any:
             return {k: _encode(v) for k, v in value.items()}
         return {"__jb__": "dict", "v": [[_encode(k), _encode(v)] for k, v in value.items()]}
     raise TypeError(f"cannot JSON-cache {cls.__module__}.{cls.__qualname__}")
+
+
+#: The default factories of the defaultdicts a cached value may hold, by
+#: name; "" is no factory.
+_DEFAULTDICT_FACTORIES: dict[str, Any] = {
+    "": None,
+    "bool": bool,
+    "dict": dict,
+    "float": float,
+    "int": int,
+    "list": list,
+    "set": set,
+    "str": str,
+    "tuple": tuple,
+}
 
 
 def _decode(raw: Any) -> Any:
@@ -570,6 +659,31 @@ def _decode(raw: Any) -> Any:
             if not isinstance(val, list):
                 raise ValueError("invalid dict")
             return {_decode(k): _decode(v) for k, v in val}
+        case "defaultdict":
+            name = str(raw.get("f", ""))
+            if name not in _DEFAULTDICT_FACTORIES or not isinstance(val, list):
+                raise ValueError("invalid defaultdict")
+            return defaultdict(
+                _DEFAULTDICT_FACTORIES[name], ((_decode(k), _decode(v)) for k, v in val)
+            )
+        case "row":
+            keys = raw.get("k")
+            if (
+                not isinstance(keys, list)
+                or not all(isinstance(k, str) for k in keys)
+                or not isinstance(val, list)
+            ):
+                raise ValueError("invalid row")
+            # What Row.__reduce__ hands pickle: the column names and the
+            # cells.
+            row = Row.__new__(Row)
+            row.__setstate__(
+                {
+                    "_parent": SimpleResultMetaData(keys),
+                    "_data": tuple(_decode(cell) for cell in val),
+                }
+            )
+            return row
         case "bytes":
             if not isinstance(val, str):
                 raise ValueError("invalid bytes")
@@ -658,10 +772,9 @@ def _persist(store: dict, key: tuple, value: Any) -> None:
     """Mirror one accepted entry into the table from a background task, so
     the request that built it does not wait. A value that cannot be
     serialized stays memory-only, as before."""
-    name = _store_name(store)
-    if _store_engine is None or name is None or not isinstance(key, tuple):
+    if _store_engine is None or _store_name(store) is None or not isinstance(key, tuple):
         return
-    _spawn_store_task(_write(name, key, value))
+    _spawn_store_task(_write(store, key, value))
 
 
 def _delete_persisted(store: dict, key: tuple) -> None:
@@ -711,16 +824,16 @@ async def _delete_prefix_rows(prefix: str) -> None:
         logger.debug("cache store: prefix delete skipped for %s", prefix, exc_info=True)
 
 
-async def _write(name: str, key: tuple, value: Any) -> None:
+async def _write(store: dict, key: tuple, value: Any) -> None:
     global _store_engine, _store_writes, _store_failures
-    engine = _store_engine
+    engine, name = _store_engine, _store_name(store)
     try:
         fmt, payload = await asyncio.to_thread(_dumps, value)
     except Exception:
-        # Not serializable (a closure, an ORM row): memory-only, as before.
+        # Not serializable (a closure, an ORM instance): memory-only.
         logger.debug("cache store: %s %r cannot be serialized", name, key[:2])
         return
-    if len(payload) > STORE_MAX_ENTRY_BYTES or engine is None:
+    if len(payload) > STORE_MAX_ENTRY_BYTES or engine is None or name is None:
         return
     key_text = _key_text(key)
     try:
@@ -740,6 +853,11 @@ async def _write(name: str, key: tuple, value: Any) -> None:
             )
         _store_writes += 1
         _store_failures = 0
+        # The entry in memory for this key has its row now, unless a later
+        # request replaced it while this one was being written.
+        hit = store.get(key)
+        if hit is not None and hit.value is value:
+            store[key] = hit._replace(mirrored=True)
         if _store_writes % 64 == 0:
             await _prune(engine)
     except (OperationalError, TimeoutError) as exc:
@@ -837,23 +955,23 @@ async def _fetch(store: dict, key: tuple, max_age_seconds: float) -> tuple[Any, 
         return None
     hit = store.get(key)
     if hit is not None:
-        age = time.monotonic() - hit[0]
+        age = time.monotonic() - hit.stamp
         if age >= max_age_seconds:
             store.pop(key, None)
         else:
             # Refresh as most recent so eviction keeps hot pages.
             del store[key]
-            store[key] = (*hit[:3], next(_seq))
+            store[key] = hit._replace(seq=next(_seq))
             if key in _stale_keys:
                 _stale_served.set(True)
-            return hit[1], age
+            return hit.value, age
     loaded = await _load(store, key)
     if loaded is None:
         return None
     value, age, same_build = loaded
     if age >= max_age_seconds or (not same_build and _revalidating.get()):
         return None
-    _touch_and_evict(store, key, (time.monotonic() - age, value), _limit(store, None))
+    _touch_and_evict(store, key, (time.monotonic() - age, value), _limit(store, None), True)
     if same_build:
         unmark_stale(key)
     else:
@@ -899,7 +1017,7 @@ async def swr_fetch(store: dict, key: tuple, epoch: Any) -> tuple[bool, Any]:
     value, _age, same_build = loaded
     if not (isinstance(value, tuple) and len(value) == 2):
         return False, None
-    _touch_and_evict(store, key, value, SWR_MAX_ENTRIES)
+    _touch_and_evict(store, key, value, SWR_MAX_ENTRIES, True)
     return same_build and value[0] == epoch, value[1]
 
 

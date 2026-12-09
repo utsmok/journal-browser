@@ -10,7 +10,7 @@ import pytest
 
 from journal_browser.services import cache
 
-STORE: dict[tuple, tuple] = {}
+STORE: dict[tuple, cache.Entry] = {}
 KEY = ("test_build", 1)
 TTL = 60.0
 
@@ -146,8 +146,8 @@ async def test_fetch_stale_serves_an_expired_entry_within_its_max_age(memory_onl
     cache.cache_put(STORE, fresh, "value")
     cache.cache_put(STORE, expiring, "old")
     cache.cache_put(STORE, dead, "older")
-    STORE[expiring] = (now - 10.0, "old", 0, 0)
-    STORE[dead] = (now - 100.0, "older", 0, 0)
+    STORE[expiring] = STORE[expiring]._replace(stamp=now - 10.0)
+    STORE[dead] = STORE[dead]._replace(stamp=now - 100.0)
 
     assert await cache.cache_fetch_stale(STORE, fresh, 5.0, 60.0) == ("value", True)
     assert await cache.cache_fetch_stale(STORE, expiring, 5.0, 60.0) == ("old", False)
@@ -160,7 +160,7 @@ async def test_fetch_stale_serves_an_expired_entry_within_its_max_age(memory_onl
 
 async def test_build_stale_answers_now_and_rebuilds_once(memory_only) -> None:
     cache.cache_put(STORE, KEY, "old")
-    STORE[KEY] = (time.monotonic() - 10.0, "old", 0, 0)
+    STORE[KEY] = STORE[KEY]._replace(stamp=time.monotonic() - 10.0)
     builder = _Builder(value="new")
 
     assert await cache.cache_build_stale(STORE, KEY, 5.0, 60.0, builder) == "old"

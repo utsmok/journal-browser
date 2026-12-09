@@ -202,9 +202,9 @@ async def test_summary_answers_with_an_expired_coverage_block_and_rebuilds_it(
 ) -> None:
     await warm_pass(app)
     key = ("cited_coverage", ut.id)
-    stamp, value, size, seq = cache.FACET_CACHE[key]
+    stamp = cache.FACET_CACHE[key].stamp
     # Older than a coverage block lives, younger than the entries around it.
-    cache.FACET_CACHE[key] = (stamp - COVERAGE_TTL - 1, value, size, seq)
+    cache.FACET_CACHE[key] = cache.FACET_CACHE[key]._replace(stamp=stamp - COVERAGE_TTL - 1)
     builds = _count_calls(monkeypatch, f"{SUMMARY}._coverage")
 
     response = await client.get(f"/api/v1/ut/cited?cy={_recent()}&unit=references")

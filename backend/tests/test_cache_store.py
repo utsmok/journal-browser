@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 import pickle
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -14,7 +15,8 @@ from typing import Any
 
 import pytest
 from pydantic import BaseModel
-from sqlalchemy import func, insert, select, update
+from sqlalchemy import func, insert, literal, select, update
+from sqlalchemy.engine import Row
 from sqlalchemy.exc import OperationalError, ProgrammingError
 
 from conftest import requires_db
@@ -292,11 +294,14 @@ async def test_invalidate_prefix_and_swr_none_delete_persisted_rows(store):
 
 @requires_db
 async def test_truncate_empties_the_table(store):
-    cache.cache_put(cache.FACET_CACHE, ("k", 1), {"n": 1})
+    key = ("k", 1)
+    cache.cache_put(cache.FACET_CACHE, key, {"n": 1})
     await _settled()
+    assert cache.FACET_CACHE[key].mirrored
     assert await _rows(store) == 1
     await cache.truncate_store()
     assert await _rows(store) == 0
+    assert not cache.FACET_CACHE[key].mirrored  # memory holds the only copy again
 
 
 @requires_db
@@ -309,6 +314,66 @@ async def test_orm_object_stays_memory_only(store):
     await _settled()
     assert await _rows(store) == 0
     assert cache.swr_get(cache.SWR_CACHE, key, "epoch") is not None
+
+
+@requires_db
+async def test_query_rows_and_defaultdicts_survive_a_restart(store):
+    """The cited publisher aggregates are lists of query rows and the age
+    base holds defaultdicts. Neither could be written, so a restart, and
+    every eviction under the byte budget, rebuilt them."""
+    async with store.connect() as conn:
+        row = (await conn.execute(select(literal(1).label("n"), literal("x").label("name")))).one()
+    value = ([row], 1, {"per": defaultdict(dict, {2020: {1: 2}}), "names": defaultdict(list)})
+    key = ("cited_publishers_agg", 1)
+    cache.cache_put(cache.FACET_CACHE, key, value)
+    await _settled()
+    assert await _rows(store) == 1
+    cache.FACET_CACHE.clear()  # the restart
+
+    loaded = await cache.cache_fetch(cache.FACET_CACHE, key, 3600)
+
+    assert loaded is not None
+    back = loaded[0][0]
+    assert isinstance(back, Row)
+    assert back == row
+    assert back.n == 1 and back[1] == "x"
+    assert dict(back._mapping) == {"n": 1, "name": "x"}
+    assert type(loaded[2]["per"]) is defaultdict and loaded[2]["per"][1999] == {}
+    assert type(loaded[2]["names"]) is defaultdict
+    assert loaded[2]["names"].default_factory is list
+
+
+@requires_db
+async def test_byte_budget_drops_an_entry_with_a_row_before_one_without(store, monkeypatch):
+    """A warm pass builds several times the byte budget. An entry whose
+    row is in the table goes first, because a miss reads it back. An
+    entry that exists only in memory goes once nothing else is left,
+    because a miss rebuilds it."""
+    only_memory = ("age_base", 1)
+    with_row = ("publishers_agg", 1)
+    # Two entries of this size are over a budget of one megabyte.
+    big = "x" * 700_000
+    cache.cache_put(cache.FACET_CACHE, only_memory, {"make": lambda: 1, "blob": big})
+    cache.cache_put(cache.FACET_CACHE, with_row, {"n": 1, "blob": big})
+    await _settled()
+    assert cache.FACET_CACHE[with_row].mirrored
+    assert not cache.FACET_CACHE[only_memory].mirrored
+    monkeypatch.setattr(cache, "get_settings", lambda: SimpleNamespace(cache_max_mb=1))
+
+    cache.cache_put(cache.FACET_CACHE, ("later", 1), {"n": 2})
+
+    assert with_row not in cache.FACET_CACHE
+    assert only_memory in cache.FACET_CACHE
+    value = {"n": 1, "blob": big}
+    assert await cache.cache_fetch(cache.FACET_CACHE, with_row, 3600) == value
+    assert cache.FACET_CACHE[with_row].mirrored  # read back from its row
+
+    # With no entry that has a row left, the least recently used one goes.
+    cache.FACET_CACHE.clear()
+    cache.cache_put(cache.FACET_CACHE, ("first", 1), {"make": lambda: 1, "blob": big})
+    cache.cache_put(cache.FACET_CACHE, ("second", 1), {"make": lambda: 2, "blob": big})
+
+    assert list(cache.FACET_CACHE) == [("second", 1)]
 
 
 async def _relabel_rows_as_another_build(store) -> None:
