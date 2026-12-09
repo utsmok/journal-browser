@@ -6,6 +6,7 @@ landing store.
 Usage (from backend/):
 
     uv run python scripts/verify_websources.py --source openaccessnl --limit 5
+    uv run python scripts/verify_websources.py --source oaforward --limit 5
 
 Run it after a suspected site break and at the end of the weekly source
 wave, as a report. Exit status 1 when the module raises a websources
@@ -20,9 +21,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from journal_browser.config import get_settings
-from journal_browser.harvest.common import _download_client
+from journal_browser.harvest.common import _download_client, parse_csv_rows
 from journal_browser.models import HarvestRun
 from websources.core import Fetcher, RawPayload, ResourceRef, WebsourceError
+from websources.oaforward import (
+    INDEX_URL,
+    OaForwardClient,
+    parse_agreement_page,
+    parse_registry,
+)
 from websources.openaccessnl import OpenAccessNlClient, Snapshot
 
 # Per-source report config: which snapshot counts to print, and which
@@ -47,6 +54,11 @@ _SOURCES = {
             "cap_numbers",
             "contract_url",
         ),
+    },
+    "oaforward": {
+        "db_source": "oaforward",
+        "db_entity_type": "deal",
+        "count_keys": {"agreements": "agreements", "with_terms": "with_terms"},
     },
 }
 
@@ -137,9 +149,41 @@ async def verify_openaccessnl(limit: int, spec: dict) -> int:
     return 0
 
 
+async def verify_oaforward(limit: int, spec: dict) -> int:
+    """Parse the registry, then fetch and parse the first `limit` agreement
+    pages that have a page link. The reference counts cover only the
+    agreements of hosted institutions, so compare fill rates, not totals."""
+    async with _download_client(retries=2, timeout=60.0) as http:
+        index = await http.request("GET", INDEX_URL, retry=True)
+        agreements = parse_registry(parse_csv_rows(index.content))
+        sample = [a for a in agreements if a["page_url"]][:limit]
+        pages = []
+        async with OaForwardClient(fetch=_sample_fetcher(http)) as client:
+            for agreement in sample:
+                fetched = await client.fetch_agreement(agreement["esac_id"], agreement["page_url"])
+                pages.append((fetched.kind, parse_agreement_page(fetched.html)))
+
+    print(f"registry: {len(agreements)} agreements; sample: {len(pages)} agreement pages")
+    routes = sorted({kind for kind, _ in pages})
+    print(f"  routes used: {', '.join(routes) or 'none'}")
+    for field in ("conditions_text", "article_types_text"):
+        print(f"  {field}: {_fill_rate([page[field] for _, page in pages])}")
+
+    reference = await _reference_stats(spec["db_source"], spec["db_entity_type"])
+    if reference is not None:
+        print(f"reference (last completed {spec['db_source']}/{spec['db_entity_type']} run):")
+        for sample_key, stats_key in spec["count_keys"].items():
+            value = reference.get(stats_key)
+            print(f"  {sample_key}: {value if value is not None else 'n/a in reference stats'}")
+    return 0
+
+
+_VERIFIERS = {"openaccessnl": verify_openaccessnl, "oaforward": verify_oaforward}
+
+
 async def main_async(source: str, limit: int) -> int:
     try:
-        return await verify_openaccessnl(limit, _SOURCES[source])
+        return await _VERIFIERS[source](limit, _SOURCES[source])
     except WebsourceError as exc:
         print(f"FAIL: {type(exc).__name__}: {exc}")
         return 1
@@ -148,7 +192,7 @@ async def main_async(source: str, limit: int) -> int:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--source", choices=sorted(_SOURCES), required=True)
-    parser.add_argument("--limit", type=int, default=5, help="publisher pages to sample")
+    parser.add_argument("--limit", type=int, default=5, help="pages to sample")
     args = parser.parse_args()
     raise SystemExit(asyncio.run(main_async(args.source, args.limit)))
 
