@@ -9,8 +9,7 @@ import logging
 import re
 from typing import Any
 
-import httpx
-from bibliofabric.openaire import OpenAireClient
+from bibliofabric.openaire import OpenAireClient, ProjectsFilters
 from bibliofabric.openalex import OpenAlexClient
 from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -262,7 +261,9 @@ async def harvest_openaire_funders(session: AsyncSession) -> dict[str, int]:
     async with OpenAireClient() as client:
         for code in OPENAIRE_FUNDER_CODES:
             resp = await client.projects.search(
-                filters={"funding.funder.shortname": code}, page_size=OPENAIRE_PAGE_SIZE, page=1
+                filters=ProjectsFilters(funding_funder_shortname=code),
+                page_size=OPENAIRE_PAGE_SIZE,
+                page=1,
             )
             stats["codes"] += 1
             results = resp.results or []
@@ -292,12 +293,14 @@ async def harvest_openaire_funders(session: AsyncSession) -> dict[str, int]:
 async def harvest_openaire_funder_streams(session: AsyncSession) -> int:
     """Top funding streams per OPENAIRE_FUNDER_CODES funder -> rebuild.
 
-    Source is the explore backend facet search (portal-search, fast): the
-    fundinglevel0_id facet per fundingShortName -- the funding the funder
-    distributes, with project counts. Top 10 per funder (the facet
-    endpoint's cap); grant amounts are deliberately not harvested (zero
-    or missing for most funders, so sums would mislead). Idempotent:
-    replaces the whole table every run."""
+    Source is the official OpenAIRE Graph v4 projects facet
+    funding.level0.id per funder short name, through bibliofabric
+    (projects.facets): the funding the funder distributes, with project
+    counts. We keep the top ten per funder by count (ties broken by
+    level0_id, so the result is stable from run to run); grant amounts
+    are deliberately not harvested (zero or missing for most funders, so
+    sums would mislead). Idempotent: replaces the whole table every
+    run."""
     known = set(
         (
             await session.execute(
@@ -308,40 +311,29 @@ async def harvest_openaire_funder_streams(session: AsyncSession) -> int:
         ).scalars()
     )
     rows: list[dict[str, Any]] = []
-    async with httpx.AsyncClient(timeout=30) as client:
+    async with OpenAireClient() as client:
         for code in OPENAIRE_FUNDER_CODES:
-            resp = await client.get(
-                "https://services.openaire.eu/portal-search/projects/facetSearch",
-                params={
-                    "fundingShortName": code,
-                    "facet": "true",
-                    "facetFields": "fundinglevel0_id",
-                    "page": 1,
-                    "size": 1,
-                },
+            facets = await client.projects.facets(
+                "funding.level0.id",
+                filters=ProjectsFilters(funding_funder_shortname=code),
+                page_size=1,
             )
-            resp.raise_for_status()
-            facets = (
-                resp.json()
-                .get("body", {})
-                .get("facetResponse", {})
-                .get("facets", {})
-                .get("fundinglevel0_id", [])
-            )
-            for facet in facets:
-                level0_id = str(facet.get("id") or "")
+            counts = facets.get("funding.level0.id", {})
+            ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:10]
+            for level0_id, count in ranked:
                 # level-0 ids are "<funder_id>::<stream>"; drop the stream
-                # suffix to attribute the facet to its funder row.
-                funder_id = level0_id.rsplit("::", 1)[0]
+                # suffix to attribute the facet to its funder row, and use
+                # the suffix as the stream name (it matches the facet
+                # names the previous endpoint reported).
+                funder_id, _, name = level0_id.rpartition("::")
                 if funder_id not in known:
                     continue
-                name = str(facet.get("name") or "").split("|", 1)[-1] or None
                 rows.append(
                     {
                         "funder_openaire_id": funder_id,
                         "level0_id": level0_id,
-                        "name": name,
-                        "n_projects": int(facet.get("count") or 0),
+                        "name": name or None,
+                        "n_projects": int(count),
                     }
                 )
     await session.execute(text("delete from openaire_funder_streams"))

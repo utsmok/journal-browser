@@ -9,7 +9,7 @@ import logging
 from typing import Any
 
 from bibliofabric import ValidationError
-from bibliofabric.openaire import OpenAireClient, ResearchProduct
+from bibliofabric.openaire import OpenAireClient, ResearchProduct, ResearchProductsFilters
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -127,7 +127,7 @@ async def harvest_openaire_products(
     async with OpenAireClient() as client:
         failures: list[ValidationError] = []
         async for item in client.research_products.iterate(
-            filters={"organizations.id": org_id},
+            filters=ResearchProductsFilters(organizations_id=org_id),
             page_size=PAGE_SIZE,
             on_error="skip",
             failures=failures,
