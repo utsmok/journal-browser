@@ -1,0 +1,530 @@
+{
+ "parse_tiles/results_a": [
+  {
+   "name": "Vries, J.J. de (Jan)",
+   "slug": "j.j.devries",
+   "url": "https://people.utwente.nl/j.j.devries",
+   "photo_url": "https://people.utwente.nl/.wh/ea/uc/i4064bc1a9ea712f40f93dcbaf865416c4064bc1a9ea712f40f93dcbaf86541/msc09821.avif",
+   "org_abbrs": [
+    "ET-MS3-PE"
+   ],
+   "name_clean": "j j de vries",
+   "common_name": "jan"
+  },
+  {
+   "name": "Vries, J. de (Jan-Willem)",
+   "slug": "jan-willem.devries",
+   "url": "https://people.utwente.nl/jan-willem.devries",
+   "photo_url": "https://people.utwente.nl/.wh/ea/uc/i83460f384583bca2784a36518304820283460f384583bca2784a3651830482/jdevries-ksa-rc-0508-3457-1.avif",
+   "org_abbrs": [
+    "BMS-HBE-IEMS"
+   ],
+   "name_clean": "j de vries",
+   "common_name": "jan-willem"
+  },
+  {
+   "name": "Vries, R. de (Rianne)",
+   "slug": "r.devries",
+   "url": "https://people.utwente.nl/r.devries",
+   "photo_url": "https://people.utwente.nl/.wh/ea/uc/if1d2caf4a2317fba258d69f6b242ebe9f1d2caf4a2317fba258d69f6b242eb/rdevries.avif",
+   "org_abbrs": [
+    "EEMCS-SERVICES-EDU"
+   ],
+   "name_clean": "r de vries",
+   "common_name": "rianne"
+  },
+  {
+   "name": "Vries, J. de (Jasper)",
+   "slug": "j.devries-3",
+   "url": "https://people.utwente.nl/j.devries-3",
+   "photo_url": "https://people.utwente.nl/.wh/ea/uc/i939b94eb2900833cf158981790b2ec05939b94eb2900833cf158981790b2ec/jdevries-3.avif",
+   "org_abbrs": [
+    "EEMCS-AM-MOR"
+   ],
+   "name_clean": "j de vries",
+   "common_name": "jasper"
+  },
+  {
+   "name": "Vries, G. de (Gwen)",
+   "slug": "g.devries",
+   "url": "https://people.utwente.nl/g.devries",
+   "photo_url": null,
+   "org_abbrs": [
+    "BMS-TPS-HTSR"
+   ],
+   "name_clean": "g de vries",
+   "common_name": "gwen"
+  },
+  {
+   "name": "Vries, J. de (Jorn)",
+   "slug": "jorn.devries",
+   "url": "https://people.utwente.nl/jorn.devries",
+   "photo_url": "https://people.utwente.nl/.wh/ea/uc/i54baa179639c34a1892d4becab4a153354baa179639c34a1892d4becab4a15/me.avif",
+   "org_abbrs": [
+    "EEMCS-AM-MOR"
+   ],
+   "name_clean": "j de vries",
+   "common_name": "jorn"
+  },
+  {
+   "name": "Vries, A. de (Arjan)",
+   "slug": "arjan.devries",
+   "url": "https://people.utwente.nl/arjan.devries",
+   "photo_url": "https://people.utwente.nl/.wh/ea/uc/i4b3c752ed9510b72590a9294d889782e4b3c752ed9510b72590a9294d88978/nlr-2024-009-01-preview-small-head.avif",
+   "org_abbrs": [
+    "ET-DPM-AMME"
+   ],
+   "name_clean": "a de vries",
+   "common_name": "arjan"
+  },
+  {
+   "name": "Vries, M.P. de (Michel)",
+   "slug": "m.p.devries",
+   "url": "https://people.utwente.nl/m.p.devries",
+   "photo_url": "https://people.utwente.nl/.wh/ea/uc/i1bab82376b593b1b007bcc5741ea739b1bab82376b593b1b007bcc5741ea73/mpdevries.avif",
+   "org_abbrs": [
+    "EEMCS-EE-NE"
+   ],
+   "name_clean": "m p de vries",
+   "common_name": "michel"
+  },
+  {
+   "name": "Smit - de Vries, N.  (Nienke)",
+   "slug": "n.smit-devries",
+   "url": "https://people.utwente.nl/n.smit-devries",
+   "photo_url": "https://people.utwente.nl/.wh/ea/uc/i7a30aa009dc820141153d9f3eff1fee77a30aa009dc820141153d9f3eff1fe/nsmit-devries.avif",
+   "org_abbrs": [
+    "BMS-HIB-PHT"
+   ],
+   "name_clean": "n smit de vries",
+   "common_name": "nienke"
+  },
+  {
+   "name": "Vries, N.P. de (Nynke)",
+   "slug": "n.p.devries",
+   "url": "https://people.utwente.nl/n.p.devries",
+   "photo_url": "https://people.utwente.nl/.wh/ea/uc/i6dd97259709e4f81b6b217721a3a37f26dd97259709e4f81b6b217721a3a37/npdevries.avif",
+   "org_abbrs": [
+    "TNW-EDU-TG"
+   ],
+   "name_clean": "n p de vries",
+   "common_name": "nynke"
+  }
+ ],
+ "parse_tiles/results_b": [
+  {
+   "name": "Vries, R. de (Rianne)",
+   "slug": "r.devries",
+   "url": "https://people.utwente.nl/r.devries",
+   "photo_url": "https://people.utwente.nl/.wh/ea/uc/if1d2caf4a2317fba258d69f6b242ebe9f1d2caf4a2317fba258d69f6b242eb/rdevries.avif",
+   "org_abbrs": [
+    "EEMCS-SERVICES-EDU"
+   ],
+   "name_clean": "r de vries",
+   "common_name": "rianne"
+  },
+  {
+   "name": "Vries, J. de (Jasper)",
+   "slug": "j.devries-3",
+   "url": "https://people.utwente.nl/j.devries-3",
+   "photo_url": "https://people.utwente.nl/.wh/ea/uc/i939b94eb2900833cf158981790b2ec05939b94eb2900833cf158981790b2ec/jdevries-3.avif",
+   "org_abbrs": [
+    "EEMCS-AM-MOR"
+   ],
+   "name_clean": "j de vries",
+   "common_name": "jasper"
+  },
+  {
+   "name": "Vries, G. de (Gwen)",
+   "slug": "g.devries",
+   "url": "https://people.utwente.nl/g.devries",
+   "photo_url": null,
+   "org_abbrs": [
+    "BMS-TPS-HTSR"
+   ],
+   "name_clean": "g de vries",
+   "common_name": "gwen"
+  },
+  {
+   "name": "Vries, J. de (Jorn)",
+   "slug": "jorn.devries",
+   "url": "https://people.utwente.nl/jorn.devries",
+   "photo_url": "https://people.utwente.nl/.wh/ea/uc/i54baa179639c34a1892d4becab4a153354baa179639c34a1892d4becab4a15/me.avif",
+   "org_abbrs": [
+    "EEMCS-AM-MOR"
+   ],
+   "name_clean": "j de vries",
+   "common_name": "jorn"
+  },
+  {
+   "name": "Vries, A. de (Arjan)",
+   "slug": "arjan.devries",
+   "url": "https://people.utwente.nl/arjan.devries",
+   "photo_url": "https://people.utwente.nl/.wh/ea/uc/i4b3c752ed9510b72590a9294d889782e4b3c752ed9510b72590a9294d88978/nlr-2024-009-01-preview-small-head.avif",
+   "org_abbrs": [
+    "ET-DPM-AMME"
+   ],
+   "name_clean": "a de vries",
+   "common_name": "arjan"
+  },
+  {
+   "name": "Vries, M.P. de (Michel)",
+   "slug": "m.p.devries",
+   "url": "https://people.utwente.nl/m.p.devries",
+   "photo_url": "https://people.utwente.nl/.wh/ea/uc/i1bab82376b593b1b007bcc5741ea739b1bab82376b593b1b007bcc5741ea73/mpdevries.avif",
+   "org_abbrs": [
+    "EEMCS-EE-NE"
+   ],
+   "name_clean": "m p de vries",
+   "common_name": "michel"
+  },
+  {
+   "name": "Vries, J.J. de (Jan)",
+   "slug": "j.j.devries",
+   "url": "https://people.utwente.nl/j.j.devries",
+   "photo_url": "https://people.utwente.nl/.wh/ea/uc/i4064bc1a9ea712f40f93dcbaf865416c4064bc1a9ea712f40f93dcbaf86541/msc09821.avif",
+   "org_abbrs": [
+    "ET-MS3-PE"
+   ],
+   "name_clean": "j j de vries",
+   "common_name": "jan"
+  },
+  {
+   "name": "Smit - de Vries, N.  (Nienke)",
+   "slug": "n.smit-devries",
+   "url": "https://people.utwente.nl/n.smit-devries",
+   "photo_url": "https://people.utwente.nl/.wh/ea/uc/i7a30aa009dc820141153d9f3eff1fee77a30aa009dc820141153d9f3eff1fe/nsmit-devries.avif",
+   "org_abbrs": [
+    "BMS-HIB-PHT"
+   ],
+   "name_clean": "n smit de vries",
+   "common_name": "nienke"
+  },
+  {
+   "name": "Vries, N.P. de (Nynke)",
+   "slug": "n.p.devries",
+   "url": "https://people.utwente.nl/n.p.devries",
+   "photo_url": "https://people.utwente.nl/.wh/ea/uc/i6dd97259709e4f81b6b217721a3a37f26dd97259709e4f81b6b217721a3a37/npdevries.avif",
+   "org_abbrs": [
+    "TNW-EDU-TG"
+   ],
+   "name_clean": "n p de vries",
+   "common_name": "nynke"
+  },
+  {
+   "name": "Vries, J.F. de (Jop)",
+   "slug": "jop.devries",
+   "url": "https://people.utwente.nl/jop.devries",
+   "photo_url": "https://people.utwente.nl/.wh/ea/uc/i3081b582da63310ac2d4a6a4d9bdadd33081b582da63310ac2d4a6a4d9bdad/pasfoto.avif",
+   "org_abbrs": [
+    "EEMCS-EE-ICD"
+   ],
+   "name_clean": "j f de vries",
+   "common_name": "jop"
+  }
+ ],
+ "parse_tiles/results_b2": [
+  {
+   "name": "Vries, J. de (Jan-Willem)",
+   "slug": "jan-willem.devries",
+   "url": "https://people.utwente.nl/jan-willem.devries",
+   "photo_url": "https://people.utwente.nl/.wh/ea/uc/i83460f384583bca2784a36518304820283460f384583bca2784a3651830482/jdevries-ksa-rc-0508-3457-1.avif",
+   "org_abbrs": [
+    "BMS-HBE-IEMS"
+   ],
+   "name_clean": "j de vries",
+   "common_name": "jan-willem"
+  },
+  {
+   "name": "Vries, M.D.T. de (Menno)",
+   "slug": "m.d.t.devries",
+   "url": "https://people.utwente.nl/m.d.t.devries",
+   "photo_url": "https://people.utwente.nl/.wh/ea/uc/i53a27e64587a9b448fa2af69250bbc5753a27e64587a9b448fa2af69250bbc/mdtdevries.avif",
+   "org_abbrs": [
+    "BMS-HIB-CS"
+   ],
+   "name_clean": "m d t de vries",
+   "common_name": "menno"
+  },
+  {
+   "name": "Vries, A.J.M. de (Ton)",
+   "slug": "a.j.m.devries",
+   "url": "https://people.utwente.nl/a.j.m.devries",
+   "photo_url": "https://people.utwente.nl/.wh/ea/uc/iaab70f17d4576ff600c424335639fe07aab70f17d4576ff600c424335639fe/ajmdevries.avif",
+   "org_abbrs": [
+    "BMS-LDT-IST"
+   ],
+   "name_clean": "a j m de vries",
+   "common_name": "ton"
+  },
+  {
+   "name": "Hove, P.W. Ten (Peter)",
+   "slug": "p.w.tenhove",
+   "url": "https://people.utwente.nl/p.w.tenhove",
+   "photo_url": null,
+   "org_abbrs": [
+    "LISA-ADM"
+   ],
+   "name_clean": "p w ten hove",
+   "common_name": "peter"
+  },
+  {
+   "name": "Vries, R.P.H. (Ronald)",
+   "slug": "r.p.h.vries",
+   "url": "https://people.utwente.nl/r.p.h.vries",
+   "photo_url": "https://people.utwente.nl/.wh/ea/uc/i9fcc66a841f6fb2791cc768e76b1e9c79fcc66a841f6fb2791cc768e76b1e9/20260709-091627.avif",
+   "org_abbrs": [
+    "TNW-CE-PCS"
+   ],
+   "name_clean": "r p h vries",
+   "common_name": "ronald"
+  },
+  {
+   "name": "Dijk, A.N. van (Aernout)",
+   "slug": "a.n.vandijk",
+   "url": "https://people.utwente.nl/a.n.vandijk",
+   "photo_url": null,
+   "org_abbrs": [
+    "TNW-EDU-AP"
+   ],
+   "name_clean": "a n van dijk",
+   "common_name": "aernout"
+  },
+  {
+   "name": "Rossi, M. (Matteo)",
+   "slug": "m.rossi",
+   "url": "https://people.utwente.nl/m.rossi",
+   "photo_url": "https://people.utwente.nl/.wh/ea/uc/i901b15c20cd6efdc5023401f94608ab6901b15c20cd6efdc5023401f94608a/palo-0710.avif",
+   "org_abbrs": [
+    "EEMCS-CS-SCS"
+   ],
+   "name_clean": "m rossi",
+   "common_name": "matteo"
+  },
+  {
+   "name": "Boer, G. de (Grietha)",
+   "slug": "g.deboer",
+   "url": "https://people.utwente.nl/g.deboer",
+   "photo_url": null,
+   "org_abbrs": [
+    "LISA-EIS"
+   ],
+   "name_clean": "g de boer",
+   "common_name": "grietha"
+  },
+  {
+   "name": "Wit, M.C. de (Maike)",
+   "slug": "m.c.dewit",
+   "url": "https://people.utwente.nl/m.c.dewit",
+   "photo_url": "https://people.utwente.nl/.wh/ea/uc/i8c7458973f0fd062fed8aaf507b0252b8c7458973f0fd062fed8aaf507b025/fn50151-kopieren-kopie.avif",
+   "org_abbrs": [
+    "EEMCS-AM-MOR"
+   ],
+   "name_clean": "m c de wit",
+   "common_name": "maike"
+  },
+  {
+   "name": "Wit, F.H.C. de (Frans)",
+   "slug": "f.h.c.dewit",
+   "url": "https://people.utwente.nl/f.h.c.dewit",
+   "photo_url": "https://people.utwente.nl/.wh/ea/uc/i0b2ba7b3f0e198fb552e1b6f6c1834140b2ba7b3f0e198fb552e1b6f6c1834/fhcdewit.avif",
+   "org_abbrs": [
+    "ET-TFE-EFD"
+   ],
+   "name_clean": "f h c de wit",
+   "common_name": "frans"
+  }
+ ],
+ "parse_tiles/results_c": [
+  {
+   "name": "Jansen, A. (Aimée)",
+   "slug": "a.jansen",
+   "url": "https://people.utwente.nl/a.jansen",
+   "photo_url": "https://people.utwente.nl/.wh/ea/uc/i03ed95d7c54fd18e142e8a66a16eebdf03ed95d7c54fd18e142e8a66a16eeb/fototeams.avif",
+   "org_abbrs": [
+    "MC-ERS"
+   ],
+   "name_clean": "a jansen",
+   "common_name": "aimée"
+  },
+  {
+   "name": "Jansen, C.T. (Cor)",
+   "slug": "c.t.jansen",
+   "url": "https://people.utwente.nl/c.t.jansen",
+   "photo_url": "https://people.utwente.nl/.wh/ea/uc/i1e01ef520c2035c6adf9e12c15835b5b1e01ef520c2035c6adf9e12c15835b/ctjansen.avif",
+   "org_abbrs": [
+    "LISA-ITO"
+   ],
+   "name_clean": "c t jansen",
+   "common_name": "cor"
+  },
+  {
+   "name": "Jansen, K.R. (Karina)",
+   "slug": "k.r.jansen",
+   "url": "https://people.utwente.nl/k.r.jansen",
+   "photo_url": "https://people.utwente.nl/.wh/ea/uc/i61588f44d0ad877b147bbbf38b9155a661588f44d0ad877b147bbbf38b9155/krjansen.avif",
+   "org_abbrs": [
+    "MC-CO"
+   ],
+   "name_clean": "k r jansen",
+   "common_name": "karina"
+  },
+  {
+   "name": "Jansen, W.H. (Wim)",
+   "slug": "w.h.jansen",
+   "url": "https://people.utwente.nl/w.h.jansen",
+   "photo_url": null,
+   "org_abbrs": [
+    "ITC-SCI-GAIA"
+   ],
+   "name_clean": "w h jansen",
+   "common_name": "wim"
+  },
+  {
+   "name": "Jansen, E.W. (Ewout)",
+   "slug": "e.w.jansen",
+   "url": "https://people.utwente.nl/e.w.jansen",
+   "photo_url": "https://people.utwente.nl/.wh/ea/uc/if80c91e36d39670efd58c82d12944aa0f80c91e36d39670efd58c82d12944a/ewjansen.avif",
+   "org_abbrs": [
+    "LISA-ITO"
+   ],
+   "name_clean": "e w jansen",
+   "common_name": "ewout"
+  },
+  {
+   "name": "Jansen, H.A. (Hiska)",
+   "slug": "h.a.jansen",
+   "url": "https://people.utwente.nl/h.a.jansen",
+   "photo_url": "https://people.utwente.nl/.wh/ea/uc/i9053ed6dbefd4b1eb0aa1714611314619053ed6dbefd4b1eb0aa1714611314/hajansen.avif",
+   "org_abbrs": [
+    "BMS-SERVICES-SG"
+   ],
+   "name_clean": "h a jansen",
+   "common_name": "hiska"
+  },
+  {
+   "name": "Jansen, A.L. (Aniek)",
+   "slug": "a.l.jansen",
+   "url": "https://people.utwente.nl/a.l.jansen",
+   "photo_url": null,
+   "org_abbrs": [
+    "BMS-HIB-PHT"
+   ],
+   "name_clean": "a l jansen",
+   "common_name": "aniek"
+  },
+  {
+   "name": "Jansen, J.B. (Jasper)",
+   "slug": "j.b.jansen",
+   "url": "https://people.utwente.nl/j.b.jansen",
+   "photo_url": null,
+   "org_abbrs": [
+    "SP-PAM"
+   ],
+   "name_clean": "j b jansen",
+   "common_name": "jasper"
+  },
+  {
+   "name": "Jansen - Kuiper, F.A.  (Karin)",
+   "slug": "f.a.jansen-kuiper",
+   "url": "https://people.utwente.nl/f.a.jansen-kuiper",
+   "photo_url": null,
+   "org_abbrs": [
+    "LISA-OILS"
+   ],
+   "name_clean": "f a jansen kuiper",
+   "common_name": "karin"
+  },
+  {
+   "name": "Oude Nijhuis - Jansen, C.  (Claudia)",
+   "slug": "c.jansen",
+   "url": "https://people.utwente.nl/c.jansen",
+   "photo_url": null,
+   "org_abbrs": [
+    "CES-SAS"
+   ],
+   "name_clean": "c oude nijhuis jansen",
+   "common_name": "claudia"
+  }
+ ],
+ "parse_tiles/miss": [],
+ "parse_profile/profile": {
+  "slug": "j.j.devries",
+  "canonical_name": "dr.ir. J.J. de Vries EngD (Jan)",
+  "email": "j.j.devries@example.utwente.nl",
+  "orgs": [
+   {
+    "name": "Faculty of Engineering Technology",
+    "abbr": "ET"
+   },
+   {
+    "name": "Mechanics of Solids, Surfaces & Systems",
+    "abbr": "ET-MS3"
+   },
+   {
+    "name": "Precision Engineering",
+    "abbr": "ET-MS3-PE"
+   }
+  ],
+  "faculty_abbr": "ET",
+  "portal_person_url": "https://research.utwente.nl/en/persons/4b7e1d3a-9c2f-4a68-b5d0-8e1f2a3c4d5e",
+  "photo_url": "https://people.utwente.nl/.wh/ea/uc/i4064bc1a9ea712f40f93dcbaf865416c4064bc1a9ea712f40f93dcbaf86541/msc09821.avif"
+ },
+ "parse_profile/profile_holdout": {
+  "slug": "c.t.jansen",
+  "canonical_name": "ing. C.T. Jansen (Cor)",
+  "email": "c.t.jansen@example.utwente.nl",
+  "orgs": [
+   {
+    "name": "Library, ICT-Services & Archive",
+    "abbr": "LISA"
+   }
+  ],
+  "faculty_abbr": null,
+  "portal_person_url": null,
+  "photo_url": "https://people.utwente.nl/.wh/ea/uc/i1e01ef520c2035c6adf9e12c15835b5b1e01ef520c2035c6adf9e12c15835b/ctjansen.avif"
+ },
+ "tile_clean_name": {
+  "Jansen, A. (Aimée)": "a jansen",
+  "Jansen, C.T. (Cor)": "c t jansen",
+  "Jansen, K.R. (Karina)": "k r jansen",
+  "Jansen, W.H. (Wim)": "w h jansen",
+  "Jansen, E.W. (Ewout)": "e w jansen",
+  "Jansen, H.A. (Hiska)": "h a jansen",
+  "Jansen, A.L. (Aniek)": "a l jansen",
+  "Jansen, J.B. (Jasper)": "j b jansen",
+  "Jansen - Kuiper, F.A.  (Karin)": "f a jansen kuiper",
+  "Oude Nijhuis - Jansen, C.  (Claudia)": "c oude nijhuis jansen"
+ },
+ "tile_common_name": {
+  "Jansen, A. (Aimée)": "aimée",
+  "Jansen, C.T. (Cor)": "cor",
+  "Jansen, K.R. (Karina)": "karina",
+  "Jansen, W.H. (Wim)": "wim",
+  "Jansen, E.W. (Ewout)": "ewout",
+  "Jansen, H.A. (Hiska)": "hiska",
+  "Jansen, A.L. (Aniek)": "aniek",
+  "Jansen, J.B. (Jasper)": "jasper",
+  "Jansen - Kuiper, F.A.  (Karin)": "karin",
+  "Oude Nijhuis - Jansen, C.  (Claudia)": "claudia"
+ },
+ "portal_uuid": {
+  "https://research.utwente.nl/en/persons/abc12345-1111-2222-3333-444455556666": "abc12345-1111-2222-3333-444455556666",
+  "https://research.utwente.nl/en/persons/abc12345-1111-2222-3333-444455556666/": "abc12345-1111-2222-3333-444455556666",
+  "/en/persons/abc12345-1111-2222-3333-444455556666": "abc12345-1111-2222-3333-444455556666",
+  "https://research.utwente.nl/en/persons": "persons",
+  "": null,
+  "None": null
+ },
+ "sniff_image": {
+  "portrait.bin": "image/avif",
+  "portrait_holdout.bin": "image/avif",
+  "png": "image/png",
+  "jpeg": "image/jpeg",
+  "avif-min": "image/avif",
+  "avis": "image/avif",
+  "gif": null,
+  "empty": null,
+  "short": null
+ }
+}

@@ -1,5 +1,11 @@
 """people.utwente.nl profile harvest: match authors, scrape, gap-fill.
 
+Fetching and parsing live in :mod:`websources.peopleutwente` (stage 4
+of docs/plans/web-sources-apis.md); this module owns the matching and
+the storage side: it name-gates the tiles with the shared name keys,
+verifies candidates against the author's pure uuid, and writes the
+people rows, org edges and identity rows.
+
 For each author of the institution the directory's own JSON-RPC search
 is queried (the same call its search UI makes; no cookie wall), the
 result tiles are name-gated, and the best candidates' profile pages are
@@ -30,7 +36,6 @@ rows never overwrite admin decisions.
 import asyncio
 import logging
 import re
-import urllib.parse
 from datetime import UTC
 from typing import Any
 
@@ -38,7 +43,9 @@ import httpx
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..config import PEOPLE_BASE_URL
+from websources.core import SourceChangedError
+from websources.peopleutwente import fetch_photo, fetch_profile, portal_uuid, rpc_search
+
 from ..ingest import IngestSession
 from ..models import (
     Author,
@@ -52,27 +59,16 @@ from .org_closure import load_org_tree
 
 logger = logging.getLogger(__name__)
 
-RPC_URL = PEOPLE_BASE_URL + "wh_services/utwente_ppp/rpc/"
-RESEARCH_PORTAL_URL = "https://research.utwente.nl"
-
-_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
-
-#: Tile pattern per the directory's SearchPersons fragment.
+#: Tile-title parenthesis pattern per the directory's SearchPersons
+#: fragment ("Jong, J.J. de (Jan)").
 _PARENS_RE = re.compile(r"\([^)]*\)")
 
 #: Dutch name particles dropped before initials comparison (tile and
 #: author names disagree on particle casing only).
 _PARTICLES = frozenset({"de", "van", "den", "der", "het", "ter", "te", "ten", "van het"})
 
-#: Faculty abbreviations the org linklist uses to tag the faculty row
-#: (the same five the directory itself distinguishes).
-FACULTY_ABBS = frozenset({"BMS", "ET", "EEMCS", "ITC", "TNW"})
-
 #: Name-gated candidates whose detail pages may be fetched per author.
 MAX_DETAIL_FETCHES = 5
-
-#: Portrait cap (avatar budget) and image magic sniffing.
-MAX_AVATAR_BYTES = 1_000_000
 
 #: Author pipelines kept in flight (search + profile fetches + portrait
 #: share one slot each). ea-cli-refactor hammers the same endpoint at
@@ -80,7 +76,8 @@ MAX_AVATAR_BYTES = 1_000_000
 CONCURRENCY = 20
 
 
-# ── Parsing (pure functions) ───────────────────────────────────────────────
+# ── Name match keys (harvest-side: journal_browser.harvest.name_keys
+# ── must stay importable here, and websources cannot import it) ───────────
 
 
 def tile_clean_name(raw: str) -> str:
@@ -146,220 +143,6 @@ def name_match_tier(author_key: str, author_reversed_key: str, tile: dict[str, A
                     continue
             return 1
     return 0
-
-
-def parse_tiles(results_html: str) -> list[dict[str, Any]]:
-    """Every person tile of a SearchPersons results fragment, document
-    order (≤10): title, name_clean, common_name, slug, url, photo_url,
-    org_abbrs (the tile's org abbreviation lines)."""
-    from bs4 import Tag
-
-    soup = _soup(results_html)
-    tiles: list[dict[str, Any]] = []
-    for tile in soup.find_all("div", class_="ut-person-tile")[:10]:
-        if not isinstance(tile, Tag):
-            continue
-        title_el = tile.find("h3", class_="ut-person-tile__title")
-        if not title_el or not isinstance(title_el, Tag):
-            continue
-        raw_name = title_el.get_text(strip=True)
-        clean = tile_clean_name(raw_name)
-        if not clean:
-            continue
-        slug = tile.get("data-link")
-        if not slug:
-            continue
-        photo_el = tile.find("img", class_="ut-person-tile__image")
-        photo_src = photo_el.get("src") if isinstance(photo_el, Tag) else None
-        org_abbrs = [
-            line.strip()
-            for org_el in tile.find_all(class_="ut-person-tile__orgs")
-            for line in org_el.get_text().splitlines()
-            if line.strip()
-        ]
-        tiles.append(
-            {
-                "name": raw_name,
-                "name_clean": clean,
-                "common_name": tile_common_name(raw_name),
-                "slug": str(slug),
-                "url": urllib.parse.urljoin(PEOPLE_BASE_URL, str(slug)),
-                "photo_url": urllib.parse.urljoin(PEOPLE_BASE_URL, str(photo_src))
-                if photo_src
-                else None,
-                "org_abbrs": org_abbrs,
-            }
-        )
-    return tiles
-
-
-def parse_profile(html: str, tile: dict[str, Any]) -> dict[str, Any]:
-    """Scrape one profile page into the stored shape: canonical name
-    (h1 + common-name suffix), mailto email, org linklist (faculty row
-    first), portal person URL, photo url (tile fallback)."""
-    from bs4 import Tag
-
-    soup = _soup(html)
-
-    canonical = None
-    header = soup.find("h1", class_="pageheader__title")
-    if isinstance(header, Tag):
-        # Title + common-name suffix are separate spans; join with space
-        # ("dr. J.J. de Jong (Jan)", not "de Jong(Jan)").
-        canonical = " ".join(part.strip() for part in header.stripped_strings) or None
-
-    email = None
-    for a in soup.find_all("a"):
-        href = a.get("href") or ""
-        if str(href).startswith("mailto:"):
-            email = str(href).removeprefix("mailto:").strip() or None
-            break
-
-    orgs: list[dict[str, str | None]] = []
-    faculty_abbr = None
-    containers = soup.find_all(class_="widget-linklist--smallicons")
-    if containers:
-        for a_tag in containers[0].find_all("a"):
-            text_el = a_tag.find(class_="widget-linklist__text")
-            text_content = (
-                text_el.get_text(" ", strip=True) if text_el else a_tag.get_text(" ", strip=True)
-            )
-            if not text_content:
-                continue
-            # Only org rows link to utwente.nl unit pages; the mailto /
-            # research-portal / scholar / linkedin / vcard rows don't.
-            href = str(a_tag.get("href") or "")
-            parsed = urllib.parse.urlparse(href)
-            is_org_link = parsed.hostname in ("www.utwente.nl", "utwente.nl") or (
-                parsed.hostname == "people.utwente.nl" and parsed.path.startswith("/orgs/")
-            )
-            if not is_org_link:
-                continue
-            match = re.fullmatch(r"(.*?)\s*\(([^()]+)\)", text_content)
-            name, abbr = (match.group(1).strip(), match.group(2)) if match else (text_content, None)
-            entry = {"name": name, "abbr": abbr}
-            if abbr in FACULTY_ABBS:
-                faculty_abbr = abbr
-                orgs.insert(0, entry)
-            else:
-                orgs.append(entry)
-
-    portal_url = None
-    for a in soup.find_all("a"):
-        href = str(a.get("href") or "")
-        if "/en/persons/" in href and "research.utwente.nl" in href:
-            portal_url = (
-                href if href.startswith("http") else urllib.parse.urljoin(RESEARCH_PORTAL_URL, href)
-            )
-            break
-
-    return {
-        "slug": tile["slug"],
-        "canonical_name": canonical or tile.get("name"),
-        "email": email,
-        "orgs": orgs,
-        "faculty_abbr": faculty_abbr,
-        "portal_person_url": portal_url,
-        "photo_url": tile.get("photo_url"),
-    }
-
-
-def portal_uuid(portal_person_url: str | None) -> str | None:
-    """The pure uuid inside a portal profile URL, or None."""
-    if not portal_person_url:
-        return None
-    tail = portal_person_url.rstrip("/").rsplit("/", 1)[-1]
-    return tail or None
-
-
-def sniff_image(data: bytes) -> str | None:
-    """Media type for PNG/JPEG/AVIF magic bytes, else None."""
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "image/png"
-    if data.startswith(b"\xff\xd8\xff"):
-        return "image/jpeg"
-    if len(data) >= 12 and data[4:8] == b"ftyp" and data[8:12] in (b"avif", b"avis"):
-        return "image/avif"
-    return None
-
-
-def _soup(html: str):
-    """html.parser (pure Python) — NOT lxml: libxml2 has native
-    crash/hang bug classes on malformed pages (ea-cli 2026-09-12)."""
-    from bs4 import BeautifulSoup
-
-    return BeautifulSoup(html, "html.parser")
-
-
-# ── Client ─────────────────────────────────────────────────────────────────
-
-
-async def rpc_search(client: httpx.AsyncClient, query: str) -> list[dict[str, Any]]:
-    """One SearchPersons RPC call → parsed tiles; [] on any transport or
-    shape failure (shape changes are retried on the next run, never
-    treated as a directory miss)."""
-    try:
-        resp = await client.post(
-            RPC_URL,
-            headers={"accept": "application/json", "user-agent": _UA},
-            json={
-                "id": 1,
-                "method": "SearchPersons",
-                "params": [{"query": query, "page": 0, "resultsperpage": 10, "langcode": "en"}],
-            },
-        )
-        if resp.status_code != 200:
-            raise RuntimeError(f"SearchPersons HTTP {resp.status_code} for {query!r}")
-        payload = resp.json()
-        result = payload.get("result")
-        if not isinstance(result, dict) or result.get("resultshtml") is None:
-            raise RuntimeError(
-                f"SearchPersons response shape changed (top-level keys {sorted(payload)})"
-            )
-    except (httpx.HTTPError, ValueError, RuntimeError) as exc:
-        logger.warning("people-utwente: search failed for %r: %s", query, exc)
-        return []
-    return parse_tiles(str(result["resultshtml"]))
-
-
-async def fetch_profile(client: httpx.AsyncClient, tile: dict[str, Any]) -> dict[str, Any] | None:
-    """Scrape one candidate's profile page; None on non-200."""
-    try:
-        resp = await client.get(
-            tile["url"], headers={"accept": "text/html", "user-agent": _UA}, follow_redirects=True
-        )
-    except httpx.HTTPError as exc:
-        logger.warning("people-utwente: profile fetch failed for %s: %s", tile["url"], exc)
-        return None
-    if resp.status_code != 200:
-        logger.warning("people-utwente: profile HTTP %s for %s", resp.status_code, tile["url"])
-        return None
-    return parse_profile(resp.text, tile)
-
-
-async def fetch_photo(client: httpx.AsyncClient, photo_url: str) -> tuple[bytes, str] | None:
-    """Download + validate a portrait: *.utwente.nl over https only,
-    ≤1 MB, magic-sniffed PNG/JPEG/AVIF (the directory serves AVIF)."""
-    parsed = urllib.parse.urlparse(photo_url)
-    host = parsed.hostname or ""
-    if parsed.scheme != "https" or not host.endswith(".utwente.nl"):
-        logger.warning("people-utwente: photo url rejected (%s)", photo_url)
-        return None
-    try:
-        resp = await client.get(photo_url, headers={"user-agent": _UA}, follow_redirects=True)
-    except httpx.HTTPError as exc:
-        logger.warning("people-utwente: photo fetch failed for %s: %s", photo_url, exc)
-        return None
-    if resp.status_code != 200:
-        return None
-    if len(resp.content) > MAX_AVATAR_BYTES:
-        logger.warning("people-utwente: photo exceeds %d bytes (%s)", MAX_AVATAR_BYTES, photo_url)
-        return None
-    media_type = sniff_image(resp.content)
-    if media_type is None:
-        logger.warning("people-utwente: photo is not PNG/JPEG/AVIF (%s)", photo_url)
-        return None
-    return resp.content, media_type
 
 
 # ── Harvest ────────────────────────────────────────────────────────────────
@@ -528,7 +311,20 @@ async def _resolve_author(client: httpx.AsyncClient, author: Author) -> dict[str
     (matched/candidate/missed), profile (when a page was scraped),
     tier (2 exact / 1 initials), reason (misses), candidates_seen."""
     author_key, author_reversed = person_name_keys(author.name)
-    tiles = await rpc_search(client, author.name)
+    # A search whose shape drifted is soft at this boundary: the author
+    # lands as a 'missed' row that --retry-missed re-attempts, exactly as
+    # the pre-move client treated it. A bot wall (AccessBlockedError)
+    # propagates to the worker and counts as an error.
+    try:
+        tiles = await rpc_search(client, author.name)
+    except SourceChangedError as exc:
+        logger.warning("people-utwente: search failed for %r: %s", author.name, exc)
+        tiles = []
+    # Match keys are harvest-side (websources.peopleutwente returns page
+    # facts only).
+    for tile in tiles:
+        tile["name_clean"] = tile_clean_name(tile["name"])
+        tile["common_name"] = tile_common_name(tile["name"])
     if not tiles:
         return {"status": "missed", "profile": None, "tier": 0, "reason": "no_candidates"}
 
