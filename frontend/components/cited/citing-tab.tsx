@@ -34,6 +34,7 @@ import { useInstitution } from "@/hooks/use-institution";
 import {
   ApiError,
   citedCitingJournalsCsvHref,
+  citedReferencesExport,
   citedReferencesQuery,
   downloadCitedFile,
   matchCitedDois,
@@ -412,11 +413,8 @@ function DownloadsPanel({ filters }: { filters: CitedSearchParams }) {
     setFailed(false);
     setRefused(null);
     try {
-      await downloadCitedFile(
-        `/${inst}/cited/references.${kind}`,
-        query,
-        kind === "excel" && dois.length > 0 ? { dois } : undefined,
-      );
+      const request = citedReferencesExport(inst, kind, query, dois);
+      await downloadCitedFile(request.path, request.query, request.body);
     } catch (err) {
       if (err instanceof ApiError && err.tooLarge) {
         setRefused({ selection: `${query}&${doisText}`, counts: err.tooLarge });

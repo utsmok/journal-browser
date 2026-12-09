@@ -1393,6 +1393,21 @@ export function citedReferencesQuery(p: CitedSearchParams): string {
   return search.toString();
 }
 
+/** The request of one references export. Only the workbook route takes a
+ * DOI list; the CSV always holds every reference of the filters. */
+export function citedReferencesExport(
+  inst: string,
+  kind: "excel" | "csv",
+  query: string,
+  dois: string[],
+): { path: string; query: string; body?: { dois: string[] } } {
+  return {
+    path: `/${inst}/cited/references.${kind === "excel" ? "xlsx" : "csv"}`,
+    query,
+    body: kind === "excel" && dois.length > 0 ? { dois } : undefined,
+  };
+}
+
 /** Download URL for the references CSV of the current filters. */
 export function citedReferencesCsvHref(inst: string, p: CitedSearchParams): string {
   const qs = citedReferencesQuery(p);
