@@ -2,6 +2,8 @@
 
 Status: approved by the owner on 2026-12-04 after the frontend review in the gitignored `.audit/2026-12-04-cited-frontend-review/REPORT.md`. The plan replaces the eight dimension tabs with views that each answer one question, adds two data fixes, and keeps every existing endpoint that a view still uses.
 
+Implementation state on 2026-12-09: the views, data changes and API changes of the main plan shipped in `7ddf8ec` and `08083e9`. The open access addendum shipped in `a4dadc9`, and the citing-journal addendum in `0c08618`. The last addendum (complete citing years, open access per publisher, age mix and explainers) is not implemented. `docs/plans/implementation-2026-12.md` schedules it together with `docs/plans/web-sources-apis.md`.
+
 ## Readers and questions
 
 The readers are information specialists who report bibliometrics and advise on the library budget for reading and publishing deals. The page answers four questions, one per view:
@@ -45,6 +47,8 @@ New table `cited_work_units (institution_id, pure_uuid, level, unit)`, rebuilt b
 - Fallback: when a work has no affiliation at a level, use the current profile of its confirmed authors (the old rule), so no work loses a unit it had.
 
 Every cited service that filters or groups by unit (`units` filter, the units facet, breadth by faculty, citing coverage per unit, co-citation, the per-DOI export's faculty column) reads this table. The authors pages keep their own definition.
+
+`cited_work_units` reads `pure_org_parents`. On 2026-12-09 two EEMCS departments, Stochastic Operations Research and Discrete Mathematics and Mathematical Programming, have no parent row (`docs/plans/web-sources-apis.md`, section 1). Their works reach no faculty until the edges are back and the cited projection step has rebuilt `cited_work_units`.
 
 ## API changes
 
@@ -175,6 +179,8 @@ Defaults that hold unless the owner changes them:
 - The open access trend in the Agreements table follows the citing window, so the default shows three years.
 - The published-year axis of the Open access tab always ends at the last complete year, also when the incomplete citing year is included.
 - The age overview lives in Explore, view "Age", with a one-line pointer from the Open access tab.
+- The Marco page and its downloads follow the same rule as the dashboard. Its download links carry `partial` when the dashboard URL has it, so a download opened from a dashboard with the box ticked includes the incomplete year. The owner confirmed this on 2026-12-09.
+- The cache keys hold the resolved citing range, not `partial`. `_first_last` and `_growth` read `last_complete_citing_year()` from the clock, so on January 1 cached entries keep the old cut until the next data epoch bump. The nightly wave bumps the epoch, so the stale window is at most one night.
 
 Three design choices carry decisions 1 and 4. The owner approved them on 2026-12-09:
 
@@ -184,7 +190,7 @@ Three design choices carry decisions 1 and 4. The owner approved them on 2026-12
 
 ### 2. Step 0: start conditions
 
-1. `git status` is clean. The cache and warm-up work landed on 2026-12-09 in `1db946b` and `bf01bb8`. It changed `services/cache.py`, every `services/cited/*.py`, `main.py`, a new `warm.py` and `tests/conftest.py`.
+1. `git status` is clean, and both plan files are committed. The cache and warm-up work landed on 2026-12-09 in `1db946b`, `bf01bb8` and `22b1b26`. It changed `services/cache.py`, every `services/cited/*.py`, `main.py`, a new `warm.py` and `tests/conftest.py`. `22b1b26` rewrote `_cited_requests` in `warm.py` to warm both counting units.
 2. Re-read those files before editing them. The cache pattern to follow is `cache_build` (section 11).
 3. The baseline is green before any change. Backend: `uv run pytest -q` (Postgres on 5433), `uv run ruff check src tests jobs scripts`, `uv run ruff format --check src tests jobs scripts`, `uv run ty check src jobs tests scripts --exit-zero-on-warning`, `uv run lint-imports`. Frontend: `npm run test`, `npm run lint`, `npm run format:check`, `npm run lint:cycles`, `npm run build`.
 4. The symbols of section 11 exist as described. A missing one means the other workstream renamed it. Adjust the plan, not the code.
@@ -194,7 +200,7 @@ Three design choices carry decisions 1 and 4. The owner approved them on 2026-12
 #### Behaviour
 
 - The last complete citing year (`complete_max`) is the previous calendar year, or `JB_CITED_COMPLETE_THROUGH_YEAR` when that setting is lower. A setting above the previous calendar year is ignored.
-- Without `partial`, every `/cited` endpoint counts citing years from `cited_works_from_year` (2020) up to `complete_max`. An explicit `cy` is cut at `complete_max`. A `cy` that starts above `complete_max` selects nothing, like `cy=2030`.
+- Without `partial`, every `/cited` endpoint counts citing years from `cited_works_from_year` (2020 by default, 2010 on the live host through `JB_CITED_WORKS_FROM_YEAR`) up to `complete_max`. An explicit `cy` is cut at `complete_max`. A `cy` that starts above `complete_max` selects nothing, like `cy=2030`.
 - With `partial`, the `cy` range is used as given on every tab and in every form the API accepts: one year (`2026`), a closed range (`2021-2023`) and open ends (`2021-`, `-2026`). The same holds for a `cy` in the URL, for the year control in the site header and for the sidebar inputs. The default range runs up to the current calendar year.
 - First and last year averages (`_first_last`) and publisher growth (`_growth`) never count years above `complete_max`, with or without `partial`.
 - A checkbox "Include {years} (incomplete)" sits next to the citing-window label in the page header. It is on exactly when `partial` is in the URL. `{years}` is the citing years above `complete_max` that have data: one year ("2026"), or a span ("2023 to 2026") after a pin. It is the current year when the data has none.
@@ -225,7 +231,7 @@ The default window of Overview, Gaps and Agreements is the last three years up t
 | `config.py` | The setting, after `cited_works_from_year` (line 244), with a comment that says when to set it. |
 | `services/cited/filters.py` | `last_complete_citing_year()` and `resolve_citing_years(parsed, *, partial)` with the rules above. `_parse_range` returns `(lo, 10**6)` for `2020-` and `(-10**6, hi)` for `-2024`, so cutting the end also handles open ranges. |
 | `routers/cited.py` | `cited_filters` (line 65) takes `partial` and replaces the hand-built default at line 162 with `resolve_citing_years(parse_year_range(cy), partial=partial)`. |
-| `warm.py` | Lines 222 to 226 build `f"{year - 3}-{year - 1}"` from the clock. Use `last_complete_citing_year()`. |
+| `warm.py` | `warm_pass` builds the default window as `f"{year - 3}-{year - 1}"` from the clock (search `year - 3`, line 233 at `22b1b26`). Use `last_complete_citing_year()`. Add the request the new Overview chart sends (`cited/oa-trend?axis=citing&rows=institute`, section 4) to the shared list of `_cited_requests`. |
 | `services/cited/oa_trend.py` | `_first_last` (line 200) drops years above `last_complete_citing_year()`. In `_build`, drop publication years above it from `series` before `years` and the rows are built. |
 | `services/cited/publishers.py` | `_growth` (line 479) drops years above `last_complete_citing_year()`. |
 | `services/cited/age.py` | Line 394: `x_years = list(range(HEATMAP_FROM_YEAR, last + 1))` with `last` the greatest publication year in `cells_map`. |
@@ -319,11 +325,11 @@ The CSV needs no code. `agreements_csv` takes its columns from `CitedAgreementRo
 
 #### Overview: backend
 
-`access_by_year` leaves `CitedSummaryResponse` (line 134), `CitedAccessByYear` (line 126) and `_summary_rest` (the `by_year=True` query) once the overview no longer reads it. The overview chart is its only consumer. This is an API change, so the schema refresh follows.
+`access_by_year` leaves `CitedSummaryResponse` (line 134), `CitedAccessByYear` (line 126) and `_summary_rest` (the `by_year=True` query) once the overview no longer reads it. The overview chart is its only consumer. This is an API change, so the schema refresh follows. The removal belongs to slice 4, not slice 1: if slice 1 removed the field, the regenerated `api-types.ts` would break `overview-view.tsx` and the frontend build until slice 4 lands.
 
 #### Tests
 
-Backend, in `test_cited_v2.py` next to `test_agreements_served_counts` (line 215): a publisher with open and closed references in two citing years gives the right `publisher_references`, `open_references`, `open_share` and `open_trend`. A year under the floor gives null. A row without a publisher gives zeros and null. `need=closed|bronze|green` moves bronze and green out of the open count. Two rows of one publisher show the same values. The CSV carries the new columns. A test asserts that `access_by_year` is gone.
+Backend, in `test_cited_v2.py` next to `test_agreements_served_counts` (line 215): a publisher with open and closed references in two citing years gives the right `publisher_references`, `open_references`, `open_share` and `open_trend`. A year under the floor gives null. A row without a publisher gives zeros and null. `need=closed|bronze|green` moves bronze and green out of the open count. Two rows of one publisher show the same values. The CSV carries the new columns. The removal of `access_by_year` needs no test of its own: the openapi drift check and the frontend build cover it.
 
 Frontend: `tests/oa-series.test.ts` covers the series helper in both views' inputs. A render test of the overview cards checks the "of all references" sentences.
 
@@ -465,21 +471,22 @@ Not aligned on purpose: row density and right-aligned numbers. Cited tables have
 | Slice | Scope | Owns |
 |---|---|---|
 | 0 | Step 0 | nothing |
-| 1, backend | Sections 3 and 4 (API parts), then the schema refresh | `backend/` files of those sections, `backend/tests/`, `DEPLOYMENT.md`, `openapi.json`, `frontend/lib/api-types.ts` |
-| 2, hint component | Section 6 (components) and the sort-icon row of section 7 | `components/ui/hint.tsx`, `components/ui/sort-head.tsx`, `components/ui/table.tsx`, `components/search/sort-head.tsx`, the five `hint=` arguments in `journals-landing.tsx`, `messages/en/common.json`, `tests/hint.test.tsx`, `tests/ui-sort-head.test.tsx` |
+| 1, backend | Sections 3 and 4 (API parts, without the `access_by_year` removal), then the schema refresh | `backend/` files of those sections, `backend/tests/`, `docs/data-pipeline/cited-works.md`, `openapi.json`, `frontend/lib/api-types.ts`. The `DEPLOYMENT.md` row goes to whoever owns that file in the same wave. |
+| 2, hint component | Section 6 (components), the `TableHead` row and the sort-icon row of section 7 | `components/ui/hint.tsx`, `components/ui/sort-head.tsx`, `components/ui/table.tsx` (the `hint` prop and the removal of `uppercase tracking-wide`), `components/search/sort-head.tsx`, the five `hint=` arguments in `journals-landing.tsx`, `messages/en/common.json`, `tests/hint.test.tsx`, `tests/ui-sort-head.test.tsx` |
 | 3, frontend request 1 | Section 3 | `lib/api.ts`, `cited-params.ts`, `use-cited-params.ts`, `page-client.tsx`, `filters.tsx`, `trend-tab.tsx`, `oa-view.tsx`, `units-view.tsx`, `cited.json` |
-| 4, frontend request 2 | Section 4 | `agreements-view.tsx`, `overview-view.tsx`, `oa-series.ts`, `shared.tsx` (`OaBar`), `cited.json` |
+| 4, frontend request 2 | Section 4, including the `access_by_year` removal in the backend and a second schema refresh | `agreements-view.tsx`, `overview-view.tsx`, `oa-series.ts`, `shared.tsx` (`OaBar`), `cited.json`, `schemas/cited.py`, `services/cited/summary.py`, `openapi.json`, `lib/api-types.ts` |
 | 5, frontend request 3 | Section 5 | `age-tab.tsx`, `age-mix.ts`, `oa-view.tsx`, `summary-header.tsx`, `shared.tsx` (`SwitchGroup`), `cited-params.ts`, `page-client.tsx` (`leaveView`), `cited.json` |
 | 6, cited tables | Section 6 (shared sort button in the four views, explainer texts for cited) and the cited rows of section 7 | `components/cited/**` not named above, `cited.json`, `citedUnits.json` |
-| 7, app-wide migration | Section 6, migration table | the 26 files of appendix A outside `components/cited/**`, `components/source-note.tsx`, `detail-kpi-strip.tsx`, `detail-summary.tsx`, `eslint.config.mjs`, `AGENTS.md`, the message files of those pages |
+| 7, app-wide migration | Section 6, migration table | the 26 files of appendix A outside `components/cited/**`, `components/source-note.tsx`, `detail-kpi-strip.tsx`, `detail-summary.tsx`, `AGENTS.md`, the message files of those pages. The `eslint.config.mjs` guard is added in slice 8, because it also matches header cells in `components/cited/**` that slice 6 migrates. |
 | 8, finish | Sections 9 and 10 | docs, deploy |
 
 Order and parallels:
 
 1. Slice 1 and slice 2 run in parallel. They share no file. Slice 1 ends with the schema refresh: `cd backend && uv run python scripts/dump_openapi.py && cd ../frontend && npm run generate`.
 2. Slices 3, 4, 5 and 6 run one after another, or go to one agent. They all edit `cited.json`, and 3, 4 and 5 all edit `shared.tsx` or `page-client.tsx`.
-3. Slice 7 runs in parallel with slices 3 to 6 in its own worktree. It starts after slice 2, which renames the sort-header prop.
-4. Slice 8 integrates with one conventional commit per slice.
+3. Slice 7 runs in parallel with slices 3 to 6. It starts after slice 2, which renames the sort-header prop. Its files do not overlap with slices 3 to 6, so it can share the working tree.
+4. Slice 8 adds the ESLint guard, runs the full gates and integrates with one conventional commit per slice.
+5. `DEPLOYMENT.md` is also edited by the web-sources plan. When both run in one session, one agent owns the file at a time (see the implementation plan).
 
 The hint component (slice 2) is self-contained and suits a subagent. Its brief is the "Mechanism", "Components" and "Tests" parts of section 6 plus the sort-icon row of section 7.
 
