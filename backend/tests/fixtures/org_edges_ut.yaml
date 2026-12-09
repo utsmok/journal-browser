@@ -1,0 +1,16 @@
+# Contract-test edges, same shape as data/org_edges/ut.yaml but against
+# the test tree's uuids (test_org_edges_apply_tree_contract).
+- unit: Stochastic Operations Research
+  parent: Faculty of Electrical Engineering, Mathematics and Computer Science
+  parent_uuid: eemcs-uuid
+- unit: Mathematics of Imaging & AI
+  parent: Faculty of Electrical Engineering, Mathematics and Computer Science
+  parent_uuid: eemcs-uuid
+- unit: Digital Society Institute
+  parent: Faculty of Electrical Engineering, Mathematics and Computer Science
+  parent_uuid: eemcs-uuid
+- unit: MESA+ Institute
+  parent: University of Twente
+  parent_uuid: ut-root
+- unit: Cycle Beta
+  parent: Cycle Alpha

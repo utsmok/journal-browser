@@ -134,6 +134,7 @@ for code in $codes; do
     "pure:$code||harvest_pure.py --institution $code"
     "pure-cerif:$code||harvest_pure.py --cerif --institution $code||pure:$code"
     "pure-entities:$code||harvest_pure_entities.py --institution $code||pure:$code"
+    "org-edges:$code||apply_org_edges.py --institution $code||pure-entities:$code"
     "enrich:$code||enrich_works.py --institution $code||pure:$code"
     "enrich-datacite:$code||harvest_enrich_datacite.py --institution $code||enrich:$code"
     "preprints:$code||harvest_preprints.py --institution $code --limit 1000||pure:$code"

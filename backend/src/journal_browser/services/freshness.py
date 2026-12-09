@@ -101,6 +101,18 @@ SOURCES: tuple[Source, ...] = (
         scoped=True,
         core=True,
     ),
+    # source_wave.sh: apply_org_edges re-applies the tracked parent-edge
+    # file (backend/data/org_edges/<code>.yaml) after each orgs rebuild.
+    # Bookkeeping over already-harvested data; the admin card lists it,
+    # the public table does not.
+    Source(
+        "org-edges",
+        FreshnessSchedule.WEEKLY,
+        harvest="org-edges",
+        entities=("organisations",),
+        scoped=True,
+        public=False,
+    ),
     # refresh_wave.sh runs harvest_stats for the home institution only;
     # source_wave.sh runs it weekly for every institution. The author-sweep
     # runs share the same key, so they are counted too.

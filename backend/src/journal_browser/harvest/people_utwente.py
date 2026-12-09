@@ -47,9 +47,8 @@ from ..models import (
     PeopleUtwentePerson,
     PeopleUtwentePersonOrg,
 )
+from .name_keys import match_org_name, name_key, org_bare_key, person_name_key, person_name_keys
 from .org_closure import load_org_tree
-from .pure_portal import name_key  # org-tree match key (pure_portal_persons contract)
-from .pure_portal_persons import match_org_name, org_bare_key, person_name_key, person_name_keys
 
 logger = logging.getLogger(__name__)
 

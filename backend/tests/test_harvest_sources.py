@@ -16,6 +16,7 @@ import httpx
 import pytest
 from bibliofabric.exceptions import NotFoundError
 from bibliofabric.openalex import OpenAlexClient
+from jobs.apply_org_edges import EDGE_DIR, load_edges
 from jobs.backfill_pure_authors import backfill_pure_work_authors
 from jobs.import_pure_export import import_pure_export
 from sqlalchemy import Table, func, select, text, update
@@ -38,6 +39,7 @@ from journal_browser.harvest.openaccess_nl import _upsert_deal, _upsert_publishe
 from journal_browser.harvest.openaire_facts import derive_openaire_facts
 from journal_browser.harvest.openalex_journals import _upsert_journal_page, harvest_journals_delta
 from journal_browser.harvest.openalex_works import rebuild_openalex_works
+from journal_browser.harvest.org_edges import apply_portal_tree, curated_unit
 from journal_browser.harvest.pure.cerif import publication_contributors
 from journal_browser.harvest.pure.entities import (
     latest_publication_records,
@@ -45,11 +47,6 @@ from journal_browser.harvest.pure.entities import (
     parse_metadata_xml,
     rebuild_pure_orgs,
     rebuild_pure_persons,
-)
-from journal_browser.harvest.pure_portal import (
-    apply_portal_tree,
-    parse_portal_feed,
-    walk_portal_orgs,
 )
 from journal_browser.harvest.work_funders import (
     _prune,
@@ -1126,43 +1123,31 @@ async def test_journals_delta_fetches_only_missing(db):
     assert stats2["todo"] == 0 and len(client.calls) == 1  # rerun fetches nothing
 
 
-# ── Pure portal org tree ──────────────────────────────────────────────────
+# ── Org edges (tracked file) ──────────────────────────────────────────────
 
 EEMCS = "Faculty of Electrical Engineering, Mathematics and Computer Science"
+EEMCS_LIVE_UUID = "9bf432ae-a131-425b-9893-a9c683a565f4"
 
 
-async def test_pure_portal_walk_dedupes():
-    def channel(items: list[str]) -> bytes:
-        body = "".join(items)
-        return (
-            '<?xml version="1.0" encoding="utf-8"?><rss version="2.0">'
-            f"<channel><title>Research units</title>{body}</channel></rss>"
-        ).encode()
-
-    def raw_item(name, slug):
-        return (
-            f"<item><title>{name}</title>"
-            f"<link>https://research.utwente.nl/en/organisations/{slug}/</link>"
-            "<description></description></item>"
-        )
-
-    pages = [
-        channel([raw_item("Alpha", "a"), raw_item("Beta", "b")]),
-        channel([raw_item("Beta", "b"), raw_item("Gamma", "c")]),
-        channel([]),
-    ]
-
-    async def fetch_page(page: int) -> bytes:
-        return pages[page - 1]
-
-    units = await walk_portal_orgs(fetch_page, page_delay=0)
-    assert [(u.slug, u.name) for u in units] == [("a", "Alpha"), ("b", "Beta"), ("c", "Gamma")]
+def _orgunit_xml(org_id: str, name: str, parent_id: str | None = None) -> str:
+    part_of = (
+        f'<PartOf><OrgUnit id="openaire_cris_orgunits/{parent_id}">'
+        f"<Name>Parent</Name></OrgUnit></PartOf>"
+        if parent_id
+        else ""
+    )
+    return (
+        f'<OrgUnit xmlns="https://www.openaire.eu/cerif-profile/1.1/" '
+        f'id="openaire_cris_orgunits/{org_id}">'
+        f"<Name>{name}</Name>{part_of}</OrgUnit>"
+    )
 
 
 @requires_db
-async def test_pure_portal_apply_tree_contract(db, institution_factory):
+async def test_org_edges_apply_tree_contract(db, institution_factory):
     """Edges fill gaps only, institutes stay root-pinned, already-parented
-    orgs are untouched, and UT-side org types upgrade from the feed."""
+    orgs are untouched, and an edge that closes a cycle is skipped. The
+    units come from a YAML fixture through the job's loader."""
     inst = await institution_factory(
         code="ut", name="University of Twente", ror="https://ror.org/006hf6230"
     )
@@ -1195,26 +1180,171 @@ async def test_pure_portal_apply_tree_contract(db, institution_factory):
                 parent_uuid="ut-root",
                 parent_name="University of Twente",
             ),
-            PureOrg(institution_id=inst.id, uuid="old-uuid", name="Old Closed Unit"),
+            PureOrg(institution_id=inst.id, uuid="cyc-a", name="Cycle Alpha"),
+            PureOrg(institution_id=inst.id, uuid="cyc-b", name="Cycle Beta"),
+            PureOrgParent(
+                institution_id=inst.id,
+                org_uuid="cyc-a",
+                parent_uuid="cyc-b",
+                parent_name="Cycle Beta",
+            ),
         ]
     )
     await db.flush()
 
-    feed = parse_portal_feed(_load("pure_portal_feed.json")["feed"])
-    stats = await apply_portal_tree(db, inst, feed, IngestSession(db), store_payloads=False)
+    units = load_edges(FIXTURES / "org_edges_ut.yaml")
+    stats = await apply_portal_tree(db, inst, units, IngestSession(db), store_payloads=False)
     await db.commit()
-    assert stats["matched"] == 5 and stats["edges_added"] == 2  # SOR + MoAI -> EEMCS
+    assert stats["edges_added"] == 2  # SOR + MoAI -> EEMCS
     assert stats["already_parented"] == 1 and stats["institute_pinned"] == 1  # MESA+, DSI
-    assert stats["no_parent_in_portal"] == 1 and stats["unmatched"] == 0
-    assert stats["types_updated"] == 3  # SOR + Old + MoAI -> department
+    assert stats["cycle_skipped"] == 1  # Cycle Beta -> Cycle Alpha closes a cycle
     parents = {
         r.org_uuid: r.parent_uuid for r in (await db.execute(select(PureOrgParent))).scalars()
     }
     assert parents["sor-uuid"] == "eemcs-uuid" and parents["moai-uuid"] == "eemcs-uuid"
-    assert "dsi-uuid" not in parents and parents["mesa-uuid"] == "ut-root"
-    orgs = {r.uuid: r.org_type for r in (await db.execute(select(PureOrg))).scalars()}
-    assert orgs["sor-uuid"] == "department" and orgs["old-uuid"] == "department"
-    assert orgs["dsi-uuid"] == "institute" and orgs["mesa-uuid"] == "institute"
+    assert "dsi-uuid" not in parents  # institute pin: the faculty edge is refused
+    assert parents["mesa-uuid"] == "ut-root" and parents["cyc-a"] == "cyc-b"
+
+
+@requires_db
+async def test_org_edges_restored_after_orgs_rebuild(db, institution_factory):
+    """The weekly contract: rebuild_pure_orgs (whose delete cascades into
+    pure_org_parents) wipes the tree, then the ut file puts both approved
+    edges back, pinned to the real faculty uuid even though a second org
+    row shares the faculty's name. A rerun over the same tree adds
+    nothing, and every edge keeps a source_records payload."""
+    inst = await institution_factory(code="ut", name="University of Twente")
+    run = await _run(db, "pure", "orgs", inst)
+    rows = [
+        ("ut-root", "University of Twente", None),
+        (EEMCS_LIVE_UUID, EEMCS, "ut-root"),
+        ("e5bc997a-e26d-4329-a245-53fd922b32b4", EEMCS, None),
+        ("feb87d2b-bd3d-4343-bc74-999d4bf8a41f", "Stochastic Operations Research", None),
+        (
+            "f747ad65-4c82-42ab-80a3-11334208dd7f",
+            "Discrete Mathematics and Mathematical Programming",
+            None,
+        ),
+    ]
+    db.add_all(
+        SourceRecord(
+            source="pure",
+            entity_type="orgs",
+            source_pk=f"openaire_cris_orgunits/{uuid}",
+            payload={"metadata_xml": _orgunit_xml(uuid, name, parent_id)},
+            content_hash=uuid,
+            harvested_at=datetime.now(UTC),
+            harvest_run_id=run.id,
+        )
+        for uuid, name, parent_id in rows
+    )
+    await db.flush()
+    assert (await rebuild_pure_orgs(db, inst.id))["orgs"] == 5
+    after_rebuild = (await db.execute(select(PureOrgParent))).scalars().all()
+    # The rebuild cascade wiped the edges: only the snapshot's own edge
+    # (EEMCS under the root) is back, SOR and DMMP are parentless.
+    assert {r.org_uuid for r in after_rebuild} == {EEMCS_LIVE_UUID}
+
+    units = load_edges(EDGE_DIR / "ut.yaml")
+    ingest = IngestSession(db)
+    await ingest.start_run(
+        "org-edges",
+        "organisations",
+        "inst:ut",
+        {"file": "data/org_edges/ut.yaml"},
+        institution_id=inst.id,
+    )
+    stats = await apply_portal_tree(db, inst, units, ingest)
+    await ingest.finish_run("completed", stats)
+    await db.commit()
+    assert stats["edges_added"] == 2
+    parents = {
+        r.org_uuid: (r.parent_uuid, r.parent_name)
+        for r in (await db.execute(select(PureOrgParent))).scalars()
+    }
+    assert parents["feb87d2b-bd3d-4343-bc74-999d4bf8a41f"] == (EEMCS_LIVE_UUID, EEMCS)
+    assert parents["f747ad65-4c82-42ab-80a3-11334208dd7f"] == (EEMCS_LIVE_UUID, EEMCS)
+    recorded = (
+        await db.execute(
+            select(SourceRecord).where(
+                SourceRecord.source == "org-edges", SourceRecord.entity_type == "organisations"
+            )
+        )
+    ).scalars()
+    assert {r.source_pk for r in recorded} == {
+        "stochasticoperationsresearch",
+        "discretemathematicsandmathematicalprogramming",
+    }
+
+    rerun = await apply_portal_tree(db, inst, units, IngestSession(db), store_payloads=False)
+    assert rerun["edges_added"] == 0 and rerun["already_parented"] == 2
+
+
+@requires_db
+async def test_org_edges_ambiguous_parent_fails_without_uuid(db, institution_factory):
+    """A parent name matching two org rows fails the run unless the edge
+    pins the parent by uuid; the pin wins when it is set."""
+    inst = await institution_factory(code="ut", name="University of Twente")
+    db.add_all(
+        [
+            PureOrg(institution_id=inst.id, uuid="fac-a", name=EEMCS),
+            PureOrg(institution_id=inst.id, uuid="fac-b", name=EEMCS),
+            PureOrg(
+                institution_id=inst.id, uuid="lone-uuid", name="Stochastic Operations Research"
+            ),
+        ]
+    )
+    await db.flush()
+    with pytest.raises(HarvestDataError, match="matches 2 org rows"):
+        await apply_portal_tree(
+            db,
+            inst,
+            [curated_unit("Stochastic Operations Research", EEMCS)],
+            IngestSession(db),
+            store_payloads=False,
+        )
+    stats = await apply_portal_tree(
+        db,
+        inst,
+        [curated_unit("Stochastic Operations Research", EEMCS, parent_uuid="fac-a")],
+        IngestSession(db),
+        store_payloads=False,
+    )
+    assert stats["edges_added"] == 1
+    parents = {
+        r.org_uuid: r.parent_uuid for r in (await db.execute(select(PureOrgParent))).scalars()
+    }
+    assert parents["lone-uuid"] == "fac-a"
+
+
+@requires_db
+async def test_org_edges_unknown_unit_or_uuid_fails(db, institution_factory):
+    """A unit name matching no org row fails, and a parent_uuid naming no
+    org row fails (a stale uuid must fail the stage, not land nowhere)."""
+    inst = await institution_factory(code="ut", name="University of Twente")
+    db.add_all(
+        [
+            PureOrg(institution_id=inst.id, uuid="fac-a", name=EEMCS),
+            PureOrg(institution_id=inst.id, uuid="sor-uuid", name="Stochastic Operations Research"),
+        ]
+    )
+    await db.flush()
+    with pytest.raises(HarvestDataError, match=r"unit .* matches no org row"):
+        await apply_portal_tree(
+            db,
+            inst,
+            [curated_unit("Department of Nowhere", EEMCS)],
+            IngestSession(db),
+            store_payloads=False,
+        )
+    with pytest.raises(HarvestDataError, match=r"parent_uuid .* matches no org row"):
+        await apply_portal_tree(
+            db,
+            inst,
+            [curated_unit("Stochastic Operations Research", EEMCS, parent_uuid="00000000-dead")],
+            IngestSession(db),
+            store_payloads=False,
+        )
 
 
 # ── Pure backend export import ────────────────────────────────────────────

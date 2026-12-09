@@ -430,8 +430,8 @@ Usage geo enrichment. `jobs/enrich_usage_geo.py` is unscheduled, so
 `true` and you run the job by hand or add it to cron.
 
 Manual UT scrapers. `jobs/harvest_people_utwente.py` (optional pending UT
-privacy officer review), `jobs/harvest_portal_persons.py`, and
-`jobs/harvest_pure_portal.py` stay outside `bootstrap` and scheduled waves.
+privacy officer review) and `jobs/harvest_portal_persons.py` stay outside
+`bootstrap` and scheduled waves.
 
 Deals without a journal sheet in the registries. JCT, openaccess.nl and OA
 Forward carry most deals. The live instance added these through

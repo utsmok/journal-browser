@@ -295,6 +295,7 @@ wave" below) repeats a subset of these stages.
 | `harvest_pure` | your repository OAI-PMH | The works corpus |
 | `harvest_pure` with `--cerif` | your repository OAI-PMH (CERIF sets) | The CERIF publication records with their author lists, the input of `work_pure_authors` |
 | `harvest_pure_entities` | your repository OAI-PMH (CERIF entity sets) | Orgunits and persons (`pure_orgs`, `pure_persons`): the org tree and the author roster |
+| `apply_org_edges` | tracked file `backend/data/org_edges/<code>.yaml` | Owner-approved parent edges for orgunits the OAI snapshot lists without a parent (`pure_org_parents`; currently UT's two faculty edges). Weekly via `source_wave.sh` (stage `org-edges:<code>`, right after `pure-entities`); the orgs rebuild deletes the edges through its delete cascade, so the stage puts the file's edges back. An institution without a file is a no-op |
 | `enrich_works` | OpenAlex + Crossref | DOIs, types, citation counts per work (OpenAlex rung: $0 singleton GETs, runs ungated); the Crossref rung lands the payloads the author ORCID corroboration reads |
 | `harvest_openaire` | OpenAIRE Graph | Institution works matched by DOI |
 | `harvest_openaire_persons` | OpenAIRE Graph (`persons.batch_get_by_orcid`) | `openaire_persons`: one person record per stored author ORCID, stored verbatim in `source_records` and derived into the author page's ORCID block. Evidence only; rows older than 30 days are re-read. Weekly via `source_wave.sh` after the institution's OpenAIRE works stage |
@@ -376,7 +377,6 @@ These jobs are not in bootstrap or the daily wave. All run from `backend/` as
 | `jobs/enrich_usage_geo.py` | Backfills `usage_events.country` from the local DB-IP Country Lite database (downloads the monthly file into `landing/dbip/` on first use; requires `JB_ENABLE_USAGE_IP_TRACKING=true` to store IPs). Country data by DB-IP.com, CC BY 4.0 (https://db-ip.com) |
 | `jobs/backfill_parts.py` | Also safe standalone: re-runs until no works lack a part-of check |
 | `jobs/harvest_portal_persons.py` | research.utwente.nl portal persons + the ORCID disambiguation file |
-| `jobs/harvest_pure_portal.py` | research.utwente.nl organization tree scrape |
 | `prune_source_records.py` | Deletes superseded `source_records` payload versions. Dry run by default, `--apply` deletes. See [source_records retention](#source-records-retention) |
 | `strip_source_records.py` | Removes the payload keys that the ingest projection no longer stores from rows written before it existed. Dry run by default, `--apply` rewrites. See [source_records retention](#source-records-retention) |
 
@@ -811,7 +811,7 @@ the full list when the name is unknown. The stages, in order:
    limited to 10,000 DOIs per run).
 2. Per-institution stages run in dependency order. The repository and
    enrichment block runs `harvest_pure` (incremental current-year sweep),
-   `harvest_pure --cerif`, `harvest_pure_entities`, `enrich_works`,
+   `harvest_pure --cerif`, `harvest_pure_entities`, `apply_org_edges`, `enrich_works`,
    `harvest_enrich_datacite`, `harvest_preprints` (arXiv title gate plus
    bioRxiv and medRxiv), and `harvest_research_outputs`. Next comes
    `author-sweep` (`resolve_author_ids --sweep-budget 14000`), which runs

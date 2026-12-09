@@ -126,7 +126,6 @@ const MANUAL_JOBS: [string, string, string][] = [
   ],
   ["harvest_work_funders", "manual.harvestWorkFundersWhat", "manual.harvestWorkFundersWrites"],
   ["import_pure_export", "manual.importPureExportWhat", "manual.importPureExportWrites"],
-  ["harvest_pure_portal", "manual.harvestPurePortalWhat", "manual.harvestPurePortalWrites"],
   [
     "harvest_portal_persons",
     "manual.harvestPortalPersonsWhat",

@@ -155,6 +155,10 @@ INST_STEPS: list[tuple[str, list[str]]] = [
     # so the OAI endpoint sees one heavy client at a time.
     ("pure-cerif", ["jobs/harvest_pure.py", "--cerif"]),
     ("pure-entities", ["jobs/harvest_pure_entities.py"]),
+    # Owner-approved parent edges for orgs the OAI snapshot lists
+    # parentless: tracked file backend/data/org_edges/<code>.yaml; the
+    # orgs rebuild deletes pure_org_parents through the FK cascade.
+    ("org-edges", ["jobs/apply_org_edges.py"]),
     ("enrich", ["jobs/enrich_works.py"]),
     ("openaire", ["jobs/harvest_openaire.py"]),
     # Derived per-work OpenAIRE facts store (diamond flag, usage, FOS,
@@ -200,6 +204,7 @@ INST_DEPS: dict[str, list[str]] = {
     "pure": [],
     "pure-cerif": ["pure"],
     "pure-entities": ["pure"],
+    "org-edges": ["pure-entities"],
     "enrich": ["pure"],
     # DOI-to-work matching reads the institution's works
     "openaire": ["pure", "deals-issn-l"],

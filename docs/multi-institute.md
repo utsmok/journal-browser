@@ -83,9 +83,11 @@ the remaining cleanup candidates:
 - `jobs/harvest_people_utwente.py` sweeps the people.utwente.nl staff
   profile site (hardcoded URLs) into the `people_utwente_persons` and
   `people_utwente_orgs` tables.
-- `jobs/harvest_pure_portal.py` and `jobs/harvest_portal_persons.py`
-  scrape the research.utwente.nl Pure portal to fill missing org-tree
-  edges and person listings.
+- `jobs/harvest_portal_persons.py`
+  scrapes the research.utwente.nl Pure portal to fill person listings
+  (the missing org-tree edges now come from the tracked
+  `backend/data/org_edges/ut.yaml`, applied weekly by
+  `jobs/apply_org_edges.py`).
 - The ut-metadata accelerator: `external_works_dsn` is a generic column,
   but only UT has such a database. `jobs/import_utmetadata_works.py` and
   `jobs/import_utmetadata_raw.py` are one-shot imports from it.

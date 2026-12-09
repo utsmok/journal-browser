@@ -1,0 +1,10 @@
+# Parent edges for units that the OAI orgunits snapshot lists without a
+# parent. parent_uuid is needed when two org rows share the parent's name.
+# Applied by jobs/apply_org_edges.py (weekly stage org-edges:ut, after
+# pure-entities; the rebuild cascade deletes these rows every week).
+- unit: Stochastic Operations Research
+  parent: Faculty of Electrical Engineering, Mathematics and Computer Science
+  parent_uuid: 9bf432ae-a131-425b-9893-a9c683a565f4
+- unit: Discrete Mathematics and Mathematical Programming
+  parent: Faculty of Electrical Engineering, Mathematics and Computer Science
+  parent_uuid: 9bf432ae-a131-425b-9893-a9c683a565f4
