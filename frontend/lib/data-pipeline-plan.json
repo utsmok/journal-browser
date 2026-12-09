@@ -1,18 +1,18 @@
 {
-  "generatedAt": "2026-11-30",
+  "generatedAt": "2026-12-09",
   "steps": [
+    {
+      "id": "ecb-rates",
+      "band": "global",
+      "script": "fetch_ecb_rates.py",
+      "deps": []
+    },
     {
       "id": "journals",
       "band": "global",
       "script": "harvest_journals.py",
-      "deps": []
-    },
-    {
-      "id": "publishers",
-      "band": "global",
-      "script": "harvest_publishers.py",
       "deps": [
-        "journals"
+        "ecb-rates"
       ]
     },
     {
@@ -34,10 +34,70 @@
       "deps": []
     },
     {
+      "id": "jisc",
+      "band": "global",
+      "script": "harvest_jisc.py",
+      "deps": []
+    },
+    {
       "id": "openapc",
       "band": "global",
       "script": "ingest_openapc.py",
+      "deps": [
+        "ecb-rates"
+      ]
+    },
+    {
+      "id": "scimagojr",
+      "band": "global",
+      "script": "ingest_scimagojr.py",
       "deps": []
+    },
+    {
+      "id": "flags",
+      "band": "global",
+      "script": "backfill_flags.py",
+      "deps": []
+    },
+    {
+      "id": "doaj",
+      "band": "global",
+      "script": "harvest_doaj.py",
+      "deps": []
+    },
+    {
+      "id": "ltwa-abbrevs",
+      "band": "global",
+      "script": "harvest_ltwa_abbrevs.py",
+      "deps": []
+    },
+    {
+      "id": "embeddings",
+      "band": "global",
+      "script": "embed_journals.py",
+      "deps": []
+    },
+    {
+      "id": "publishers",
+      "band": "global",
+      "script": "harvest_publishers.py",
+      "deps": [
+        "doaj",
+        "embeddings",
+        "flags",
+        "journals",
+        "ltwa-abbrevs",
+        "openapc",
+        "scimagojr"
+      ]
+    },
+    {
+      "id": "publisher-ror",
+      "band": "global",
+      "script": "harvest_publisher_ror.py",
+      "deps": [
+        "publishers"
+      ]
     },
     {
       "id": "deals-reconcile",
@@ -46,7 +106,7 @@
       "deps": [
         "deals-jct",
         "deals-openaccess-nl",
-        "journals"
+        "publishers"
       ]
     },
     {
@@ -66,70 +126,20 @@
       ]
     },
     {
-      "id": "publisher-ror",
-      "band": "global",
-      "script": "harvest_publisher_ror.py",
-      "deps": [
-        "publishers"
-      ]
-    },
-    {
-      "id": "scimagojr",
-      "band": "global",
-      "script": "ingest_scimagojr.py",
-      "deps": [
-        "journals"
-      ]
-    },
-    {
-      "id": "flags",
-      "band": "global",
-      "script": "backfill_flags.py",
-      "deps": [
-        "journals"
-      ]
-    },
-    {
       "id": "oa-colors",
       "band": "global",
       "script": "harvest_oa_colors.py",
       "deps": [
-        "journals",
-        "openapc"
+        "deals-issn-portal"
       ]
     },
     {
-      "id": "doaj",
+      "id": "jisc-normalize",
       "band": "global",
-      "script": "harvest_doaj.py",
+      "script": "normalize_jisc.py",
       "deps": [
-        "journals"
-      ]
-    },
-    {
-      "id": "wikidata-journals",
-      "band": "global",
-      "script": "harvest_wikidata_journals.py",
-      "deps": [
-        "doaj",
-        "journals"
-      ]
-    },
-    {
-      "id": "crossref-journals",
-      "band": "global",
-      "script": "harvest_crossref_journals.py",
-      "deps": [
-        "deals-issn-l",
-        "journals"
-      ]
-    },
-    {
-      "id": "ltwa-abbrevs",
-      "band": "global",
-      "script": "harvest_ltwa_abbrevs.py",
-      "deps": [
-        "journals"
+        "jisc",
+        "oa-colors"
       ]
     },
     {
@@ -152,6 +162,14 @@
       "script": "harvest_pure_entities.py",
       "deps": [
         "pure"
+      ]
+    },
+    {
+      "id": "org-edges",
+      "band": "institution",
+      "script": "apply_org_edges.py",
+      "deps": [
+        "pure-entities"
       ]
     },
     {
@@ -185,11 +203,10 @@
       "script": "harvest_stats.py",
       "deps": [
         "enrich",
-        "flags",
+        "jisc-normalize",
         "openaire",
         "openaire-facts",
-        "openapc",
-        "scimagojr"
+        "openapc"
       ]
     },
     {
@@ -219,19 +236,10 @@
       ]
     },
     {
-      "id": "author-orcid",
-      "band": "institution",
-      "script": "harvest_author_orcid.py",
-      "deps": [
-        "pure-authors"
-      ]
-    },
-    {
       "id": "author-ids",
       "band": "institution",
       "script": "resolve_author_ids.py",
       "deps": [
-        "author-orcid",
         "openalex-works",
         "pure-authors",
         "pure-cerif",
@@ -248,12 +256,20 @@
       ]
     },
     {
+      "id": "author-orcid",
+      "band": "institution",
+      "script": "harvest_author_orcid.py",
+      "deps": [
+        "authors"
+      ]
+    },
+    {
       "id": "openaire-persons",
       "band": "institution",
       "script": "harvest_openaire_persons.py",
       "deps": [
         "author-orcid",
-        "reconcile"
+        "authors"
       ]
     },
     {
@@ -317,6 +333,8 @@
       "band": "final",
       "script": "harvest_work_citations.py",
       "deps": [
+        "openalex-works",
+        "reconcile",
         "stats"
       ]
     },
@@ -337,11 +355,60 @@
       ]
     },
     {
-      "id": "embeddings",
+      "id": "cited-works",
+      "band": "final",
+      "script": "harvest_cited_works.py",
+      "deps": [
+        "work-fulltext"
+      ]
+    },
+    {
+      "id": "work-partners",
+      "band": "final",
+      "script": "derive_work_partners.py",
+      "deps": [
+        "stats"
+      ]
+    },
+    {
+      "id": "ror",
+      "band": "final",
+      "script": "harvest_ror.py",
+      "deps": [
+        "work-partners"
+      ]
+    },
+    {
+      "id": "scholix",
+      "band": "final",
+      "script": "harvest_scholix.py",
+      "deps": [
+        "ror"
+      ]
+    },
+    {
+      "id": "embeddings-refresh",
       "band": "final",
       "script": "embed_journals.py",
       "deps": [
+        "reconcile",
         "stats"
+      ]
+    },
+    {
+      "id": "wikidata-journals",
+      "band": "final",
+      "script": "harvest_wikidata_journals.py",
+      "deps": [
+        "embeddings-refresh"
+      ]
+    },
+    {
+      "id": "crossref-journals",
+      "band": "final",
+      "script": "harvest_crossref_journals.py",
+      "deps": [
+        "wikidata-journals"
       ]
     }
   ]

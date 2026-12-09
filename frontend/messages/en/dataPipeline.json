@@ -235,7 +235,16 @@
     "work-citations": "Citation counts",
     "work-retractions": "Retraction notices",
     "work-fulltext": "Fulltext links",
-    "research-outputs": "Datasets and software"
+    "research-outputs": "Datasets and software",
+    "ecb-rates": "ECB exchange rates",
+    "jisc": "Jisc green policies",
+    "jisc-normalize": "Jisc policy matching",
+    "org-edges": "Approved org parents",
+    "cited-works": "Cited works",
+    "work-partners": "Partner institutions",
+    "ror": "ROR registry",
+    "scholix": "Dataset links",
+    "embeddings-refresh": "Journal embeddings refresh"
   },
   "bands": {
     "global": "Global band",

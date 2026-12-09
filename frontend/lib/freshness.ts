@@ -84,6 +84,37 @@ export const SOURCE_INFO: Record<string, SourceInfo> = {
   },
   scimago: { name: "Scimago", harvest: "scimagojr", url: "https://www.scimagojr.com" },
   ror: { name: "ROR", harvest: null, url: "https://ror.org" },
+  "publisher-ror": {
+    name: "ROR publisher links",
+    harvest: "ror_publisher",
+    url: "https://ror.org",
+  },
+  datacite: { name: "DataCite", harvest: "datacite", url: "https://datacite.org" },
+  arxiv: { name: "arXiv", harvest: "arxiv", url: "https://arxiv.org" },
+  rxiv: { name: "bioRxiv and medRxiv", harvest: "rxiv", url: "https://www.biorxiv.org" },
+  zenodo: { name: "Zenodo", harvest: "zenodo", url: "https://zenodo.org" },
+  scholix: { name: "ScholeXplorer", harvest: "scholix", url: "https://scholexplorer.openaire.eu" },
+  "openalex-awards": { name: "OpenAlex awards", harvest: "openalex", url: "https://openalex.org" },
+  opencitations: {
+    name: "OpenCitations",
+    harvest: "opencitations",
+    url: "https://opencitations.net",
+  },
+  "crossref-retractions": {
+    name: "Crossref retractions",
+    harvest: "crossref",
+    url: "https://www.crossref.org",
+  },
+  europepmc: { name: "Europe PMC", harvest: "europepmc", url: "https://europepmc.org" },
+  "ecb-rates": { name: "ECB exchange rates", harvest: "ecb", url: "https://www.ecb.europa.eu" },
+  wikidata: { name: "Wikidata", harvest: "wikidata", url: "https://www.wikidata.org" },
+  "crossref-journals": {
+    name: "Crossref journal coverage",
+    harvest: "crossref_journals",
+    url: "https://www.crossref.org",
+  },
+  "issn-ltwa": { name: "ISSN LTWA", harvest: "issn_ltwa", url: "https://www.issn.org" },
+  "issn-portal": { name: "ISSN Portal", harvest: "issn_portal", url: "https://portal.issn.org" },
 };
 
 /** Name and link for a freshness row. A source this frontend does not know
