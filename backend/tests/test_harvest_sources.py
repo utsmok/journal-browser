@@ -35,7 +35,7 @@ from journal_browser.harvest.funders import _upsert as upsert_canon
 from journal_browser.harvest.funders import refresh_funder_links
 from journal_browser.harvest.institution_stats import harvest_institution_stats
 from journal_browser.harvest.jisc_normalize import normalize_jisc
-from journal_browser.harvest.openaccess_nl import _upsert_deal, _upsert_publisher, parse_deal_page
+from journal_browser.harvest.openaccess_nl import _upsert_deal, _upsert_publisher
 from journal_browser.harvest.openaire_facts import derive_openaire_facts
 from journal_browser.harvest.openalex_journals import _upsert_journal_page, harvest_journals_delta
 from journal_browser.harvest.openalex_works import rebuild_openalex_works
@@ -81,6 +81,7 @@ from journal_browser.models import (
     WorkIdentity,
     WorkPureAuthor,
 )
+from websources.openaccessnl import parse_deal_page
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

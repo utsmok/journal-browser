@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
 from ..ingest import IngestSession, store_raw_file
-from ..models import Institution, IssnMap
+from ..models import HarvestRun, Institution, IssnMap
 from .follow import record_plan_pause
 
 logger = logging.getLogger(__name__)
@@ -386,17 +386,45 @@ async def run_harvest(
     body: Callable[[IngestSession], Awaitable[dict[str, Any] | None]],
     session: AsyncSession,
     institution_id: int | None = None,
+    *,
+    drop_guard_keys: list[str] | None = None,
+    allow_drop: bool = False,
 ) -> dict[str, Any]:
     """Standard run wrapper: start run, execute body, commit, close run.
 
     The body receives the IngestSession and is responsible for per-page
     commits; any exception marks the run failed after committing what
     landed (per-page commits make that safe).
+
+    Drop guard (web-sources plan 4.3): when ``drop_guard_keys`` names
+    count keys, the run's stats are compared with the last completed full
+    run of the same source, entity type and institution before the run is
+    closed as completed. A drop of more than 30 percent fails the run
+    unless ``allow_drop``; the error names the key, both counts and the
+    flag. This is the only check that catches a page-built-for-people
+    source that still parses but silently states fewer rows. A first run
+    passes (no reference), and a run whose config carries a ``limit``
+    neither checks nor counts as the reference — the cap lands in its
+    stats so later runs skip it.
     """
     ingest = IngestSession(session)
     await ingest.start_run(source, entity_type, filter_set, config, institution_id)
     try:
         stats = await body(ingest) or {}
+        if drop_guard_keys:
+            if config.get("limit") is not None:
+                stats["limit"] = config["limit"]
+            else:
+                await _enforce_drop_guard(
+                    session,
+                    ingest,
+                    source=source,
+                    entity_type=entity_type,
+                    institution_id=institution_id,
+                    keys=drop_guard_keys,
+                    stats=stats,
+                    allow_drop=allow_drop,
+                )
         final = await ingest.finish_run("completed", stats)
         await session.commit()
         return final
@@ -405,6 +433,82 @@ async def run_harvest(
         await ingest.finish_run("failed", {"error": f"{type(exc).__name__}: {exc}"[:200]})
         await session.commit()
         raise
+
+
+# A drop of more than this fraction against the reference run fails the
+# step (web-sources plan 4.3, owner decision).
+DROP_GUARD_THRESHOLD = 0.30
+
+
+async def _drop_guard_reference(
+    session: AsyncSession,
+    ingest: IngestSession,
+    *,
+    source: str,
+    entity_type: str,
+    institution_id: int | None,
+) -> dict[str, Any] | None:
+    """Stats of the last completed full run of the same
+    (source, entity_type, institution), or None on a first run. Full
+    means its stats carry no ``limit`` key: runs without the key (older
+    completed runs included) qualify, capped runs never do."""
+    run = await session.scalar(
+        select(HarvestRun)
+        .where(
+            HarvestRun.source == source,
+            HarvestRun.entity_type == entity_type,
+            HarvestRun.status == "completed",
+            HarvestRun.id != ingest.run_id,
+            (
+                HarvestRun.institution_id.is_(None)
+                if institution_id is None
+                else HarvestRun.institution_id == institution_id
+            ),
+            HarvestRun.stats["limit"].is_(None),
+        )
+        .order_by(HarvestRun.finished_at.desc(), HarvestRun.id.desc())
+        .limit(1)
+    )
+    return run.stats if run is not None else None
+
+
+async def _enforce_drop_guard(
+    session: AsyncSession,
+    ingest: IngestSession,
+    *,
+    source: str,
+    entity_type: str,
+    institution_id: int | None,
+    keys: list[str],
+    stats: dict[str, Any],
+    allow_drop: bool,
+) -> None:
+    """Fail the run when a guarded count fell more than 30 percent below
+    the reference run. Keys missing on either side (a guard added after
+    the reference run) and non-count values are not comparable and skip."""
+    reference = await _drop_guard_reference(
+        session, ingest, source=source, entity_type=entity_type, institution_id=institution_id
+    )
+    if reference is None:
+        return  # first run: nothing to compare with
+    for key in keys:
+        old, new = reference.get(key), stats.get(key)
+        if not isinstance(old, int) or not isinstance(new, int):
+            continue
+        if old <= 0 or new >= old:
+            continue
+        drop = (old - new) / old
+        if drop <= DROP_GUARD_THRESHOLD:
+            continue
+        message = (
+            f"{source}: {key} fell from {old} to {new} "
+            f"(-{drop:.0%}, more than the 30% drop guard); "
+            "rerun with --allow-drop to accept"
+        )
+        if allow_drop:
+            logger.warning("%s — accepted (--allow-drop)", message)
+            continue
+        raise HarvestDataError(message)
 
 
 def require_openalex_key(step: str) -> str:

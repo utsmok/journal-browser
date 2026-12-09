@@ -276,7 +276,7 @@ wave" below) repeats a subset of these stages.
 | `fetch_ecb_rates` | ECB euro foreign-exchange reference rates (`eurofxref-hist.zip`, free) | The daily history zip that `journal_browser.currency` reads (through `CurrencyConverter(currency_file=...)`) when it converts APC prices to EUR. Without a landed copy — a fresh install, or a failed download — the module falls back to the table bundled in the `currencyconverter` wheel, which ends at its 2026-10-30 release. Weekly via `source_wave.sh` (stage `ecb-rates`, first); at bootstrap it runs before the journal steps for the same reason |
 | `harvest_journals` | OpenAlex | The journal universe (~186k rows), ISSNs, topics, OA status. Default route is credit-free (deal seed + singleton delta for missing journals; singleton GETs bill $0); `--refresh` re-fetches every stored journal via $0 singleton GETs to pick up upstream corrections (counts fields). `--refresh-stale` (used by the weekly source wave) re-fetches stored journals whose latest payload is older than 30 days, capped at 25,000 per run. `--sweep-all` lists every source (credit-priced, $0.0001 per 100-source page, about $0.19 in all; needs an API key). The first boot runs it, every page commits with its cursor, and a rerun after a stop continues from that cursor |
 | `harvest_publishers` | OpenAlex | Publisher lineage: `journals.publisher_canonical` groups sub-brands (e.g. IEEE Communications Society) under their root publisher. Ids absent from a response cache as NULL-lineage rows and are retried after a week. Credit-priced only on a fresh install |
-| `scrape_openaccess_nl` | openaccess.nl | Deal pages: narrative, conditions, participation text |
+| `scrape_openaccess_nl` | openaccess.nl | Deal pages: narrative, conditions, participation text. Fetching and parsing live in `websources.openaccessnl` (see "The websources package and the drop guard" below); the run fails when the publisher or deal counts drop more than 30 percent below the last full run unless it is started with `--allow-drop` |
 | `ingest_jct` | cOAlition S JCT public dump | ESAC agreements + journal lists |
 | `ingest_oaforward` | OA Forward registry of open publishing agreements | Agreements a hosted institution signed itself (no journal lists) |
 | `reconcile` | the two above | The deal register; participation per hosted institution (non-participation = no `deal_institutions` row; shared deals are never deleted) |
@@ -334,6 +334,74 @@ OpenAlex `listed_in` entry vouches for (`services/search/recommendable.py`).
 run it with `--refresh` when those inputs look stale. Browse and semantic
 search apply the same two filters by default; users can switch each off
 (`active=false`, `vouched=false`).
+
+### The websources package and the drop guard
+
+`backend/src/websources/` holds the fetching and parsing for sites we
+read by parsing pages built for people. One subpackage per site
+(`openaccessnl`, `oaforward`, `peopleutwente`, `scimago`); `openaccessnl`
+is implemented today and the other three are stubs for their stages in
+docs/plans/web-sources-apis.md. The contract for every module:
+
+- A client takes an injected fetch function, returns typed models, and
+  never touches the database or the settings. journal-browser injects a
+  fetcher that saves every page to the landing store before it is
+  parsed, so a break always leaves the page the parser choked on.
+- A parse function raises `SourceChangedError` when a required page
+  element is missing, and `AccessBlockedError` when a bot wall answers.
+  It fails the run instead of producing silent empty output.
+- Import-linter enforces the direction: `websources` never imports
+  `journal_browser`, and `services` and `routers` never import
+  `websources`, so a request can never end in a scrape. The four site
+  modules never import each other (`uv run lint-imports` checks all of
+  this).
+
+Each subpackage carries a README.md with the site facts, the request
+volume, and what we would ask an API for.
+
+#### The drop guard (`--allow-drop`)
+
+A page-built-for-people source can still parse while silently stating
+fewer rows, and no selector check catches that. `run_harvest`
+(harvest/common.py) therefore compares a run's count keys with the last
+completed full run of the same source, entity type and institution, and
+fails the run when a count drops more than 30 percent. A job opts in by
+naming its count keys; `scrape_openaccess_nl` names `publishers` and
+`deals_parsed`. The failure message names the key, both counts and the
+flag:
+
+    openaccess.nl: deals_parsed fell from 70 to 18 (-74%, more than the
+    30% drop guard); rerun with --allow-drop to accept
+
+Rules of the guard:
+
+- A first run passes (no reference run exists yet).
+- A run started with `--limit` neither checks the guard nor counts as
+  the reference; the cap is recorded in its `harvest_runs.stats` as a
+  `limit` key, and later runs skip any stats row that carries it.
+- `--allow-drop` accepts the drop and completes the run; the warning
+  stays in the job log.
+- One deal page failing to fetch or parse is isolated and recorded as a
+  parse failure, as before; the guard catches the case where many fail
+  or the pages themselves state less.
+
+The jobs that parse manual files (Scimago) or further page sites (OA
+Forward, people.utwente.nl) opt in as their stages land.
+
+#### The live check
+
+`backend/scripts/verify_websources.py` fetches a small live sample with
+the project user agent, parses it with the same module the harvest uses,
+and prints counts and per-field fill rates next to the reference counts
+from the last completed run. It writes nothing to the database or the
+landing store:
+
+    cd backend && uv run python scripts/verify_websources.py --source openaccessnl --limit 5
+
+Run it after a suspected break (the failed run's landing files are the
+input for the repair loop) and at the end of the weekly source wave, as
+a report. Exit status 1 means the module raised `SourceChangedError` or
+`AccessBlockedError` on the sample.
 
 ### APC prices
 

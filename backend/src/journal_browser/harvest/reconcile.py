@@ -30,6 +30,8 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from websources.openaccessnl import parse_duration
+
 from ..config import get_settings
 from ..models import (
     Deal,
@@ -60,7 +62,6 @@ from .deal_publishers import (
     withheld,
 )
 from .oaforward import is_oaforward_deal
-from .openaccess_nl import parse_duration
 
 logger = logging.getLogger(__name__)
 
