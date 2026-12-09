@@ -1,12 +1,28 @@
-import asyncio
+"""Pure OAI-PMH transport on bibliofabric (0.15).
+
+The HTTP client is `bibliofabric.BaseApiClient`: it retries GETs on
+429/500/502/503/504 and on network errors (``MAX_HTTP_ATTEMPTS`` attempts in
+total; a server-sent Retry-After is honored exactly, the exponential backoff
+is capped at ``MAX_RETRY_WAIT``), maps error statuses to typed exceptions,
+and its Limiter spaces measured request starts — every attempt, retries
+included — at ``1 / pacer.min_interval`` requests per second, so the >=1 s
+pacing of ``settings.pure_oai_min_spacing`` holds. The OAI-PMH envelope
+helpers (the ``<error>`` element and the resumption token) come from
+``bibliofabric.oai``; the records themselves stay raw ``<record>`` elements,
+which ``xmlrecords`` parses downstream.
+"""
+
 import logging
-import time
 import xml.etree.ElementTree as ET
 from collections.abc import AsyncIterator
 
-import httpx
+from bibliofabric import BaseApiClient, BaseApiSettings, decode_xml
 
-from ..common import RETRY_STATUS, retry_delay
+# Private helpers: bibliofabric has no public page iteration with raw
+# records yet (utsmok/bibliofabric#22); the <0.16 pin keeps them stable.
+from bibliofabric.oai import _container, _error, _resumption_token
+
+from ..common import _polite_user_agent
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +38,11 @@ PREFIX_CERIF = "oai_cerif_openaire"
 
 # badResumptionToken => restart the whole set from scratch, at most this often.
 MAX_TOKEN_RESTARTS = 2
+# bibliofabric counts retries after the first attempt, so MAX_HTTP_ATTEMPTS
+# is the total attempt count per request, as the hand-rolled transport had it.
 MAX_HTTP_ATTEMPTS = 5
+HTTP_TIMEOUT_S = 120.0
+MAX_RETRY_WAIT_S = 60.0
 
 
 class PureOaiError(RuntimeError):
@@ -38,70 +58,51 @@ def oai_tag(local: str) -> str:
 
 
 class Pacer:
-    """Monotonic minimum-interval pacing between requests."""
+    """The harvest's pacing knob (`pure_oai_min_spacing`). `_oai_pages`
+    turns `min_interval` into the bibliofabric client's request rate
+    (`_oai_client`); the client's Limiter spaces the request starts."""
 
     def __init__(self, min_interval: float) -> None:
         self.min_interval = min_interval
-        self._next_ok = 0.0
-
-    async def wait(self) -> None:
-        delay = self._next_ok - time.monotonic()
-        if delay > 0:
-            await asyncio.sleep(delay)
-        self._next_ok = time.monotonic() + self.min_interval
 
 
-# ── DOI extraction (port of ut-metadata identifiers.extract_doi) ────────────
-# ── OAI transport ────────────────────────────────────────────────────────────
+def _oai_client(min_interval: float) -> BaseApiClient:
+    """The bibliofabric client for one resumption chain.
+
+    Every request is absolute (the institution's `pure_oai_base_url`), so the
+    base URL is never used; tests swap this factory to inject a client with a
+    mocked transport. A non-positive interval means unpaced, like `Pacer(0)`
+    did.
+    """
+    return BaseApiClient(
+        base_url="https://localhost.invalid",
+        settings=BaseApiSettings(
+            timeout=HTTP_TIMEOUT_S,
+            max_retries=MAX_HTTP_ATTEMPTS - 1,
+            max_retry_wait=MAX_RETRY_WAIT_S,
+            max_requests_per_second=1.0 / min_interval if min_interval > 0 else None,
+            max_concurrency=1,
+            follow_redirects=True,
+            user_agent=_polite_user_agent(),
+        ),
+    )
 
 
-async def _oai_get(base_url: str, params: dict[str, str], pacer: Pacer) -> ET.Element:
-    """One OAI-PMH GET; honors Retry-After on 429/5xx, raises PureOaiError on <error>."""
-    async with httpx.AsyncClient(timeout=120.0) as client:
-        for attempt in range(1, MAX_HTTP_ATTEMPTS + 1):
-            await pacer.wait()
-            try:
-                resp = await client.get(base_url, params=params)
-            except httpx.TransportError as exc:
-                if attempt == MAX_HTTP_ATTEMPTS:
-                    raise
-                logger.warning("OAI transport error (attempt %s): %s", attempt, exc)
-                await asyncio.sleep(retry_delay(attempt, ""))
-                continue
-            if resp.status_code in RETRY_STATUS:
-                if attempt == MAX_HTTP_ATTEMPTS:
-                    resp.raise_for_status()
-                delay = retry_delay(attempt, resp.headers.get("Retry-After", ""))
-                logger.warning(
-                    "OAI %s, retrying in %ss (attempt %s)",
-                    resp.status_code,
-                    delay,
-                    attempt,
-                )
-                await asyncio.sleep(delay)
-                continue
-            resp.raise_for_status()
-            root = ET.fromstring(resp.content)
-            error = root.find(oai_tag("error"))
-            if error is not None:
-                raise PureOaiError(error.get("code", "unknown"), error.text or "")
-            return root
-    raise PureOaiError("http_retries_exhausted")  # pragma: no cover
+def _token_attrs(container: ET.Element) -> dict[str, str]:
+    """resumptionToken @cursor/@completeListSize progress attributes, if any.
 
-
-def _token_attrs(root: ET.Element) -> dict[str, str]:
-    """resumptionToken @cursor/@completeListSize progress attributes, if any."""
-    el = root.find(f".//{oai_tag('resumptionToken')}")
-    if el is None:
+    Values stay strings (the consumer probes `.isdigit()`); non-numeric
+    attributes are dropped, like the old raw read plus the consumer's probe.
+    """
+    token = _resumption_token(container)
+    if token is None:
         return {}
-    return {
-        k: v
-        for k, v in (
-            ("cursor", el.get("cursor")),
-            ("complete_list_size", el.get("completeListSize")),
-        )
-        if v
-    }
+    attrs: dict[str, str] = {}
+    if token.cursor is not None:
+        attrs["cursor"] = str(token.cursor)
+    if token.complete_list_size is not None:
+        attrs["complete_list_size"] = str(token.complete_list_size)
+    return attrs
 
 
 async def _oai_pages(
@@ -111,27 +112,35 @@ async def _oai_pages(
     item_local: str,
     pacer: Pacer,
 ) -> AsyncIterator[tuple[list[ET.Element], dict[str, str]]]:
-    """Yield (page of <item_local>, token progress attrs) across resumption pages.
+    """Yield (page of <item_local> elements, token progress attrs) across
+    the resumption chain of one request.
 
     An OAI-PMH error (except noRecordsMatch) raises PureOaiError; the caller
-    decides whether to restart (badResumptionToken).
+    decides whether to restart (badResumptionToken). Transport failures
+    surface as bibliofabric exceptions after the client's retries are spent.
     """
-    token: str | None = None
-    while True:
-        params: dict[str, str] = (
-            {"verb": verb, "resumptionToken": token} if token else {"verb": verb, **base_params}
-        )
-        try:
-            root = await _oai_get(base_url, params, pacer)
-        except PureOaiError as exc:
-            if exc.code == "noRecordsMatch":
+    async with _oai_client(pacer.min_interval) as client:
+        token: str | None = None
+        while True:
+            params: dict[str, str] = (
+                {"verb": verb, "resumptionToken": token} if token else {"verb": verb, **base_params}
+            )
+            root = decode_xml(
+                await client.request(
+                    "GET",
+                    base_url,
+                    params=params,
+                    headers={"Accept": "application/xml, text/xml;q=0.9, */*;q=0.1"},
+                )
+            )
+            error = _error(root)
+            if error is not None:
+                if error.code == "noRecordsMatch":
+                    return
+                raise PureOaiError(error.code or "unknown", error.message)
+            container = _container(root, verb)
+            yield root.findall(f".//{oai_tag(item_local)}"), _token_attrs(container)
+            next_token = _resumption_token(container)
+            token = (next_token.token or None) if next_token is not None else None
+            if not token:
                 return
-            raise
-        yield root.findall(f".//{oai_tag(item_local)}"), _token_attrs(root)
-        token_el = root.find(f".//{oai_tag('resumptionToken')}")
-        token = (token_el.text or "").strip() if token_el is not None else None
-        if not token:
-            return
-
-
-# ── Parsing ──────────────────────────────────────────────────────────────────
