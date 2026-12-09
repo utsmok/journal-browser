@@ -11,6 +11,7 @@ import { LoadingBar } from "@/components/loading-bar";
 import { ListSkeletonRows } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import { Hint } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
 import {
   Table,
@@ -309,15 +310,31 @@ export function CocitationTab({
                       <Table className="mt-2">
                         <TableHeader>
                           <TableRow>
-                            <TableHead className="w-8">#</TableHead>
-                            <TableHead>{t("tabs.cocitation.journalHead")}</TableHead>
-                            <TableHead className="text-right">
+                            <TableHead
+                              className="w-8"
+                              hint={t("tabs.cocitation.cocitationRankHeadHint")}
+                            >
+                              #
+                            </TableHead>
+                            <TableHead hint={t("tabs.cocitation.journalHeadHint")}>
+                              {t("tabs.cocitation.journalHead")}
+                            </TableHead>
+                            <TableHead
+                              className="text-right"
+                              hint={t("tabs.cocitation.coCitingHeadHint")}
+                            >
                               {t("tabs.cocitation.coCitingHead")}
                             </TableHead>
-                            <TableHead className="text-right">
+                            <TableHead
+                              className="text-right"
+                              hint={t("tabs.cocitation.shareHeadHint")}
+                            >
                               {t("tabs.cocitation.shareHead")}
                             </TableHead>
-                            <TableHead className="text-right">
+                            <TableHead
+                              className="text-right"
+                              hint={t("tabs.cocitation.cosineHeadHint")}
+                            >
                               {t("tabs.cocitation.cosineHead")}
                             </TableHead>
                           </TableRow>
@@ -349,15 +366,13 @@ export function CocitationTab({
                                   </span>
                                   <span className="mt-0.5 flex flex-wrap gap-1">
                                     {row.read_access && (
-                                      <Badge
-                                        variant="muted"
-                                        className="text-[10px] font-normal"
-                                        title={t("tabs.cocitation.readBadgeTitle")}
-                                      >
-                                        {t("tabs.cocitation.readBadge", {
-                                          name: row.read_access,
-                                        })}
-                                      </Badge>
+                                      <Hint content={t("tabs.cocitation.readBadgeTitle")}>
+                                        <Badge variant="muted" className="text-[10px] font-normal">
+                                          {t("tabs.cocitation.readBadge", {
+                                            name: row.read_access,
+                                          })}
+                                        </Badge>
+                                      </Hint>
                                     )}
                                     {row.in_publishing_deal && (
                                       <Badge variant="muted" className="text-[10px] font-normal">
@@ -402,11 +417,19 @@ export function CocitationTab({
                         <TableHeader>
                           <TableRow>
                             <TableHead className="w-8">#</TableHead>
-                            <TableHead>{t("tabs.cocitation.journalHead")}</TableHead>
-                            <TableHead className="text-right">
+                            <TableHead hint={t("tabs.cocitation.journalHeadHint")}>
+                              {t("tabs.cocitation.journalHead")}
+                            </TableHead>
+                            <TableHead
+                              className="text-right"
+                              hint={t("tabs.cocitation.similarityHeadHint")}
+                            >
                               {t("tabs.cocitation.similarityHead")}
                             </TableHead>
-                            <TableHead className="text-right">
+                            <TableHead
+                              className="text-right"
+                              hint={t("tabs.cocitation.cocitationRankHeadHint")}
+                            >
                               {t("tabs.cocitation.cocitationRankHead")}
                             </TableHead>
                           </TableRow>

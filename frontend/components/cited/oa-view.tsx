@@ -232,7 +232,11 @@ export function OaView({
                   height={240}
                   yLabel={mode === "count" ? t("tabs.openaccess.yReferences") : "%"}
                   formatValue={mode === "count" ? formatInt : pct}
-                  ariaLabel={t("tabs.openaccess.chartAria")}
+                  ariaLabel={t(
+                    mode === "count"
+                      ? "tabs.openaccess.chartAriaCount"
+                      : "tabs.openaccess.chartAria",
+                  )}
                 />
               </div>
               <p className="mt-2 text-xs text-[var(--muted-foreground)]">
@@ -274,16 +278,31 @@ export function OaView({
               <Table className="mt-2">
                 <TableHeader>
                   <TableRow>
-                    <TableHead>{t("tabs.openaccess.rowsName")}</TableHead>
-                    <TableHead className="text-right">
+                    <TableHead hint={t("tabs.openaccess.rowsNameHint")}>
+                      {t("tabs.openaccess.rowsName")}
+                    </TableHead>
+                    <TableHead
+                      className="text-right"
+                      hint={t("tabs.openaccess.rowsReferencesHint")}
+                    >
                       {t("tabs.openaccess.rowsReferences")}
                     </TableHead>
-                    <TableHead>{t("tabs.openaccess.rowsOpen")}</TableHead>
-                    <TableHead>{t("tabs.openaccess.rowsReliance")}</TableHead>
-                    <TableHead className="text-right">
+                    <TableHead hint={t("tabs.openaccess.rowsOpenHint")}>
+                      {t("tabs.openaccess.rowsOpen")}
+                    </TableHead>
+                    <TableHead hint={t("tabs.openaccess.rowsRelianceHint")}>
+                      {t("tabs.openaccess.rowsReliance")}
+                    </TableHead>
+                    <TableHead
+                      className="text-right"
+                      hint={t("tabs.openaccess.rowsOpenChangeHint")}
+                    >
                       {t("tabs.openaccess.rowsOpenChange")}
                     </TableHead>
-                    <TableHead className="text-right">
+                    <TableHead
+                      className="text-right"
+                      hint={t("tabs.openaccess.rowsRelianceChangeHint")}
+                    >
                       {t("tabs.openaccess.rowsRelianceChange")}
                     </TableHead>
                   </TableRow>

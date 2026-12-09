@@ -27,8 +27,11 @@
   "journals": {
     "title": "Most cited journals",
     "journal": "Journal",
+    "journalHint": "Most cited journal of this unit in the selection.",
     "references": "References",
+    "referencesHint": "References of this unit's works to the journal.",
     "share": "Share",
+    "shareHint": "The journal's share of this unit's references.",
     "relative": "Relative to the university",
     "relativeHint": "The share of this unit's references divided by the share of all references of the university.",
     "floor": "The relative share shows a dash when the unit cited fewer than 20 references in the selected years, because the comparison with the university is then too noisy."
@@ -37,9 +40,12 @@
     "title": "Journal mix change",
     "caption": "Share of references per journal in {a} compared with {b}. The change is in percentage points.",
     "journal": "Journal",
+    "journalHint": "Journals whose share changed most between the two periods.",
     "shareA": "Share in {period}",
     "shareB": "Share in {period}",
-    "change": "Change"
+    "shareHint": "The journal's share of this unit's references in the period.",
+    "change": "Change",
+    "changeHint": "Change in percentage points between the two periods."
   },
   "similarity": {
     "title": "Journal mix similarity per year",

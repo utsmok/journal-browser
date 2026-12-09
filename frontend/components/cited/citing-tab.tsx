@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Download, Loader2 } from "lucide-react";
+import { Download, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import * as React from "react";
@@ -16,6 +16,7 @@ import { ListSkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { SortHead } from "@/components/ui/sort-head";
 import {
   Table,
   TableBody,
@@ -60,7 +61,12 @@ type JournalSortKey =
   | "cited_journals"
   | "read_covered_share";
 
-type Column<K extends string = CitingSortKey> = { key: K; label: string; numeric?: boolean };
+type Column<K extends string = CitingSortKey> = {
+  key: K;
+  label: string;
+  hint: string;
+  numeric?: boolean;
+};
 
 /** Match statuses in display order; the API's enum values are the keys. */
 const MATCH_STATUSES = [
@@ -74,7 +80,10 @@ const MATCH_STATUSES = [
 const TEXTAREA_CLASS =
   "h-24 w-full rounded-[var(--radius)] border border-[var(--input)] bg-[var(--card)] px-2 py-1.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]";
 
-function SortButton<K extends string>({
+/** Header cell around the shared sort button: `aria-sort` and the numeric
+ * alignment stay on the `th`; the first click starts numbers from the
+ * largest and text from A. */
+function SortTh<K extends string>({
   column,
   sort,
   dir,
@@ -85,42 +94,20 @@ function SortButton<K extends string>({
   dir: "asc" | "desc";
   onSort: (sort: K, dir: "asc" | "desc") => void;
 }) {
-  const t = useTranslations("cited");
   const active = sort === column.key;
-  // The first click starts numbers from the largest and text from A.
   const nextDir = active ? (dir === "asc" ? "desc" : "asc") : column.numeric ? "desc" : "asc";
-  const Icon = active ? (dir === "asc" ? ArrowUp : ArrowDown) : null;
-  return (
-    <button
-      type="button"
-      onClick={() => onSort(column.key, nextDir)}
-      title={t("tabs.citing.sortTitle", { column: column.label })}
-      className="inline-flex min-h-11 min-w-11 items-center gap-1 rounded-[var(--radius)] text-left hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] min-[1024px]:min-h-0 min-[1024px]:min-w-0"
-    >
-      {column.label}
-      {Icon && <Icon aria-hidden className="size-3.5" />}
-    </button>
-  );
-}
-
-function SortHead<K extends string>({
-  column,
-  sort,
-  dir,
-  onSort,
-}: {
-  column: Column<K>;
-  sort: K;
-  dir: "asc" | "desc";
-  onSort: (sort: K, dir: "asc" | "desc") => void;
-}) {
-  const active = sort === column.key;
   return (
     <TableHead
       aria-sort={active ? (dir === "asc" ? "ascending" : "descending") : "none"}
       className={column.numeric ? "text-right" : undefined}
     >
-      <SortButton column={column} sort={sort} dir={dir} onSort={onSort} />
+      <SortHead
+        label={column.label}
+        hint={column.hint}
+        direction={active ? dir : null}
+        natural={column.numeric ? "desc" : "asc"}
+        onClick={() => onSort(column.key, nextDir)}
+      />
     </TableHead>
   );
 }
@@ -216,16 +203,41 @@ function CitingJournalsTable({
   }, [filters, sort]);
 
   const columns: Column<JournalSortKey>[] = [
-    { key: "title", label: t("tabs.citing.journalHead") },
-    { key: "citing_works", label: t("tabs.citing.citingJournals.worksHead"), numeric: true },
-    { key: "references", label: t("tabs.citing.refsHead"), numeric: true },
+    {
+      key: "title",
+      label: t("tabs.citing.journalHead"),
+      hint: t("tabs.citing.journalHeadHint"),
+    },
+    {
+      key: "citing_works",
+      label: t("tabs.citing.citingJournals.worksHead"),
+      hint: t("tabs.citing.citingJournals.worksHeadHint"),
+      numeric: true,
+    },
+    {
+      key: "references",
+      label: t("tabs.citing.refsHead"),
+      hint: t("tabs.citing.refsHeadHint"),
+      numeric: true,
+    },
     {
       key: "references_per_work",
       label: t("tabs.citing.citingJournals.perWorkHead"),
+      hint: t("tabs.citing.citingJournals.perWorkHeadHint"),
       numeric: true,
     },
-    { key: "cited_journals", label: t("tabs.citing.citingJournals.citedHead"), numeric: true },
-    { key: "read_covered_share", label: t("tabs.citing.readShareHead"), numeric: true },
+    {
+      key: "cited_journals",
+      label: t("tabs.citing.citingJournals.citedHead"),
+      hint: t("tabs.citing.citingJournals.citedHeadHint"),
+      numeric: true,
+    },
+    {
+      key: "read_covered_share",
+      label: t("tabs.citing.readShareHead"),
+      hint: t("tabs.citing.readShareHeadHint"),
+      numeric: true,
+    },
   ];
 
   const rows = React.useMemo(() => {
@@ -269,7 +281,7 @@ function CitingJournalsTable({
               <TableHeader>
                 <TableRow>
                   {columns.map((column) => (
-                    <SortHead
+                    <SortTh
                       key={column.key}
                       column={column}
                       sort={sort.key}
@@ -342,13 +354,29 @@ function CoverageTable({ filters }: { filters: CitedSearchParams }) {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>{t("tabs.citing.yearHead")}</TableHead>
-                  {showUnit && <TableHead>{t("tabs.citing.unitHead")}</TableHead>}
-                  <TableHead className="text-right">{t("tabs.citing.pureHead")}</TableHead>
-                  <TableHead className="text-right">{t("tabs.citing.doiHead")}</TableHead>
-                  <TableHead className="text-right">{t("tabs.citing.matchedHead")}</TableHead>
-                  <TableHead className="text-right">{t("tabs.citing.withRefsHead")}</TableHead>
-                  <TableHead className="text-right">{t("tabs.citing.refsHead")}</TableHead>
+                  <TableHead hint={t("tabs.citing.yearHeadHint")}>
+                    {t("tabs.citing.yearHead")}
+                  </TableHead>
+                  {showUnit && (
+                    <TableHead hint={t("tabs.citing.unitHeadHint")}>
+                      {t("tabs.citing.unitHead")}
+                    </TableHead>
+                  )}
+                  <TableHead className="text-right" hint={t("tabs.citing.pureHeadHint")}>
+                    {t("tabs.citing.pureHead")}
+                  </TableHead>
+                  <TableHead className="text-right" hint={t("tabs.citing.doiHeadHint")}>
+                    {t("tabs.citing.doiHead")}
+                  </TableHead>
+                  <TableHead className="text-right" hint={t("tabs.citing.matchedHeadHint")}>
+                    {t("tabs.citing.matchedHead")}
+                  </TableHead>
+                  <TableHead className="text-right" hint={t("tabs.citing.withRefsHeadHint")}>
+                    {t("tabs.citing.withRefsHead")}
+                  </TableHead>
+                  <TableHead className="text-right" hint={t("tabs.citing.refsHeadHint")}>
+                    {t("tabs.citing.refsHead")}
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -581,9 +609,19 @@ export function CitingTab({ params, update }: { params: CitedParams; update: Upd
     });
 
   const columns: Column[] = [
-    { key: "year", label: t("tabs.citing.yearHead"), numeric: true },
-    { key: "references", label: t("tabs.citing.refsHead"), numeric: true },
-    { key: "title", label: t("tabs.citing.titleHead") },
+    {
+      key: "year",
+      label: t("tabs.citing.yearHead"),
+      hint: t("tabs.citing.yearHeadHint"),
+      numeric: true,
+    },
+    {
+      key: "references",
+      label: t("tabs.citing.refsHead"),
+      hint: t("tabs.citing.refsHeadHint"),
+      numeric: true,
+    },
+    { key: "title", label: t("tabs.citing.titleHead"), hint: t("tabs.citing.titleHeadHint") },
   ];
 
   const num = "text-right tabular-nums";
@@ -656,14 +694,26 @@ export function CitingTab({ params, update }: { params: CitedParams; update: Upd
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <SortHead column={columns[0]} sort={sort} dir={dir} onSort={onSort} />
-                      <TableHead>{t("tabs.citing.titleHead")}</TableHead>
-                      <TableHead>{t("tabs.citing.typeHead")}</TableHead>
-                      <TableHead>{t("tabs.citing.journalHead")}</TableHead>
-                      <TableHead>{t("tabs.citing.facultiesHead")}</TableHead>
-                      <SortHead column={columns[1]} sort={sort} dir={dir} onSort={onSort} />
-                      <TableHead className="text-right">{t("tabs.citing.journalsHead")}</TableHead>
-                      <TableHead className="text-right">{t("tabs.citing.readShareHead")}</TableHead>
+                      <SortTh column={columns[0]} sort={sort} dir={dir} onSort={onSort} />
+                      <TableHead hint={t("tabs.citing.titleHeadHint")}>
+                        {t("tabs.citing.titleHead")}
+                      </TableHead>
+                      <TableHead hint={t("tabs.citing.typeHeadHint")}>
+                        {t("tabs.citing.typeHead")}
+                      </TableHead>
+                      <TableHead hint={t("tabs.citing.journalHeadHint")}>
+                        {t("tabs.citing.journalHead")}
+                      </TableHead>
+                      <TableHead hint={t("tabs.citing.facultiesHeadHint")}>
+                        {t("tabs.citing.facultiesHead")}
+                      </TableHead>
+                      <SortTh column={columns[1]} sort={sort} dir={dir} onSort={onSort} />
+                      <TableHead className="text-right" hint={t("tabs.citing.journalsHeadHint")}>
+                        {t("tabs.citing.journalsHead")}
+                      </TableHead>
+                      <TableHead className="text-right" hint={t("tabs.citing.readShareHeadHint")}>
+                        {t("tabs.citing.readShareHead")}
+                      </TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>

@@ -1,6 +1,5 @@
 "use client";
 
-import { ArrowDown, ArrowUp } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import * as React from "react";
@@ -26,6 +25,7 @@ import { LoadingBar } from "@/components/loading-bar";
 import { ListSkeletonRows } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import { SortHead } from "@/components/ui/sort-head";
 import {
   Table,
   TableBody,
@@ -70,37 +70,12 @@ function defaultDir(sort: SortKey): "asc" | "desc" {
   return sort === "name" ? "asc" : "desc";
 }
 
-type Column = { key: SortKey; label: string; numeric?: boolean };
+type Column = { key: SortKey; label: string; hint: string; numeric?: boolean };
 
-function SortButton({
-  column,
-  sort,
-  dir,
-  onSort,
-}: {
-  column: Column;
-  sort: SortKey;
-  dir: "asc" | "desc";
-  onSort: (sort: SortKey, dir: "asc" | "desc") => void;
-}) {
-  const t = useTranslations("cited");
-  const active = sort === column.key;
-  const nextDir = active ? (dir === "asc" ? "desc" : "asc") : defaultDir(column.key);
-  const Icon = active ? (dir === "asc" ? ArrowUp : ArrowDown) : null;
-  return (
-    <button
-      type="button"
-      onClick={() => onSort(column.key, nextDir)}
-      title={t("tabs.journals.sortTitle", { column: column.label })}
-      className="inline-flex min-h-11 min-w-11 items-center gap-1 rounded-[var(--radius)] text-left hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] min-[1024px]:min-h-0 min-[1024px]:min-w-0"
-    >
-      {column.label}
-      {Icon && <Icon aria-hidden className="size-3.5" />}
-    </button>
-  );
-}
-
-function SortHead({
+/** Header cell around the shared sort button: `aria-sort` and the numeric
+ * alignment stay on the `th`; the first click uses the column's natural
+ * direction (name rises, counts fall). */
+function SortTh({
   column,
   sort,
   dir,
@@ -112,12 +87,19 @@ function SortHead({
   onSort: (sort: SortKey, dir: "asc" | "desc") => void;
 }) {
   const active = sort === column.key;
+  const natural = defaultDir(column.key);
   return (
     <TableHead
       aria-sort={active ? (dir === "asc" ? "ascending" : "descending") : "none"}
       className={column.numeric ? "text-right" : undefined}
     >
-      <SortButton column={column} sort={sort} dir={dir} onSort={onSort} />
+      <SortHead
+        label={column.label}
+        hint={column.hint}
+        direction={active ? dir : null}
+        natural={natural}
+        onClick={() => onSort(column.key, active ? (dir === "asc" ? "desc" : "asc") : natural)}
+      />
     </TableHead>
   );
 }
@@ -193,14 +175,48 @@ export function JournalsTab({
     });
 
   const columns: Column[] = [
-    { key: "name", label: t("tabs.journals.nameHead") },
-    { key: "references", label: t("tabs.journals.refsHead", { unit: unitHead }), numeric: true },
-    { key: "uncovered", label: t("tabs.journals.uncoveredHead"), numeric: true },
-    { key: "needs", label: t("tabs.journals.needsHead"), numeric: true },
-    { key: "deal", label: t("tabs.journals.dealHead"), numeric: true },
+    {
+      key: "name",
+      label: t("tabs.journals.nameHead"),
+      hint: t("tabs.journals.nameHeadHint"),
+    },
+    {
+      key: "references",
+      label: t("tabs.journals.refsHead", { unit: unitHead }),
+      hint: t("tabs.journals.refsHeadHint"),
+      numeric: true,
+    },
+    {
+      key: "uncovered",
+      label: t("tabs.journals.uncoveredHead"),
+      hint: t("tabs.journals.uncoveredHeadHint"),
+      numeric: true,
+    },
+    {
+      key: "needs",
+      label: t("tabs.journals.needsHead"),
+      hint: t("tabs.journals.needsHeadHint"),
+      numeric: true,
+    },
+    {
+      key: "deal",
+      label: t("tabs.journals.dealHead"),
+      hint: t("tabs.journals.dealHeadHint"),
+      numeric: true,
+    },
     // The breadth sort key counts distinct citing works.
-    { key: "breadth", label: t("tabs.journals.citingWorksHead"), numeric: true },
-    { key: "age", label: t("tabs.journals.ageHead"), numeric: true },
+    {
+      key: "breadth",
+      label: t("tabs.journals.citingWorksHead"),
+      hint: t("tabs.journals.citingWorksHeadHint"),
+      numeric: true,
+    },
+    {
+      key: "age",
+      label: t("tabs.journals.ageHead"),
+      hint: t("tabs.journals.ageHeadHint"),
+      numeric: true,
+    },
   ];
 
   const journalsCsvHref = citedCsvHref(inst, "journals.csv", params.filters, params.unit);
@@ -268,15 +284,17 @@ export function JournalsTab({
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <SortHead column={columns[0]} sort={sort} dir={dir} onSort={onSort} />
-                      <TableHead>{t("tabs.journals.publisherHead")}</TableHead>
+                      <SortTh column={columns[0]} sort={sort} dir={dir} onSort={onSort} />
+                      <TableHead hint={t("tabs.journals.publisherHeadHint")}>
+                        {t("tabs.journals.publisherHead")}
+                      </TableHead>
                       {showRelShare && (
-                        <TableHead className="text-right" title={t("tabs.journals.relShareTitle")}>
+                        <TableHead className="text-right" hint={t("tabs.journals.relShareTitle")}>
                           {t("tabs.journals.relShareHead")}
                         </TableHead>
                       )}
                       {columns.slice(1, 5).map((column) => (
-                        <SortHead
+                        <SortTh
                           key={column.key}
                           column={column}
                           sort={sort}
@@ -284,14 +302,22 @@ export function JournalsTab({
                           onSort={onSort}
                         />
                       ))}
-                      <TableHead title={t("tabs.journals.readTitle")}>
+                      <TableHead hint={t("tabs.journals.readTitle")}>
                         {t("tabs.journals.readHead")}
                       </TableHead>
-                      <TableHead>{t("tabs.journals.oaHead")}</TableHead>
-                      <SortHead column={columns[5]} sort={sort} dir={dir} onSort={onSort} />
-                      <TableHead className="text-right">{t("tabs.journals.authorsHead")}</TableHead>
-                      <SortHead column={columns[6]} sort={sort} dir={dir} onSort={onSort} />
-                      {!provisional && <TableHead>{t("tabs.journals.trendHead")}</TableHead>}
+                      <TableHead hint={t("tabs.journals.oaHeadHint")}>
+                        {t("tabs.journals.oaHead")}
+                      </TableHead>
+                      <SortTh column={columns[5]} sort={sort} dir={dir} onSort={onSort} />
+                      <TableHead className="text-right" hint={t("tabs.journals.authorsHeadHint")}>
+                        {t("tabs.journals.authorsHead")}
+                      </TableHead>
+                      <SortTh column={columns[6]} sort={sort} dir={dir} onSort={onSort} />
+                      {!provisional && (
+                        <TableHead hint={t("tabs.journals.trendHeadHint")}>
+                          {t("tabs.journals.trendHead")}
+                        </TableHead>
+                      )}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -320,9 +346,7 @@ export function JournalsTab({
                             {publisherRowLabel(row.publisher_id, row.publisher_name, t)}
                           </TableCell>
                           {showRelShare && (
-                            <TableCell className={num} title={t("tabs.journals.relShareTitle")}>
-                              {relShare(row.relative_share)}
-                            </TableCell>
+                            <TableCell className={num}>{relShare(row.relative_share)}</TableCell>
                           )}
                           <TableCell className={num}>
                             {formatInt(row.references)}

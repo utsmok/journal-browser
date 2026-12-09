@@ -11,6 +11,7 @@ import { CitedEmpty, CitedError, publisherRowLabel } from "@/components/cited/sh
 import { LoadingBar } from "@/components/loading-bar";
 import { ListSkeletonRows } from "@/components/states";
 import { Card, CardContent } from "@/components/ui/card";
+import { Hint } from "@/components/ui/hint";
 import {
   Table,
   TableBody,
@@ -95,9 +96,15 @@ function GapJournals({
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>{t("tabs.gaps.journalCol")}</TableHead>
-              <TableHead className="text-right">{t("tabs.gaps.colUncovered")}</TableHead>
-              <TableHead>{t("tabs.gaps.journalReadCol")}</TableHead>
+              <TableHead hint={t("tabs.gaps.journalColHint")}>
+                {t("tabs.gaps.journalCol")}
+              </TableHead>
+              <TableHead className="text-right" hint={t("tabs.gaps.colUncoveredHint")}>
+                {t("tabs.gaps.colUncovered")}
+              </TableHead>
+              <TableHead hint={t("tabs.gaps.journalReadColHint")}>
+                {t("tabs.gaps.journalReadCol")}
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -171,13 +178,13 @@ function GapPublisherRow({ params, row }: { params: CitedParams; row: CitedPubli
         <TableCell className="text-right tabular-nums">{formatInt(row.references)}</TableCell>
         <TableCell className="text-xs">
           {agreements.length > 0 ? (
-            <span
-              title={t("tabs.gaps.readHasTitle", {
+            <Hint
+              content={t("tabs.gaps.readHasTitle", {
                 names: agreements.map((agreement) => agreement.name ?? "").join(", "),
               })}
             >
-              {t("tabs.gaps.readHas")}
-            </span>
+              <span>{t("tabs.gaps.readHas")}</span>
+            </Hint>
           ) : (
             t("tabs.gaps.readNone")
           )}
@@ -277,11 +284,21 @@ export function GapsView({
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>{t("tabs.gaps.colPublisher")}</TableHead>
-                      <TableHead className="text-right">{t("tabs.gaps.colUncovered")}</TableHead>
-                      <TableHead className="text-right">{t("tabs.gaps.colNeeds")}</TableHead>
-                      <TableHead className="text-right">{t("tabs.gaps.colRefs")}</TableHead>
-                      <TableHead>{t("tabs.gaps.colRead")}</TableHead>
+                      <TableHead hint={t("tabs.gaps.colPublisherHint")}>
+                        {t("tabs.gaps.colPublisher")}
+                      </TableHead>
+                      <TableHead className="text-right" hint={t("tabs.gaps.colUncoveredHint")}>
+                        {t("tabs.gaps.colUncovered")}
+                      </TableHead>
+                      <TableHead className="text-right" hint={t("tabs.gaps.colNeedsHint")}>
+                        {t("tabs.gaps.colNeeds")}
+                      </TableHead>
+                      <TableHead className="text-right" hint={t("tabs.gaps.colRefsHint")}>
+                        {t("tabs.gaps.colRefs")}
+                      </TableHead>
+                      <TableHead hint={t("tabs.gaps.colReadHint")}>
+                        {t("tabs.gaps.colRead")}
+                      </TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>

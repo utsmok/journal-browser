@@ -372,10 +372,16 @@ export function UnitsView({
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>{t("journals.journal")}</TableHead>
-                      <TableHead className="text-right">{t("journals.references")}</TableHead>
-                      <TableHead className="text-right">{t("journals.share")}</TableHead>
-                      <TableHead className="text-right" title={t("journals.relativeHint")}>
+                      <TableHead hint={t("journals.journalHint")}>
+                        {t("journals.journal")}
+                      </TableHead>
+                      <TableHead className="text-right" hint={t("journals.referencesHint")}>
+                        {t("journals.references")}
+                      </TableHead>
+                      <TableHead className="text-right" hint={t("journals.shareHint")}>
+                        {t("journals.share")}
+                      </TableHead>
+                      <TableHead className="text-right" hint={t("journals.relativeHint")}>
                         {t("journals.relative")}
                       </TableHead>
                     </TableRow>
@@ -409,14 +415,16 @@ export function UnitsView({
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead>{t("mix.journal")}</TableHead>
-                          <TableHead className="text-right">
+                          <TableHead hint={t("mix.journalHint")}>{t("mix.journal")}</TableHead>
+                          <TableHead className="text-right" hint={t("mix.shareHint")}>
                             {t("mix.shareA", { period: mixLabels?.a ?? "" })}
                           </TableHead>
-                          <TableHead className="text-right">
+                          <TableHead className="text-right" hint={t("mix.shareHint")}>
                             {t("mix.shareB", { period: mixLabels?.b ?? "" })}
                           </TableHead>
-                          <TableHead className="text-right">{t("mix.change")}</TableHead>
+                          <TableHead className="text-right" hint={t("mix.changeHint")}>
+                            {t("mix.change")}
+                          </TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>

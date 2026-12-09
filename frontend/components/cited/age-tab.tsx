@@ -1,6 +1,5 @@
 "use client";
 
-import { ArrowDown, ArrowUp } from "lucide-react";
 import { useTranslations } from "next-intl";
 import * as React from "react";
 
@@ -29,6 +28,8 @@ import { GapCsvButton } from "@/components/gap-csv-button";
 import { LoadingBar } from "@/components/loading-bar";
 import { ListSkeletonRows } from "@/components/states";
 import { Card, CardContent } from "@/components/ui/card";
+import { Hint } from "@/components/ui/hint";
+import { SortHead } from "@/components/ui/sort-head";
 import {
   Table,
   TableBody,
@@ -43,11 +44,13 @@ import { citedCsvHref } from "@/lib/api";
 import { formatInt } from "@/lib/format";
 
 /** One percentile fact of the overall stats. */
-function StatCard({ label, value }: { label: string; value: string }) {
+function StatCard({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
     <Card>
       <CardContent className="p-4">
-        <p className="text-xs font-medium text-[var(--muted-foreground)]">{label}</p>
+        <p className="text-xs font-medium text-[var(--muted-foreground)]">
+          <Hint content={hint}>{label}</Hint>
+        </p>
         <p className="mt-1 text-xl font-bold tabular-nums">{value}</p>
       </CardContent>
     </Card>
@@ -242,16 +245,30 @@ export function AgeTab({ params, update }: { params: CitedParams; update: Update
             {t("tabs.age.overallTitle")}
           </h2>
           <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-            <StatCard label={t("tabs.age.median")} value={fmtOne(overall.median)} />
-            <StatCard label={t("tabs.age.p25")} value={fmtOne(overall.p25)} />
-            <StatCard label={t("tabs.age.p75")} value={fmtOne(overall.p75)} />
+            <StatCard
+              label={t("tabs.age.median")}
+              value={fmtOne(overall.median)}
+              hint={t("tabs.age.medianHint")}
+            />
+            <StatCard
+              label={t("tabs.age.p25")}
+              value={fmtOne(overall.p25)}
+              hint={t("tabs.age.p25Hint")}
+            />
+            <StatCard
+              label={t("tabs.age.p75")}
+              value={fmtOne(overall.p75)}
+              hint={t("tabs.age.p75Hint")}
+            />
             <StatCard
               label={t("tabs.age.olderShareLabel")}
               value={pct(liveStats?.olderShare ?? overall.older_share)}
+              hint={t("tabs.age.olderShareLabelHint")}
             />
             <StatCard
               label={t("tabs.age.windowNeedLabel")}
               value={pct(liveStats?.windowNeedShare ?? overall.window_closed_share)}
+              hint={t("tabs.age.windowNeedLabelHint")}
             />
           </div>
         </section>
@@ -417,82 +434,100 @@ export function AgeTab({ params, update }: { params: CitedParams; update: Update
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>
-                        <button
-                          type="button"
+                      <TableHead
+                        aria-sort={
+                          sortKey === "publisher"
+                            ? sortDir === "asc"
+                              ? "ascending"
+                              : "descending"
+                            : "none"
+                        }
+                      >
+                        <SortHead
+                          label={t("tabs.age.publisher")}
+                          hint={t("tabs.age.publisherHint")}
+                          direction={sortKey === "publisher" ? sortDir : null}
+                          natural="asc"
                           onClick={() => toggleSort("publisher")}
-                          className="inline-flex items-center gap-1 hover:text-[var(--foreground)]"
-                        >
-                          {t("tabs.age.publisher")}
-                          {sortKey === "publisher" &&
-                            (sortDir === "asc" ? (
-                              <ArrowUp aria-hidden className="size-3.5" />
-                            ) : (
-                              <ArrowDown aria-hidden className="size-3.5" />
-                            ))}
-                        </button>
+                        />
                       </TableHead>
-                      <TableHead className="text-right">
-                        <button
-                          type="button"
+                      <TableHead
+                        className="text-right"
+                        aria-sort={
+                          sortKey === "references"
+                            ? sortDir === "asc"
+                              ? "ascending"
+                              : "descending"
+                            : "none"
+                        }
+                      >
+                        <SortHead
+                          label={t("tabs.age.refsHead", { unit: unitHead })}
+                          hint={t("tabs.age.refsHeadHint")}
+                          direction={sortKey === "references" ? sortDir : null}
+                          natural="desc"
                           onClick={() => toggleSort("references")}
-                          className="inline-flex items-center gap-1 hover:text-[var(--foreground)]"
-                        >
-                          {t("tabs.age.refsHead", { unit: unitHead })}
-                          {sortKey === "references" &&
-                            (sortDir === "asc" ? (
-                              <ArrowUp aria-hidden className="size-3.5" />
-                            ) : (
-                              <ArrowDown aria-hidden className="size-3.5" />
-                            ))}
-                        </button>
+                        />
                       </TableHead>
-                      <TableHead className="text-right">{t("tabs.age.p25")}</TableHead>
-                      <TableHead className="text-right">
-                        <button
-                          type="button"
+                      <TableHead className="text-right" hint={t("tabs.age.p25Hint")}>
+                        {t("tabs.age.p25")}
+                      </TableHead>
+                      <TableHead
+                        className="text-right"
+                        aria-sort={
+                          sortKey === "median"
+                            ? sortDir === "asc"
+                              ? "ascending"
+                              : "descending"
+                            : "none"
+                        }
+                      >
+                        <SortHead
+                          label={t("tabs.age.median")}
+                          hint={t("tabs.age.medianHint")}
+                          direction={sortKey === "median" ? sortDir : null}
+                          natural="desc"
                           onClick={() => toggleSort("median")}
-                          className="inline-flex items-center gap-1 hover:text-[var(--foreground)]"
-                        >
-                          {t("tabs.age.median")}
-                          {sortKey === "median" &&
-                            (sortDir === "asc" ? (
-                              <ArrowUp aria-hidden className="size-3.5" />
-                            ) : (
-                              <ArrowDown aria-hidden className="size-3.5" />
-                            ))}
-                        </button>
+                        />
                       </TableHead>
-                      <TableHead className="text-right">{t("tabs.age.p75")}</TableHead>
-                      <TableHead className="text-right">
-                        <button
-                          type="button"
+                      <TableHead className="text-right" hint={t("tabs.age.p75Hint")}>
+                        {t("tabs.age.p75")}
+                      </TableHead>
+                      <TableHead
+                        className="text-right"
+                        aria-sort={
+                          sortKey === "older"
+                            ? sortDir === "asc"
+                              ? "ascending"
+                              : "descending"
+                            : "none"
+                        }
+                      >
+                        <SortHead
+                          label={t("tabs.age.olderShareLabel")}
+                          hint={t("tabs.age.olderShareLabelHint")}
+                          direction={sortKey === "older" ? sortDir : null}
+                          natural="desc"
                           onClick={() => toggleSort("older")}
-                          className="inline-flex items-center gap-1 hover:text-[var(--foreground)]"
-                        >
-                          {t("tabs.age.olderShareLabel")}
-                          {sortKey === "older" &&
-                            (sortDir === "asc" ? (
-                              <ArrowUp aria-hidden className="size-3.5" />
-                            ) : (
-                              <ArrowDown aria-hidden className="size-3.5" />
-                            ))}
-                        </button>
+                        />
                       </TableHead>
-                      <TableHead className="text-right">
-                        <button
-                          type="button"
+                      <TableHead
+                        className="text-right"
+                        aria-sort={
+                          sortKey === "window"
+                            ? sortDir === "asc"
+                              ? "ascending"
+                              : "descending"
+                            : "none"
+                        }
+                      >
+                        <SortHead
+                          label={t("tabs.age.windowNeedLabel")}
+                          hint={t("tabs.age.windowNeedLabelHint")}
+                          direction={sortKey === "window" ? sortDir : null}
+                          natural="desc"
                           onClick={() => toggleSort("window")}
-                          className="inline-flex items-center gap-1 hover:text-[var(--foreground)]"
-                        >
-                          {t("tabs.age.windowNeedLabel")}
-                          {sortKey === "window" &&
-                            (sortDir === "asc" ? (
-                              <ArrowUp aria-hidden className="size-3.5" />
-                            ) : (
-                              <ArrowDown aria-hidden className="size-3.5" />
-                            ))}
-                        </button>
+                        />
                       </TableHead>
                     </TableRow>
                   </TableHeader>

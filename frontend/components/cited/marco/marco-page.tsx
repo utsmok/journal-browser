@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import * as React from "react";
 
 import { CitedError, pct } from "@/components/cited/shared";
@@ -69,6 +70,7 @@ function Section({
 }
 
 function CoverageBlock() {
+  const t = useTranslations("cited");
   const coverage = useCitedCoverage({ cy: CY });
   const rows = coverage.data?.rows ?? [];
   return (
@@ -81,12 +83,22 @@ function CoverageBlock() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Publicatiejaar</TableHead>
-                <TableHead className="text-right">Pure publicaties</TableHead>
-                <TableHead className="text-right">Met DOI</TableHead>
-                <TableHead className="text-right">Gevonden in OpenAlex</TableHead>
-                <TableHead className="text-right">Met referenties</TableHead>
-                <TableHead className="text-right">Referenties</TableHead>
+                <TableHead hint={t("marco.yearHint")}>Publicatiejaar</TableHead>
+                <TableHead className="text-right" hint={t("marco.pureHint")}>
+                  Pure publicaties
+                </TableHead>
+                <TableHead className="text-right" hint={t("marco.doiHint")}>
+                  Met DOI
+                </TableHead>
+                <TableHead className="text-right" hint={t("marco.matchedHint")}>
+                  Gevonden in OpenAlex
+                </TableHead>
+                <TableHead className="text-right" hint={t("marco.withRefsHint")}>
+                  Met referenties
+                </TableHead>
+                <TableHead className="text-right" hint={t("marco.refsHint")}>
+                  Referenties
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -148,6 +160,7 @@ function JournalsBlock({
   dashboardHref: string;
   withRelative?: boolean;
 }) {
+  const t = useTranslations("cited");
   const journals = useCitedJournals(filters, "references", TOP);
   const rows = journals.data?.rows ?? [];
   return (
@@ -169,15 +182,16 @@ function JournalsBlock({
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Journal</TableHead>
-                  <TableHead>Uitgever</TableHead>
-                  <TableHead className="text-right">Referenties</TableHead>
-                  <TableHead className="text-right">Aandeel</TableHead>
+                  <TableHead hint={t("marco.journalHint")}>Journal</TableHead>
+                  <TableHead hint={t("marco.publisherHint")}>Uitgever</TableHead>
+                  <TableHead className="text-right" hint={t("marco.journalRefsHint")}>
+                    Referenties
+                  </TableHead>
+                  <TableHead className="text-right" hint={t("marco.shareHint")}>
+                    Aandeel
+                  </TableHead>
                   {withRelative && (
-                    <TableHead
-                      className="text-right"
-                      title="Aandeel binnen de faculteit gedeeld door het aandeel binnen heel de UT"
-                    >
+                    <TableHead className="text-right" hint={t("marco.relShareHint")}>
                       Relatief t.o.v. UT
                     </TableHead>
                   )}
@@ -221,6 +235,7 @@ function CocitationBlock({
   issn: string;
   filters: CitedSearchParams;
 }) {
+  const t = useTranslations("cited");
   const cocitation = useCitedCocitation(filters, issn, "works");
   const rows = (cocitation.data?.rows ?? []).slice(0, 10);
   const overlap = cocitation.data?.overlap ?? null;
@@ -261,10 +276,16 @@ function CocitationBlock({
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-8">#</TableHead>
-                    <TableHead>Journal</TableHead>
-                    <TableHead className="text-right">Samen geciteerd door</TableHead>
-                    <TableHead className="text-right">Cosine</TableHead>
+                    <TableHead className="w-8" hint={t("marco.rankHint")}>
+                      #
+                    </TableHead>
+                    <TableHead hint={t("marco.cocitJournalHint")}>Journal</TableHead>
+                    <TableHead className="text-right" hint={t("marco.coCitingHint")}>
+                      Samen geciteerd door
+                    </TableHead>
+                    <TableHead className="text-right" hint={t("marco.cosineHint")}>
+                      Cosine
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>

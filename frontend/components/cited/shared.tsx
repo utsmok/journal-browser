@@ -331,9 +331,9 @@ export function sourceTypeLabel(value: string | null | undefined, t: LabelT): st
 }
 
 /** Select styling shared by every cited tab control, matching the
- * collaborations page. */
+ * journals toolbar: 44px tall for touch, 36px from 960px. */
 export const selectClass =
-  "h-11 min-w-0 max-w-full rounded-[var(--radius)] border border-[var(--input)] bg-[var(--card)] px-2 text-xs text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] min-[960px]:h-8";
+  "h-11 min-w-0 max-w-full rounded-[var(--radius)] border border-[var(--input)] bg-[var(--card)] px-2 text-sm text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] min-[960px]:h-9";
 
 /** Query error state: the app's error message plus a retry button. */
 export function CitedError({ error, retry }: { error: unknown; retry: () => void }) {

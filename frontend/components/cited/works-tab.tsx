@@ -1,6 +1,5 @@
 "use client";
 
-import { ArrowDown, ArrowUp } from "lucide-react";
 import { useTranslations } from "next-intl";
 import * as React from "react";
 
@@ -22,7 +21,9 @@ import { LoadingBar } from "@/components/loading-bar";
 import { ListSkeletonRows } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import { Hint } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
+import { SortHead } from "@/components/ui/sort-head";
 import {
   Table,
   TableBody,
@@ -42,9 +43,11 @@ const PAGE_SIZE = 50;
 
 type WorksSortKey = "citing_works" | "year" | "cited_by";
 
-type Column = { key: WorksSortKey; label: string; numeric?: boolean };
+type Column = { key: WorksSortKey; label: string; hint: string; numeric?: boolean };
 
-function SortButton({
+/** Header cell around the shared sort button: `aria-sort` and the numeric
+ * alignment stay on the `th`; counts start from the largest. */
+function SortTh({
   column,
   sort,
   dir,
@@ -55,41 +58,20 @@ function SortButton({
   dir: "asc" | "desc";
   onSort: (sort: WorksSortKey, dir: "asc" | "desc") => void;
 }) {
-  const t = useTranslations("cited");
   const active = sort === column.key;
   const nextDir = active ? (dir === "asc" ? "desc" : "asc") : "desc";
-  const Icon = active ? (dir === "asc" ? ArrowUp : ArrowDown) : null;
-  return (
-    <button
-      type="button"
-      onClick={() => onSort(column.key, nextDir)}
-      title={t("tabs.works.sortTitle", { column: column.label })}
-      className="inline-flex min-h-11 min-w-11 items-center gap-1 rounded-[var(--radius)] text-left hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] min-[1024px]:min-h-0 min-[1024px]:min-w-0"
-    >
-      {column.label}
-      {Icon && <Icon aria-hidden className="size-3.5" />}
-    </button>
-  );
-}
-
-function SortHead({
-  column,
-  sort,
-  dir,
-  onSort,
-}: {
-  column: Column;
-  sort: WorksSortKey;
-  dir: "asc" | "desc";
-  onSort: (sort: WorksSortKey, dir: "asc" | "desc") => void;
-}) {
-  const active = sort === column.key;
   return (
     <TableHead
       aria-sort={active ? (dir === "asc" ? "ascending" : "descending") : "none"}
       className={column.numeric ? "text-right" : undefined}
     >
-      <SortButton column={column} sort={sort} dir={dir} onSort={onSort} />
+      <SortHead
+        label={column.label}
+        hint={column.hint}
+        direction={active ? dir : null}
+        natural="desc"
+        onClick={() => onSort(column.key, nextDir)}
+      />
     </TableHead>
   );
 }
@@ -180,9 +162,24 @@ export function WorksTab({ params, update }: { params: CitedParams; update: Upda
     });
 
   const columns: Column[] = [
-    { key: "citing_works", label: t("tabs.works.citingWorksHead"), numeric: true },
-    { key: "year", label: t("tabs.works.yearHead"), numeric: true },
-    { key: "cited_by", label: t("tabs.works.citedByHead"), numeric: true },
+    {
+      key: "citing_works",
+      label: t("tabs.works.citingWorksHead"),
+      hint: t("tabs.works.citingWorksHeadHint"),
+      numeric: true,
+    },
+    {
+      key: "year",
+      label: t("tabs.works.yearHead"),
+      hint: t("tabs.works.yearHeadHint"),
+      numeric: true,
+    },
+    {
+      key: "cited_by",
+      label: t("tabs.works.citedByHead"),
+      hint: t("tabs.works.citedByHeadHint"),
+      numeric: true,
+    },
   ];
 
   const worksExtra = [
@@ -215,7 +212,6 @@ export function WorksTab({ params, update }: { params: CitedParams; update: Upda
             <label
               htmlFor="cited-works-fetched"
               className="flex min-w-0 cursor-pointer items-center gap-1.5 text-[var(--muted-foreground)]"
-              title={t("tabs.works.fetchedHint")}
             >
               <input
                 id="cited-works-fetched"
@@ -224,7 +220,7 @@ export function WorksTab({ params, update }: { params: CitedParams; update: Upda
                 onChange={(e) => update({ fetched: e.target.checked ? undefined : false })}
                 className="size-3.5 accent-[var(--primary)]"
               />
-              {t("tabs.works.fetchedLabel")}
+              <Hint content={t("tabs.works.fetchedHint")}>{t("tabs.works.fetchedLabel")}</Hint>
             </label>
           </div>
           <GapCsvButton href={worksCsvHref} />
@@ -248,18 +244,36 @@ export function WorksTab({ params, update }: { params: CitedParams; update: Upda
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>{t("tabs.works.titleHead")}</TableHead>
-                      <SortHead column={columns[1]} sort={sort} dir={dir} onSort={onSort} />
-                      <TableHead>{t("tabs.works.typeHead")}</TableHead>
-                      <TableHead>{t("tabs.works.sourceHead")}</TableHead>
-                      <TableHead>{t("tabs.works.publisherHead")}</TableHead>
-                      <TableHead>{t("tabs.works.oaHead")}</TableHead>
-                      <TableHead>{t("tabs.works.inDealHead")}</TableHead>
-                      <TableHead>{t("tabs.works.readHead")}</TableHead>
-                      <TableHead>{t("tabs.works.licenseHead")}</TableHead>
-                      <SortHead column={columns[0]} sort={sort} dir={dir} onSort={onSort} />
-                      <TableHead className="text-right">{t("tabs.works.authorsHead")}</TableHead>
-                      <SortHead column={columns[2]} sort={sort} dir={dir} onSort={onSort} />
+                      <TableHead hint={t("tabs.works.titleHeadHint")}>
+                        {t("tabs.works.titleHead")}
+                      </TableHead>
+                      <SortTh column={columns[1]} sort={sort} dir={dir} onSort={onSort} />
+                      <TableHead hint={t("tabs.works.typeHeadHint")}>
+                        {t("tabs.works.typeHead")}
+                      </TableHead>
+                      <TableHead hint={t("tabs.works.sourceHeadHint")}>
+                        {t("tabs.works.sourceHead")}
+                      </TableHead>
+                      <TableHead hint={t("tabs.works.publisherHeadHint")}>
+                        {t("tabs.works.publisherHead")}
+                      </TableHead>
+                      <TableHead hint={t("tabs.works.oaHeadHint")}>
+                        {t("tabs.works.oaHead")}
+                      </TableHead>
+                      <TableHead hint={t("tabs.works.inDealHeadHint")}>
+                        {t("tabs.works.inDealHead")}
+                      </TableHead>
+                      <TableHead hint={t("tabs.works.readHeadHint")}>
+                        {t("tabs.works.readHead")}
+                      </TableHead>
+                      <TableHead hint={t("tabs.works.licenseHeadHint")}>
+                        {t("tabs.works.licenseHead")}
+                      </TableHead>
+                      <SortTh column={columns[0]} sort={sort} dir={dir} onSort={onSort} />
+                      <TableHead className="text-right" hint={t("tabs.works.authorsHeadHint")}>
+                        {t("tabs.works.authorsHead")}
+                      </TableHead>
+                      <SortTh column={columns[2]} sort={sort} dir={dir} onSort={onSort} />
                     </TableRow>
                   </TableHeader>
                   <TableBody>

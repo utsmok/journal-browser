@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
 import * as React from "react";
 
@@ -23,6 +23,8 @@ import {
 } from "@/components/cited/shared";
 import { Card, CardContent } from "@/components/ui/card";
 import { CardPager } from "@/components/card-pager";
+import { Hint } from "@/components/ui/hint";
+import { SortHead } from "@/components/ui/sort-head";
 import { LoadingBar } from "@/components/loading-bar";
 import { ListSkeletonRows } from "@/components/states";
 import { Sparkline } from "@/components/charts/sparkline";
@@ -61,45 +63,18 @@ const SORT_LABEL_KEYS: Record<SortKey, string> = {
   growth: "publishers.columns.growth",
 };
 
-function SortButton({
-  column,
-  activeSort,
-  dir,
-  label,
-  onSort,
-}: {
-  column: SortKey;
-  activeSort: string;
-  dir: "asc" | "desc";
-  label: string;
-  onSort: (next: { sort: string; dir: "asc" | "desc" }) => void;
-}) {
-  const t = useTranslations("common");
-  const active = activeSort === column;
-  const nextDir: "asc" | "desc" = active
-    ? dir === "asc"
-      ? "desc"
-      : "asc"
-    : column === "name"
-      ? "asc"
-      : "desc";
-  return (
-    <button
-      type="button"
-      onClick={() => onSort({ sort: column, dir: nextDir })}
-      title={t("sortHead.sortBy", { label })}
-      className="inline-flex min-h-11 min-w-11 items-center gap-1 rounded-[var(--radius)] text-left hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] min-[1024px]:min-h-0 min-[1024px]:min-w-0"
-    >
-      {label}
-      {active &&
-        (dir === "asc" ? (
-          <ArrowUp aria-hidden className="size-3.5 shrink-0" />
-        ) : (
-          <ArrowDown aria-hidden className="size-3.5 shrink-0" />
-        ))}
-    </button>
-  );
-}
+/** Explainer key of each sortable column; the references column has no
+ * label key of its own, its header shows the counting unit. */
+const SORT_HINT_KEYS: Record<SortKey, string> = {
+  name: "publishers.columns.publisherHint",
+  references: "publishers.columns.referencesHint",
+  uncovered: "publishers.columns.uncoveredHint",
+  needs: "publishers.columns.needsHint",
+  deal: "publishers.columns.inDealHint",
+  breadth: "publishers.columns.breadthHint",
+  age: "publishers.columns.medianAgeHint",
+  growth: "publishers.columns.growthTitle",
+};
 
 /** The publishers tab: one row per top publisher with its open access
  * split and deal coverage. Expanding a row shows its imprints; expanding
@@ -152,6 +127,25 @@ export function PublisherTable({
 
   const ariaSort = (key: SortKey) =>
     activeSort === key ? (params.dir === "asc" ? "ascending" : "descending") : "none";
+
+  /** The shared sort button with this column's label and explainer; the
+   * first click uses the column's natural direction (name rises, counts
+   * fall). */
+  const sortHead = (key: SortKey) => {
+    const active = activeSort === key;
+    const natural: "asc" | "desc" = key === "name" ? "asc" : "desc";
+    return (
+      <SortHead
+        label={columnLabel(key)}
+        hint={t(SORT_HINT_KEYS[key])}
+        direction={active ? (params.dir ?? natural) : null}
+        natural={natural}
+        onClick={() =>
+          onSort({ sort: key, dir: active ? (params.dir === "asc" ? "desc" : "asc") : natural })
+        }
+      />
+    );
+  };
 
   return (
     <Card className="relative overflow-hidden">
@@ -208,83 +202,41 @@ export function PublisherTable({
             <Table className="mt-3">
               <TableHeader>
                 <TableRow>
-                  <TableHead aria-sort={ariaSort("name")}>
-                    <SortButton
-                      column="name"
-                      activeSort={activeSort}
-                      dir={params.dir ?? (activeSort === "name" ? "asc" : "desc")}
-                      label={columnLabel("name")}
-                      onSort={onSort}
-                    />
-                  </TableHead>
+                  <TableHead aria-sort={ariaSort("name")}>{sortHead("name")}</TableHead>
                   <TableHead aria-sort={ariaSort("references")} className="text-right">
-                    <SortButton
-                      column="references"
-                      activeSort={activeSort}
-                      dir={params.dir ?? (activeSort === "name" ? "asc" : "desc")}
-                      label={columnLabel("references")}
-                      onSort={onSort}
-                    />
+                    {sortHead("references")}
                   </TableHead>
                   <TableHead aria-sort={ariaSort("uncovered")} className="text-right">
-                    <SortButton
-                      column="uncovered"
-                      activeSort={activeSort}
-                      dir={params.dir ?? (activeSort === "name" ? "asc" : "desc")}
-                      label={columnLabel("uncovered")}
-                      onSort={onSort}
-                    />
+                    {sortHead("uncovered")}
                   </TableHead>
                   <TableHead aria-sort={ariaSort("needs")} className="text-right">
-                    <SortButton
-                      column="needs"
-                      activeSort={activeSort}
-                      dir={params.dir ?? (activeSort === "name" ? "asc" : "desc")}
-                      label={columnLabel("needs")}
-                      onSort={onSort}
-                    />
+                    {sortHead("needs")}
                   </TableHead>
                   <TableHead aria-sort={ariaSort("deal")} className="text-right">
-                    <SortButton
-                      column="deal"
-                      activeSort={activeSort}
-                      dir={params.dir ?? (activeSort === "name" ? "asc" : "desc")}
-                      label={columnLabel("deal")}
-                      onSort={onSort}
-                    />
+                    {sortHead("deal")}
                   </TableHead>
-                  <TableHead>{t("publishers.columns.read")}</TableHead>
-                  <TableHead>{t("publishers.columns.oaSplit")}</TableHead>
+                  <TableHead hint={t("publishers.columns.readTitle")}>
+                    {t("publishers.columns.read")}
+                  </TableHead>
+                  <TableHead hint={t("publishers.columns.oaSplitHint")}>
+                    {t("publishers.columns.oaSplit")}
+                  </TableHead>
                   <TableHead aria-sort={ariaSort("breadth")} className="text-right">
-                    <SortButton
-                      column="breadth"
-                      activeSort={activeSort}
-                      dir={params.dir ?? (activeSort === "name" ? "asc" : "desc")}
-                      label={columnLabel("breadth")}
-                      onSort={onSort}
-                    />
+                    {sortHead("breadth")}
                   </TableHead>
                   <TableHead aria-sort={ariaSort("age")} className="text-right">
-                    <SortButton
-                      column="age"
-                      activeSort={activeSort}
-                      dir={params.dir ?? (activeSort === "name" ? "asc" : "desc")}
-                      label={columnLabel("age")}
-                      onSort={onSort}
-                    />
+                    {sortHead("age")}
                   </TableHead>
                   {!provisional && (
                     <TableHead aria-sort={ariaSort("growth")} className="text-right">
-                      <SortButton
-                        column="growth"
-                        activeSort={activeSort}
-                        dir={params.dir ?? (activeSort === "name" ? "asc" : "desc")}
-                        label={columnLabel("growth")}
-                        onSort={onSort}
-                      />
+                      {sortHead("growth")}
                     </TableHead>
                   )}
-                  {!provisional && <TableHead>{t("publishers.columns.trend")}</TableHead>}
+                  {!provisional && (
+                    <TableHead hint={t("publishers.columns.trendHint")}>
+                      {t("publishers.columns.trend")}
+                    </TableHead>
+                  )}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -319,19 +271,22 @@ export function PublisherTable({
                               {open ? t("publishers.collapse") : t("publishers.expand", { name })}
                             </span>
                           </button>
-                          <button
-                            type="button"
-                            aria-expanded={drawerOpen}
-                            onClick={() => setDrawerPublisher(drawerOpen ? null : publisherKey)}
-                            title={
+                          <Hint
+                            content={
                               bundle
                                 ? t("shared.noPublisherHint")
                                 : t("publishers.openDrawer", { name })
                             }
-                            className="text-left font-medium hover:text-[var(--primary-text)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                           >
-                            {name}
-                          </button>
+                            <button
+                              type="button"
+                              aria-expanded={drawerOpen}
+                              onClick={() => setDrawerPublisher(drawerOpen ? null : publisherKey)}
+                              className="text-left font-medium hover:text-[var(--primary-text)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                            >
+                              {name}
+                            </button>
+                          </Hint>
                         </TableCell>
                         <TableCell className="text-right tabular-nums">
                           <span>{formatInt(row.references)}</span>
@@ -364,32 +319,29 @@ export function PublisherTable({
                             </span>
                           )}
                         </TableCell>
-                        <TableCell
-                          className="text-right tabular-nums"
-                          title={t("publishers.columns.readTitle")}
-                        >
+                        <TableCell className="text-right tabular-nums">
                           {pct(row.in_read_share)}
                         </TableCell>
                         <TableCell>
                           <OaBar split={row.oa} labels={oaLabels} className="h-2.5 w-28" />
                         </TableCell>
-                        <TableCell
-                          className="text-right tabular-nums whitespace-nowrap"
-                          title={`${formatInt(row.citing_works)} ${t("publishers.columns.citingWorks").toLowerCase()}`}
-                        >
-                          {t("publishers.breadth", {
-                            authors: row.citing_authors,
-                            faculties: row.faculties,
-                          })}
+                        <TableCell className="text-right tabular-nums whitespace-nowrap">
+                          <Hint
+                            content={t("publishers.breadthTotal", {
+                              count: formatInt(row.citing_works),
+                            })}
+                          >
+                            {t("publishers.breadth", {
+                              authors: row.citing_authors,
+                              faculties: row.faculties,
+                            })}
+                          </Hint>
                         </TableCell>
                         <TableCell className="text-right tabular-nums">
                           {fmtOne(row.median_age)}
                         </TableCell>
                         {!provisional && (
-                          <TableCell
-                            className="text-right tabular-nums"
-                            title={t("publishers.columns.growthTitle")}
-                          >
+                          <TableCell className="text-right tabular-nums">
                             {fmtGrowthPp(row.growth)}
                           </TableCell>
                         )}
@@ -417,7 +369,7 @@ export function PublisherTable({
                       {open && (
                         <TableRow className="hover:bg-transparent">
                           <TableCell colSpan={colSpan} className="bg-[var(--muted)]/20">
-                            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+                            <p className="text-xs font-semibold text-[var(--muted-foreground)]">
                               {t("publishers.imprints")}
                             </p>
                             {(row.imprints.length ?? 0) === 0 ? (

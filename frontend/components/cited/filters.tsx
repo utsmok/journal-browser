@@ -22,6 +22,7 @@ import {
   useCitedOaLabels,
 } from "@/components/cited/shared";
 import { workTypeLabel } from "@/lib/work-type";
+import { InfoTip } from "@/components/ui/hint";
 
 type CitedFacets = components["schemas"]["CitedFacets"];
 type FacetCount = components["schemas"]["FacetCount"];
@@ -304,7 +305,7 @@ export function RangeControl({
     fNum > tNum;
 
   const input =
-    "h-8 w-full min-w-0 rounded-[var(--radius)] border border-[var(--input)] bg-[var(--card)] px-2 text-xs tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]";
+    "h-11 w-full min-w-0 rounded-[var(--radius)] border border-[var(--input)] bg-[var(--card)] px-2 text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] min-[960px]:h-9";
   return (
     <div className="space-y-1.5">
       <div className="grid grid-cols-2 gap-2">
@@ -370,16 +371,15 @@ export function NeedSwitch({
       role="group"
       aria-label={t("need.label")}
       className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 px-1 min-[960px]:min-h-0"
-      title={t("need.hint")}
     >
       <span className="text-xs font-medium text-[var(--muted-foreground)]">{t("need.label")}</span>
+      <InfoTip label={t("need.label")} content={t("need.hint")} />
       <div className="flex max-w-full flex-wrap overflow-hidden rounded-[var(--radius)] border border-[var(--input)]">
         {options.map((opt) => (
           <button
             key={opt.key}
             type="button"
             aria-pressed={value === opt.key}
-            title={t(`need.${opt.key}`)}
             onClick={() =>
               onChange({
                 filters: { ...params.filters, need: opt.values },
@@ -600,7 +600,7 @@ export function CitedFilters({
   return (
     <div className="space-y-4">
       <div className="space-y-1">
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+        <p className="text-xs font-semibold text-[var(--muted-foreground)]">
           {t("filters.citingGroup")}
         </p>
         {citingGroups.map((group) => (
@@ -615,7 +615,7 @@ export function CitedFilters({
       </div>
 
       <div className="space-y-1 border-t border-[var(--border)] pt-3">
-        <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+        <p className="text-xs font-semibold text-[var(--muted-foreground)]">
           {t("filters.citedGroup")}
         </p>
         <FacetSection
@@ -674,7 +674,10 @@ export function CitedFilters({
 
         <details open className="group" role="group" aria-label={t("filters.read")}>
           <summary className="flex cursor-pointer select-none list-none items-center justify-between gap-2 rounded py-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] [&::-webkit-details-marker]:hidden">
-            <span>{t("filters.read")}</span>
+            <span className="flex items-center gap-1">
+              {t("filters.read")}
+              <InfoTip label={t("filters.read")} content={t("filters.readHint")} />
+            </span>
             <span className="flex items-center gap-1.5">
               {filters.read && (
                 <span className="rounded bg-[var(--brand-tint-bg)] px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--primary-text)]">
@@ -703,7 +706,6 @@ export function CitedFilters({
                   key={opt.value}
                   type="button"
                   aria-pressed={active}
-                  title={opt.value === "yes" ? t("filters.readHint") : undefined}
                   onClick={() => setFilter({ read: active ? undefined : opt.value })}
                   className={cls}
                 >

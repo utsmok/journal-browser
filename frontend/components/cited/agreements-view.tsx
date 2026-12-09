@@ -225,8 +225,12 @@ export function AgreementsView({
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>{t("tabs.agreements.colAgreement")}</TableHead>
-                  <TableHead>{t("tabs.agreements.colKind")}</TableHead>
+                  <TableHead hint={t("tabs.agreements.colAgreementHint")}>
+                    {t("tabs.agreements.colAgreement")}
+                  </TableHead>
+                  <TableHead hint={t("tabs.agreements.colKindHint")}>
+                    {t("tabs.agreements.colKind")}
+                  </TableHead>
                   <TableHead className="text-right">
                     <SortHead
                       label={t("tabs.agreements.colServed")}
@@ -236,14 +240,30 @@ export function AgreementsView({
                       onClick={() => setDir((d) => (d === "desc" ? "asc" : "desc"))}
                     />
                   </TableHead>
-                  <TableHead className="text-right">{t("tabs.agreements.colShare")}</TableHead>
-                  <TableHead>{t("tabs.agreements.colTrend")}</TableHead>
-                  <TableHead className="text-right">{t("tabs.agreements.colOpen")}</TableHead>
-                  <TableHead>{t("tabs.agreements.colOpenTrend")}</TableHead>
-                  <TableHead className="text-right">{t("tabs.agreements.colCiting")}</TableHead>
-                  <TableHead className="text-right">{t("tabs.agreements.colFaculties")}</TableHead>
-                  <TableHead className="text-right">{t("tabs.agreements.colAge")}</TableHead>
-                  <TableHead>{t("tabs.agreements.colDeal")}</TableHead>
+                  <TableHead className="text-right" hint={t("tabs.agreements.colShareHint")}>
+                    {t("tabs.agreements.colShare")}
+                  </TableHead>
+                  <TableHead hint={t("tabs.agreements.colTrendHint")}>
+                    {t("tabs.agreements.colTrend")}
+                  </TableHead>
+                  <TableHead className="text-right" hint={t("tabs.agreements.colOpenHint")}>
+                    {t("tabs.agreements.colOpen")}
+                  </TableHead>
+                  <TableHead hint={t("tabs.agreements.colOpenTrendHint")}>
+                    {t("tabs.agreements.colOpenTrend")}
+                  </TableHead>
+                  <TableHead className="text-right" hint={t("tabs.agreements.colCitingHint")}>
+                    {t("tabs.agreements.colCiting")}
+                  </TableHead>
+                  <TableHead className="text-right" hint={t("tabs.agreements.colFacultiesHint")}>
+                    {t("tabs.agreements.colFaculties")}
+                  </TableHead>
+                  <TableHead className="text-right" hint={t("tabs.agreements.colAgeHint")}>
+                    {t("tabs.agreements.colAge")}
+                  </TableHead>
+                  <TableHead hint={t("tabs.agreements.colDealHint")}>
+                    {t("tabs.agreements.colDeal")}
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
