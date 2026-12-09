@@ -262,7 +262,7 @@ async def harvest_openaire_funders(session: AsyncSession) -> dict[str, int]:
     async with OpenAireClient() as client:
         for code in OPENAIRE_FUNDER_CODES:
             resp = await client.projects.search(
-                filters={"funder_short_name": code}, page_size=OPENAIRE_PAGE_SIZE, page=1
+                filters={"funding.funder.shortname": code}, page_size=OPENAIRE_PAGE_SIZE, page=1
             )
             stats["codes"] += 1
             results = resp.results or []

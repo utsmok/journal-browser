@@ -31,7 +31,7 @@ SOURCE = "dbip"
 #: DB-IP publishes the lite database as one file per month; the job
 #: fetches the current month's file and re-downloads when the month
 #: rolls over.
-URL_TEMPLATE = "https://download.dbip.com/free/dbip-country-lite-{key}.mmdb.gz"
+URL_TEMPLATE = "https://download.db-ip.com/free/dbip-country-lite-{key}.mmdb.gz"
 
 
 def is_trackable(ip: str) -> bool:
