@@ -1,6 +1,24 @@
-"""JCT agreement-sheet header parsing, including pandas-suffixed headers."""
+"""JCT agreement-sheet header parsing, including pandas-suffixed headers,
+and the index rule that keeps one agreement row per ESAC ID."""
 
-from journal_browser.harvest.jct import parse_agreement
+from datetime import date
+from pathlib import Path
+
+import httpx
+from bibliofabric.jct import AgreementIndexEntry
+from sqlalchemy import func, select
+
+from conftest import requires_db
+from journal_browser.harvest import jct
+from journal_browser.harvest.jct import (
+    INDEX_URL,
+    JctClient,
+    JctSettings,
+    parse_agreement,
+    parse_index,
+)
+from journal_browser.ingest import SourceRecord
+from journal_browser.models import Deal, DealInstitution, DealJournal, Institution, RawFile
 
 SUFFIXED_ROW = {
     "Journal Name.0": "Applied Mechanics Reviews",
@@ -45,3 +63,240 @@ def test_unrelated_suffix_is_left_alone():
     assert len(institutions) == 1
     assert len(journals) == 1
     assert journals[0]["Extra Column.2"] == "keep me"
+
+
+def _entry(
+    esac_id: str,
+    *,
+    relationship: str = "",
+    end_date: str = "",
+    ca_only: str = "",
+    data_url: str = "",
+    last_reviewed: str = "",
+) -> AgreementIndexEntry:
+    return AgreementIndexEntry(
+        **{
+            "ESAC ID": esac_id,
+            "Relationship": relationship,
+            "End Date": end_date,
+            "C/A Only": ca_only,
+            "Data URL": data_url,
+            "Last Reviewed": last_reviewed,
+        }
+    )
+
+
+def test_index_keeps_first_row_with_data_url_per_esac_id():
+    """38 live agreements list several relationship rows with a Data URL
+    per row; the stored agreement is the first row in index order."""
+    agreements = parse_index(
+        [
+            _entry(
+                "sn2026caul",
+                relationship="Hybrid & OA",
+                end_date="2027-12-31",
+                ca_only="Yes",
+                data_url="https://sheets.test/sn-hybrid.csv",
+                last_reviewed="2026-06-01",
+            ),
+            _entry(
+                "sn2026caul",
+                relationship="Nature",
+                end_date="2028-12-31",
+                ca_only="no",
+                data_url="https://sheets.test/sn-nature.csv",
+                last_reviewed="2026-07-01",
+            ),
+        ]
+    )
+    assert len(agreements) == 1
+    assert agreements[0]["esac_id"] == "sn2026caul"
+    assert agreements[0]["data_url"] == "https://sheets.test/sn-hybrid.csv"
+    assert agreements[0]["end_date"] == "2027-12-31"
+    assert agreements[0]["ca_only"] == "yes"
+    assert agreements[0]["last_reviewed"] == "2026-06-01"
+
+
+def test_index_row_without_data_url_does_not_claim_its_esac_id():
+    """A sheet-less row is dropped first, so a later row of the same
+    agreement that does carry a Data URL is still stored."""
+    agreements = parse_index(
+        [
+            _entry("iop2026tubitak", end_date="2028-12-31"),
+            _entry("iop2026tubitak", data_url="https://sheets.test/iop.csv"),
+        ]
+    )
+    assert len(agreements) == 1
+    assert agreements[0]["data_url"] == "https://sheets.test/iop.csv"
+
+
+def test_index_agreement_without_any_data_url_is_not_stored():
+    """The live iop2026tubitak row is the agreement's only row and has no
+    Data URL: no sheet can be fetched, no Deal row is built."""
+    assert parse_index([_entry("iop2026tubitak", end_date="2028-12-31")]) == []
+
+
+def test_index_rows_without_esac_id_are_dropped():
+    assert parse_index(
+        [
+            _entry("", data_url="https://sheets.test/x.csv"),
+            _entry("aaa2026test", data_url="https://sheets.test/a.csv"),
+        ]
+    ) == [
+        {
+            "esac_id": "aaa2026test",
+            "end_date": "",
+            "ca_only": "",
+            "data_url": "https://sheets.test/a.csv",
+            "last_reviewed": "",
+            "raw": {
+                "ESAC ID": "aaa2026test",
+                "Relationship": "",
+                "End Date": "",
+                "C/A Only": "",
+                "Data URL": "https://sheets.test/a.csv",
+                "Last Reviewed": "",
+            },
+        }
+    ]
+
+
+_SHEET_HEADER = (
+    "Journal Name,ISSN (Print),ISSN (Online),Journal First Seen,Journal Last Seen,"
+    "Institution Name,ROR ID,Institution First Seen,Institution Last Seen"
+)
+
+
+def _sheet_row(journal: str, issn_p: str, issn_o: str, institution: str, ror: str) -> str:
+    seen = "2025-01-01"
+    return f"{journal},{issn_p},{issn_o},{seen},2026-01-01,{institution},{ror},{seen},2026-01-01"
+
+
+@requires_db
+async def test_main_stores_one_deal_per_agreement_and_lands_sheets(db, tmp_path, monkeypatch):
+    """The full main() path over a mocked JctClient: the index's first row
+    with a Data URL wins per ESAC ID, a row without a Data URL stores no
+    deal, a failed sheet download isolates to one agreement, and landing +
+    source_records carry the sheet bytes and the verbatim row dicts."""
+    monkeypatch.setenv("JB_LANDING_DIR", str(tmp_path))
+    from journal_browser.config import reset_settings_cache
+
+    reset_settings_cache()
+
+    hybrid_url = "https://sheets.test/aaa-hybrid.csv"
+    nature_url = "https://sheets.test/aaa-nature.csv"
+    bbb_url = "https://sheets.test/bbb.csv"
+    dead_url = "https://sheets.test/zzz.csv"
+    index_csv = "\n".join(
+        [
+            "ESAC ID,Relationship,End Date,C/A Only,Data URL,Last Reviewed",
+            f"aaa2026test,Hybrid & OA,2027-12-31,yes,{hybrid_url},2026-06-01",
+            f"aaa2026test,Nature,2028-12-31,no,{nature_url},2026-07-01",
+            "tub2026test,No sheet,2028-12-31,yes,,2026-06-08",
+            f"bbb2025test,,2026-12-31,no,{bbb_url},2026-05-01",
+            f"zzz404test,,2026-12-31,no,{dead_url},2026-05-01",
+            "",
+        ]
+    )
+    sheets = {
+        hybrid_url: "\n".join(
+            [
+                _SHEET_HEADER,
+                _sheet_row(
+                    "Journal A", "0001-0001", "1001-100X", "TU Delft", "https://ror.org/02e2c7k09"
+                ),
+                _sheet_row(
+                    "Journal B", "0002-0002", "1002-1009", "TU Delft", "https://ror.org/02e2c7k09"
+                ),
+                "",
+            ]
+        ),
+        nature_url: "unused: the first index row wins",
+        bbb_url: "\n".join(
+            [
+                _SHEET_HEADER,
+                _sheet_row(
+                    "Journal C", "0003-0003", "1003-1008", "Uni Basel", "https://ror.org/02s376c52"
+                ),
+                "",
+            ]
+        ),
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == INDEX_URL:
+            return httpx.Response(200, text=index_csv)
+        if url == dead_url:
+            return httpx.Response(404)
+        return httpx.Response(200, text=sheets[url])
+
+    def factory() -> JctClient:
+        return JctClient(
+            settings=JctSettings(max_requests_per_second=10_000, max_retries=0),
+            http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        )
+
+    monkeypatch.setattr(jct, "_build_client", factory)
+
+    stats = await jct.main(db)
+
+    assert stats["agreements"] == 2
+    assert stats["agreements_failed"] == 1
+    assert stats["failed_downloads"][0]["esac_id"] == "zzz404test"
+    assert stats["journals"] == 3
+    assert stats["institutions"] == 2
+    assert stats["skipped_no_issn"] == 0
+    assert stats["sheets_withheld"] == []
+
+    deals = {d.esac_id: d for d in (await db.scalars(select(Deal))).all()}
+    assert set(deals) == {"aaa2026test", "bbb2025test"}
+    aaa = deals["aaa2026test"]
+    assert aaa.jct_data_url == hybrid_url  # the first index row won, not Nature's
+    assert aaa.last_reviewed == date(2026, 6, 1)
+    assert aaa.corresponding_authors_only is True
+    assert aaa.status == "current"
+    assert aaa.start_year == 2026 and aaa.consortium == "test"
+    assert deals["bbb2025test"].jct_data_url == bbb_url
+
+    assert (await db.scalar(select(func.count()).select_from(DealJournal))) == 3
+    assert (await db.scalar(select(func.count()).select_from(DealInstitution))) == 2
+    assert (await db.scalars(select(Institution.ror))).all() == [
+        "https://ror.org/02e2c7k09",
+        "https://ror.org/02s376c52",
+    ]
+
+    raw = (await db.scalars(select(RawFile).order_by(RawFile.entity_type))).all()
+    assert [(r.entity_type, r.source_pk) for r in raw] == [
+        ("agreement", "aaa2026test"),
+        ("agreement", "bbb2025test"),
+        ("index", ""),
+    ]
+    landed = {p.name for p in Path(tmp_path).rglob("*.csv")}
+    assert all(Path(r.path).name in landed for r in raw)
+
+    records = {
+        r.source_pk: r.payload
+        for r in (await db.scalars(select(SourceRecord).where(SourceRecord.source == "jct"))).all()
+    }
+    assert set(records) == {"aaa2026test", "bbb2025test"}
+    assert records["aaa2026test"]["index_row"] == {
+        "ESAC ID": "aaa2026test",
+        "Relationship": "Hybrid & OA",
+        "End Date": "2027-12-31",
+        "C/A Only": "yes",
+        "Data URL": hybrid_url,
+        "Last Reviewed": "2026-06-01",
+    }
+    assert records["aaa2026test"]["journals"][0] == {
+        "Journal Name": "Journal A",
+        "ISSN (Print)": "0001-0001",
+        "ISSN (Online)": "1001-100X",
+        "Journal First Seen": "2025-01-01",
+        "Journal Last Seen": "2026-01-01",
+        "Institution Name": "TU Delft",
+        "ROR ID": "https://ror.org/02e2c7k09",
+        "Institution First Seen": "2025-01-01",
+        "Institution Last Seen": "2026-01-01",
+    }
+    assert records["aaa2026test"]["institutions"][0]["ROR ID"] == "https://ror.org/02e2c7k09"

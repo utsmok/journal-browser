@@ -1,10 +1,20 @@
 """JCT (cOAlition S Journal Checker Tool) public dump harvest.
 
 The dump is a two-level structure: an index sheet of current transformative
-agreements (one row per ESAC ID, with a per-agreement published-CSV URL) and
-one CSV per agreement whose rows are a journals x institutions cross product.
-Everything is collected verbatim (landing copy + source_records) before any
-normalization; publisher names are placeholder codes until reconcile.
+agreements (one row per agreement and relationship group, with a
+per-agreement published-CSV URL) and one CSV per agreement whose rows are a
+journals x institutions cross product. Both are read through
+bibliofabric.jct (the index rows and sheet rows come back as validated
+models with verbatim cell values; the landing copy stores the exact
+response bytes). Everything is collected verbatim (landing copy +
+source_records) before any normalization; publisher names are placeholder
+codes until reconcile.
+
+The index lists one row per relationship group, so an ESAC ID can appear
+on several rows with a different Data URL per row (38 of 547 agreements on
+the 2026-12-09 index). parse_index keeps the stored result stable: the
+first row that carries both an ESAC ID and a Data URL wins, so exactly one
+sheet per agreement is fetched and one Deal row is stored per agreement.
 
 openaccess.nl is the primary source for the Dutch deals. A journal list is
 stored only when it is the agreement's own (deal_publishers judges it by
@@ -12,25 +22,31 @@ the publisher its journals resolve to), and JCT never overwrites the
 publisher, status or period of a deal row that openaccess.nl owns.
 """
 
-import asyncio
 import logging
-import random
 import re
 from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
+from bibliofabric.jct import JCT_INDEX_URL as INDEX_URL
+from bibliofabric.jct import (
+    AgreementIndexEntry,
+    AgreementSheetRow,
+    JctClient,
+    JctSettings,
+    iter_index_rows,
+)
 from sqlalchemy import case, func, select, text
 from sqlalchemy import delete as sa_delete
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
-from ..ingest import IngestSession, apply_overrides
+from ..ingest import IngestSession, apply_overrides, store_raw_file
 from ..models import Deal, DealInstitution, DealJournal, Institution, ManualOverride, Publisher
 from .common import (
-    download_to_landing,
     normalize_issn,
-    parse_csv_rows,
     require_headers,
     run_harvest,
 )
@@ -49,12 +65,6 @@ from .deal_publishers import (
 )
 
 logger = logging.getLogger(__name__)
-
-INDEX_URL = (
-    "https://docs.google.com/spreadsheets/d/e/"
-    "2PACX-1vStezELi7qnKcyE8OiO2OYx2kqQDOnNsDX1JfAsK487n2uB_Dve5iDTwhUFfJ7eFPDhEjkfhXhqVTGw"
-    "/pub?gid=1130349201&single=true&output=csv"
-)
 
 # e.g. kar2026caul -> ("kar", 2026, "caul"); letters/year optional.
 _ESAC_RE = re.compile(r"^([A-Za-z]*)(\d{4})?(.*)$")
@@ -81,29 +91,37 @@ def split_esac_id(esac_id: str) -> tuple[str | None, int | None, str | None]:
     return (code.lower() or None, int(year) if year else None, suffix or None)
 
 
-def parse_index(rows: list[dict[str, str]]) -> list[dict[str, Any]]:
-    """Index sheet rows -> agreement dicts; rows without ESAC ID + Data URL skipped."""
-    require_headers(
-        rows,
-        {"ESAC ID", "Data URL", "End Date", "C/A Only", "Last Reviewed"},
-        "jct index",
-    )
+def parse_index(rows: list[AgreementIndexEntry]) -> list[dict[str, Any]]:
+    """Index entries -> agreement dicts, one per agreement (per ESAC ID).
+
+    The index lists one row per relationship group, so an ESAC ID repeats
+    with a Data URL per group, and a few rows have no Data URL at all (a
+    sheet cOAlition S does not publish). The kept row for an agreement is
+    the first row in index order that carries both a non-empty ESAC ID and
+    a non-empty Data URL: rows missing either are dropped first, so a
+    sheet-less row never claims its ESAC ID and cannot hide a later row
+    that does carry one. Every later row of a kept ESAC ID is ignored.
+    This is the rule the pre-bibliofabric reader applied to the CSV dicts,
+    reproduced so the stored Deals stay identical (the 2026-12-09 index:
+    605 rows, 547 ESAC IDs, 546 stored agreements — the iop2026tubitak row
+    is the only one without a Data URL and has no other row).
+    """
     agreements = []
     seen: set[str] = set()
     for row in rows:
-        esac_id = (row.get("ESAC ID") or "").strip()
-        data_url = (row.get("Data URL") or "").strip()
+        esac_id = row.esac_id.strip()
+        data_url = row.data_url.strip()
         if not esac_id or not data_url or esac_id in seen:
             continue
         seen.add(esac_id)
         agreements.append(
             {
                 "esac_id": esac_id,
-                "end_date": (row.get("End Date") or "").strip(),
-                "ca_only": (row.get("C/A Only") or "").strip().lower(),
+                "end_date": row.end_date.strip(),
+                "ca_only": row.ca_only.strip().lower(),
                 "data_url": data_url,
-                "last_reviewed": (row.get("Last Reviewed") or "").strip(),
-                "raw": row,
+                "last_reviewed": row.last_reviewed.strip(),
+                "raw": row.model_dump(by_alias=True),
             }
         )
     return agreements
@@ -412,89 +430,123 @@ async def _store_agreement(
     return withheld_reason
 
 
+def _build_client() -> JctClient:
+    """The run's JCT client. Tests swap this factory to inject a client
+    with a mocked transport, the same seam as common._download_client."""
+    return JctClient(
+        # Keep the pre-client hardening for Google (120 s timeout, five
+        # total attempts, 30 s retry cap) that the live runs survived.
+        # Pacing stays at the JctSettings default of one request per
+        # second, uniform; the old harvest paced with a jittered sleep.
+        settings=JctSettings(timeout=120.0, max_retries=4, max_retry_wait=30.0),
+        mailto=get_settings().contact_email or None,
+    )
+
+
+def _sheet_row_dicts(rows: list[AgreementSheetRow]) -> list[dict[str, str]]:
+    """Validated sheet rows -> dicts keyed by the CSV column names."""
+    return [row.model_dump(by_alias=True) for row in rows]
+
+
 async def main(session: AsyncSession, limit: int | None = None) -> dict[str, Any]:
     """Download + store the whole JCT dump; `limit` caps agreements fetched."""
 
     async def body(ingest: IngestSession) -> dict[str, Any]:
         fetched_at = datetime.now(UTC).isoformat()
-        index_data, _ = await download_to_landing(
-            session, ingest, "jct", "index", INDEX_URL, suffix=".csv"
-        )
-        agreements = parse_index(parse_csv_rows(index_data))
-        if limit is not None:
-            agreements = agreements[:limit]
-        # One snapshot of the stored sheets; each agreement's list is judged
-        # against it.
-        sheets = await load_sheet_publishers(session)
-        stats: dict[str, Any] = {
-            "agreements": 0,
-            "agreements_failed": 0,
-            "failed_downloads": [],
-            "parse_failures": [],
-            "journals": 0,
-            "institutions": 0,
-            "skipped_no_issn": 0,
-            "sheets_withheld": [],
-        }
-        for agreement in agreements:
-            # Google throttles bursts of published-CSV fetches; pace with jitter.
-            await asyncio.sleep(random.uniform(0.5, 1.5))
+        async with _build_client() as client:
+            # Land the index CSV (atomic file replace), then read its rows
+            # from the landed bytes; one request serves both halves.
+            downloads = Path(get_settings().landing_dir) / "downloads"
+            downloads.mkdir(parents=True, exist_ok=True)
+            tmp = downloads / f"download-{uuid4().hex}.csv"
             try:
-                csv_data, _ = await download_to_landing(
+                await client.agreements.download(tmp)
+                index_data = tmp.read_bytes()
+            finally:
+                tmp.unlink(missing_ok=True)
+            await store_raw_file(
+                session,
+                "jct",
+                "index",
+                INDEX_URL,
+                index_data,
+                ".csv",
+                harvest_run_id=ingest.run_id,
+            )
+            agreements = parse_index(list(iter_index_rows(index_data, AgreementIndexEntry)))
+            if limit is not None:
+                agreements = agreements[:limit]
+            # One snapshot of the stored sheets; each agreement's list is judged
+            # against it.
+            sheets = await load_sheet_publishers(session)
+            stats: dict[str, Any] = {
+                "agreements": 0,
+                "agreements_failed": 0,
+                "failed_downloads": [],
+                "parse_failures": [],
+                "journals": 0,
+                "institutions": 0,
+                "skipped_no_issn": 0,
+                "sheets_withheld": [],
+            }
+            for agreement in agreements:
+                try:
+                    sheet = await client.sheets.fetch(agreement["data_url"])
+                except Exception as exc:
+                    await session.rollback()
+                    stats["agreements_failed"] += 1
+                    stats["failed_downloads"].append(
+                        _download_failure(agreement["esac_id"], agreement["data_url"], exc)
+                    )
+                    await ingest.record_parse_failure(
+                        {"source_pk": agreement["esac_id"], "reason": "download failed"}
+                    )
+                    continue
+                await store_raw_file(
                     session,
-                    ingest,
                     "jct",
                     "agreement",
                     agreement["data_url"],
-                    suffix=".csv",
+                    sheet.content,
+                    ".csv",
                     source_pk=agreement["esac_id"],
-                    retries=5,
+                    harvest_run_id=ingest.run_id,
                 )
-            except Exception as exc:
-                await session.rollback()
-                stats["agreements_failed"] += 1
-                stats["failed_downloads"].append(
-                    _download_failure(agreement["esac_id"], agreement["data_url"], exc)
-                )
-                await ingest.record_parse_failure(
-                    {"source_pk": agreement["esac_id"], "reason": "download failed"}
-                )
-                continue
-            try:
-                journals, institutions, skipped = parse_agreement(parse_csv_rows(csv_data))
-                await ingest.ingest_record(
-                    agreement["esac_id"],
-                    payload={
-                        "index_row": agreement["raw"],
-                        "journals": journals,
-                        "institutions": institutions,
-                    },
-                )
-                withheld_reason = await _store_agreement(
-                    session, agreement, journals, institutions, fetched_at, sheets
-                )
-            except Exception as exc:
-                await session.rollback()
-                stats["agreements_failed"] += 1
-                stats["parse_failures"].append(
-                    {
-                        "esac_id": agreement["esac_id"],
-                        "url": agreement["data_url"],
-                        "error": str(exc)[:200],
-                    }
-                )
-                await ingest.record_parse_failure(
-                    {"source_pk": agreement["esac_id"], "reason": "parse/store failed"}
-                )
-                continue
-            stats["agreements"] += 1
-            if withheld_reason is not None:
-                stats["sheets_withheld"].append(agreement["esac_id"])
-            else:
-                stats["journals"] += len(journals)
-            stats["institutions"] += len(institutions)
-            stats["skipped_no_issn"] += skipped
-            await ingest.commit()
+                try:
+                    journals, institutions, skipped = parse_agreement(_sheet_row_dicts(sheet.rows))
+                    await ingest.ingest_record(
+                        agreement["esac_id"],
+                        payload={
+                            "index_row": agreement["raw"],
+                            "journals": journals,
+                            "institutions": institutions,
+                        },
+                    )
+                    withheld_reason = await _store_agreement(
+                        session, agreement, journals, institutions, fetched_at, sheets
+                    )
+                except Exception as exc:
+                    await session.rollback()
+                    stats["agreements_failed"] += 1
+                    stats["parse_failures"].append(
+                        {
+                            "esac_id": agreement["esac_id"],
+                            "url": agreement["data_url"],
+                            "error": str(exc)[:200],
+                        }
+                    )
+                    await ingest.record_parse_failure(
+                        {"source_pk": agreement["esac_id"], "reason": "parse/store failed"}
+                    )
+                    continue
+                stats["agreements"] += 1
+                if withheld_reason is not None:
+                    stats["sheets_withheld"].append(agreement["esac_id"])
+                else:
+                    stats["journals"] += len(journals)
+                stats["institutions"] += len(institutions)
+                stats["skipped_no_issn"] += skipped
+                await ingest.commit()
 
         default_ror = get_settings().institution_ror
         default_esac_ids = list(
