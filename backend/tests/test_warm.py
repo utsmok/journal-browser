@@ -212,13 +212,10 @@ async def test_summary_answers_with_an_expired_coverage_block_and_rebuilds_it(
     response = await client.get(url)
 
     assert response.status_code == 200
-    assert builds == []
-    for _ in range(1000):
-        await asyncio.sleep(0.01)
-        if builds:
-            break
+    assert builds == [], "the answer did not wait for the coverage block"
+    await asyncio.wait_for(asyncio.gather(*list(cache._rebuilds.values())), timeout=10)
     assert builds == [f"{SUMMARY}._coverage"]
-    assert cache.FACET_CACHE[key][0] > stamp
+    assert cache.FACET_CACHE[key][0] > stamp, "the rebuilt block replaced the old one"
 
 
 @requires_db
