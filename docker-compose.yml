@@ -81,6 +81,7 @@ x-backend-env: &backend-env
   # Cited-works harvest (DEPLOYMENT.md, What the harvests build). Singleton
   # GETs bill $0; the pace shares the key's per-second limit with the waves.
   JB_CITED_WORKS_FROM_YEAR: ${JB_CITED_WORKS_FROM_YEAR:-}
+  JB_CITED_COMPLETE_THROUGH_YEAR: ${JB_CITED_COMPLETE_THROUGH_YEAR:-}
   JB_CITED_WORKS_REFS_TTL_DAYS: ${JB_CITED_WORKS_REFS_TTL_DAYS:-}
   JB_CITED_WORKS_TTL_DAYS: ${JB_CITED_WORKS_TTL_DAYS:-}
   JB_CITED_WORKS_CLOSED_TTL_DAYS: ${JB_CITED_WORKS_CLOSED_TTL_DAYS:-}
