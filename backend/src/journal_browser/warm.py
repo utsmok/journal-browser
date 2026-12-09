@@ -56,35 +56,42 @@ _UNSET = object()
 def _cited_requests(recent: str) -> list[str]:
     """Requests of the /cited page: the summary every tab renders with,
     then each tab's own requests the first time it opens, in the order
-    visitors reach them. `recent` is the default citing-year window of
+    visitors reach them, for both counting units (the References and
+    Cited works buttons). `recent` is the default citing-year window of
     the overview, gaps and agreements tabs (defaultCitingWindow in
-    frontend/components/cited/cited-params.ts). The other query strings
-    are what frontend/lib/api.ts sends for an unfiltered page."""
-    unit = "unit=references"
-    return [
-        f"cited?{unit}",
-        f"cited?cy={recent}&{unit}",
-        f"cited/coverage?cy={recent}",
-        "cited/coverage",
+    frontend/components/cited/cited-params.ts). The query strings are
+    the ones the page sends for an unfiltered view."""
+    per_unit = [
+        "cited?cy={recent}&unit={unit}",
         # Gaps
-        f"cited/publishers?cy={recent}&read=no&kind=serial&{unit}&sort=uncovered&dir=desc",
-        f"cited/scenario?cy={recent}&{unit}",
-        # Agreements
-        f"cited/agreements?cy={recent}&{unit}&dir=desc",
-        # Open access
-        f"cited/oa-trend?{unit}&axis=citing&rows=faculty",
-        # Explore: the publishers view is rendered with the page and
-        # again by its table; the other views open on demand.
-        f"cited/publishers?{unit}",
-        f"cited/publishers?{unit}&sort=uncovered&offset=0&limit=50",
-        f"cited/journals?{unit}&sort=uncovered&dir=desc&offset=0&limit=50",
-        f"cited/works?{unit}&sort=citing_works&dir=desc&offset=0&limit=50&fetched=true",
-        "cited/citing?sort=year&dir=desc&offset=0&limit=50",
-        f"cited/citing-journals?{unit}",
-        f"cited/trend?{unit}&series=top:5&measure=references",
-        f"cited/scenario?{unit}",
-        f"cited/age?{unit}",
+        "cited/publishers?cy={recent}&read=no&kind=serial&unit={unit}&sort=uncovered&dir=desc",
+        "cited/scenario?cy={recent}&unit={unit}",
+        "cited/agreements?cy={recent}&unit={unit}&dir=desc",
+        # Explore: the publishers table and the journals table
+        "cited/publishers?unit={unit}&sort=uncovered&offset=0&limit=50",
+        "cited/journals?unit={unit}&sort=uncovered&dir=desc&offset=0&limit=50",
+        # Yearly trend
+        "cited/trend?unit={unit}&series=top:5&measure=references",
+        "cited/scenario?unit={unit}",
+        # Age of cited works
+        "cited/age?unit={unit}",
     ]
+    shared = [
+        # Open access
+        "cited/oa-trend?axis=citing&rows=faculty",
+        # Citing works
+        "cited/coverage",
+        "cited/citing-journals",
+        "cited/citing?sort=year&dir=desc&offset=0&limit=50",
+    ]
+    # Explore: the cited works table. Its build is the slowest request
+    # of the page, so it goes last.
+    works = "cited/works?unit=references&sort=citing_works&dir=desc&offset=0&limit=50&fetched=true"
+
+    def unit_requests(unit: str) -> list[str]:
+        return [request.format(recent=recent, unit=unit) for request in per_unit]
+
+    return [*unit_requests("references"), *shared, *unit_requests("cited"), works]
 
 
 def _browse_requests(last5: tuple[int, int] | None) -> list[str]:

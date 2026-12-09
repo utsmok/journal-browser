@@ -108,30 +108,51 @@ def _recent() -> str:
     return f"{year - 3}-{year - 1}"
 
 
-@requires_db
-async def test_pass_builds_the_default_pages_before_the_first_visitor(
-    client, ut, monkeypatch
-) -> None:
-    builds = _count_calls(monkeypatch, f"{SUMMARY}._summary_rest")
+#: What the /cited page requested from a browser with an empty cache, on
+#: the overview and on opening every tab and view, in both counting units
+#: (recorded from the page on 2026-12-09).
+PAGE_REQUESTS = (
+    "cited?cy={recent}&unit=references",
+    "cited/scenario?cy={recent}&unit=references",
+    "cited/publishers?cy={recent}&read=no&kind=serial&unit=references&sort=uncovered&dir=desc",
+    "cited/agreements?cy={recent}&unit=references&dir=desc",
+    "cited/oa-trend?axis=citing&rows=faculty",
+    "cited/publishers?unit=references&sort=uncovered&offset=0&limit=50",
+    "cited/journals?unit=references&sort=uncovered&dir=desc&offset=0&limit=50",
+    "cited/works?unit=references&sort=citing_works&dir=desc&offset=0&limit=50&fetched=true",
+    "cited/coverage",
+    "cited/citing-journals",
+    "cited/citing?sort=year&dir=desc&offset=0&limit=50",
+    "cited/trend?unit=references&series=top%3A5&measure=references",
+    "cited/scenario?unit=references",
+    "cited/age?unit=references",
+    "cited?cy={recent}&unit=cited",
+    "cited/scenario?cy={recent}&unit=cited",
+    "cited/publishers?cy={recent}&read=no&kind=serial&unit=cited&sort=uncovered&dir=desc",
+    "cited/agreements?cy={recent}&unit=cited&dir=desc",
+    "cited/publishers?unit=cited&sort=uncovered&offset=0&limit=50",
+    "cited/journals?unit=cited&sort=uncovered&dir=desc&offset=0&limit=50",
+    "cited/trend?unit=cited&series=top%3A5&measure=references",
+    "cited/scenario?unit=cited",
+    "cited/age?unit=cited",
+)
 
+
+@requires_db
+async def test_pass_builds_the_default_pages_before_the_first_visitor(client, ut) -> None:
     report = await warm_pass(app)
 
     assert report.institutions == ["ut"]
     assert report.failures == []
     assert report.steps > 20
     assert report.built[0] > 20
-    builds.clear()
-    # The page's first request, and the same summary with the window the
-    # page opens with: both answered without a build.
-    for path in (
-        "/api/v1/ut/cited?unit=references",
-        f"/api/v1/ut/cited?cy={_recent()}&unit=references",
-    ):
+    # Every request of the page is then answered without a build.
+    written = cache.inserted()
+    for request in PAGE_REQUESTS:
+        path = f"/api/v1/ut/{request.format(recent=_recent())}"
         response = await client.get(path)
         assert response.status_code == 200, path
-    response = await client.get("/api/v1/ut/cited/citing-journals?unit=references")
-    assert response.status_code == 200
-    assert builds == []
+    assert cache.inserted() == written
 
 
 @requires_db
@@ -186,7 +207,7 @@ async def test_summary_answers_with_an_expired_coverage_block_and_rebuilds_it(
     cache.FACET_CACHE[key] = (stamp - COVERAGE_TTL - 1, value, size, seq)
     builds = _count_calls(monkeypatch, f"{SUMMARY}._coverage")
 
-    response = await client.get("/api/v1/ut/cited?unit=references")
+    response = await client.get(f"/api/v1/ut/cited?cy={_recent()}&unit=references")
 
     assert response.status_code == 200
     assert builds == []
