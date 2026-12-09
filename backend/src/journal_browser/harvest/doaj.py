@@ -21,14 +21,18 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
+from uuid import uuid4
 
+from bibliofabric.doaj import DoajClient, DoajSettings
 from sqlalchemy import Table, bindparam, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..config import get_settings
+from ..ingest import IngestSession, store_raw_file
 from ..models import Journal, RawFile
 from .common import (
     HarvestDataError,
-    download_to_landing,
+    _polite_user_agent,
     issn_checksum_ok,
     normalize_issn,
     parse_csv_rows,
@@ -223,6 +227,49 @@ _BATCH_COLUMNS = (
 )
 
 
+def _doaj_client() -> DoajClient:
+    """The bibliofabric DOAJ client for the CSV download. Tests swap this
+    factory to inject a client with a mocked transport."""
+    return DoajClient(
+        DoajSettings(
+            timeout=120.0,
+            # bibliofabric counts retries after the first attempt; the
+            # one-shot fetch this replaces made three attempts in total.
+            max_retries=2,
+            max_retry_wait=30.0,
+            # The CSV route redirects to a file on Amazon S3.
+            follow_redirects=True,
+            user_agent=_polite_user_agent(),
+        )
+    )
+
+
+async def _download_csv(session: AsyncSession, ingest: IngestSession) -> bytes:
+    """Fetch the DOAJ journal CSV through the library and land it verbatim:
+    same source, entity type and source pk (`doaj`/`journal`/`journals`)
+    and the same content-addressed file `_recent_landed_csv` reuses."""
+    landing = Path(get_settings().landing_dir) / "downloads"
+    landing.mkdir(parents=True, exist_ok=True)
+    tmp = landing / f"doaj-{uuid4().hex}.csv"
+    try:
+        async with _doaj_client() as client:
+            await client.journals.download_csv(tmp)
+        data = tmp.read_bytes()
+    finally:
+        tmp.unlink(missing_ok=True)
+    await store_raw_file(
+        session,
+        SOURCE,
+        ENTITY_TYPE,
+        CSV_URL,
+        data,
+        ".csv",
+        source_pk="journals",
+        harvest_run_id=ingest.run_id,
+    )
+    return data
+
+
 async def _recent_landed_csv(session: AsyncSession) -> bytes | None:
     """The newest landed DOAJ CSV when it was fetched within
     FOLLOW_CSV_MAX_AGE (store_raw_file touches a re-fetched file)."""
@@ -250,9 +297,7 @@ async def harvest_doaj(
         data = await _recent_landed_csv(session) if follow else None
         reused = data is not None
         if data is None:
-            data, _ = await download_to_landing(
-                session, ingest, SOURCE, ENTITY_TYPE, CSV_URL, ".csv", source_pk="journals"
-            )
+            data = await _download_csv(session, ingest)
         rows = parse_csv_rows(data)
         require_headers(rows, set(_C.values()), "doaj journals")
         fields_list = [f for row in rows if (f := journal_fields(row))]

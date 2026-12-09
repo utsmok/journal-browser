@@ -14,6 +14,7 @@ from urllib.parse import unquote
 import bibliofabric.openalex as bf_openalex
 import httpx
 import pytest
+from bibliofabric.doaj import DoajClient, DoajSettings
 from bibliofabric.exceptions import NotFoundError
 from bibliofabric.openalex import OpenAlexClient
 from jobs.apply_org_edges import EDGE_DIR, load_edges
@@ -139,7 +140,8 @@ async def _land(db, run, source, entity_type, pk, payload, *, harvested_at=None)
 async def test_doaj_harvest(db, monkeypatch):
     """The DOAJ CSV stamps matched journals (direct and variant ISSN) and
     marks swept-but-unlisted OA candidates; a renamed column or a page
-    without usable ISSNs fails the run instead of landing silent zeros."""
+    without usable ISSNs fails the run instead of landing silent zeros.
+    The download goes through the bibliofabric DOAJ client."""
     db.add_all(
         [
             journal_factory("1569-8432", is_oa=True, search_text=None),
@@ -152,15 +154,25 @@ async def test_doaj_harvest(db, monkeypatch):
     )
     await db.commit()
     payload = _load("doaj_page.json")
+    clients: list[httpx.AsyncClient] = []
 
-    def _download(csv: bytes):
-        async def _d(*a, **kw):
-            return csv, True
+    def _serve(csv: str) -> None:
+        async def handler(request: httpx.Request) -> httpx.Response:
+            assert str(request.url) == "https://doaj.org/csv"
+            return httpx.Response(200, content=csv.encode())
 
-        return _d
+        # bibliofabric never closes an injected httpx client; the test does.
+        http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        clients.append(http)
+        monkeypatch.setattr(
+            "journal_browser.harvest.doaj._doaj_client",
+            lambda: DoajClient(
+                DoajSettings(timeout=120.0, max_retries=2, follow_redirects=True),
+                http_client=http,
+            ),
+        )
 
-    doaj_dl = "journal_browser.harvest.doaj.download_to_landing"
-    monkeypatch.setattr(doaj_dl, _download(payload["csv"].encode()))
+    _serve(payload["csv"])
     stats = await harvest_doaj(db)
     assert stats["journals_matched"] == 2 and stats["stamped_not_listed"] == 1
     rows = {j.issn_l: j for j in (await db.execute(select(Journal))).scalars()}
@@ -196,10 +208,12 @@ async def test_doaj_harvest(db, monkeypatch):
         (payload["renamed_column"], "missing columns"),
         (payload["no_issn"], "zero ISSN-bearing rows"),
     ):
-        monkeypatch.setattr(doaj_dl, _download(csv.encode()))
+        _serve(csv)
         with pytest.raises(HarvestDataError, match=match):
             await harvest_doaj(db)
         await db.rollback()
+    for client in clients:
+        await client.aclose()
 
 
 # ── OpenAlex source page upsert ───────────────────────────────────────────
