@@ -118,7 +118,17 @@ function ChartLegend({
 /** Trends tab: the selected measure per citing year, one line per
  * publisher, plus the OA share of all references per year. Controls live
  * in the URL (`series`, `measure`, `smooth`, `split`, `other`). */
-export function TrendTab({ params, update }: { params: CitedParams; update: UpdateCitedParams }) {
+export function TrendTab({
+  params,
+  update,
+  completeMax,
+}: {
+  params: CitedParams;
+  update: UpdateCitedParams;
+  /** The last complete citing year; a final year above it renders the
+   * incomplete note and a dashed tail. */
+  completeMax?: number;
+}) {
   const t = useTranslations("cited");
   const inst = useInstitution();
   const site = useSiteMeta();
@@ -209,9 +219,9 @@ export function TrendTab({ params, update }: { params: CitedParams; update: Upda
       }),
     });
   }
-  // UT works of the current year are still arriving in Pure, so the last
-  // point of a line into this year is incomplete.
-  const partialLastX = years.at(-1) === new Date().getFullYear();
+  // UT works of the current year are still arriving in Pure, so a final
+  // year above the last complete year draws an incomplete tail.
+  const partialLastX = completeMax !== undefined && (years.at(-1) ?? 0) > completeMax;
 
   const oaShare = trend.data?.oa_share;
   const oaLines: LineSeries[] = oaShare

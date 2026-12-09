@@ -1020,6 +1020,8 @@ export type CitedSearchParams = {
   deal?: "yes" | "no";
   /** Cited works with current read access: yes or no. */
   read?: "yes" | "no";
+  /** Count citing years above the last complete year as given. */
+  partial?: boolean;
   clean?: boolean;
   own?: "include" | "exclude";
 } & Partial<Record<CitedMultiKey, string[]>>;
@@ -1032,6 +1034,7 @@ function citedParams(p: CitedSearchParams): ApiQuery {
     age: p.age,
     deal: p.deal,
     read: p.read,
+    partial: p.partial ? "true" : undefined,
     clean: p.clean === false ? "false" : undefined,
     own: p.own && p.own !== "include" ? p.own : undefined,
   };

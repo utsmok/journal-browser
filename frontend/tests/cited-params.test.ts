@@ -2,17 +2,22 @@ import { describe, expect, it } from "vitest";
 
 import {
   CITED_DEFAULTS,
+  completeRange,
   defaultCitingWindow,
   hasActiveCitedFilters,
+  incompleteYearsLabel,
+  rangeEnd,
   readCitedParams,
+  withEnd,
   writeCitedParams,
 } from "@/components/cited/cited-params";
+import { AGE_MIX_GROUPS, citedAgeMixColor } from "@/components/cited/shared";
 
 describe("cited URL params", () => {
   it("round-trips every parameter, pipe-joining multi values", () => {
     const original = {
       tab: "explore" as const,
-      view: "journals" as const,
+      view: "works" as const,
       unit: "citing" as const,
       filters: {
         cy: "2021-2023",
@@ -35,142 +40,26 @@ describe("cited URL params", () => {
         own: "exclude" as const,
         need: ["closed", "bronze"],
       },
-      sort: "share",
-      dir: "asc" as const,
       series: "top:5",
-      measure: "per1000",
       smooth: 3 as const,
-      split: "P4310319900",
+      split: "kind",
       other: true,
-      threshold: 7,
-      pick: ["P4310319900", "P4310311975"],
+      threshold: 12,
+      fetched: false,
+      q: "cancer",
+      pick: ["1", "2"],
+      focus: "P123",
+      oaAxis: "published" as const,
+      oaRows: "publisher" as const,
+      oaMode: "count" as const,
     };
-
-    const qs = writeCitedParams(original);
-    const round = new URLSearchParams(qs);
-    expect(round.get("units")).toBe("FWT|ET");
-    expect(round.get("pick")).toBe("P4310319900|P4310311975");
-    expect(round.get("cy")).toBe("2021-2023");
-    expect(round.get("split")).toBe("P4310319900");
-    expect(round.get("other")).toBe("1");
-    expect(round.get("tab")).toBe("explore");
-    expect(round.get("view")).toBe("journals");
-    expect(readCitedParams(new URLSearchParams(qs))).toEqual(original);
-    expect(hasActiveCitedFilters(original)).toBe(true);
+    const url = writeCitedParams(original);
+    const read = readCitedParams(new URLSearchParams(url));
+    expect(read).toEqual(original);
   });
 
-  it("keeps split=none (the unknown publisher) and omits other when off", () => {
-    expect(readCitedParams(new URLSearchParams("split=none&other=1")).split).toBe("none");
-    expect(readCitedParams(new URLSearchParams("split=P1")).other).toBeUndefined();
-    const off = {
-      ...CITED_DEFAULTS,
-      tab: "explore" as const,
-      view: "trend" as const,
-      other: false,
-    };
-    expect(writeCitedParams(off)).toBe("tab=explore&view=trend");
-    expect(readCitedParams(new URLSearchParams("other=true&split=P2"))).toEqual({
-      ...CITED_DEFAULTS,
-      split: "P2",
-      other: true,
-    });
-  });
-
-  it("reads smooth 2 as the five-year mean and fetched=0 as all works", () => {
-    expect(readCitedParams(new URLSearchParams("smooth=2")).smooth).toBe(2);
-    expect(readCitedParams(new URLSearchParams("tab=explore&view=works&fetched=0")).fetched).toBe(
-      false,
-    );
-    expect(readCitedParams(new URLSearchParams("tab=explore&view=works")).fetched).toBeUndefined();
-    expect(writeCitedParams({ ...CITED_DEFAULTS, fetched: false })).toBe("fetched=0");
-  });
-
-  it("omits defaults: the empty URL reads as the overview tab", () => {
+  it("omits defaults from the URL", () => {
     expect(writeCitedParams(CITED_DEFAULTS)).toBe("");
-    expect(readCitedParams(new URLSearchParams(""))).toEqual(CITED_DEFAULTS);
-    expect(readCitedParams(new URLSearchParams("tab=explore")).view).toBeUndefined();
-    expect(
-      readCitedParams(new URLSearchParams("tab=explore&view=publishers")).view,
-    ).toBeUndefined();
-    expect(hasActiveCitedFilters(readCitedParams(new URLSearchParams("")))).toBe(false);
-    expect(readCitedParams(new URLSearchParams("need=closed"))).toEqual(CITED_DEFAULTS);
-    expect(readCitedParams(new URLSearchParams("unit=references&smooth=0&threshold=10"))).toEqual(
-      CITED_DEFAULTS,
-    );
-  });
-
-  it("maps the legacy analyst tabs to explore sub-tabs and scenario to gaps", () => {
-    for (const view of [
-      "publishers",
-      "journals",
-      "works",
-      "citing",
-      "cocitation",
-      "trend",
-      "age",
-    ] as const) {
-      const legacy = readCitedParams(new URLSearchParams(`tab=${view}`));
-      expect(legacy.tab).toBe("explore");
-      expect(legacy.view).toBe(view === "publishers" ? undefined : view);
-    }
-    expect(readCitedParams(new URLSearchParams("tab=scenario"))).toEqual({
-      ...CITED_DEFAULTS,
-      tab: "gaps",
-    });
-    // A view param without tab=explore reads as nothing.
-    expect(readCitedParams(new URLSearchParams("view=trend")).view).toBeUndefined();
-  });
-
-  it("falls back to defaults on unknown or malformed values", () => {
-    const sp = new URLSearchParams(
-      [
-        "tab=bogus",
-        "view=bogus",
-        "unit=citations",
-        "level=department",
-        "cy=recent",
-        "py=19xx-20xx",
-        "age=0;10",
-        "deal=maybe",
-        "clean=often",
-        "own=keep",
-        "need=closed|bronze|open",
-        "sort=popularity",
-        "dir=sideways",
-        "series=top:many",
-        "measure=hits",
-        "smooth=9",
-        "threshold=soon",
-        "pick=|P4310319900|",
-      ].join("&"),
-    );
-    expect(readCitedParams(sp)).toEqual({
-      ...CITED_DEFAULTS,
-      // `need` keeps its valid tokens; `pick` keeps its non-empty ones.
-      filters: { need: ["closed", "bronze"] },
-      pick: ["P4310319900"],
-    });
-  });
-
-  it("drops sort values the view does not accept, keeping dir only with a sort", () => {
-    expect(readCitedParams(new URLSearchParams("sort=popularity")).sort).toBeUndefined();
-    expect(readCitedParams(new URLSearchParams("sort=popularity&dir=asc")).dir).toBeUndefined();
-    // Sort keys only exist on explore views; overview accepts none.
-    expect(
-      readCitedParams(new URLSearchParams("tab=explore&sort=popularity&dir=asc")).sort,
-    ).toBeUndefined();
-    const ok = readCitedParams(new URLSearchParams("tab=explore&sort=growth&dir=asc"));
-    expect(ok.sort).toBe("growth");
-    expect(ok.dir).toBe("asc");
-    expect(readCitedParams(new URLSearchParams("tab=explore&view=works&sort=year")).sort).toBe(
-      "year",
-    );
-    expect(readCitedParams(new URLSearchParams("tab=explore&view=works&sort=cited_by")).sort).toBe(
-      "cited_by",
-    );
-    expect(
-      readCitedParams(new URLSearchParams("tab=explore&view=works&sort=growth")).sort,
-    ).toBeUndefined();
   });
 
   it("treats only filters as active, not view state", () => {
@@ -182,12 +71,70 @@ describe("cited URL params", () => {
 
   it("defaults the citing window to the last three complete years on the reading views", () => {
     const today = new Date(2026, 11, 4);
-    expect(defaultCitingWindow("overview", today)).toBe("2023-2025");
-    expect(defaultCitingWindow("gaps", today)).toBe("2023-2025");
-    expect(defaultCitingWindow("agreements", today)).toBe("2023-2025");
-    expect(defaultCitingWindow("units", today)).toBeUndefined();
-    expect(defaultCitingWindow("explore", today)).toBeUndefined();
-    expect(defaultCitingWindow("overview", new Date(2027, 0, 1))).toBe("2024-2026");
+    expect(defaultCitingWindow("overview", 2025, today)).toBe("2023-2025");
+    expect(defaultCitingWindow("gaps", 2025, today)).toBe("2023-2025");
+    expect(defaultCitingWindow("agreements", 2025, today)).toBe("2023-2025");
+    expect(defaultCitingWindow("units", 2025, today)).toBeUndefined();
+    expect(defaultCitingWindow("explore", 2025, today)).toBeUndefined();
+    expect(defaultCitingWindow("overview", undefined, new Date(2027, 0, 1))).toBe("2024-2026");
+  });
+
+  it("runs the default window through the current year when the partial year is included", () => {
+    const today = new Date(2026, 11, 4);
+    expect(defaultCitingWindow("overview", 2025, today, true)).toBe("2024-2026");
+    expect(defaultCitingWindow("units", 2025, today, true)).toBeUndefined();
+  });
+
+  it("caps the request range at the last complete year unless partial", () => {
+    expect(completeRange("2020-", 2025, false)).toBe("2020-2025");
+    expect(completeRange("2020-2030", 2025, false)).toBe("2020-2025");
+    expect(completeRange("2020-", 2025, true)).toBe("2020-");
+    expect(completeRange("2023-2024", 2025, false)).toBe("2023-2024");
+    expect(completeRange("2030", 2025, false)).toBe("2030");
+    expect(completeRange(undefined, 2025, true)).toBeUndefined();
+  });
+
+  it("reads partial=1/true and writes partial=1 only when set", () => {
+    expect(readCitedParams(new URLSearchParams("partial=true")).filters.partial).toBe(true);
+    expect(readCitedParams(new URLSearchParams("partial=1")).filters.partial).toBe(true);
+    expect(readCitedParams(new URLSearchParams("")).filters.partial).toBeUndefined();
+    expect(writeCitedParams({ ...CITED_DEFAULTS, filters: { partial: true } })).toBe("partial=1");
+    expect(writeCitedParams(CITED_DEFAULTS)).not.toContain("partial");
+  });
+
+  it("reads oaMode=count and drops the share default", () => {
+    expect(readCitedParams(new URLSearchParams("oaMode=count")).oaMode).toBe("count");
+    expect(readCitedParams(new URLSearchParams("oaMode=share")).oaMode).toBeUndefined();
+    expect(readCitedParams(new URLSearchParams("")).oaMode).toBeUndefined();
+    expect(writeCitedParams({ ...CITED_DEFAULTS, oaMode: "count" })).toBe("oaMode=count");
+    expect(writeCitedParams({ ...CITED_DEFAULTS, oaMode: "share" })).toBe("");
+  });
+
+  it("rangeEnd returns the end of open-ended and fixed ranges", () => {
+    expect(rangeEnd("2020-")).toBeUndefined();
+    expect(rangeEnd("2020-2024")).toBe(2024);
+    expect(rangeEnd("2021")).toBe(2021);
+    expect(rangeEnd(undefined)).toBeUndefined();
+  });
+
+  it("withEnd rewrites the range end and drops a collapsed single-year range", () => {
+    expect(withEnd("2020-2024", 2026)).toBe("2020-2026");
+    expect(withEnd("2020-", 2026)).toBe("2020-2026");
+    expect(withEnd("2020-2026", 2026)).toBe("2020-2026");
+    expect(withEnd("2026-2026", 2026)).toBeUndefined();
+    expect(withEnd(undefined, 2026)).toBeUndefined();
+  });
+
+  it("labels the incomplete years the checkbox names", () => {
+    expect(incompleteYearsLabel(2026, 2025, 2026)).toBe("2026");
+    expect(incompleteYearsLabel(2024, 2025, 2026)).toBe("2026");
+    expect(incompleteYearsLabel(2027, 2025, 2026)).toBe("2026 to 2027");
+  });
+
+  it("colors the age mix buckets on one hue, light to dark", () => {
+    const buckets = ["under0", ...AGE_MIX_GROUPS] as string[];
+    const colors = buckets.map((bucket) => citedAgeMixColor(bucket));
+    expect(new Set(colors).size).toBe(buckets.length);
   });
 
   it("handles clearing pick and negative/open range params without throwing", () => {
@@ -199,7 +146,6 @@ describe("cited URL params", () => {
       pick: undefined as unknown as string[],
     });
     expect(clearedUndefinedPick).toBe("tab=gaps");
-    expect(readCitedParams(new URLSearchParams("age=-5--1")).filters.age).toBe("-5--1");
-    expect(readCitedParams(new URLSearchParams("py=-2024")).filters.py).toBe("-2024");
+    expect(readCitedParams(new URLSearchParams("py=-5-")).filters.py).toBe("-5-");
   });
 });

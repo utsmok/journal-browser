@@ -3,7 +3,7 @@
 import { useTranslations } from "next-intl";
 
 import type { CitedParams, UpdateCitedParams } from "@/components/cited/cited-params";
-import { useCitedUnitLabels } from "@/components/cited/shared";
+import { SwitchGroup, useCitedUnitLabels } from "@/components/cited/shared";
 import { formatInt } from "@/lib/format";
 import type { CitedSummaryResponse, CitedUnit } from "@/lib/api";
 import { useSiteMeta } from "@/hooks/use-site-meta";
@@ -85,30 +85,17 @@ export function SummaryHeader({
         </p>
       )}
 
-      <div
-        role="group"
-        aria-label={t("shared.unitLabel")}
-        className="mt-4 flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 text-xs min-[1024px]:min-h-0"
-      >
-        <span className="font-medium text-[var(--muted-foreground)]">{t("shared.unitLabel")}</span>
-        <div className="flex max-w-full flex-wrap overflow-hidden rounded-[var(--radius)] border border-[var(--input)]">
-          {UNITS.map((unit) => (
-            <button
-              key={unit}
-              type="button"
-              aria-pressed={params.unit === unit}
-              onClick={() => update({ unit })}
-              className={`min-h-11 px-2.5 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] min-[1024px]:min-h-0 min-[1024px]:py-1 min-[1024px]:text-xs ${
-                params.unit === unit
-                  ? "bg-[var(--secondary)] font-medium text-[var(--secondary-foreground)]"
-                  : "bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-              }`}
-            >
-              {unitLabel(unitLabels[unit])}
-            </button>
-          ))}
-        </div>
-        <span className="text-[var(--muted-foreground)]">{t("unitHint")}</span>
+      <div className="mt-4 text-xs">
+        <SwitchGroup<CitedUnit>
+          label={t("shared.unitLabel")}
+          value={params.unit}
+          options={UNITS.map((unit) => ({
+            value: unit,
+            label: unitLabel(unitLabels[unit]),
+          }))}
+          onChange={(unit) => update({ unit })}
+        />
+        <span className="ml-3 text-[var(--muted-foreground)]">{t("unitHint")}</span>
       </div>
     </div>
   );

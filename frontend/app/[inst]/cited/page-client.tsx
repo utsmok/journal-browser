@@ -7,10 +7,14 @@ import { ActiveFiltersBar, type ActiveFilterChip } from "@/components/active-fil
 import AgeTab from "@/components/cited/age-tab";
 import {
   citedView,
+  completeRange,
   defaultCitingWindow,
+  incompleteYearsLabel,
+  rangeEnd,
   type CitedParams,
   type CitedView,
   type UpdateCitedParams,
+  withEnd,
 } from "@/components/cited/cited-params";
 import { CitedFilters, languageLabel, NeedSwitch } from "@/components/cited/filters";
 import JournalsTab from "@/components/cited/journals-tab";
@@ -178,10 +182,22 @@ function CitedPageInner() {
   const oaLabels = useCitedOaLabels();
 
   const lensCy = cyOf(year_from, year_to);
-  const defaultCy = defaultCitingWindow(params.tab);
+  const currentYear = new Date().getFullYear();
+  // The last complete citing year. The first render uses the previous
+  // calendar year; when the summary answers with a pin that differs, the
+  // state change recomputes the window and the queries run again.
+  const [completeMax, setCompleteMax] = React.useState(currentYear - 1);
+  const defaultCy = defaultCitingWindow(params.tab, completeMax, undefined, params.filters.partial);
   const fetchFilters = React.useMemo(
-    () => ({ ...params.filters, cy: params.filters.cy ?? lensCy ?? defaultCy }),
-    [params.filters, lensCy, defaultCy],
+    () => ({
+      ...params.filters,
+      cy: completeRange(
+        params.filters.cy ?? lensCy ?? defaultCy,
+        completeMax,
+        params.filters.partial,
+      ),
+    }),
+    [params.filters, lensCy, defaultCy, completeMax],
   );
   // The header year lens sets the citing year for every request on the
   // page: the header, the views and the CSV files all read `scoped`.
@@ -190,6 +206,10 @@ function CitedPageInner() {
     [params, fetchFilters],
   );
   const summary = useCitedSummary(fetchFilters, params.unit);
+  React.useEffect(() => {
+    const answered = summary.data?.year_range.complete_max;
+    if (typeof answered === "number") setCompleteMax(answered);
+  }, [summary.data]);
   const updating = summary.isFetching && !summary.isPending;
 
   const chips = React.useMemo(
@@ -211,6 +231,41 @@ function CitedPageInner() {
       ? t("citingWindow.recent", { range: defaultCy })
       : t("citingWindow.all", { range: allYears })
     : t("citingWindow.set", { range: fetchFilters.cy ?? allYears });
+  // The active range names a year above the last complete one only when
+  // `partial` lifted the cap (a capped range never does).
+  const activeEnd = rangeEnd(params.filters.cy ?? lensCy ?? defaultCy ?? "");
+  const includesIncomplete =
+    params.filters.partial === true && activeEnd !== undefined && activeEnd > completeMax;
+  // year_range.max is the latest citing year with references, filters
+  // aside: the newest incomplete year the checkbox can name.
+  const windowSuffix = includesIncomplete
+    ? " " +
+      t("citingWindow.partialSuffix", {
+        years: incompleteYearsLabel(
+          summary.data?.year_range.max ?? undefined,
+          completeMax,
+          currentYear,
+        ),
+      })
+    : "";
+
+  // The checkbox moves the page-owned range with the switch: an end at
+  // the last complete year becomes the current year when ticked, and
+  // back again when cleared; a range equal to the view's default window
+  // never lands in the URL.
+  const onIncludeIncomplete = (on: boolean) => {
+    const f = params.filters;
+    let cy = f.cy;
+    if (on) {
+      if (!cy && !lensCy && defaultCy) cy = defaultCy;
+      if (cy && rangeEnd(cy) === completeMax && !lensCy) cy = withEnd(cy, currentYear);
+      update({ filters: { ...f, cy, partial: true } });
+    } else {
+      if (cy && rangeEnd(cy) === currentYear) cy = withEnd(cy, completeMax);
+      if (cy && cy === defaultCy && !lensCy) cy = undefined;
+      update({ filters: { ...f, cy, partial: undefined } });
+    }
+  };
   const pre2020 =
     year_to !== undefined &&
     summary.data?.coverage.from_year != null &&
@@ -236,6 +291,7 @@ function CitedPageInner() {
       pick: next.view === "trend" ? params.pick : [],
       oaAxis: undefined,
       oaRows: undefined,
+      oaMode: undefined,
     });
   };
 
@@ -249,7 +305,22 @@ function CitedPageInner() {
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center rounded-[var(--radius)] border border-[var(--border)] bg-[var(--muted)]/40 px-2.5 py-1 text-xs text-[var(--muted-foreground)]">
             {windowLabel}
+            {windowSuffix}
           </span>
+          <label className="inline-flex items-center gap-1.5 text-xs">
+            <input
+              type="checkbox"
+              checked={params.filters.partial === true}
+              onChange={(e) => onIncludeIncomplete(e.target.checked)}
+            />
+            {t("citingWindow.includePartial", {
+              years: incompleteYearsLabel(
+                summary.data?.year_range.max ?? undefined,
+                completeMax,
+                currentYear,
+              ),
+            })}
+          </label>
           {pre2020 && (
             <p
               role="note"
@@ -281,6 +352,7 @@ function CitedPageInner() {
               <CitedFilters
                 params={params}
                 facets={summary.data?.facets}
+                completeMax={completeMax}
                 onChange={update}
                 loading={summary.isPending}
                 updating={updating}
@@ -331,14 +403,16 @@ function CitedPageInner() {
                         update={update}
                         provisional={summary.data ? !summary.data.coverage.backfill_complete : true}
                       />
-                      <p className="mt-2 text-xs text-[var(--muted-foreground)]">
-                        {t("yearsPartial", { inst: site.short || site.name })}
-                      </p>
+                      {params.filters.partial === true && (
+                        <p className="mt-2 text-xs text-[var(--muted-foreground)]">
+                          {t("yearsPartial", { inst: site.short || site.name })}
+                        </p>
+                      )}
                     </div>
                   </section>
                 ) : view === "trend" ? (
                   <div className="mt-4">
-                    <TrendTab params={scoped} update={update} />
+                    <TrendTab params={scoped} update={update} completeMax={completeMax} />
                   </div>
                 ) : view === "age" ? (
                   <div className="mt-4">
@@ -367,7 +441,7 @@ function CitedPageInner() {
                 )}
               </>
             ) : params.tab === "openaccess" ? (
-              <OaView params={scoped} update={update} />
+              <OaView params={scoped} update={update} completeMax={completeMax} />
             ) : params.tab === "units" ? (
               <UnitsView
                 params={scoped}
@@ -377,7 +451,12 @@ function CitedPageInner() {
                 provisional={summary.data ? !summary.data.coverage.backfill_complete : true}
               />
             ) : params.tab === "overview" ? (
-              <OverviewView params={scoped} update={update} summary={summary.data} />
+              <OverviewView
+                params={scoped}
+                update={update}
+                summary={summary.data}
+                completeMax={completeMax}
+              />
             ) : params.tab === "gaps" ? (
               <GapsView params={scoped} update={update} summary={summary.data} />
             ) : params.tab === "agreements" ? (

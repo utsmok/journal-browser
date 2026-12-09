@@ -5,11 +5,16 @@ import { useTranslations } from "next-intl";
 import * as React from "react";
 
 import { Histogram } from "@/components/charts/histogram";
+import { Heatmap } from "@/components/charts/heatmap";
+import { LineChart } from "@/components/charts/line-chart";
+import { ageMixRows } from "@/components/cited/age-mix";
 import type { CitedParams, UpdateCitedParams } from "@/components/cited/cited-params";
 import { hasActiveCitedFilters } from "@/components/cited/cited-params";
 import {
+  AGE_MIX_GROUPS,
   CitedEmpty,
   CitedError,
+  citedAgeMixColor,
   fmtOne,
   needGroups,
   pct,
@@ -141,6 +146,49 @@ export function AgeTab({ params, update }: { params: CitedParams; update: Update
     };
   }, [buckets, localThreshold, activeNeedGroups]);
 
+  const heatmap = age.data?.heatmap;
+  const mixRows = React.useMemo(() => (heatmap ? ageMixRows(heatmap) : []), [heatmap]);
+  const mixBars = React.useMemo(
+    () =>
+      mixRows.map((row) => ({
+        label: String(row.citingYear),
+        parts: [
+          ...(row.shares.under0 > 0
+            ? [
+                {
+                  id: "under0",
+                  label: t("tabs.age.mixBuckets.under0"),
+                  color: citedAgeMixColor("under0"),
+                  value: row.shares.under0,
+                },
+              ]
+            : []),
+          ...AGE_MIX_GROUPS.map((group) => ({
+            id: group,
+            label: t(`tabs.age.mixBuckets.${group}`),
+            color: citedAgeMixColor(group),
+            value: row.shares[group],
+          })),
+        ],
+      })),
+    [mixRows, t],
+  );
+  const mixLegend: string[] = [
+    ...(mixRows.some((row) => row.shares.under0 > 0) ? (["under0"] as const) : []),
+    ...AGE_MIX_GROUPS,
+  ];
+  const medianSeries = React.useMemo(
+    () => [
+      {
+        id: "median",
+        label: t("tabs.age.medianLine"),
+        color: "var(--primary)",
+        points: mixRows.map((row) => ({ x: row.citingYear, y: row.median })),
+      },
+    ],
+    [mixRows, t],
+  );
+
   const overall = age.data?.overall;
   const unit = unitLabels[params.unit];
   const unitHead = unit.charAt(0).toUpperCase() + unit.slice(1);
@@ -206,6 +254,72 @@ export function AgeTab({ params, update }: { params: CitedParams; update: Update
               value={pct(liveStats?.windowNeedShare ?? overall.window_closed_share)}
             />
           </div>
+        </section>
+      )}
+
+      {heatmap && mixRows.length > 0 && (
+        <section aria-labelledby="cited-age-mix-title" className="mb-8">
+          <h2 id="cited-age-mix-title" className="text-base font-semibold">
+            {t("tabs.age.mixTitle")}
+          </h2>
+          <p className="mt-1 max-w-prose text-xs text-[var(--muted-foreground)]">
+            {t("tabs.age.mixCaption")}
+          </p>
+
+          <Card className="mt-3 overflow-hidden">
+            <CardContent className="pt-6">
+              <Heatmap
+                xLabels={heatmap.x_years.map(String)}
+                yLabels={heatmap.y_years.map(String)}
+                values={heatmap.cells}
+                xName={t("tabs.age.mixPubName")}
+                yName={t("tabs.age.mixCitingName")}
+                formatValue={formatInt}
+                cellLabel={(x, y, v) =>
+                  t("tabs.age.mixCell", { pub: x, citing: y, count: formatInt(v ?? 0) })
+                }
+                xTickStep={5}
+              />
+            </CardContent>
+          </Card>
+
+          <Card className="mt-4">
+            <CardContent className="pt-6">
+              <div className="mb-3 flex flex-wrap gap-x-4 gap-y-1">
+                {mixLegend.map((key) => (
+                  <span
+                    key={key}
+                    className="inline-flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]"
+                  >
+                    <span
+                      aria-hidden
+                      className="inline-block size-2.5 rounded-sm"
+                      style={{ backgroundColor: citedAgeMixColor(key) }}
+                    />
+                    {t(`tabs.age.mixBuckets.${key}`)}
+                  </span>
+                ))}
+              </div>
+              <Histogram
+                bars={mixBars}
+                xName={t("tabs.age.mixCitingName")}
+                formatValue={(value) => `${Math.round(value)}%`}
+                ariaLabel={t("tabs.age.histMixAria", { unit })}
+              />
+              <div className="mt-4">
+                <LineChart
+                  series={medianSeries}
+                  height={180}
+                  yLabel={t("tabs.age.medianYLabel")}
+                  formatValue={fmtOne}
+                  ariaLabel={t("tabs.age.medianAria")}
+                />
+              </div>
+              <p className="mt-2 text-xs text-[var(--muted-foreground)]">
+                {t("tabs.age.mixHistCaption")}
+              </p>
+            </CardContent>
+          </Card>
         </section>
       )}
 

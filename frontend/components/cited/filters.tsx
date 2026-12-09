@@ -7,7 +7,11 @@ import * as React from "react";
 import type { components } from "@/lib/api-types";
 import { type CitedMultiKey, type CitedSearchParams } from "@/lib/api";
 
-import type { CitedParams, UpdateCitedParams } from "@/components/cited/cited-params";
+import {
+  rangeEnd,
+  type CitedParams,
+  type UpdateCitedParams,
+} from "@/components/cited/cited-params";
 import {
   citedOaColor,
   type CitedOaGroup,
@@ -252,11 +256,14 @@ export function RangeControl({
   label,
   value,
   year = false,
+  maxPlaceholder,
   onCommit,
 }: {
   label: string;
   value: string | undefined;
   year?: boolean;
+  /** Placeholder for the "to" input; defaults to the open horizon. */
+  maxPlaceholder?: string;
   onCommit: (next: string | undefined) => void;
 }) {
   const t = useTranslations("cited");
@@ -319,7 +326,7 @@ export function RangeControl({
           <input
             type="number"
             aria-label={`${label}: ${t("filters.to")}`}
-            placeholder={year ? "2026" : "30"}
+            placeholder={maxPlaceholder ?? (year ? "2026" : "30")}
             value={to}
             onChange={(e) => setTo(e.target.value)}
             onBlur={(e) => commit(from, e.target.value)}
@@ -394,15 +401,32 @@ export function NeedSwitch({
 
 /** Facet sidebar for the cited page: the API's facet dimensions plus the
  * year, age, corpus and licence controls that have no facet counts. */
+/** The filter patch for a typed citing-year range: an end above the last
+ * complete year (an open end always counts) rides with `partial`; a
+ * range inside the complete years drops it again. */
+export function citingRangePatch(
+  range: string | undefined,
+  completeMax: number,
+): Partial<CitedSearchParams> {
+  if (range === undefined) return { cy: undefined, partial: undefined };
+  const end = rangeEnd(range);
+  if (end === undefined || end > completeMax) return { cy: range, partial: true };
+  return { cy: range, partial: undefined };
+}
+
 export function CitedFilters({
   params,
   facets,
+  completeMax,
   onChange,
   loading,
   updating,
 }: {
   params: CitedParams;
   facets: CitedFacets | null | undefined;
+  /** The last complete citing year: the citing-year control offers it as
+   * the end and marks typed ranges above it as incomplete. */
+  completeMax: number;
   onChange: UpdateCitedParams;
   loading?: boolean;
   updating?: boolean;
@@ -704,6 +728,25 @@ export function CitedFilters({
             updating={updating}
           />
         ))}
+
+        <details className="group" role="group" aria-label={t("filters.cy")}>
+          <summary className="flex cursor-pointer select-none list-none items-center justify-between gap-2 rounded py-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] [&::-webkit-details-marker]:hidden">
+            <span>{t("filters.cy")}</span>
+            <ChevronDown
+              aria-hidden
+              className="size-3.5 shrink-0 transition-transform group-open:rotate-180"
+            />
+          </summary>
+          <div className="mt-1.5">
+            <RangeControl
+              label={t("filters.cy")}
+              value={filters.cy}
+              year
+              maxPlaceholder={String(completeMax)}
+              onCommit={(next) => setFilter(citingRangePatch(next, completeMax))}
+            />
+          </div>
+        </details>
 
         <details className="group" role="group" aria-label={t("filters.py")}>
           <summary className="flex cursor-pointer select-none list-none items-center justify-between gap-2 rounded py-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] [&::-webkit-details-marker]:hidden">

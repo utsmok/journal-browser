@@ -3,20 +3,25 @@
 import { useTranslations } from "next-intl";
 import * as React from "react";
 
-import { LineChart, type LineSeries } from "@/components/charts/line-chart";
+import { LineChart } from "@/components/charts/line-chart";
 import type { CitedParams, UpdateCitedParams } from "@/components/cited/cited-params";
 import { hasActiveCitedFilters } from "@/components/cited/cited-params";
 import {
   CitedEmpty,
   CitedError,
+  CITED_OA_GROUPS,
+  needGroups,
+  OaBar,
   pct,
   READ_SPLIT_COLORS,
+  useCitedOaLabels,
   useCitedReadLabels,
 } from "@/components/cited/shared";
+import { oaStackSeries } from "@/components/cited/oa-series";
 import { LoadingBar } from "@/components/loading-bar";
 import { ListSkeletonRows } from "@/components/states";
 import { Card, CardContent } from "@/components/ui/card";
-import { useCitedSummary } from "@/hooks/use-api";
+import { useCitedOaTrend } from "@/hooks/use-api";
 import { useSiteMeta } from "@/hooks/use-site-meta";
 import type { CitedSummaryResponse } from "@/lib/api";
 import type { components } from "@/lib/api-types";
@@ -95,25 +100,32 @@ const sum = (
 /** Overview view: how much of the closed literature our researchers cite
  * the read agreements cover, and what the uncovered part is made of.
  * The windowed summary comes from the page (one request for the header,
- * the facets and this view); the per-year line requests the summary a
- * second time with the citing window cleared, so it can show all
- * harvested years. */
+ * the facets and this view); the per-year chart requests the open-access
+ * trend with the citing window cleared, so it shows every harvested
+ * year. */
 export function OverviewView({
   params,
   update,
   summary,
+  completeMax,
 }: {
   params: CitedParams;
   update: UpdateCitedParams;
   summary: CitedSummaryResponse | undefined;
+  /** The last complete citing year; the chart's tail turns dashed above
+   * it. */
+  completeMax: number;
 }) {
   const t = useTranslations("cited");
   const site = useSiteMeta();
+  const oaLabels = useCitedOaLabels();
+  const readLabels = useCitedReadLabels();
 
   // All harvested years, independent of the citing window above.
-  const allYears = useCitedSummary(
+  const allYears = useCitedOaTrend(
     React.useMemo(() => ({ ...params.filters, cy: undefined }), [params.filters]),
-    params.unit,
+    "citing",
+    "institute",
   );
 
   const access = summary?.access ?? [];
@@ -126,25 +138,28 @@ export function OverviewView({
   const notAttributable =
     splitNeeds(access, "repository").uncovered + splitNeeds(access, "unknown").uncovered;
 
-  const yearly: LineSeries[] = React.useMemo(() => {
-    const rows = allYears.data?.access_by_year ?? [];
-    if (rows.length === 0) return [];
-    return [
-      {
-        id: "covered-share",
-        label: t("tabs.overview.yearsSeries"),
-        color: READ_SPLIT_COLORS.covered,
-        points: rows.map((row) => ({
-          x: row.year,
-          y: row.needs_access > 0 ? (row.read_covered / row.needs_access) * 100 : 0,
-        })),
-      },
-    ];
-  }, [allYears.data?.access_by_year, t]);
+  const totals = summary?.totals;
+  const openGroups = CITED_OA_GROUPS.filter(
+    (group) => group !== "unknown" && !needGroups(params.filters.need).includes(group),
+  );
+  const openRefs = totals ? openGroups.reduce((n, group) => n + (totals.oa[group] ?? 0), 0) : 0;
+
+  const yearly = React.useMemo(
+    () =>
+      oaStackSeries(allYears.data?.series ?? [], {
+        labels: oaLabels,
+        readLabels,
+        need: params.filters.need,
+        mode: "share",
+      }),
+    [allYears.data?.series, oaLabels, readLabels, params.filters.need],
+  );
+  const trendYears = allYears.data?.years ?? [];
+  const dashedTail = (trendYears.at(-1) ?? 0) > completeMax;
 
   const allYearsRange =
-    allYears.data?.year_range != null
-      ? `${allYears.data.year_range.min}–${allYears.data.year_range.max}`
+    allYears.data?.years != null && allYears.data.years.length > 0
+      ? `${allYears.data.years[0]}–${allYears.data.years.at(-1)}`
       : "—";
 
   const unitFilterActive = Boolean(params.filters.level && (params.filters.units?.length ?? 0) > 0);
@@ -169,6 +184,15 @@ export function OverviewView({
         <>
           <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             <AccessCard
+              label={t("tabs.overview.cards.open")}
+              value={formatInt(openRefs)}
+              sub={
+                references > 0
+                  ? t("tabs.overview.cards.openSub", { share: pct(openRefs / references) })
+                  : undefined
+              }
+            />
+            <AccessCard
               label={t("tabs.overview.cards.needs")}
               value={formatInt(needs)}
               sub={
@@ -181,8 +205,10 @@ export function OverviewView({
               label={t("tabs.overview.cards.covered")}
               value={formatInt(covered)}
               sub={
-                needs > 0
-                  ? t("tabs.overview.cards.coveredSub", { share: pct(covered / needs) })
+                references > 0
+                  ? t("tabs.overview.cards.coveredSubAll", {
+                      share: pct(covered / references),
+                    })
                   : undefined
               }
             />
@@ -205,6 +231,30 @@ export function OverviewView({
               )}
             </AccessCard>
           </div>
+
+          {totals && (
+            <Card className="mt-4">
+              <CardContent className="pt-6">
+                <h3 className="text-sm font-semibold">{t("tabs.overview.allRefsTitle")}</h3>
+                <p className="mt-1 text-xs text-[var(--muted-foreground)]">
+                  {t("tabs.overview.allRefsCaption")}
+                </p>
+                <div className="mt-3">
+                  <OaBar
+                    split={totals.oa}
+                    labels={oaLabels}
+                    need={params.filters.need}
+                    readLabels={readLabels}
+                    needs={{
+                      covered: totals.needs_access - totals.needs_access_uncovered,
+                      uncovered: totals.needs_access_uncovered,
+                    }}
+                    className="h-3.5"
+                  />
+                </div>
+              </CardContent>
+            </Card>
+          )}
 
           {needs > 0 && (
             <Card className="mt-4">
@@ -258,9 +308,11 @@ export function OverviewView({
                   <div className="mt-3">
                     <LineChart
                       series={yearly}
+                      stacked
+                      partialLastX={dashedTail}
                       yHeadroom
                       yLabel="%"
-                      formatValue={(value) => `${value.toFixed(1).replace(/\.0$/, "")}%`}
+                      formatValue={pct}
                       ariaLabel={t("tabs.overview.yearsAria")}
                     />
                   </div>

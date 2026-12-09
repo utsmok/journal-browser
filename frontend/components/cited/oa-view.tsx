@@ -13,18 +13,16 @@ import type {
 } from "@/components/cited/cited-params";
 import { hasActiveCitedFilters } from "@/components/cited/cited-params";
 import {
-  CITED_OA_GROUPS,
   CitedEmpty,
   CitedError,
-  citedOaColor,
   fmtGrowthPp,
-  needGroups,
   pct,
-  READ_SPLIT_COLORS,
   selectClass,
+  SwitchGroup,
   useCitedOaLabels,
-  type CitedOaGroup,
+  useCitedReadLabels,
 } from "@/components/cited/shared";
+import { oaStackSeries } from "@/components/cited/oa-series";
 import { LoadingBar } from "@/components/loading-bar";
 import { ListSkeletonRows } from "@/components/states";
 import { Card, CardContent } from "@/components/ui/card";
@@ -37,6 +35,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useCitedOaTrend } from "@/hooks/use-api";
+import { useInstitution } from "@/hooks/use-institution";
 import type { CitedOaTrendPoint, CitedOaTrendRow } from "@/lib/api";
 import { formatInt } from "@/lib/format";
 
@@ -48,11 +47,14 @@ const ROW_LEVELS: readonly CitedOaRows[] = [
   "agreement",
 ];
 
-/** The last complete citing year: the current year is still arriving, so
- * every headline number reads the year before it. */
-function lastCompleteYear(points: CitedOaTrendPoint[]): CitedOaTrendPoint | undefined {
-  const current = new Date().getFullYear();
-  return [...points].reverse().find((p) => p.year < current);
+/** The last complete citing year: every headline number reads a year at
+ * or below the cutoff (the last complete year, or the year before the
+ * current one before the summary has answered). */
+function lastCompleteYear(
+  points: CitedOaTrendPoint[],
+  cutoff: number,
+): CitedOaTrendPoint | undefined {
+  return [...points].reverse().find((p) => p.year <= cutoff);
 }
 
 /** Change between the last and first complete year, as a fraction for
@@ -63,16 +65,30 @@ function change(first: number | null, last: number | null): number | null {
 
 /** Open access view: how much of what researchers cite is open now, and
  * how much reading depends on a read agreement, per year and per row. */
-export function OaView({ params, update }: { params: CitedParams; update: UpdateCitedParams }) {
+export function OaView({
+  params,
+  update,
+  completeMax,
+}: {
+  params: CitedParams;
+  update: UpdateCitedParams;
+  /** The last complete citing year; the cards read it instead of the
+   * calendar. */
+  completeMax?: number;
+}) {
   const t = useTranslations("cited");
+  const inst = useInstitution();
   const oaLabels = useCitedOaLabels();
+  const readLabels = useCitedReadLabels();
+  const mode = params.oaMode ?? "share";
   const axis = params.oaAxis ?? "citing";
   const rowsLevel = params.oaRows ?? "faculty";
   const oa = useCitedOaTrend(params.filters, axis, rowsLevel);
   const points = oa.data?.series ?? [];
   const years = oa.data?.years ?? [];
-  const last = lastCompleteYear(points);
-  const first = [...points].find((p) => p.year < new Date().getFullYear());
+  const cutoff = completeMax ?? new Date().getFullYear() - 1;
+  const last = lastCompleteYear(points, cutoff);
+  const first = [...points].find((p) => p.year <= cutoff);
   const openShare = last
     ? (last.known - last.needs_read - last.needs_uncovered) / last.known
     : null;
@@ -80,43 +96,16 @@ export function OaView({ params, update }: { params: CitedParams; update: Update
   const relianceChange =
     first && last ? change(first.needs_read / first.known, last.needs_read / last.known) : null;
 
-  // 100% stacked area: the open groups (those the need switch does not
-  // count as needing access, unknown left out) plus the two needs-access
-  // parts, which replace the groups they cover; shares of the known
-  // references per year, so the layers sum to 100%.
-  const needs = needGroups(params.filters.need);
-  const knownOf = (p: CitedOaTrendPoint) => p.known || null;
-  const stackLines: LineSeries[] = [
-    ...CITED_OA_GROUPS.filter((g) => g !== "unknown" && !needs.includes(g)).map(
-      (group: CitedOaGroup) => ({
-        id: group,
-        label: oaLabels[group],
-        color: citedOaColor(group),
-        points: points.map((p) => {
-          const known = knownOf(p);
-          return { x: p.year, y: known == null ? null : p.oa[group] / known };
-        }),
-      }),
-    ),
-    {
-      id: "needs_read",
-      label: t("tabs.openaccess.stackedNeedsRead"),
-      color: READ_SPLIT_COLORS.covered,
-      points: points.map((p) => {
-        const known = knownOf(p);
-        return { x: p.year, y: known == null ? null : p.needs_read / known };
-      }),
-    },
-    {
-      id: "needs_uncovered",
-      label: t("tabs.openaccess.stackedNeedsUncovered"),
-      color: READ_SPLIT_COLORS.uncovered,
-      points: points.map((p) => {
-        const known = knownOf(p);
-        return { x: p.year, y: known == null ? null : p.needs_uncovered / known };
-      }),
-    },
-  ].filter((line) => line.points.some((p) => p.y != null && p.y > 0));
+  // 100% stacked area (share mode) or raw counts (count mode): the open
+  // groups plus the two needs-access parts, unknown included in count
+  // mode only.
+  const stackLines: LineSeries[] = oaStackSeries(points, {
+    labels: oaLabels,
+    readLabels,
+    need: params.filters.need,
+    mode,
+    unknownLabel: t("shared.oa.unknown"),
+  });
 
   const rowClick = (row: CitedOaTrendRow) => {
     if (row.key === "none") return;
@@ -149,6 +138,23 @@ export function OaView({ params, update }: { params: CitedParams; update: Update
           <span className="text-xs text-[var(--muted-foreground)]">
             {t("tabs.openaccess.earlier", { count: formatInt(oa.data?.earlier ?? 0) })}
           </span>
+        )}
+        <SwitchGroup
+          label={t("tabs.openaccess.modeLabel")}
+          value={mode}
+          options={[
+            { value: "share", label: t("tabs.openaccess.modeShare") },
+            { value: "count", label: t("tabs.openaccess.modeCount") },
+          ]}
+          onChange={(next) => update({ oaMode: next === "count" ? "count" : undefined })}
+        />
+        {axis === "published" && (
+          <a
+            href={`/${inst}/cited?tab=explore&view=age`}
+            className="text-xs text-[var(--primary-text)] underline-offset-2 hover:underline"
+          >
+            {t("tabs.openaccess.agePointer")}
+          </a>
         )}
       </div>
 
@@ -224,13 +230,17 @@ export function OaView({ params, update }: { params: CitedParams; update: Update
                   series={stackLines}
                   stacked
                   height={240}
-                  yLabel="%"
-                  formatValue={pct}
+                  yLabel={mode === "count" ? t("tabs.openaccess.yReferences") : "%"}
+                  formatValue={mode === "count" ? formatInt : pct}
                   ariaLabel={t("tabs.openaccess.chartAria")}
                 />
               </div>
               <p className="mt-2 text-xs text-[var(--muted-foreground)]">
-                {t("tabs.openaccess.chartCaption")}
+                {t(
+                  mode === "count"
+                    ? "tabs.openaccess.chartCaptionCount"
+                    : "tabs.openaccess.chartCaption",
+                )}
               </p>
             </CardContent>
           </Card>

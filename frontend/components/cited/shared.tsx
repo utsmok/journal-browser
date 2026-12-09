@@ -43,6 +43,21 @@ export function citedOaColor(group: CitedOaGroup): string {
   return OA_COLORS[group];
 }
 
+/** The age-mix buckets from the youngest to the oldest; negative ages
+ * (the cited work is newer than the citing work) ride along as "under0". */
+export const AGE_MIX_GROUPS = ["0-1", "2-5", "6-10", "11-15", "16-20", "21+"] as const;
+export type AgeMixGroup = (typeof AGE_MIX_GROUPS)[number];
+
+/** Fill colour of one age-mix bucket: the primary hue in six steps, light
+ * for the youngest ages and full strength for "21 or more"; negative ages
+ * get the unknown-status grey. */
+export function citedAgeMixColor(bucket: string): string {
+  if (bucket === "under0") return "var(--oa-unknown)";
+  const step = AGE_MIX_GROUPS.indexOf(bucket as AgeMixGroup);
+  const strength = [45, 58, 71, 84, 92, 100][step] ?? 100;
+  return `color-mix(in oklab, var(--primary) ${strength}%, white)`;
+}
+
 /** Display names of the seven OA groups (cited.json `shared.oa.*`). */
 export function useCitedOaLabels(): Record<CitedOaGroup, string> {
   const t = useTranslations("cited");
@@ -60,7 +75,7 @@ export function useCitedOaLabels(): Record<CitedOaGroup, string> {
   );
 }
 
-export type OaPart = { id: CitedOaGroup; label: string; color: string; value: number };
+export type OaPart = { id: string; label: string; color: string; value: number };
 
 /** The non-zero groups of an OA split, labelled and coloured, in stack
  * order; chart parts and bar segments both build on this. */
@@ -74,17 +89,56 @@ export function oaParts(split: CitedOaSplit, labels: Record<CitedOaGroup, string
 }
 
 /** Inline stacked bar of one OA split; flexGrow splits the segments
- * exactly proportionally, zero groups drop out. */
+ * exactly proportionally, zero groups drop out. With `needs` set, the
+ * need-switch groups are replaced by the two read parts ("needs access
+ * with / without read access"), as in the Overview's all-references
+ * card. */
 export function OaBar({
   split,
   labels,
+  readLabels,
+  need,
+  needs,
   className = "h-2.5",
 }: {
   split: CitedOaSplit;
   labels: Record<CitedOaGroup, string>;
+  /** The need switch behind `needs`; defaults to closed-only. */
+  need?: string[];
+  /** Display names of the read split; required with `needs`. */
+  readLabels?: Record<ReadSplitKey, string>;
+  /** The covered and uncovered counts that replace the need groups. */
+  needs?: { covered: number; uncovered: number };
   className?: string;
 }) {
-  const parts = oaParts(split, labels);
+  const parts: OaPart[] = needs
+    ? [
+        ...oaParts(split, labels).filter(
+          (part) =>
+            !(needGroups(need) as readonly string[]).includes(part.id) && part.id !== "unknown",
+        ),
+        ...(needs.covered > 0
+          ? [
+              {
+                id: "covered" as const,
+                label: readLabels?.covered ?? "",
+                color: READ_SPLIT_COLORS.covered,
+                value: needs.covered,
+              },
+            ]
+          : []),
+        ...(needs.uncovered > 0
+          ? [
+              {
+                id: "uncovered" as const,
+                label: readLabels?.uncovered ?? "",
+                color: READ_SPLIT_COLORS.uncovered,
+                value: needs.uncovered,
+              },
+            ]
+          : []),
+      ]
+    : oaParts(split, labels);
   if (parts.length === 0) return <span className="text-[var(--muted-foreground)]">—</span>;
   return (
     <div
@@ -154,6 +208,47 @@ export function fmtGrowthPp(value: number | null | undefined): string {
 export function needGroups(need: string[] | undefined): CitedOaGroup[] {
   const want = need && need.length > 0 ? need : ["closed"];
   return CITED_OA_GROUPS.filter((group) => want.includes(group));
+}
+
+/** A labelled segmented switch (the counting-unit buttons, the open
+ * access tab's mode switch): one pressed button per option. */
+export function SwitchGroup<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: readonly { value: T; label: string }[];
+  onChange: (next: T) => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 text-xs min-[1024px]:min-h-0"
+    >
+      <span className="font-medium text-[var(--muted-foreground)]">{label}</span>
+      <div className="flex max-w-full flex-wrap overflow-hidden rounded-[var(--radius)] border border-[var(--input)]">
+        {options.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={value === option.value}
+            onClick={() => onChange(option.value)}
+            className={`min-h-11 px-2.5 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] min-[1024px]:min-h-0 min-[1024px]:py-1 min-[1024px]:text-xs ${
+              value === option.value
+                ? "bg-[var(--secondary)] font-medium text-[var(--secondary-foreground)]"
+                : "bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+            }`}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 /** The three need groups in the fixed order of the switch, so message

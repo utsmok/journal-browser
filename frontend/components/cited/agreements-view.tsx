@@ -1,6 +1,5 @@
 "use client";
 
-import { ArrowDown, ArrowUp } from "lucide-react";
 import { useTranslations } from "next-intl";
 import * as React from "react";
 
@@ -8,7 +7,8 @@ import { Sparkline } from "@/components/charts/sparkline";
 import type { CitedParams, UpdateCitedParams } from "@/components/cited/cited-params";
 import { hasActiveCitedFilters } from "@/components/cited/cited-params";
 import { PublisherDrawer } from "@/components/cited/publisher-drawer";
-import { CitedEmpty, CitedError, fmtOne, pct } from "@/components/cited/shared";
+import { CitedEmpty, CitedError, fmtGrowthPp, fmtOne, pct } from "@/components/cited/shared";
+import { SortHead } from "@/components/ui/sort-head";
 import { GapCsvButton } from "@/components/gap-csv-button";
 import { LoadingBar } from "@/components/loading-bar";
 import { ListSkeletonRows } from "@/components/states";
@@ -27,6 +27,14 @@ import { useInstitution } from "@/hooks/use-institution";
 import type { CitedAgreementRow } from "@/lib/api";
 import { citedCsvHref } from "@/lib/api";
 import { formatInt } from "@/lib/format";
+
+/** Change between the first and the last non-null value of a series with
+ * gaps, as a fraction for fmtGrowthPp; null with fewer than two values. */
+function growth(values: (number | null)[]): number | null {
+  const present = values.filter((v) => v != null);
+  if (present.length < 2) return null;
+  return (present.at(-1) as number) - (present[0] as number);
+}
 
 /** One agreement row; expanded, it opens the publisher drawer for the
  * agreement's publisher. */
@@ -51,13 +59,13 @@ function AgreementRow({
   return (
     <>
       <TableRow className={open ? "bg-[var(--muted)]/20" : undefined}>
-        <TableCell className="max-w-56">
+        <TableCell>
           {expandable ? (
             <button
               type="button"
               aria-expanded={open}
               onClick={onToggle}
-              className="text-left hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+              className="block max-w-56 text-left hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
             >
               <span className="block truncate">{row.name}</span>
               {row.publisher_name && row.publisher_name !== row.name && (
@@ -67,17 +75,17 @@ function AgreementRow({
               )}
             </button>
           ) : (
-            <>
+            <div className="max-w-56">
               <span className="block truncate">{row.name}</span>
               {row.publisher_name && row.publisher_name !== row.name && (
                 <span className="block truncate text-xs text-[var(--muted-foreground)]">
                   {row.publisher_name}
                 </span>
               )}
-            </>
+            </div>
           )}
         </TableCell>
-        <TableCell>
+        <TableCell className="whitespace-nowrap">
           <Badge variant="outline">
             {row.kind === "read_publish"
               ? t("tabs.agreements.kindReadPublish")
@@ -94,14 +102,37 @@ function AgreementRow({
             ariaLabel={t("tabs.agreements.trendAria", { name })}
           />
         </TableCell>
+        <TableCell className="text-right tabular-nums">
+          {row.publisher_references > 0 ? formatInt(row.open_references) : "—"}
+          {row.publisher_references > 0 && (
+            <span className="block text-xs text-[var(--muted-foreground)]">
+              {pct(row.open_share)}
+            </span>
+          )}
+        </TableCell>
+        <TableCell>
+          {row.open_trend ? (
+            <div className="flex flex-col items-start gap-0.5">
+              <Sparkline
+                values={row.open_trend.values}
+                ariaLabel={t("tabs.agreements.openTrendAria", { name })}
+              />
+              <span className="text-xs tabular-nums text-[var(--muted-foreground)]">
+                {fmtGrowthPp(growth(row.open_trend.values))}
+              </span>
+            </div>
+          ) : (
+            <span className="text-[var(--muted-foreground)]">—</span>
+          )}
+        </TableCell>
         <TableCell className="text-right tabular-nums">{formatInt(row.citing_works)}</TableCell>
         <TableCell className="text-right tabular-nums">{formatInt(row.faculties)}</TableCell>
         <TableCell className="text-right tabular-nums">{fmtOne(row.median_age)}</TableCell>
-        <TableCell className="max-w-48 text-xs">
+        <TableCell className="text-xs">
           {row.deal?.name ? (
             <a
               href={dealHref}
-              className="truncate text-[var(--primary-text)] underline-offset-4 hover:underline"
+              className="block max-w-40 truncate text-[var(--primary-text)] underline-offset-4 hover:underline"
               title={row.deal.name}
             >
               {row.deal.name}
@@ -113,7 +144,7 @@ function AgreementRow({
       </TableRow>
       {open && expandable && (
         <TableRow className="hover:bg-transparent">
-          <TableCell colSpan={9} className="bg-[var(--muted)]/20">
+          <TableCell colSpan={11} className="bg-[var(--muted)]/20">
             <PublisherDrawer
               inst={inst}
               params={params}
@@ -197,21 +228,18 @@ export function AgreementsView({
                   <TableHead>{t("tabs.agreements.colAgreement")}</TableHead>
                   <TableHead>{t("tabs.agreements.colKind")}</TableHead>
                   <TableHead className="text-right">
-                    <button
-                      type="button"
+                    <SortHead
+                      label={t("tabs.agreements.colServed")}
+                      hint={t("tabs.agreements.servedHint")}
+                      direction={dir}
+                      natural="desc"
                       onClick={() => setDir((d) => (d === "desc" ? "asc" : "desc"))}
-                      className="inline-flex items-center gap-1 hover:text-[var(--foreground)]"
-                    >
-                      {t("tabs.agreements.colServed")}
-                      {dir === "asc" ? (
-                        <ArrowUp aria-hidden className="size-3.5" />
-                      ) : (
-                        <ArrowDown aria-hidden className="size-3.5" />
-                      )}
-                    </button>
+                    />
                   </TableHead>
                   <TableHead className="text-right">{t("tabs.agreements.colShare")}</TableHead>
                   <TableHead>{t("tabs.agreements.colTrend")}</TableHead>
+                  <TableHead className="text-right">{t("tabs.agreements.colOpen")}</TableHead>
+                  <TableHead>{t("tabs.agreements.colOpenTrend")}</TableHead>
                   <TableHead className="text-right">{t("tabs.agreements.colCiting")}</TableHead>
                   <TableHead className="text-right">{t("tabs.agreements.colFaculties")}</TableHead>
                   <TableHead className="text-right">{t("tabs.agreements.colAge")}</TableHead>

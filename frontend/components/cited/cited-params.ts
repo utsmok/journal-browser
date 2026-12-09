@@ -52,6 +52,9 @@ export type CitedParams = {
   oaAxis?: CitedOaAxis;
   /** Open access view: what one row of the rows table is. */
   oaRows?: CitedOaRows;
+  /** Open access view: the chart numbers; unset reads as share, the
+   * default is never written to the URL. */
+  oaMode?: "share" | "count";
 };
 
 export type UpdateCitedParams = (patch: Partial<CitedParams>) => void;
@@ -116,12 +119,72 @@ export function citedView(p: { tab: CitedTab; view?: CitedView }): CitedView | u
 
 /** The citing years a view reads when the URL has no `cy` and the year
  * lens is silent: overview, gaps and agreements judge current deals, so
- * they default to the last three complete years (2023-2025 on
- * 2026-12-04); units and explore keep all harvested years. */
-export function defaultCitingWindow(tab: CitedTab, today = new Date()): string | undefined {
+ * they default to the last three years ending at `completeMax`, or at
+ * the current calendar year with `partial`. Units and explore keep all
+ * harvested years. Before the summary has answered, `completeMax` is
+ * undefined and the window ends at the previous calendar year. */
+export function defaultCitingWindow(
+  tab: CitedTab,
+  completeMax?: number,
+  today: Date = new Date(),
+  partial = false,
+): string | undefined {
   if (tab !== "overview" && tab !== "gaps" && tab !== "agreements") return undefined;
-  const year = today.getFullYear();
-  return `${year - 3}-${year - 1}`;
+  const end = partial ? today.getFullYear() : (completeMax ?? today.getFullYear() - 1);
+  return `${end - 2}-${end}`;
+}
+
+/** The citing range one request counts: without `partial`, a range that
+ * ends above the last complete year is cut at it, so a pasted link or a
+ * header lens never counts the incomplete year. A range that starts
+ * above the last complete year passes through; the API answers it with
+ * an empty selection, like `cy=2030`. Open and closed ends both cut. */
+export function completeRange(
+  range: string | undefined,
+  completeMax: number,
+  partial: boolean | undefined,
+): string | undefined {
+  if (!range || partial) return range;
+  const sep = range.indexOf("-");
+  const lo = sep === -1 ? range : range.slice(0, sep);
+  const hi = sep === -1 ? "" : range.slice(sep + 1);
+  const cap = String(completeMax);
+  if (lo && Number(lo) > completeMax) return range;
+  if (sep === -1) return range;
+  return `${lo}-${!hi || Number(hi) > completeMax ? cap : hi}`;
+}
+
+/** The citing years above the last complete year that the checkbox
+ * names: one year ("2026"), a span after a pin ("2023 to 2026"), or the
+ * current year when the data has none. */
+export function incompleteYearsLabel(
+  dataMax: number | undefined,
+  completeMax: number,
+  currentYear: number,
+): string {
+  if (dataMax === undefined || dataMax <= completeMax) return String(currentYear);
+  if (dataMax === completeMax + 1) return String(dataMax);
+  return `${completeMax + 1} to ${dataMax}`;
+}
+
+/** The end year of a citing range, or undefined when the end is open
+ * ("2021-") or the range is empty. */
+export function rangeEnd(range: string | undefined): number | undefined {
+  if (range == null) return undefined;
+  const sep = range.indexOf("-");
+  if (sep === -1) return Number(range);
+  const hi = range.slice(sep + 1);
+  return hi ? Number(hi) : undefined;
+}
+
+/** The same citing range with its end set to `year`; an open or missing
+ * end gains one. */
+export function withEnd(range: string | undefined, year: number): string | undefined {
+  if (range == null) return undefined;
+  const sep = range.indexOf("-");
+  if (sep === -1) return `${range}-${year}`;
+  const lo = range.slice(0, sep);
+  return lo === String(year) ? undefined : `${lo}-${year}`;
 }
 
 /** `2021`, `2021-2023`, `2021-`, `-2024`; also negative/open age ranges like `-3--1` or `0-10`. */
@@ -182,6 +245,8 @@ export function readCitedParams(sp: URLSearchParams): CitedParams {
   if (deal === "yes" || deal === "no") filters.deal = deal;
   const read = sp.get("read");
   if (read === "yes" || read === "no") filters.read = read;
+  const partialRaw = sp.get("partial");
+  if (partialRaw === "1" || partialRaw === "true") filters.partial = true;
   if (sp.get("clean") === "false") filters.clean = false;
   if (sp.get("own") === "exclude") filters.own = "exclude";
 
@@ -236,6 +301,7 @@ export function readCitedParams(sp: URLSearchParams): CitedParams {
   const oaRows = (OA_ROWS as readonly string[]).includes(oaRowsRaw ?? "")
     ? (oaRowsRaw as CitedOaRows)
     : undefined;
+  const oaMode = sp.get("oaMode") === "count" ? ("count" as const) : undefined;
 
   return {
     tab,
@@ -256,6 +322,7 @@ export function readCitedParams(sp: URLSearchParams): CitedParams {
     focus,
     oaAxis,
     oaRows,
+    oaMode,
   };
 }
 
@@ -272,6 +339,7 @@ export function writeCitedParams(p: CitedParams): string {
   }
   if (p.filters.deal) sp.set("deal", p.filters.deal);
   if (p.filters.read) sp.set("read", p.filters.read);
+  if (p.filters.partial) sp.set("partial", "1");
   if (p.filters.clean === false) sp.set("clean", "false");
   if (p.filters.own === "exclude") sp.set("own", "exclude");
   if (p.unit !== "references") sp.set("unit", p.unit);
@@ -290,6 +358,7 @@ export function writeCitedParams(p: CitedParams): string {
   if (p.pick?.length) sp.set("pick", p.pick.join("|"));
   if (p.focus) sp.set("focus", p.focus);
   if (p.oaAxis) sp.set("oaAxis", p.oaAxis);
+  if (p.oaMode === "count") sp.set("oaMode", "count");
   if (p.oaRows) sp.set("oaRows", p.oaRows);
   return sp.toString();
 }

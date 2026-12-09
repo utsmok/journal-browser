@@ -185,6 +185,9 @@ export function UnitsView({
   const tcited = useTranslations("cited");
   const site = useSiteMeta();
   const { level, unit } = profileTarget(params.filters);
+  // The profile reads the current calendar year only when the page has
+  // opted into the incomplete citing year.
+  const readsIncompleteYear = provisional && params.filters.partial === true;
 
   const setFilter = (patch: Partial<CitedSearchParams>) =>
     update({ filters: { ...params.filters, ...patch } });
@@ -280,7 +283,7 @@ export function UnitsView({
             <p className="mt-4 max-w-prose text-sm text-[var(--muted-foreground)]">{t("empty")}</p>
           ) : (
             <>
-              {provisional && (
+              {readsIncompleteYear && (
                 <p className="mt-3 text-xs text-[var(--muted-foreground)]">
                   {tcited("yearsPartial", { inst: site.short || site.name })}
                 </p>
