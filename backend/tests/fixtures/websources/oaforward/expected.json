@@ -1,0 +1,216 @@
+{
+ "parse_agreement_page/agreement_acm": {
+  "conditions_text": "Has the agreement been disclosed and published?: No\nApproximate range of annual corresponding author publications: 40\nHow do the costs of the agreement relate to previous subscription-only agreements with the publisher?: Cost increase\nTransformative agreements vary by their transformative mechanisms, meaning the way in which financing is shifted from the subscription side to open access publishing. What are the characteristics of this agreement to this regard?: Subscriptions partly converted to OA publishing fees\nAre all journals relevant to your affiliated authors (in which you expect them to publish) eligible for OA publishing under the agreement?: No\nAre fully open access journals covered by the agreement?: Yes\nOA license: CC BY preference, exceptions allowed\nWhat is the approximate share of access related costs of the overall agreement?: 20%-50%\nAre all read relevant journals covered by the agreement?: Yes\nPerpetual access rights: Yes\nWorkflow assessment: Deficient",
+  "article_types_text": "Original research articles\nReview articles\nProceedings"
+ },
+ "parse_agreement_page/agreement_iop": {
+  "conditions_text": "Has the agreement been disclosed and published?: No\nApproximate range of annual corresponding author publications: 38\nHow do the costs of the agreement relate to previous subscription-only agreements with the publisher?: Agreement costs within the range of the previous spending level\nTransformative agreements vary by their transformative mechanisms, meaning the way in which financing is shifted from the subscription side to open access publishing. What are the characteristics of this agreement to this regard?: No extra costs, OA within access fee for the coming years\nAre all journals relevant to your affiliated authors (in which you expect them to publish) eligible for OA publishing under the agreement?: Yes\nAre fully open access journals covered by the agreement?: No\nOA license: CC BY mandatory\nWhat is the approximate share of access related costs of the overall agreement?: More than 50%\nComments on access costs: No extra costs, OA within access fee for the coming years\nAre all read relevant journals covered by the agreement?: Yes\nPerpetual access rights: Yes\nWorkflow assessment: Too early to assess",
+  "article_types_text": "Original research articles\nReview articles\nLetters\nSpecial issue paper"
+ },
+ "parse_registry/registry/count": 1746,
+ "parse_registry/registry/utwente": {
+  "acm2021utwente": {
+   "esac_id": "acm2021utwente",
+   "publisher": "Association for Computing Machinery",
+   "institution": "University of Twente",
+   "start": "2021-01-01",
+   "end": "2025-12-31",
+   "labeling": "ACM Open Access",
+   "page_url": "https://oaforward.org/community-resources/agreement-registry/acm2021utwente/",
+   "raw": {
+    "Publisher": "Association for Computing Machinery",
+    "Country / Territory": "Netherlands",
+    "Consortium / Institution": "University of Twente",
+    "Start date": "1/1/2021",
+    "End date": "12/31/2025",
+    "Labeling": "ACM Open Access",
+    "Publicly available?": "No",
+    "Agreement ID": "acm2021utwente",
+    "Link to agreement page": "https://oaforward.org/community-resources/agreement-registry/acm2021utwente/"
+   }
+  },
+  "cp2020utwente": {
+   "esac_id": "cp2020utwente",
+   "publisher": "Cogitatio Press",
+   "institution": "University of Twente",
+   "start": "2020-01-01",
+   "end": "2022-12-31",
+   "labeling": "Institutional Membership agreement Cogitatio Press",
+   "page_url": "https://oaforward.org/community-resources/agreement-registry/cp2020utwente/",
+   "raw": {
+    "Publisher": "Cogitatio Press",
+    "Country / Territory": "Netherlands",
+    "Consortium / Institution": "University of Twente",
+    "Start date": "1/1/2020",
+    "End date": "12/31/2022",
+    "Labeling": "Institutional Membership agreement Cogitatio Press",
+    "Publicly available?": "No",
+    "Agreement ID": "cp2020utwente",
+    "Link to agreement page": "https://oaforward.org/community-resources/agreement-registry/cp2020utwente/"
+   }
+  },
+  "iop2020utwente": {
+   "esac_id": "iop2020utwente",
+   "publisher": "IOP Publishing",
+   "institution": "University of Twente",
+   "start": "2020-01-01",
+   "end": "2022-12-31",
+   "labeling": "Twente IRL 2020-2023 (IOPP)",
+   "page_url": "https://oaforward.org/community-resources/agreement-registry/iop2020utwente/",
+   "raw": {
+    "Publisher": "IOP Publishing",
+    "Country / Territory": "Netherlands",
+    "Consortium / Institution": "University of Twente",
+    "Start date": "1/1/2020",
+    "End date": "12/31/2022",
+    "Labeling": "Twente IRL 2020-2023 (IOPP)",
+    "Publicly available?": "No",
+    "Agreement ID": "iop2020utwente",
+    "Link to agreement page": "https://oaforward.org/community-resources/agreement-registry/iop2020utwente/"
+   }
+  },
+  "spie2022utwente": {
+   "esac_id": "spie2022utwente",
+   "publisher": "SPIE",
+   "institution": "University of Twente",
+   "start": "2022-01-01",
+   "end": "2022-12-31",
+   "labeling": "Read and Publish agreement",
+   "page_url": "https://oaforward.org/community-resources/agreement-registry/spie2022utwente/",
+   "raw": {
+    "Publisher": "SPIE",
+    "Country / Territory": "Netherlands",
+    "Consortium / Institution": "University of Twente",
+    "Start date": "1/1/2022",
+    "End date": "12/31/2022",
+    "Labeling": "Read and Publish agreement",
+    "Publicly available?": "No",
+    "Agreement ID": "spie2022utwente",
+    "Link to agreement page": "https://oaforward.org/community-resources/agreement-registry/spie2022utwente/"
+   }
+  },
+  "trs2022utwente": {
+   "esac_id": "trs2022utwente",
+   "publisher": "The Royal Society",
+   "institution": "University of Twente",
+   "start": "2022-01-01",
+   "end": "2022-12-31",
+   "labeling": "Royal Society package S",
+   "page_url": "https://oaforward.org/community-resources/agreement-registry/trs2022utwente/",
+   "raw": {
+    "Publisher": "The Royal Society",
+    "Country / Territory": "Netherlands",
+    "Consortium / Institution": "University of Twente",
+    "Start date": "1/1/2022",
+    "End date": "12/31/2022",
+    "Labeling": "Royal Society package S",
+    "Publicly available?": "No",
+    "Agreement ID": "trs2022utwente",
+    "Link to agreement page": "https://oaforward.org/community-resources/agreement-registry/trs2022utwente/"
+   }
+  }
+ },
+ "parse_registry/registry_holdout/count": 1738,
+ "parse_registry/registry_holdout/utwente": {
+  "acm2021utwente": {
+   "esac_id": "acm2021utwente",
+   "publisher": "Association for Computing Machinery",
+   "institution": "University of Twente",
+   "start": "2021-01-01",
+   "end": "2025-12-31",
+   "labeling": "ACM Open Access",
+   "page_url": "https://oaforward.org/community-resources/agreement-registry/acm2021utwente/",
+   "raw": {
+    "Publisher": "Association for Computing Machinery",
+    "Country / Territory": "Netherlands",
+    "Consortium / Institution": "University of Twente",
+    "Start date": "1/1/2021",
+    "End date": "12/31/2025",
+    "Labeling": "ACM Open Access",
+    "Publicly available?": "No",
+    "Agreement ID": "acm2021utwente",
+    "Link to agreement page": "https://oaforward.org/community-resources/agreement-registry/acm2021utwente/"
+   }
+  },
+  "cp2020utwente": {
+   "esac_id": "cp2020utwente",
+   "publisher": "Cogitatio Press",
+   "institution": "University of Twente",
+   "start": "2020-01-01",
+   "end": "2022-12-31",
+   "labeling": "Institutional Membership agreement Cogitatio Press",
+   "page_url": "https://oaforward.org/community-resources/agreement-registry/cp2020utwente/",
+   "raw": {
+    "Publisher": "Cogitatio Press",
+    "Country / Territory": "Netherlands",
+    "Consortium / Institution": "University of Twente",
+    "Start date": "1/1/2020",
+    "End date": "12/31/2022",
+    "Labeling": "Institutional Membership agreement Cogitatio Press",
+    "Publicly available?": "No",
+    "Agreement ID": "cp2020utwente",
+    "Link to agreement page": "https://oaforward.org/community-resources/agreement-registry/cp2020utwente/"
+   }
+  },
+  "iop2020utwente": {
+   "esac_id": "iop2020utwente",
+   "publisher": "IOP Publishing",
+   "institution": "University of Twente",
+   "start": "2020-01-01",
+   "end": "2022-12-31",
+   "labeling": "Twente IRL 2020-2023 (IOPP)",
+   "page_url": "https://oaforward.org/community-resources/agreement-registry/iop2020utwente/",
+   "raw": {
+    "Publisher": "IOP Publishing",
+    "Country / Territory": "Netherlands",
+    "Consortium / Institution": "University of Twente",
+    "Start date": "1/1/2020",
+    "End date": "12/31/2022",
+    "Labeling": "Twente IRL 2020-2023 (IOPP)",
+    "Publicly available?": "No",
+    "Agreement ID": "iop2020utwente",
+    "Link to agreement page": "https://oaforward.org/community-resources/agreement-registry/iop2020utwente/"
+   }
+  },
+  "spie2022utwente": {
+   "esac_id": "spie2022utwente",
+   "publisher": "SPIE",
+   "institution": "University of Twente",
+   "start": "2022-01-01",
+   "end": "2022-12-31",
+   "labeling": "Read and Publish agreement",
+   "page_url": "https://oaforward.org/community-resources/agreement-registry/spie2022utwente/",
+   "raw": {
+    "Publisher": "SPIE",
+    "Country / Territory": "Netherlands",
+    "Consortium / Institution": "University of Twente",
+    "Start date": "1/1/2022",
+    "End date": "12/31/2022",
+    "Labeling": "Read and Publish agreement",
+    "Publicly available?": "No",
+    "Agreement ID": "spie2022utwente",
+    "Link to agreement page": "https://oaforward.org/community-resources/agreement-registry/spie2022utwente/"
+   }
+  },
+  "trs2022utwente": {
+   "esac_id": "trs2022utwente",
+   "publisher": "The Royal Society",
+   "institution": "University of Twente",
+   "start": "2022-01-01",
+   "end": "2022-12-31",
+   "labeling": "Royal Society package S",
+   "page_url": "https://oaforward.org/community-resources/agreement-registry/trs2022utwente/",
+   "raw": {
+    "Publisher": "The Royal Society",
+    "Country / Territory": "Netherlands",
+    "Consortium / Institution": "University of Twente",
+    "Start date": "1/1/2022",
+    "End date": "12/31/2022",
+    "Labeling": "Royal Society package S",
+    "Publicly available?": "No",
+    "Agreement ID": "trs2022utwente",
+    "Link to agreement page": "https://oaforward.org/community-resources/agreement-registry/trs2022utwente/"
+   }
+  }
+ }
+}

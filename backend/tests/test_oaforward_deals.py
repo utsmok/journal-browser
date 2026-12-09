@@ -5,14 +5,10 @@ from datetime import date
 from sqlalchemy import select
 
 from conftest import requires_db
-from journal_browser.harvest.oaforward import (
-    NO_JOURNALS_REASON,
-    _store_agreement,
-    parse_agreement_page,
-    parse_registry,
-)
+from journal_browser.harvest.oaforward import NO_JOURNALS_REASON, _store_agreement
 from journal_browser.harvest.reconcile import reconcile_deals
 from journal_browser.models import Deal, DealInstitution, Institution, Publisher
+from websources.oaforward import parse_agreement_page, parse_registry
 
 # The table of https://oaforward.org/community-resources/agreement-registry/acm2021utwente/
 # (live 2026-11), trimmed to the row shapes the page uses.
@@ -51,17 +47,6 @@ def _agreement(esac_id, publisher, start, end):
             }
         ]
     )[0]
-
-
-def test_agreement_page_keeps_the_terms_and_drops_the_index_fields():
-    page = parse_agreement_page(PAGE)
-    assert page["article_types_text"] == "Original research articles\nReview articles\nProceedings"
-    assert page["conditions_text"] == (
-        "Has the agreement been disclosed and published?: No\n"
-        "Approximate range of annual corresponding author publications: 40\n"
-        "Are fully open access journals covered by the agreement?: Yes\n"
-        "OA license: CC BY preference, exceptions allowed"
-    )
 
 
 @requires_db

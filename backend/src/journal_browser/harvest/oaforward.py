@@ -1,12 +1,19 @@
 """OA Forward registry of open publishing agreements (formerly the ESAC registry).
 
 The registry is one published Google Sheet with a row per agreement
-reported to OA Forward, national and local, plus one HTML page per
-agreement with the reported terms. openaccess.nl and JCT already cover the
+reported to OA Forward, national and local, plus one page per agreement
+with the reported terms. openaccess.nl and JCT already cover the
 Dutch national (UKB/SURF) deals, so this harvest keeps only the agreements
 a hosted institution signed itself: rows whose "Consortium / Institution"
 cell is a name of an active institution (its name, its short name, or a
 name on its ROR record).
+
+The crawl and the parsing live in ``websources.oaforward``: agreement
+pages are read over the WordPress REST route by slug, with the public
+HTML page as fallback (docs/plans/web-sources-apis.md section 6.2). This
+module owns the storage side: it injects the landing-store fetcher (every
+document is saved before it is parsed, section 3.4), records each
+agreement as a source_record, and upserts the deals.
 
 The registry has no journal list. A current agreement from it covers no
 journals until an admin adds them in the deal editor, and stays flagged
@@ -20,10 +27,18 @@ import logging
 from datetime import UTC, date, datetime
 from typing import Any
 
-from bs4 import BeautifulSoup
 from sqlalchemy import ColumnElement, exists, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from websources.core import Fetcher, RawPayload, ResourceRef
+from websources.oaforward import (
+    INDEX_URL,
+    KIND_REST,
+    OaForwardClient,
+    parse_agreement_page,
+    parse_registry,
+)
 
 from ..identifiers import normalize_ror
 from ..ingest import IngestSession, apply_overrides
@@ -32,7 +47,6 @@ from .common import (
     download_to_landing,
     fetch_bytes,
     parse_csv_rows,
-    require_headers,
     run_harvest,
 )
 from .deal_publishers import CODE_ALIASES, code_of
@@ -42,35 +56,16 @@ from .ror import ROR_API
 logger = logging.getLogger(__name__)
 
 SOURCE = "oaforward"
-INDEX_URL = (
-    "https://docs.google.com/spreadsheets/d/e/"
-    "2PACX-1vQWVZX-8YWfPcMoOHU3WNzutKrNwMhQ3JXNHhMmkOwP7VSyosKNoinzb2shRHfWwP-FRkVEtdhGUllS"
-    "/pub?output=csv"
-)
+# Count keys the drop guard compares with the last full run (web-sources
+# plan 4.3). `with_terms` catches pages that still parse but lost their
+# terms, the failure mode the agreement count alone misses.
+DROP_GUARD_KEYS = ("agreements", "with_terms")
 
 #: Curation reason on a current agreement that has no journal list yet.
 NO_JOURNALS_REASON = "OA Forward lists no journals for this agreement; add its journal list"
 
 # Deal fields this source owns; ManualOverride rows win over re-ingestion.
 _DEAL_FIELDS = ["publisher_id", "status", "start_year", "end_year", "summary"]
-
-# Agreement-page rows the index sheet already carries.
-_IDENTITY_LABELS = {
-    "publisher",
-    "agreement id",
-    "agreement labeling",
-    "agreement period",
-    "consortia / institution",
-    "country",
-    "request contact to the licensee",
-}
-
-# Page headings with no question under them, in sentence case.
-_HEADING_LABELS = {
-    "OA LICENSE": "OA license",
-    "PERPETUAL ACCESS RIGHTS": "Perpetual access rights",
-    "WORKFLOW ASSESSMENT": "Workflow assessment",
-}
 
 
 def is_oaforward_deal() -> ColumnElement[bool]:
@@ -84,83 +79,6 @@ def _ours(entry: Any) -> bool:
 
 def from_oaforward(provenance: list[Any] | None) -> bool:
     return any(_ours(e) for e in provenance or [])
-
-
-def parse_us_date(value: str | None) -> date | None:
-    """'12/31/2025' -> date(2025, 12, 31); None when unparseable."""
-    try:
-        return datetime.strptime((value or "").strip(), "%m/%d/%Y").date()
-    except ValueError:
-        return None
-
-
-def parse_registry(rows: list[dict[str, str]]) -> list[dict[str, Any]]:
-    """Index sheet rows -> agreement dicts; rows without an Agreement ID are skipped."""
-    require_headers(
-        rows,
-        {
-            "Publisher",
-            "Consortium / Institution",
-            "Start date",
-            "End date",
-            "Labeling",
-            "Agreement ID",
-            "Link to agreement page",
-        },
-        "oaforward registry",
-    )
-    agreements = []
-    seen: set[str] = set()
-    for row in rows:
-        esac_id = (row.get("Agreement ID") or "").strip()
-        if not esac_id or esac_id in seen:
-            continue
-        seen.add(esac_id)
-        agreements.append(
-            {
-                "esac_id": esac_id,
-                "publisher": (row.get("Publisher") or "").strip(),
-                "institution": (row.get("Consortium / Institution") or "").strip(),
-                "start": parse_us_date(row.get("Start date")),
-                "end": parse_us_date(row.get("End date")),
-                "labeling": (row.get("Labeling") or "").strip() or None,
-                "page_url": (row.get("Link to agreement page") or "").strip() or None,
-                "raw": row,
-            }
-        )
-    return agreements
-
-
-def _lines(cell: Any) -> list[str]:
-    return [s for s in (part.strip() for part in cell.get_text("\n").split("\n")) if s]
-
-
-def parse_agreement_page(html: str) -> dict[str, str | None]:
-    """Agreement page -> conditions_text (one "label: value" line per reported
-    term) and article_types_text. Terms the index sheet carries are left out."""
-    soup = BeautifulSoup(html, "lxml")
-    conditions: list[str] = []
-    article_types: str | None = None
-    for tr in soup.select("table tr"):
-        cells = tr.find_all("td")
-        if len(cells) != 2:
-            continue
-        strong = cells[0].find("strong")
-        heading = " ".join(strong.get_text(" ").split()) if strong else ""
-        label_lines = _lines(cells[0])
-        question = " ".join(line for line in label_lines if line != heading).strip()
-        value = _lines(cells[1])
-        if not value or (question or heading).casefold() in _IDENTITY_LABELS:
-            continue
-        if heading == "ARTICLE TYPES":
-            article_types = "\n".join(value)
-            continue
-        label = question or _HEADING_LABELS.get(heading, heading.capitalize())
-        conditions.append(f"{label}: {', '.join(value)}")
-    return {
-        "conditions_text": "\n".join(conditions) or None,
-        "article_types_text": article_types,
-    }
 
 
 async def institution_names(session: AsyncSession) -> dict[str, int]:
@@ -280,8 +198,46 @@ async def _store_agreement(
     return deal
 
 
-async def main(session: AsyncSession, limit: int | None = None) -> dict[str, Any]:
-    """Store every registry agreement a hosted institution signed itself."""
+def _landing_fetcher(ingest: IngestSession, session: AsyncSession) -> Fetcher:
+    """Adapt ``download_to_landing`` to the websources Fetcher protocol:
+    save the bytes, record the file, commit, and hand the client a
+    RawPayload. download_to_landing raises on any HTTP failure after its
+    retries, so a returned payload is a 200. The REST JSON of an agreement
+    page lands under its own entity type (``agreement-json``), so parity
+    runs can tell the two routes apart (web-sources plan 6.2)."""
+
+    async def land(ref: ResourceRef) -> RawPayload:
+        is_json = ref.kind == KIND_REST
+        data, _ = await download_to_landing(
+            session,
+            ingest,
+            SOURCE,
+            ref.kind,
+            ref.url,
+            ".json" if is_json else ".html",
+            source_pk=ref.key,
+        )
+        await ingest.commit()
+        return RawPayload(
+            ref=ref,
+            body=data,
+            status=200,
+            content_type="application/json" if is_json else "text/html",
+            etag=None,
+            last_modified=None,
+            fetched_at=datetime.now(UTC),
+        )
+
+    return land
+
+
+async def main(
+    session: AsyncSession, limit: int | None = None, allow_drop: bool = False
+) -> dict[str, Any]:
+    """Store every registry agreement a hosted institution signed itself.
+
+    ``allow_drop`` accepts a run whose agreement counts fell more than 30
+    percent below the last full run (the drop guard, run_harvest)."""
 
     async def body(ingest: IngestSession) -> dict[str, Any]:
         fetched_at = datetime.now(UTC).isoformat()
@@ -302,41 +258,48 @@ async def main(session: AsyncSession, limit: int | None = None) -> dict[str, Any
             "registry_rows": len(agreements),
             "agreements": 0,
             "current": 0,
+            "with_terms": 0,
             "failed": [],
         }
-        for agreement, institution_id in matched:
-            esac_id = agreement["esac_id"]
-            try:
-                page: dict[str, str | None] = {"conditions_text": None, "article_types_text": None}
-                if agreement["page_url"]:
-                    html, _ = await download_to_landing(
-                        session,
-                        ingest,
-                        SOURCE,
-                        "agreement",
-                        agreement["page_url"],
-                        suffix=".html",
-                        source_pk=esac_id,
+        async with OaForwardClient(fetch=_landing_fetcher(ingest, session)) as client:
+            for agreement, institution_id in matched:
+                esac_id = agreement["esac_id"]
+                try:
+                    page: dict[str, str | None] = {
+                        "conditions_text": None,
+                        "article_types_text": None,
+                    }
+                    if agreement["page_url"]:
+                        fetched = await client.fetch_agreement(esac_id, agreement["page_url"])
+                        page = parse_agreement_page(fetched.html)
+                    await ingest.ingest_record(
+                        esac_id, payload={"index_row": agreement["raw"], "page": page}
                     )
-                    page = parse_agreement_page(html.decode("utf-8", errors="replace"))
-                await ingest.ingest_record(
-                    esac_id, payload={"index_row": agreement["raw"], "page": page}
-                )
-                deal = await _store_agreement(
-                    session, agreement, page, institution_id, today, fetched_at
-                )
-            except Exception as exc:
-                await session.rollback()
-                stats["failed"].append({"esac_id": esac_id, "error": str(exc)[:200]})
-                await ingest.record_parse_failure({"source_pk": esac_id, "reason": str(exc)[:200]})
-                continue
-            stats["agreements"] += 1
-            stats["current"] += deal.status == "current"
-            await ingest.commit()
+                    deal = await _store_agreement(
+                        session, agreement, page, institution_id, today, fetched_at
+                    )
+                except Exception as exc:
+                    await session.rollback()
+                    stats["failed"].append({"esac_id": esac_id, "error": str(exc)[:200]})
+                    await ingest.record_parse_failure(
+                        {"source_pk": esac_id, "reason": str(exc)[:200]}
+                    )
+                    continue
+                stats["agreements"] += 1
+                stats["current"] += deal.status == "current"
+                stats["with_terms"] += page["conditions_text"] is not None
+                await ingest.commit()
         return stats
 
     stats = await run_harvest(
-        SOURCE, "deal", "all", {"index_url": INDEX_URL, "limit": limit}, body, session
+        SOURCE,
+        "deal",
+        "all",
+        {"index_url": INDEX_URL, "limit": limit},
+        body,
+        session,
+        drop_guard_keys=list(DROP_GUARD_KEYS),
+        allow_drop=allow_drop,
     )
     print(
         f"oaforward: registry_rows={stats.get('registry_rows')} "
