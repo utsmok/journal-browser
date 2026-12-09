@@ -295,6 +295,9 @@ SOURCES: tuple[Source, ...] = (
     Source("oaforward", FreshnessSchedule.WEEKLY, harvest="oaforward", entities=("deal",)),
     Source("openapc", FreshnessSchedule.WEEKLY, harvest="openapc", entities=("apc_row",)),
     Source("doaj", FreshnessSchedule.WEEKLY, harvest="doaj", entities=("journal",)),
+    # source_wave.sh: ecb-rates lands the ECB history zip that currency.py
+    # converts APC prices with (the bundled wheel table is the fallback).
+    Source("ecb-rates", FreshnessSchedule.WEEKLY, harvest="ecb", entities=("rates",)),
     # source_wave.sh: wikidata-journals fills missing homepages and
     # languages after the DOAJ sweep, so it runs later in the week.
     Source(

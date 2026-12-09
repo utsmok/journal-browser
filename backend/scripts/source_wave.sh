@@ -87,6 +87,11 @@ stage_parts() {
 # weekly sources for the data-freshness table; move a stage's entry there
 # when the stage moves to or from this wave.
 STAGES=(
+  # ECB rates first: refresh_apcs (the journals, openapc and doaj stages)
+  # converts APC prices through currency.py, which reads the newest landed
+  # zip (harvest/ecb_rates.py) and falls back to the bundled wheel table
+  # when the download fails, so nothing here requires this stage.
+  "ecb-rates||fetch_ecb_rates.py"
   "deals-openaccess-nl||scrape_openaccess_nl.py"
   "deals-jct||ingest_jct.py"
   "deals-oaforward||ingest_oaforward.py"

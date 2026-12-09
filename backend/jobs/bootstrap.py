@@ -74,6 +74,11 @@ FOLLOW_POLL_S = 30
 
 # Topological order (also the --from resume order). DEPS gates concurrency.
 GLOBAL_STEPS: list[tuple[str, list[str]]] = [
+    # ECB exchange rates first: refresh_apcs (the journals sweep, openapc,
+    # doaj) converts APC prices through currency.py, which reads the newest
+    # landed zip (harvest/ecb_rates.py) and falls back to the bundled wheel
+    # table while nothing is landed.
+    ("ecb-rates", ["jobs/fetch_ecb_rates.py"]),
     # The full listing sweep: the default credit-free route only seeds deal
     # ISSNs and works-referenced journals, which a fresh database has none of.
     ("journals", ["jobs/harvest_journals.py", "--sweep-all"]),
@@ -118,11 +123,14 @@ GLOBAL_STEPS: list[tuple[str, list[str]]] = [
 # jisc-normalize stamps journal rows too; it runs last of the layer, so
 # the per-institution stats only needs to wait for GLOBAL_JOURNALS_TAIL.
 GLOBAL_DEPS: dict[str, list[str]] = {
-    "journals": [],
+    "ecb-rates": [],
+    # The sweep's APC refresh converts prices, so it starts on a loaded
+    # rate table; the download costs seconds against the sweep's minutes.
+    "journals": ["ecb-rates"],
     "deals-openaccess-nl": [],
     "deals-jct": [],
     "deals-oaforward": [],
-    "openapc": [],  # aggregates are ISSN-keyed, no journals needed
+    "openapc": ["ecb-rates"],  # aggregates are ISSN-keyed, no journals needed; converts prices
     **{name: [] for name in FOLLOWERS},  # they start with the sweep
     "publishers": ["journals", "openapc", *FOLLOWERS],
     "publisher-ror": ["publishers"],  # writes publishers only
