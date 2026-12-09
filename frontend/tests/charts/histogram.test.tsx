@@ -53,13 +53,13 @@ it("lists each non-zero part and the total in the custom focus/hover tooltip", (
   expect(tooltip).toHaveTextContent("0-3");
   expect(tooltip).toHaveTextContent("Gold 12");
   expect(tooltip).toHaveTextContent("Closed 8");
-  expect(tooltip).toHaveTextContent("total 20");
+  expect(tooltip).toHaveTextContent("Total 20");
   fireEvent.keyDown(plot, { key: "ArrowRight" });
   expect(tooltip).toHaveTextContent("4-7");
   expect(tooltip).toHaveTextContent("Gold 5");
   expect(tooltip).toHaveTextContent("Closed 5");
   expect(tooltip).not.toHaveTextContent("Diamond");
-  expect(tooltip).toHaveTextContent("total 10");
+  expect(tooltip).toHaveTextContent("Total 10");
   fireEvent.blur(plot);
   expect(screen.queryByTestId("histogram-tooltip")).not.toBeInTheDocument();
 });
@@ -95,7 +95,7 @@ it("shows every bar with its parts, total and bar label in a hidden table", () =
   expect(screen.getByRole("columnheader", { name: "age" })).toBeInTheDocument();
   expect(screen.getByRole("columnheader", { name: "Gold" })).toBeInTheDocument();
   expect(screen.getByRole("columnheader", { name: "Diamond" })).toBeInTheDocument();
-  expect(screen.getByRole("columnheader", { name: "total" })).toBeInTheDocument();
+  expect(screen.getByRole("columnheader", { name: "Total" })).toBeInTheDocument();
   const firstRow = screen.getByRole("row", { name: /0-3/ });
   expect(firstRow).toHaveTextContent("12");
   expect(firstRow).toHaveTextContent("8");

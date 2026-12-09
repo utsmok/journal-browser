@@ -114,7 +114,7 @@ it("stacks the series and reports the total", () => {
   renderChart({ stacked: true });
   const plot = screen.getByRole("img", { name: "References per citing year" });
   fireEvent.focus(plot);
-  expect(screen.getByText("total 2")).toBeInTheDocument();
+  expect(screen.getByText("Total 2")).toBeInTheDocument();
   const row2021 = screen.getByRole("row", { name: /^2021/ });
   const cells = within(row2021).getAllByRole("cell");
   expect(cells.map((cell) => cell.textContent)).toEqual(["5", "6", "11"]);
