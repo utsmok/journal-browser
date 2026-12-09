@@ -2,7 +2,6 @@
 
 from collections import defaultdict
 from dataclasses import replace
-from datetime import date
 from typing import Any
 
 from fastapi.responses import Response
@@ -91,6 +90,7 @@ from .filters import (
     CitedFilters,
     can_use_rollup,
     conditions,
+    last_complete_citing_year,
     need_condition,
     oa_split_counts,
     rollup_conditions,
@@ -475,8 +475,11 @@ def _growth(
     per_year: dict[int, Any], years: list[int], year_totals: dict[int, Any]
 ) -> float | None:
     """Share of the row in the last two complete citing years minus its
-    share in the first two; None with fewer than three complete years."""
-    complete = years[:-1] if years and years[-1] == date.today().year and len(years) >= 4 else years
+    share in the first two; None with fewer than three complete years.
+    A year above the last complete citing year (a partial window's tail)
+    never counts."""
+    complete_year = last_complete_citing_year()
+    complete = [y for y in years if y <= complete_year]
     if len(complete) < 3:
         return None
     first, last = complete[:2], complete[-2:]

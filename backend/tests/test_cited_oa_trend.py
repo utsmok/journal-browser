@@ -232,7 +232,9 @@ async def test_oa_trend_first_last_exclude_current_year(cited_api, client, db): 
     await _rebuild_rollup(db, ut.id)
     await db.commit()
     FACET_CACHE.clear()
-    data = await _get(client)
+    # partial=true counts the current year too; the *_first/*_last
+    # averages must still leave it out.
+    data = await _get(client, partial="true")
     row = next(r for r in data["rows"] if r["key"] == "Trend Fac")
     # complete years: reliance 0, 1, 1; the current year (0) is left out.
     assert row["reliance_first"] == 0.5

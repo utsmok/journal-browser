@@ -30,6 +30,7 @@ from .filters import (
     can_use_rollup,
     conditions,
     covered_need_condition,
+    last_complete_citing_year,
     oa_split_counts,
     rollup_conditions,
     rollup_count,
@@ -186,10 +187,16 @@ def _share(known: int, part: int) -> float | None:
     return _ratio(part, known) if known >= MIN_KNOWN else None
 
 
-def _first_last(values: list[float | None], years: list[int]) -> tuple[float | None, float | None]:
+def _first_last(
+    values: list[float | None],
+    years: list[int],
+    *,
+    complete: int | None = None,
+) -> tuple[float | None, float | None]:
     """Average of the first two and last two complete years; a null
-    member keeps the average null, and the incomplete current year never
-    counts."""
+    member keeps the average null. A year above `complete` (the last
+    complete citing year) never counts, so an opt-in partial window does
+    not swing the averages."""
 
     def avg(subset: list[float | None]) -> float | None:
         values = [v for v in subset if v is not None]
@@ -197,9 +204,12 @@ def _first_last(values: list[float | None], years: list[int]) -> tuple[float | N
             return None
         return sum(values) / len(values)
 
-    current = date.today().year
-    complete = [v for y, v in zip(years, values, strict=True) if y < current]
-    return avg(complete[:2]), avg(complete[-2:])
+    if complete is None:
+        complete = date.today().year - 1
+    count = sum(1 for y in years if y <= complete)
+    head = values[:2] if count >= 2 else []
+    tail = values[count - 2 : count] if count >= 2 else []
+    return avg(head), avg(tail)
 
 
 def _build_row(
@@ -208,6 +218,8 @@ def _build_row(
     total: int,
     years: list[int],
     per_year: dict[int, tuple[int, int, int, int]],
+    *,
+    complete: int,
 ) -> CitedOaTrendRow:
     """Assemble one row; per_year maps the year to (references, known,
     needs_read, needs_uncovered)."""
@@ -217,8 +229,8 @@ def _build_row(
         _, known, needs_read, needs_uncovered = per_year.get(year, (0, 0, 0, 0))
         open_share.append(_share(known, known - needs_read - needs_uncovered))
         reliance.append(_share(known, needs_read))
-    open_first, open_last = _first_last(open_share, years)
-    reliance_first, reliance_last = _first_last(reliance, years)
+    open_first, open_last = _first_last(open_share, years, complete=complete)
+    reliance_first, reliance_last = _first_last(reliance, years, complete=complete)
     return CitedOaTrendRow(
         key=key,
         name=name,
@@ -232,7 +244,9 @@ def _build_row(
     )
 
 
-def _rows_from_pairs(pairs: Any, years: list[int], limit: int) -> list[CitedOaTrendRow]:
+def _rows_from_pairs(
+    pairs: Any, years: list[int], limit: int, *, complete: int
+) -> list[CitedOaTrendRow]:
     """Rows from (key, name, year, references, known, needs_read,
     needs_uncovered) tuples: ranked by references, the top `limit`."""
     agg: dict[str, dict[int, tuple[int, int, int, int]]] = {}
@@ -251,7 +265,9 @@ def _rows_from_pairs(pairs: Any, years: list[int], limit: int) -> list[CitedOaTr
             names[k] = str(name)
         totals[k] = totals.get(k, 0) + int(refs or 0)
     ranked = sorted(totals, key=lambda k: (-totals[k], k))[:limit]
-    return [_build_row(k, names.get(k), totals[k], years, agg[k]) for k in ranked]
+    return [
+        _build_row(k, names.get(k), totals[k], years, agg[k], complete=complete) for k in ranked
+    ]
 
 
 async def oa_trend(
@@ -289,7 +305,8 @@ async def oa_trend(
             return int((await own.execute(stmt)).scalar() or 0)
 
         series, earlier = await together(session, [_series, _earlier])
-        years = sorted(series)
+        complete = last_complete_citing_year()
+        years = sorted(y for y in series if axis == "citing" or y <= complete)
 
         async def _rows(own: AsyncSession) -> list[CitedOaTrendRow]:
             stmt = (
@@ -297,7 +314,9 @@ async def oa_trend(
                 if rows_rollup
                 else _rows_stmt(institution, filters, rows, axis)
             )
-            return _rows_from_pairs(list(await own.execute(stmt)), years, rows_limit)
+            return _rows_from_pairs(
+                list(await own.execute(stmt)), years, rows_limit, complete=complete
+            )
 
         built_rows = (await together(session, [_rows]))[0]
 

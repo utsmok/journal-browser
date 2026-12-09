@@ -23,7 +23,6 @@ from ...models import (
 )
 from ...queries import cache_epoch
 from ...schemas import (
-    CitedAccessByYear,
     CitedAccessKind,
     CitedCoverage,
     CitedFacets,
@@ -41,6 +40,7 @@ from .filters import (
     can_use_rollup,
     conditions,
     covered_need_condition,
+    last_complete_citing_year,
     need_condition,
     rollup_conditions,
     rollup_count,
@@ -222,10 +222,10 @@ async def _unit_coverage(
     return _ratio(row[1], total) if total else None
 
 
-def _access_stmt(institution: Institution, filters: CitedFilters, unit: str, *, by_year: bool):
-    """Per kind (or per citing year): references, needs access, read
-    coverage, uncovered, in one grouped query, rollup-backed when the
-    selection allows it. NULL kind reads as unknown."""
+def _access_stmt(institution: Institution, filters: CitedFilters, unit: str):
+    """Per kind: references, needs access, read coverage, uncovered, in
+    one grouped query, rollup-backed when the selection allows it. NULL
+    kind reads as unknown."""
     covered = (
         rollup_covered_need_condition(filters)
         if can_use_rollup(filters, unit)
@@ -233,7 +233,7 @@ def _access_stmt(institution: Institution, filters: CitedFilters, unit: str, *, 
     )
     if can_use_rollup(filters, unit):
         r = CitedReferenceRollup
-        group = r.citing_year if by_year else r.kind
+        group = r.kind
         return (
             select(
                 group,
@@ -245,7 +245,7 @@ def _access_stmt(institution: Institution, filters: CitedFilters, unit: str, *, 
             .group_by(group)
             .order_by(group)
         )
-    group = _F.citing_year if by_year else _F.kind
+    group = _F.kind
     fact_covered = covered_need_condition(filters)
     join_authors = unit == "authors"
     stmt = (
@@ -265,11 +265,9 @@ def _access_stmt(institution: Institution, filters: CitedFilters, unit: str, *, 
 
 
 async def _access_rows(
-    own: AsyncSession, institution: Institution, filters: CitedFilters, unit: str, *, by_year: bool
+    own: AsyncSession, institution: Institution, filters: CitedFilters, unit: str
 ) -> list[Any]:
-    return list(
-        (await own.execute(_access_stmt(institution, filters, unit, by_year=by_year))).all()
-    )
+    return list((await own.execute(_access_stmt(institution, filters, unit))).all())
 
 
 def _access_kinds(rows: list[Any]) -> list[CitedAccessKind]:
@@ -356,7 +354,6 @@ async def _summary_rest(
         years,
         citing_authors,
         access_rows,
-        access_by_year_rows,
         unit_coverage,
         *facet_rows,
     ) = await together(
@@ -366,8 +363,7 @@ async def _summary_rest(
             lambda own: _q_counts(own),
             lambda own: _q_years(own),
             lambda own: _citing_authors(own, institution, filters),
-            lambda own: _access_rows(own, institution, filters, unit, by_year=False),
-            lambda own: _access_rows(own, institution, filters, unit, by_year=True),
+            lambda own: _access_rows(own, institution, filters, unit),
             lambda own: _unit_coverage(own, institution, filters),
             # Every facet is its own query in the same concurrent
             # batch: six grouped scans with the author join took
@@ -402,17 +398,11 @@ async def _summary_rest(
             citing_authors=citing_authors,
             publishers=publisher_count,
         ),
-        "year_range": CitedYearRange(min=years[0], max=years[1]),
+        "year_range": CitedYearRange(
+            min=years[0], max=years[1], complete_max=last_complete_citing_year()
+        ),
         "facets": facets,
         "access": _access_kinds(access_rows),
-        "access_by_year": [
-            CitedAccessByYear(
-                year=int(row[0]),
-                needs_access=int(row[2] or 0),
-                read_covered=int(row[3] or 0),
-            )
-            for row in sorted(access_by_year_rows, key=lambda r: int(r[0]))
-        ],
         "unit_coverage": unit_coverage,
     }
 

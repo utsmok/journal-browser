@@ -275,6 +275,180 @@ async def test_agreements_served_counts(cited_api, client, db):  # noqa: F811
 
 
 @requires_db
+async def test_agreements_open_access(cited_api, client, db):  # noqa: F811
+    """The OA columns count every reference to the row's publisher in the
+    selection, served or not: two rows of one publisher show the same
+    values, a year under the 30-reference floor stays null, a row without
+    a publisher reads zeros and null, and the need switch moves groups
+    between needing access and open."""
+    from journal_browser.models import ReadDeal, ReadDealRule
+    from test_cited_api import _rebuild_rollup
+    from test_cited_oa_trend import _add_work, _refs_for_work
+
+    ut = cited_api
+    C5 = "W5000000005"
+    rd1 = ReadDeal(
+        institution_id=ut.id,
+        key="oa-deal-1",
+        name="OA Deal One",
+        kind="read_only",
+        evidence="budget_list",
+    )
+    rd2 = ReadDeal(
+        institution_id=ut.id,
+        key="oa-deal-2",
+        name="OA Deal Two",
+        kind="read_only",
+        evidence="budget_list",
+    )
+    rd3 = ReadDeal(
+        institution_id=ut.id,
+        key="oa-deal-3",
+        name="OA Deal Three",
+        kind="read_only",
+        evidence="budget_list",
+    )
+    rd4 = ReadDeal(
+        institution_id=ut.id,
+        key="oa-deal-4",
+        name="OA Deal Four",
+        kind="read_only",
+        evidence="budget_list",
+    )
+    db.add_all([rd1, rd2, rd3, rd4])
+    await db.flush()
+    # The projection would hand every fact to one deal, so the tests pin
+    # the read_deal_id values directly: rd1 and rd2 each serve one closed
+    # P1 reference (two rows, one publisher), rd3 serves the
+    # no-publisher C4 reference, and rd4 serves a closed P2 reference so
+    # the table gets a P2 row.
+    db.add(ReadDealRule(read_deal_id=rd1.id, rule_type="issn", value="1111-1111"))
+    db.add(ReadDealRule(read_deal_id=rd2.id, rule_type="issn", value="1111-1111"))
+    # A second closed P1 reference in 2021 and one in 2022, so both deals
+    # serve something; w6 carries the bronze C5 reference.
+    await _add_work(db, ut, "w4", 2021)
+    await _add_work(db, ut, "w5", 2022)
+    await _add_work(db, ut, "w6", 2022)
+    db.add(_cited("W5oa000001", publication_year=2015))
+    db.add(_cited("W5oa000002", publication_year=2016))
+    db.add(_cited(C5, publication_year=2017))
+    await db.flush()
+    db.add_all(
+        [
+            _fact(
+                ut.id,
+                "w4",
+                "W5oa000001",
+                2021,
+                2015,
+                oa_status="closed",
+                top_publisher_id=P1,
+                journal_issn_l="1111-1111",
+            ),
+            _fact(
+                ut.id,
+                "w5",
+                "W5oa000002",
+                2022,
+                2016,
+                oa_status="closed",
+                top_publisher_id=P1,
+                journal_issn_l="1111-1111",
+            ),
+            # Bronze needs access under the default switch; a closed P2
+            # publisher keeps it out of the open count until the switch
+            # moves bronze out of `need`.
+            _fact(ut.id, "w6", C5, 2022, 2017, oa_status="bronze", top_publisher_id=P2),
+        ]
+    )
+    await db.flush()
+    # 30 closed P1 references in 2022 lift that year over the floor.
+    await _refs_for_work(db, ut, "woa", 2022, 30, oa_status="closed", top_publisher_id=P1)
+    await db.execute(
+        text(
+            "UPDATE cited_reference_facts SET read_deal_id = :rd WHERE ctid IN ("
+            "SELECT ctid FROM cited_reference_facts WHERE oa_status = 'closed' "
+            "AND top_publisher_id = :p1 AND read_deal_id IS NULL "
+            "AND citing_year = 2021 LIMIT 1)"
+        ),
+        {"rd": rd1.id, "p1": P1},
+    )
+    await db.execute(
+        text(
+            "UPDATE cited_reference_facts SET read_deal_id = :rd WHERE ctid IN ("
+            "SELECT ctid FROM cited_reference_facts WHERE oa_status = 'closed' "
+            "AND top_publisher_id = :p1 AND read_deal_id IS NULL LIMIT 1)"
+        ),
+        {"rd": rd2.id, "p1": P1},
+    )
+    await db.execute(
+        text(
+            "UPDATE cited_reference_facts SET read_deal_id = :rd WHERE ctid IN ("
+            "SELECT ctid FROM cited_reference_facts WHERE top_publisher_id IS NULL "
+            "AND read_deal_id IS NULL LIMIT 1)"
+        ),
+        {"rd": rd3.id},
+    )
+    await db.execute(
+        text(
+            "UPDATE cited_reference_facts SET read_deal_id = :rd WHERE ctid IN ("
+            "SELECT ctid FROM cited_reference_facts WHERE oa_status = 'closed' "
+            "AND top_publisher_id = :p2 AND read_deal_id IS NULL LIMIT 1)"
+        ),
+        {"rd": rd4.id, "p2": P2},
+    )
+    await _rebuild_rollup(db, ut.id)
+    await db.commit()
+    FACET_CACHE.clear()
+    data = (await client.get("/api/v1/ut/cited/agreements")).json()
+    rows = {r["id"]: r for r in data["rows"]}
+    # P1 in the selection: 3 scenario refs (2 gold, 1 green) + 2 closed +
+    # 30 closed = 35, of which 3 are open.
+    for rid in (rd1.id, rd2.id):
+        row = rows[rid]
+        assert row["publisher_id"] == P1
+        assert row["publisher_references"] == 35
+        assert row["open_references"] == 3
+        assert row["open_share"] == pytest.approx(3 / 35)
+        # 2021 holds 2 references (1 open), under the floor; 2022 holds
+        # 33 references (2 open: the gold C1 and the green C3).
+        assert row["open_trend"]["years"] == [2021, 2022]
+        assert row["open_trend"]["values"][0] is None
+        assert row["open_trend"]["values"][1] == pytest.approx(2 / 33)
+    # Both rows of the one publisher agree.
+    assert rows[rd1.id]["open_references"] == rows[rd2.id]["open_references"]
+    # P2: two closed C2 references and one bronze C5. The default switch
+    # counts only `closed` as needing access, so the bronze reference is
+    # open.
+    p2 = next(r for r in data["rows"] if r["publisher_id"] == P2)
+    assert p2["publisher_references"] == 3
+    assert p2["open_references"] == 1
+    assert p2["open_share"] == pytest.approx(1 / 3)
+    # The no-publisher row reads zeros and null.
+    none_row = rows[rd3.id]
+    assert none_row["publisher_id"] is None
+    assert none_row["publisher_references"] == 0
+    assert none_row["open_references"] == 0
+    assert none_row["open_share"] is None
+    assert none_row["open_trend"] is None
+
+    # Pulling bronze and green into the need switch closes them: only the
+    # two gold C1 references stay open for P1, and P2 has none.
+    FACET_CACHE.clear()
+    data = (await client.get("/api/v1/ut/cited/agreements?need=closed|bronze|green")).json()
+    p2 = next(r for r in data["rows"] if r["publisher_id"] == P2)
+    assert p2["open_references"] == 0
+    p1 = next(r for r in data["rows"] if r["publisher_id"] == P1)
+    assert p1["open_references"] == 2
+
+    # The CSV carries the new columns.
+    csv = (await client.get("/api/v1/ut/cited/agreements.csv")).text
+    header = csv.splitlines()[0]
+    for name in ("publisher_references", "open_references", "open_share", "open_trend"):
+        assert name in header
+
+
+@requires_db
 async def test_unit_profile_shape_and_mix(cited_api, client, db):  # noqa: F811
     """unit-profile: per-year rows, top journals with relative share,
     two mix periods and a change value, similarity starting at 1."""

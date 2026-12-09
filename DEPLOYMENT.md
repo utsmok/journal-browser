@@ -99,6 +99,7 @@ in citation links on journal pages. Set it in `.env` before the first
 | `JB_CITED_WORKS_TTL_DAYS` / `JB_CITED_WORKS_CLOSED_TTL_DAYS` | Days before a fetched cited work is fetched again; closed works use the shorter window, because a green copy can appear in a repository after the work was cited | `180` / `90` |
 | `JB_CITED_WORKS_RPS` | Requests per second of the cited-works client. The OpenAlex key's ceiling is 30 requests per second, so the default leaves room for the other jobs on the key | `20` |
 | `JB_CITED_WORKS_NIGHTLY_LIMIT` | Cited works one run fetches at most when no `--limit` is passed; `--limit 0` or `--no-limit` lifts the cap | `50000` |
+| `JB_CITED_COMPLETE_THROUGH_YEAR` | Last citing year the cited-literature page treats as complete. The default is the previous calendar year; set a lower year to pin it while a reference harvest catches up. A higher value is ignored. The page's "Include … (incomplete)" checkbox shows the later years anyway | unset |
 
 ### Operations
 

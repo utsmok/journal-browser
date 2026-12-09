@@ -242,6 +242,13 @@ class Settings(BaseSettings):
     # every distinct cited work. Singleton GETs bill $0, so the rps knob
     # only shares the key's per-second limit with the other sweeps.
     cited_works_from_year: int = 2020
+    # Citing year the cited endpoints count up to by default: the previous
+    # calendar year, or this setting when it is lower (a higher value is
+    # ignored, because the current year is never complete). Set it while a
+    # data freeze pins the last complete citing year below the calendar,
+    # for example when a backfill is still arriving; the page can include
+    # later years per request with `partial=true`.
+    cited_complete_through_year: int | None = None
     # Days before a fetched reference list is fetched again.
     cited_works_refs_ttl_days: int = 180
     # Days before a fetched cited work is fetched again (closed works use

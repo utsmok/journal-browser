@@ -43,7 +43,6 @@ from .admin import (
     WorkIdentityPageOut,
 )
 from .cited import (
-    CitedAccessByYear,
     CitedAccessKind,
     CitedAgeBucket,
     CitedAgePublisher,
@@ -283,7 +282,6 @@ __all__ = [
     "CanonicalOa",
     "CapUsageEntry",
     "ChapterBook",
-    "CitedAccessByYear",
     "CitedAccessKind",
     "CitedAgeBucket",
     "CitedAgePublisher",

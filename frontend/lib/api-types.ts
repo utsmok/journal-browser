@@ -2811,18 +2811,6 @@ export interface components {
             sample: string[];
         };
         /**
-         * CitedAccessByYear
-         * @description Needs access and its read coverage per citing year.
-         */
-        CitedAccessByYear: {
-            /** Year */
-            year: number;
-            /** Needs Access */
-            needs_access: number;
-            /** Read Covered */
-            read_covered: number;
-        };
-        /**
          * CitedAccessKind
          * @description Needs-access and read coverage of one content kind.
          */
@@ -2929,6 +2917,13 @@ export interface components {
             /** Median Age */
             median_age?: number | null;
             trend: components["schemas"]["CitedTrend"];
+            /** Publisher References */
+            publisher_references: number;
+            /** Open References */
+            open_references: number;
+            /** Open Share */
+            open_share?: number | null;
+            open_trend?: components["schemas"]["CitedTrend"] | null;
         };
         /** CitedAgreementsResponse */
         CitedAgreementsResponse: {
@@ -3850,11 +3845,6 @@ export interface components {
              * @default []
              */
             access: components["schemas"]["CitedAccessKind"][];
-            /**
-             * Access By Year
-             * @default []
-             */
-            access_by_year: components["schemas"]["CitedAccessByYear"][];
             /** Unit Coverage */
             unit_coverage?: number | null;
         };
@@ -3915,7 +3905,8 @@ export interface components {
         };
         /**
          * CitedTrend
-         * @description Per citing year, in the selected unit.
+         * @description Per citing year, in the selected unit. A value is null when the
+         *     year has too few references for a share (the open trend's floor).
          */
         CitedTrend: {
             /**
@@ -3927,7 +3918,7 @@ export interface components {
              * Values
              * @default []
              */
-            values: number[];
+            values: (number | null)[];
         };
         /**
          * CitedTrendParts
@@ -4085,6 +4076,8 @@ export interface components {
             min?: number | null;
             /** Max */
             max?: number | null;
+            /** Complete Max */
+            complete_max?: number | null;
         };
         /** ClientInfo */
         ClientInfo: {
@@ -10363,6 +10356,8 @@ export interface operations {
                 own?: "include" | "exclude";
                 /** @description Access-needed categories (pipe-joined multi-select) */
                 need?: ("closed" | "bronze" | "green")[] | null;
+                /** @description Count citing years above the last complete year as given; without it every range is cut at the last complete year */
+                partial?: boolean;
             };
             header?: never;
             path: {
@@ -10444,6 +10439,8 @@ export interface operations {
                 own?: "include" | "exclude";
                 /** @description Access-needed categories (pipe-joined multi-select) */
                 need?: ("closed" | "bronze" | "green")[] | null;
+                /** @description Count citing years above the last complete year as given; without it every range is cut at the last complete year */
+                partial?: boolean;
             };
             header?: never;
             path: {
@@ -10519,6 +10516,8 @@ export interface operations {
                 own?: "include" | "exclude";
                 /** @description Access-needed categories (pipe-joined multi-select) */
                 need?: ("closed" | "bronze" | "green")[] | null;
+                /** @description Count citing years above the last complete year as given; without it every range is cut at the last complete year */
+                partial?: boolean;
             };
             header?: never;
             path: {
@@ -10596,6 +10595,8 @@ export interface operations {
                 own?: "include" | "exclude";
                 /** @description Access-needed categories (pipe-joined multi-select) */
                 need?: ("closed" | "bronze" | "green")[] | null;
+                /** @description Count citing years above the last complete year as given; without it every range is cut at the last complete year */
+                partial?: boolean;
             };
             header?: never;
             path: {
@@ -10672,6 +10673,8 @@ export interface operations {
                 own?: "include" | "exclude";
                 /** @description Access-needed categories (pipe-joined multi-select) */
                 need?: ("closed" | "bronze" | "green")[] | null;
+                /** @description Count citing years above the last complete year as given; without it every range is cut at the last complete year */
+                partial?: boolean;
             };
             header?: never;
             path: {
@@ -10751,6 +10754,8 @@ export interface operations {
                 own?: "include" | "exclude";
                 /** @description Access-needed categories (pipe-joined multi-select) */
                 need?: ("closed" | "bronze" | "green")[] | null;
+                /** @description Count citing years above the last complete year as given; without it every range is cut at the last complete year */
+                partial?: boolean;
             };
             header?: never;
             path: {
@@ -10830,6 +10835,8 @@ export interface operations {
                 own?: "include" | "exclude";
                 /** @description Access-needed categories (pipe-joined multi-select) */
                 need?: ("closed" | "bronze" | "green")[] | null;
+                /** @description Count citing years above the last complete year as given; without it every range is cut at the last complete year */
+                partial?: boolean;
             };
             header?: never;
             path: {
@@ -10905,6 +10912,8 @@ export interface operations {
                 own?: "include" | "exclude";
                 /** @description Access-needed categories (pipe-joined multi-select) */
                 need?: ("closed" | "bronze" | "green")[] | null;
+                /** @description Count citing years above the last complete year as given; without it every range is cut at the last complete year */
+                partial?: boolean;
             };
             header?: never;
             path: {
@@ -10980,6 +10989,8 @@ export interface operations {
                 own?: "include" | "exclude";
                 /** @description Access-needed categories (pipe-joined multi-select) */
                 need?: ("closed" | "bronze" | "green")[] | null;
+                /** @description Count citing years above the last complete year as given; without it every range is cut at the last complete year */
+                partial?: boolean;
             };
             header?: never;
             path: {
@@ -11064,6 +11075,8 @@ export interface operations {
                 own?: "include" | "exclude";
                 /** @description Access-needed categories (pipe-joined multi-select) */
                 need?: ("closed" | "bronze" | "green")[] | null;
+                /** @description Count citing years above the last complete year as given; without it every range is cut at the last complete year */
+                partial?: boolean;
             };
             header?: never;
             path: {
@@ -11144,6 +11157,8 @@ export interface operations {
                 own?: "include" | "exclude";
                 /** @description Access-needed categories (pipe-joined multi-select) */
                 need?: ("closed" | "bronze" | "green")[] | null;
+                /** @description Count citing years above the last complete year as given; without it every range is cut at the last complete year */
+                partial?: boolean;
             };
             header?: never;
             path: {
@@ -11221,6 +11236,8 @@ export interface operations {
                 own?: "include" | "exclude";
                 /** @description Access-needed categories (pipe-joined multi-select) */
                 need?: ("closed" | "bronze" | "green")[] | null;
+                /** @description Count citing years above the last complete year as given; without it every range is cut at the last complete year */
+                partial?: boolean;
             };
             header?: never;
             path: {
@@ -11297,6 +11314,8 @@ export interface operations {
                 own?: "include" | "exclude";
                 /** @description Access-needed categories (pipe-joined multi-select) */
                 need?: ("closed" | "bronze" | "green")[] | null;
+                /** @description Count citing years above the last complete year as given; without it every range is cut at the last complete year */
+                partial?: boolean;
             };
             header?: never;
             path: {
@@ -11377,6 +11396,8 @@ export interface operations {
                 own?: "include" | "exclude";
                 /** @description Access-needed categories (pipe-joined multi-select) */
                 need?: ("closed" | "bronze" | "green")[] | null;
+                /** @description Count citing years above the last complete year as given; without it every range is cut at the last complete year */
+                partial?: boolean;
             };
             header?: never;
             path: {
@@ -11452,6 +11473,8 @@ export interface operations {
                 own?: "include" | "exclude";
                 /** @description Access-needed categories (pipe-joined multi-select) */
                 need?: ("closed" | "bronze" | "green")[] | null;
+                /** @description Count citing years above the last complete year as given; without it every range is cut at the last complete year */
+                partial?: boolean;
             };
             header?: never;
             path: {
@@ -11536,6 +11559,8 @@ export interface operations {
                 own?: "include" | "exclude";
                 /** @description Access-needed categories (pipe-joined multi-select) */
                 need?: ("closed" | "bronze" | "green")[] | null;
+                /** @description Count citing years above the last complete year as given; without it every range is cut at the last complete year */
+                partial?: boolean;
             };
             header?: never;
             path: {
@@ -11615,6 +11640,8 @@ export interface operations {
                 own?: "include" | "exclude";
                 /** @description Access-needed categories (pipe-joined multi-select) */
                 need?: ("closed" | "bronze" | "green")[] | null;
+                /** @description Count citing years above the last complete year as given; without it every range is cut at the last complete year */
+                partial?: boolean;
             };
             header?: never;
             path: {
@@ -11695,6 +11722,8 @@ export interface operations {
                 own?: "include" | "exclude";
                 /** @description Access-needed categories (pipe-joined multi-select) */
                 need?: ("closed" | "bronze" | "green")[] | null;
+                /** @description Count citing years above the last complete year as given; without it every range is cut at the last complete year */
+                partial?: boolean;
             };
             header?: never;
             path: {
@@ -11768,6 +11797,8 @@ export interface operations {
                 own?: "include" | "exclude";
                 /** @description Access-needed categories (pipe-joined multi-select) */
                 need?: ("closed" | "bronze" | "green")[] | null;
+                /** @description Count citing years above the last complete year as given; without it every range is cut at the last complete year */
+                partial?: boolean;
             };
             header?: never;
             path: {
@@ -11841,6 +11872,8 @@ export interface operations {
                 own?: "include" | "exclude";
                 /** @description Access-needed categories (pipe-joined multi-select) */
                 need?: ("closed" | "bronze" | "green")[] | null;
+                /** @description Count citing years above the last complete year as given; without it every range is cut at the last complete year */
+                partial?: boolean;
             };
             header?: never;
             path: {
@@ -11914,6 +11947,8 @@ export interface operations {
                 own?: "include" | "exclude";
                 /** @description Access-needed categories (pipe-joined multi-select) */
                 need?: ("closed" | "bronze" | "green")[] | null;
+                /** @description Count citing years above the last complete year as given; without it every range is cut at the last complete year */
+                partial?: boolean;
             };
             header?: never;
             path: {
@@ -11987,6 +12022,8 @@ export interface operations {
                 own?: "include" | "exclude";
                 /** @description Access-needed categories (pipe-joined multi-select) */
                 need?: ("closed" | "bronze" | "green")[] | null;
+                /** @description Count citing years above the last complete year as given; without it every range is cut at the last complete year */
+                partial?: boolean;
             };
             header?: never;
             path: {
@@ -12064,6 +12101,8 @@ export interface operations {
                 own?: "include" | "exclude";
                 /** @description Access-needed categories (pipe-joined multi-select) */
                 need?: ("closed" | "bronze" | "green")[] | null;
+                /** @description Count citing years above the last complete year as given; without it every range is cut at the last complete year */
+                partial?: boolean;
             };
             header?: never;
             path: {
@@ -12146,6 +12185,8 @@ export interface operations {
                 own?: "include" | "exclude";
                 /** @description Access-needed categories (pipe-joined multi-select) */
                 need?: ("closed" | "bronze" | "green")[] | null;
+                /** @description Count citing years above the last complete year as given; without it every range is cut at the last complete year */
+                partial?: boolean;
             };
             header?: never;
             path: {
@@ -12228,6 +12269,8 @@ export interface operations {
                 own?: "include" | "exclude";
                 /** @description Access-needed categories (pipe-joined multi-select) */
                 need?: ("closed" | "bronze" | "green")[] | null;
+                /** @description Count citing years above the last complete year as given; without it every range is cut at the last complete year */
+                partial?: boolean;
             };
             header?: never;
             path: {
@@ -12318,6 +12361,8 @@ export interface operations {
                 own?: "include" | "exclude";
                 /** @description Access-needed categories (pipe-joined multi-select) */
                 need?: ("closed" | "bronze" | "green")[] | null;
+                /** @description Count citing years above the last complete year as given; without it every range is cut at the last complete year */
+                partial?: boolean;
             };
             header?: never;
             path: {
@@ -12392,6 +12437,8 @@ export interface operations {
                 own?: "include" | "exclude";
                 /** @description Access-needed categories (pipe-joined multi-select) */
                 need?: ("closed" | "bronze" | "green")[] | null;
+                /** @description Count citing years above the last complete year as given; without it every range is cut at the last complete year */
+                partial?: boolean;
             };
             header?: never;
             path: {
@@ -12467,6 +12514,8 @@ export interface operations {
                 own?: "include" | "exclude";
                 /** @description Access-needed categories (pipe-joined multi-select) */
                 need?: ("closed" | "bronze" | "green")[] | null;
+                /** @description Count citing years above the last complete year as given; without it every range is cut at the last complete year */
+                partial?: boolean;
             };
             header?: never;
             path: {

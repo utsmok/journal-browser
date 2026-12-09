@@ -1,7 +1,6 @@
 """Cited-works citation age profile endpoint and CSV export."""
 
 from collections import defaultdict
-from datetime import date
 from typing import Any
 
 from fastapi.responses import Response
@@ -391,7 +390,14 @@ async def age(
         hist_buckets.append(CitedAgeBucket(label="30+", max_age=None, oa=over, read=over_read))
 
         y_years = sorted(set(cells_map) | set(earlier_map))
-        x_years = list(range(HEATMAP_FROM_YEAR, date.today().year + 1))
+        # The heatmap axis ends at the latest publication year with
+        # references, so empty trailing columns do not stretch it to
+        # today's calendar year.
+        latest_pub_year = max(
+            (pub_year for row in cells_map.values() for pub_year, n in row.items() if n),
+            default=HEATMAP_FROM_YEAR,
+        )
+        x_years = list(range(HEATMAP_FROM_YEAR, max(latest_pub_year, HEATMAP_FROM_YEAR) + 1))
         x_index = {year: i for i, year in enumerate(x_years)}
         y_index = {year: i for i, year in enumerate(y_years)}
         cells = [[0] * len(x_years) for _ in y_years]

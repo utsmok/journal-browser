@@ -6,7 +6,6 @@ has finished rather than on a fixed clock."""
 import asyncio
 import importlib
 import tempfile
-from datetime import UTC, datetime
 
 import pytest
 
@@ -17,6 +16,7 @@ from journal_browser.main import app
 from journal_browser.models import Author
 from journal_browser.routers.cited import cited_filters
 from journal_browser.services import cache
+from journal_browser.services.cited.filters import last_complete_citing_year
 from journal_browser.services.cited.summary import COVERAGE_TTL
 from journal_browser.warm import WarmSchedule, warm_pass
 
@@ -103,9 +103,10 @@ def _count_calls(monkeypatch, target: str) -> list[str]:
 
 
 def _recent() -> str:
-    """The citing-years window the cited page opens with."""
-    year = datetime.now(UTC).year
-    return f"{year - 3}-{year - 1}"
+    """The citing-years window the cited page opens with: the last three
+    complete years."""
+    complete = last_complete_citing_year()
+    return f"{complete - 2}-{complete}"
 
 
 #: What the /cited page requested from a browser with an empty cache and
@@ -118,6 +119,7 @@ PAGE_REQUESTS = (
     "cited/publishers?cy={recent}&read=no&kind=serial&unit=references&sort=uncovered&dir=desc",
     "cited/agreements?cy={recent}&unit=references&dir=desc",
     "cited/oa-trend?axis=citing&rows=faculty",
+    "cited/oa-trend?axis=citing&rows=institute",
     "cited/publishers?unit=references",
     "cited/publishers?unit=references&sort=uncovered&offset=0&limit=50",
     "cited/journals?unit=references&sort=uncovered&dir=desc&offset=0&limit=50",
@@ -157,6 +159,24 @@ async def test_pass_builds_the_default_pages_before_the_first_visitor(client, ut
         response = await client.get(path)
         assert response.status_code == 200, path
     assert cache.inserted() == written
+
+
+@requires_db
+async def test_pass_follows_a_pinned_complete_year(client, ut, monkeypatch) -> None:
+    """With `cited_complete_through_year` below the calendar, the pass
+    warms the window that ends in the pinned year, and the summary answers
+    for that window without a build."""
+    monkeypatch.setenv("JB_CITED_COMPLETE_THROUGH_YEAR", "2023")
+    reset_settings_cache()
+    try:
+        report = await warm_pass(app)
+        assert report.failures == []
+        builds = _count_calls(monkeypatch, f"{SUMMARY}._summary_rest")
+        response = await client.get("/api/v1/ut/cited?cy=2021-2023&unit=references")
+        assert response.status_code == 200
+        assert builds == [], "the pinned window was not warm"
+    finally:
+        reset_settings_cache()
 
 
 @requires_db

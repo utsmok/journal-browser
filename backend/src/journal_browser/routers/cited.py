@@ -5,7 +5,6 @@ Every route answers 404 while `enable_cited_works` is off, through one
 shared dependency on the router.
 """
 
-from datetime import date
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -38,7 +37,12 @@ from ..schemas import (
     CitedWorksResponse,
 )
 from ..services import cited as cited_service
-from ..services.cited.filters import CitedFilters, parse_int_range, parse_year_range
+from ..services.cited.filters import (
+    CitedFilters,
+    parse_int_range,
+    parse_year_range,
+    resolve_citing_years,
+)
 from .params import split_pipe
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
@@ -156,11 +160,17 @@ def cited_filters(
         BeforeValidator(split_pipe),
         Query(description="Access-needed categories (pipe-joined multi-select)"),
     ] = None,
+    partial: Annotated[
+        bool,
+        Query(
+            description=(
+                "Count citing years above the last complete year as given; without it every "
+                "range is cut at the last complete year"
+            )
+        ),
+    ] = False,
 ) -> CitedFilters:
-    settings = get_settings()
-    year_range = parse_year_range(cy)
-    if year_range is None:
-        year_range = (settings.cited_works_from_year, date.today().year)
+    year_range = resolve_citing_years(parse_year_range(cy), partial=partial)
     return CitedFilters(
         year_range=year_range,
         level=level,

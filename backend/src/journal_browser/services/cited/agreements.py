@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...models import (
     NO_PUBLISHER_ID,
+    CitedReferenceRollup,
     CitedWorkUnit,
     Deal,
     Institution,
@@ -35,7 +36,18 @@ from ..cache import FACET_CACHE, SNAPSHOT_TTL, cache_build
 from ..concurrency import together
 from ..export_cache import export_keep
 from .common import _F, _as_float, _export, _ratio, _raw_csv
-from .filters import CitedFilters, conditions, need_condition, unit_count
+from .filters import (
+    CitedFilters,
+    can_use_rollup,
+    conditions,
+    need_condition,
+    open_oa_condition,
+    rollup_conditions,
+    rollup_count,
+    rollup_open_oa_condition,
+    unit_count,
+)
+from .oa_trend import MIN_KNOWN
 
 #: Faculties and groups per row come from cited_work_units at these levels.
 _BREADTH_LEVELS = ("faculty", "group")
@@ -192,6 +204,46 @@ def _publisher_by_deal(rows: list[Any]) -> dict[int, str | None]:
     return {deal_id: pid for deal_id, (_, pid) in best.items()}
 
 
+def _publisher_open_facts_stmt(
+    institution: Institution, filters: CitedFilters, unit: str, pids: list[str]
+) -> Any:
+    """Per (top publisher, citing year): every reference to the publisher
+    in the selection and its open part. Not restricted to served rows:
+    the OA columns answer "how much does this publisher offer without the
+    agreement". Columns: 0 pid, 1 year, 2 refs, 3 open."""
+    return (
+        select(
+            _F.top_publisher_id,
+            _F.citing_year,
+            unit_count(unit),
+            unit_count(unit, open_oa_condition(filters)),
+        )
+        .where(*conditions(institution, filters), _F.top_publisher_id.in_(pids))
+        .group_by(_F.top_publisher_id, _F.citing_year)
+        .offset(0)
+    )
+
+
+def _publisher_open_rollup_stmt(
+    institution: Institution, filters: CitedFilters, pids: list[str]
+) -> Any:
+    """The rollup form of `_publisher_open_facts_stmt`."""
+    return (
+        select(
+            CitedReferenceRollup.top_publisher_id,
+            CitedReferenceRollup.citing_year,
+            rollup_count(),
+            rollup_count(rollup_open_oa_condition(filters)),
+        )
+        .where(
+            *rollup_conditions(institution, filters),
+            CitedReferenceRollup.top_publisher_id.in_(pids),
+        )
+        .group_by(CitedReferenceRollup.top_publisher_id, CitedReferenceRollup.citing_year)
+        .offset(0)
+    )
+
+
 async def agreements_csv(
     session: AsyncSession,
     institution: Institution,
@@ -269,6 +321,31 @@ async def agreements(
         )
         total_served = sum(int(agg[int(r[0])][2] or 0) for r in deals_rows if int(r[0]) in agg)
         years = sorted({y for per in trends.values() for y in per})
+
+        # Open access per (top publisher, citing year) rides a second
+        # batch: the publisher ids come from the served rows above.
+        pids = sorted({pid for pid in top_pubs.values() if pid is not None})
+
+        async def _q_pub_open(own: AsyncSession) -> dict[tuple[str, int], tuple[int, int]]:
+            """(pid, year) -> (references, open references) for the rows'
+            publishers, all references in the selection, served or not."""
+            if not pids:
+                return {}
+            stmt = (
+                _publisher_open_rollup_stmt(institution, filters, pids)
+                if can_use_rollup(filters, unit)
+                else _publisher_open_facts_stmt(institution, filters, unit, pids)
+            )
+            return {
+                (str(row[0]), int(row[1])): (int(row[2] or 0), int(row[3] or 0))
+                for row in await own.execute(stmt)
+            }
+
+        pub_open = (await together(session, [_q_pub_open]))[0]
+        per_pid: dict[str, dict[int, tuple[int, int]]] = {}
+        for (pid, year), counts in pub_open.items():
+            per_pid.setdefault(pid, {})[year] = counts
+
         rows: list[CitedAgreementRow] = []
         for deal in deals_rows:
             deal_id, name, kind, evidence, publisher_name, linked_deal_id = (
@@ -282,6 +359,24 @@ async def agreements(
             a = agg.get(deal_id)
             refs = int(a[1] or 0) if a else 0
             served = int(a[2] or 0) if a else 0
+            pid = top_pubs.get(deal_id)
+            per_year = per_pid.get(pid, {}) if pid is not None else {}
+            pub_years = sorted(per_year)
+            pub_refs = sum(r for r, _ in per_year.values())
+            open_refs = sum(o for _, o in per_year.values())
+            open_trend = (
+                CitedTrend(
+                    years=pub_years,
+                    values=[
+                        # A year stays empty below the row floor, like every
+                        # per-year open share.
+                        _ratio(o, r) if r >= MIN_KNOWN else None
+                        for r, o in (per_year.get(y, (0, 0)) for y in pub_years)
+                    ],
+                )
+                if pub_years
+                else None
+            )
             rows.append(
                 CitedAgreementRow(
                     id=deal_id,
@@ -289,7 +384,7 @@ async def agreements(
                     kind=kind,
                     evidence=evidence,
                     publisher_name=publisher_name,
-                    publisher_id=top_pubs.get(deal_id),
+                    publisher_id=pid,
                     deal=briefs.get(int(linked_deal_id)) if linked_deal_id is not None else None,
                     references=refs,
                     needs_access_served=served,
@@ -302,6 +397,10 @@ async def agreements(
                         years=years,
                         values=[float(trends.get(deal_id, {}).get(y) or 0) for y in years],
                     ),
+                    publisher_references=pub_refs,
+                    open_references=open_refs,
+                    open_share=_ratio(open_refs, pub_refs) if pub_refs else None,
+                    open_trend=open_trend,
                 )
             )
         rows.sort(key=lambda r: (r.needs_access_served, r.id), reverse=direction != "asc")

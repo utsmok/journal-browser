@@ -45,10 +45,11 @@ class CitedDealBrief(BaseModel):
 
 
 class CitedTrend(BaseModel):
-    """Per citing year, in the selected unit."""
+    """Per citing year, in the selected unit. A value is null when the
+    year has too few references for a share (the open trend's floor)."""
 
     years: list[int] = []
-    values: list[float] = []
+    values: list[float | None] = []
 
 
 class CitedCoverage(BaseModel):
@@ -91,6 +92,11 @@ class CitedTotals(BaseModel):
 class CitedYearRange(BaseModel):
     min: int | None = None
     max: int | None = None
+    #: The last citing year the harvest counts as complete: the previous
+    #: calendar year, or the `cited_complete_through_year` setting when
+    #: lower. Years above it are only counted when a request sends
+    #: `partial=true`.
+    complete_max: int | None = None
 
 
 class CitedFacets(BaseModel):
@@ -123,14 +129,6 @@ class CitedAccessKind(BaseModel):
     uncovered: int
 
 
-class CitedAccessByYear(BaseModel):
-    """Needs access and its read coverage per citing year."""
-
-    year: int
-    needs_access: int
-    read_covered: int
-
-
 class CitedSummaryResponse(BaseModel):
     coverage: CitedCoverage
     totals: CitedTotals
@@ -138,8 +136,6 @@ class CitedSummaryResponse(BaseModel):
     facets: CitedFacets
     #: Per content kind: references, needs access, read coverage, gap.
     access: list[CitedAccessKind] = []
-    #: Needs access and read coverage per citing year.
-    access_by_year: list[CitedAccessByYear] = []
     #: Share of citing works with a unit at the filter's level (units
     #: filter dropped), when a unit level is in use; None otherwise.
     unit_coverage: float | None = None
@@ -462,6 +458,16 @@ class CitedAgreementRow(BaseModel):
     groups: int
     median_age: float | None = None
     trend: CitedTrend
+    #: Every reference to this agreement's publisher in the selection,
+    #: served or not.
+    publisher_references: int
+    #: References to the publisher whose OA status is an open group.
+    open_references: int
+    #: Open share of `publisher_references`; null with no references.
+    open_share: float | None = None
+    #: Open share per citing year present in the selection; a year stays
+    #: null below the 30-known-references floor.
+    open_trend: CitedTrend | None = None
 
 
 class CitedAgreementsResponse(BaseModel):

@@ -36,6 +36,7 @@ from .routers.cited import cited_filters
 from .services import orgunits, publishers
 from .services.cache import inserted, mark_revalidating
 from .services.cited.cocitation import cocitation_sources
+from .services.cited.filters import last_complete_citing_year
 from .services.search import semantic_index
 from .services.works_query import clamped_year_range
 
@@ -86,6 +87,7 @@ def _cited_requests(recent: str) -> list[str]:
     shared = [
         # Open access
         "cited/oa-trend?axis=citing&rows=faculty",
+        "cited/oa-trend?axis=citing&rows=institute",
         # Citing works
         "cited/coverage",
         "cited/citing-journals",
@@ -237,7 +239,8 @@ async def _warm_institution(
     cited_on = get_settings().enable_cited_works
     paths = _browse_requests(_last5(institution, year))
     if cited_on:
-        paths = _cited_requests(f"{year - 3}-{year - 1}") + paths
+        complete = last_complete_citing_year()
+        paths = _cited_requests(f"{complete - 2}-{complete}") + paths
     for path in paths:
         url = f"{base}/{path}"
         await _step(report, url, _request(client, url))

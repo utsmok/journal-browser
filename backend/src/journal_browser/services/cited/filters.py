@@ -10,10 +10,12 @@ with `drop=<dimension>` to leave its own filter out. `none` inside
 
 import re
 from dataclasses import dataclass
+from datetime import date
 from typing import Any
 
 from sqlalchemy import and_, case, distinct, func, or_, select
 
+from ...config import get_settings
 from ...models import Author, AuthorWork, CitedReferenceFact, CitedReferenceRollup, CitedWorkUnit
 from ...queries import work_type_normalized
 
@@ -56,6 +58,40 @@ def parse_year_range(raw: str | None) -> Range | None:
 def parse_int_range(raw: str | None) -> Range | None:
     """`0-10`, `5-`, `-3` or a single value (ages may be negative)."""
     return _parse_range(raw, _INT_RANGE)
+
+
+def last_complete_citing_year() -> int:
+    """The last complete citing year: the previous calendar year, or the
+    `cited_complete_through_year` setting when it is lower. The current
+    calendar year is never complete, so a setting above the previous year
+    is ignored."""
+    previous = date.today().year - 1
+    pinned = get_settings().cited_complete_through_year
+    if pinned is not None and pinned < previous:
+        return pinned
+    return previous
+
+
+def resolve_citing_years(parsed: Range | None, *, partial: bool) -> Range:
+    """The citing-year range one request counts, from the `cy` parameter.
+
+    Without `partial` every range ends at `last_complete_citing_year()`:
+    the default starts at `cited_works_from_year`, an explicit range is
+    cut at the last complete year (open ends included, which
+    `_parse_range` hands back as a large bound), and a range that starts
+    above the last complete year inverts, which selects nothing. With
+    `partial` the range is used as given, and the default runs up to the
+    current calendar year. `partial` itself never reaches `CitedFilters`;
+    only the resolved range does, so two requests with the same resolved
+    range share one cache entry."""
+    if parsed is None:
+        if partial:
+            return (get_settings().cited_works_from_year, date.today().year)
+        return (get_settings().cited_works_from_year, last_complete_citing_year())
+    lo, hi = parsed
+    if partial:
+        return (lo, hi)
+    return (lo, min(hi, last_complete_citing_year()))
 
 
 def _parse_range(raw: str | None, pattern: re.Pattern[str]) -> Range | None:
@@ -279,6 +315,17 @@ def covered_need_condition(filters: CitedFilters) -> Any:
     return and_(need_condition(filters), CitedReferenceFact.read_deal_id.is_not(None))
 
 
+def _open_groups(filters: CitedFilters) -> tuple[str, ...]:
+    """The OA groups that do not need access: every group outside the
+    `need` switch and outside `unknown` (unknown status says nothing)."""
+    return tuple(g for g in OA_GROUPS if g not in filters.need and g != "unknown")
+
+
+def open_oa_condition(filters: CitedFilters) -> Any:
+    """Rows whose OA status is an open group under the `need` switch."""
+    return _oa_condition(CitedReferenceFact.oa_status, _open_groups(filters))
+
+
 def can_use_rollup(filters: CitedFilters, unit: str, *, drop: str | None = None) -> bool:
     """True when the query can aggregate over `cited_reference_rollup`
     (sum(ref_count)) instead of scanning `cited_reference_facts`."""
@@ -373,6 +420,11 @@ def rollup_uncovered_need_condition(filters: CitedFilters) -> Any:
 def rollup_covered_need_condition(filters: CitedFilters) -> Any:
     """Rollup rows needing access that a current read deal covers."""
     return and_(rollup_need_condition(filters), CitedReferenceRollup.read_deal_id.is_not(None))
+
+
+def rollup_open_oa_condition(filters: CitedFilters) -> Any:
+    """Rollup rows whose OA status is an open group under the `need` switch."""
+    return _oa_condition(CitedReferenceRollup.oa_status, _open_groups(filters))
 
 
 def rollup_count(cond: Any | None = None) -> Any:

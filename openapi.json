@@ -8685,6 +8685,18 @@
               "title": "Need"
             },
             "description": "Access-needed categories (pipe-joined multi-select)"
+          },
+          {
+            "name": "partial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year",
+              "default": false,
+              "title": "Partial"
+            },
+            "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year"
           }
         ],
         "responses": {
@@ -9239,6 +9251,18 @@
               "title": "Need"
             },
             "description": "Access-needed categories (pipe-joined multi-select)"
+          },
+          {
+            "name": "partial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year",
+              "default": false,
+              "title": "Partial"
+            },
+            "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year"
           }
         ],
         "responses": {
@@ -9725,6 +9749,18 @@
               "title": "Need"
             },
             "description": "Access-needed categories (pipe-joined multi-select)"
+          },
+          {
+            "name": "partial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year",
+              "default": false,
+              "title": "Partial"
+            },
+            "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year"
           }
         ],
         "responses": {
@@ -10227,6 +10263,18 @@
               "title": "Need"
             },
             "description": "Access-needed categories (pipe-joined multi-select)"
+          },
+          {
+            "name": "partial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year",
+              "default": false,
+              "title": "Partial"
+            },
+            "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year"
           }
         ],
         "responses": {
@@ -10727,6 +10775,18 @@
               "title": "Need"
             },
             "description": "Access-needed categories (pipe-joined multi-select)"
+          },
+          {
+            "name": "partial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year",
+              "default": false,
+              "title": "Partial"
+            },
+            "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year"
           }
         ],
         "responses": {
@@ -11242,6 +11302,18 @@
               "title": "Need"
             },
             "description": "Access-needed categories (pipe-joined multi-select)"
+          },
+          {
+            "name": "partial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year",
+              "default": false,
+              "title": "Partial"
+            },
+            "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year"
           }
         ],
         "responses": {
@@ -11759,6 +11831,18 @@
               "title": "Need"
             },
             "description": "Access-needed categories (pipe-joined multi-select)"
+          },
+          {
+            "name": "partial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year",
+              "default": false,
+              "title": "Partial"
+            },
+            "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year"
           }
         ],
         "responses": {
@@ -12245,6 +12329,18 @@
               "title": "Need"
             },
             "description": "Access-needed categories (pipe-joined multi-select)"
+          },
+          {
+            "name": "partial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year",
+              "default": false,
+              "title": "Partial"
+            },
+            "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year"
           }
         ],
         "responses": {
@@ -12738,6 +12834,18 @@
               "title": "Need"
             },
             "description": "Access-needed categories (pipe-joined multi-select)"
+          },
+          {
+            "name": "partial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year",
+              "default": false,
+              "title": "Partial"
+            },
+            "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year"
           }
         ],
         "responses": {
@@ -13297,6 +13405,18 @@
               "title": "Need"
             },
             "description": "Access-needed categories (pipe-joined multi-select)"
+          },
+          {
+            "name": "partial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year",
+              "default": false,
+              "title": "Partial"
+            },
+            "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year"
           }
         ],
         "responses": {
@@ -13850,6 +13970,18 @@
               "title": "Need"
             },
             "description": "Access-needed categories (pipe-joined multi-select)"
+          },
+          {
+            "name": "partial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year",
+              "default": false,
+              "title": "Partial"
+            },
+            "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year"
           }
         ],
         "responses": {
@@ -14347,6 +14479,18 @@
               "title": "Need"
             },
             "description": "Access-needed categories (pipe-joined multi-select)"
+          },
+          {
+            "name": "partial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year",
+              "default": false,
+              "title": "Partial"
+            },
+            "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year"
           }
         ],
         "responses": {
@@ -14844,6 +14988,18 @@
               "title": "Need"
             },
             "description": "Access-needed categories (pipe-joined multi-select)"
+          },
+          {
+            "name": "partial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year",
+              "default": false,
+              "title": "Partial"
+            },
+            "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year"
           }
         ],
         "responses": {
@@ -15393,6 +15549,18 @@
               "title": "Need"
             },
             "description": "Access-needed categories (pipe-joined multi-select)"
+          },
+          {
+            "name": "partial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year",
+              "default": false,
+              "title": "Partial"
+            },
+            "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year"
           }
         ],
         "responses": {
@@ -15879,6 +16047,18 @@
               "title": "Need"
             },
             "description": "Access-needed categories (pipe-joined multi-select)"
+          },
+          {
+            "name": "partial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year",
+              "default": false,
+              "title": "Partial"
+            },
+            "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year"
           }
         ],
         "responses": {
@@ -16455,6 +16635,18 @@
               "title": "Need"
             },
             "description": "Access-needed categories (pipe-joined multi-select)"
+          },
+          {
+            "name": "partial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year",
+              "default": false,
+              "title": "Partial"
+            },
+            "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year"
           }
         ],
         "responses": {
@@ -16972,6 +17164,18 @@
               "title": "Need"
             },
             "description": "Access-needed categories (pipe-joined multi-select)"
+          },
+          {
+            "name": "partial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year",
+              "default": false,
+              "title": "Partial"
+            },
+            "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year"
           }
         ],
         "responses": {
@@ -17517,6 +17721,18 @@
               "title": "Need"
             },
             "description": "Access-needed categories (pipe-joined multi-select)"
+          },
+          {
+            "name": "partial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year",
+              "default": false,
+              "title": "Partial"
+            },
+            "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year"
           }
         ],
         "responses": {
@@ -17985,6 +18201,18 @@
               "title": "Need"
             },
             "description": "Access-needed categories (pipe-joined multi-select)"
+          },
+          {
+            "name": "partial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year",
+              "default": false,
+              "title": "Partial"
+            },
+            "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year"
           }
         ],
         "responses": {
@@ -18453,6 +18681,18 @@
               "title": "Need"
             },
             "description": "Access-needed categories (pipe-joined multi-select)"
+          },
+          {
+            "name": "partial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year",
+              "default": false,
+              "title": "Partial"
+            },
+            "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year"
           }
         ],
         "responses": {
@@ -18919,6 +19159,18 @@
               "title": "Need"
             },
             "description": "Access-needed categories (pipe-joined multi-select)"
+          },
+          {
+            "name": "partial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year",
+              "default": false,
+              "title": "Partial"
+            },
+            "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year"
           }
         ],
         "responses": {
@@ -19387,6 +19639,18 @@
               "title": "Need"
             },
             "description": "Access-needed categories (pipe-joined multi-select)"
+          },
+          {
+            "name": "partial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year",
+              "default": false,
+              "title": "Partial"
+            },
+            "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year"
           }
         ],
         "requestBody": {
@@ -19865,6 +20129,18 @@
               "title": "Need"
             },
             "description": "Access-needed categories (pipe-joined multi-select)"
+          },
+          {
+            "name": "partial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year",
+              "default": false,
+              "title": "Partial"
+            },
+            "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year"
           }
         ],
         "responses": {
@@ -20341,6 +20617,18 @@
               "title": "Need"
             },
             "description": "Access-needed categories (pipe-joined multi-select)"
+          },
+          {
+            "name": "partial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year",
+              "default": false,
+              "title": "Partial"
+            },
+            "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year"
           }
         ],
         "responses": {
@@ -20815,6 +21103,18 @@
               "title": "Need"
             },
             "description": "Access-needed categories (pipe-joined multi-select)"
+          },
+          {
+            "name": "partial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year",
+              "default": false,
+              "title": "Partial"
+            },
+            "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year"
           }
         ],
         "requestBody": {
@@ -21338,6 +21638,18 @@
               "title": "Need"
             },
             "description": "Access-needed categories (pipe-joined multi-select)"
+          },
+          {
+            "name": "partial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year",
+              "default": false,
+              "title": "Partial"
+            },
+            "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year"
           }
         ],
         "responses": {
@@ -21817,6 +22129,18 @@
               "title": "Need"
             },
             "description": "Access-needed categories (pipe-joined multi-select)"
+          },
+          {
+            "name": "partial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year",
+              "default": false,
+              "title": "Partial"
+            },
+            "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year"
           }
         ],
         "responses": {
@@ -22299,6 +22623,18 @@
               "title": "Need"
             },
             "description": "Access-needed categories (pipe-joined multi-select)"
+          },
+          {
+            "name": "partial",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year",
+              "default": false,
+              "title": "Partial"
+            },
+            "description": "Count citing years above the last complete year as given; without it every range is cut at the last complete year"
           }
         ],
         "responses": {
@@ -25696,30 +26032,6 @@
         "title": "ChapterBook",
         "description": "One parent book of the parts rollup: a distinct volume parent of\nthe page's chapter-kind gap works, with its chapter count and up to\n3 sample chapter titles."
       },
-      "CitedAccessByYear": {
-        "properties": {
-          "year": {
-            "type": "integer",
-            "title": "Year"
-          },
-          "needs_access": {
-            "type": "integer",
-            "title": "Needs Access"
-          },
-          "read_covered": {
-            "type": "integer",
-            "title": "Read Covered"
-          }
-        },
-        "type": "object",
-        "required": [
-          "year",
-          "needs_access",
-          "read_covered"
-        ],
-        "title": "CitedAccessByYear",
-        "description": "Needs access and its read coverage per citing year."
-      },
       "CitedAccessKind": {
         "properties": {
           "kind": {
@@ -26048,6 +26360,35 @@
           },
           "trend": {
             "$ref": "#/components/schemas/CitedTrend"
+          },
+          "publisher_references": {
+            "type": "integer",
+            "title": "Publisher References"
+          },
+          "open_references": {
+            "type": "integer",
+            "title": "Open References"
+          },
+          "open_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Share"
+          },
+          "open_trend": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CitedTrend"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -26062,7 +26403,9 @@
           "citing_works",
           "faculties",
           "groups",
-          "trend"
+          "trend",
+          "publisher_references",
+          "open_references"
         ],
         "title": "CitedAgreementRow",
         "description": "One current read agreement and what it serves in the selection."
@@ -28377,14 +28720,6 @@
             "title": "Access",
             "default": []
           },
-          "access_by_year": {
-            "items": {
-              "$ref": "#/components/schemas/CitedAccessByYear"
-            },
-            "type": "array",
-            "title": "Access By Year",
-            "default": []
-          },
           "unit_coverage": {
             "anyOf": [
               {
@@ -28511,7 +28846,14 @@
           },
           "values": {
             "items": {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "type": "array",
             "title": "Values",
@@ -28520,7 +28862,7 @@
         },
         "type": "object",
         "title": "CitedTrend",
-        "description": "Per citing year, in the selected unit."
+        "description": "Per citing year, in the selected unit. A value is null when the\nyear has too few references for a share (the open trend's floor)."
       },
       "CitedTrendParts": {
         "properties": {
@@ -29041,6 +29383,17 @@
               }
             ],
             "title": "Max"
+          },
+          "complete_max": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complete Max"
           }
         },
         "type": "object",
