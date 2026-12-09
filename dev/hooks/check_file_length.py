@@ -3,8 +3,9 @@
 
 Big files concentrate review risk and defeat targeted diffs; this keeps
 single files from becoming dumping grounds. Lockfiles, generated schemas,
-committed docs, and migration history are exempt (alembic versions are
-never reformatted or reworked by convention).
+committed docs, saved test fixtures (captured web pages are data, not
+code), and migration history are exempt (alembic versions are never
+reformatted or reworked by convention).
 
 Usage: check_file_length.py FILE [FILE ...]  (pre-commit passes the
 matched staged files).
@@ -55,6 +56,7 @@ def main(argv: list[str]) -> int:
             path.endswith(SKIP_SUFFIXES)
             or path.replace("\\", "/") in GENERATED_FILES
             or "/alembic/versions/" in path
+            or "/tests/fixtures/" in path
             or path.startswith("docs/")
         ):
             continue
