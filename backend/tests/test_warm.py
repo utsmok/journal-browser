@@ -108,15 +108,17 @@ def _recent() -> str:
     return f"{year - 3}-{year - 1}"
 
 
-#: What the /cited page requested from a browser with an empty cache, on
-#: the overview and on opening every tab and view, in both counting units
-#: (recorded from the page on 2026-12-09).
+#: What the /cited page requested from a browser with an empty cache and
+#: no year lens, on the overview and on opening every tab and view, in both
+#: counting units (recorded from the page on 2026-12-09).
 PAGE_REQUESTS = (
+    "cited?unit=references",
     "cited?cy={recent}&unit=references",
     "cited/scenario?cy={recent}&unit=references",
     "cited/publishers?cy={recent}&read=no&kind=serial&unit=references&sort=uncovered&dir=desc",
     "cited/agreements?cy={recent}&unit=references&dir=desc",
     "cited/oa-trend?axis=citing&rows=faculty",
+    "cited/publishers?unit=references",
     "cited/publishers?unit=references&sort=uncovered&offset=0&limit=50",
     "cited/journals?unit=references&sort=uncovered&dir=desc&offset=0&limit=50",
     "cited/works?unit=references&sort=citing_works&dir=desc&offset=0&limit=50&fetched=true",
@@ -126,10 +128,12 @@ PAGE_REQUESTS = (
     "cited/trend?unit=references&series=top%3A5&measure=references",
     "cited/scenario?unit=references",
     "cited/age?unit=references",
+    "cited?unit=cited",
     "cited?cy={recent}&unit=cited",
     "cited/scenario?cy={recent}&unit=cited",
     "cited/publishers?cy={recent}&read=no&kind=serial&unit=cited&sort=uncovered&dir=desc",
     "cited/agreements?cy={recent}&unit=cited&dir=desc",
+    "cited/publishers?unit=cited",
     "cited/publishers?unit=cited&sort=uncovered&offset=0&limit=50",
     "cited/journals?unit=cited&sort=uncovered&dir=desc&offset=0&limit=50",
     "cited/trend?unit=cited&series=top%3A5&measure=references",

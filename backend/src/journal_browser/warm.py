@@ -60,13 +60,20 @@ def _cited_requests(recent: str) -> list[str]:
     Cited works buttons). `recent` is the default citing-year window of
     the overview, gaps and agreements tabs (defaultCitingWindow in
     frontend/components/cited/cited-params.ts). The query strings are
-    the ones the page sends for an unfiltered view."""
+    the ones the page sends for an unfiltered view, with the year lens
+    off."""
     per_unit = [
+        # The summary without a citing-year window: the server renders
+        # /cited with it, and the units, open access and explore tabs
+        # read it.
+        "cited?unit={unit}",
         "cited?cy={recent}&unit={unit}",
         # Gaps
         "cited/publishers?cy={recent}&read=no&kind=serial&unit={unit}&sort=uncovered&dir=desc",
         "cited/scenario?cy={recent}&unit={unit}",
         "cited/agreements?cy={recent}&unit={unit}&dir=desc",
+        # Units: publishers ranked over all harvested years
+        "cited/publishers?unit={unit}",
         # Explore: the publishers table and the journals table
         "cited/publishers?unit={unit}&sort=uncovered&offset=0&limit=50",
         "cited/journals?unit={unit}&sort=uncovered&dir=desc&offset=0&limit=50",
