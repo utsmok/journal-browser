@@ -8,10 +8,13 @@ Replaces test_deals_api, test_openapc, test_openapc_rerun, test_jct,
 test_deal_coverage, and test_admin_deals."""
 
 import importlib.util
+import io
+import zipfile
 from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
+from bibliofabric.openapc import RELEASE_FILES, OpenapcRelease
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -19,7 +22,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from conftest import journal_factory, requires_db
 from journal_browser.config import reset_settings_cache
 from journal_browser.db import get_session
-from journal_browser.harvest.common import HarvestDataError, parse_csv_rows, store_raw_file
+from journal_browser.harvest.common import HarvestDataError, parse_csv_rows
 from journal_browser.harvest.denorm import DEAL_FLAGS_SQL, refresh_deal_flags
 from journal_browser.harvest.jct import (
     INDEX_URL,
@@ -47,6 +50,7 @@ from journal_browser.models import (
     ManualOverride,
     OpenalexFunder,
     Publisher,
+    RawFile,
     Work,
     WorkFunder,
 )
@@ -402,19 +406,103 @@ APC_CSV = "\n".join(
 )
 CONTRACTS_CSV = "\n".join(["group_id,contract_name", "g1,Springer Compact"])
 
-RERUN_BODIES = {
-    "apc": APC_CSV.encode(),
-    "ta": TA_CSV.encode(),
+# Release-archive member bodies by bibliofabric entity (dialect names).
+RELEASE_BODIES = {
+    "apc_de": APC_CSV.encode(),
+    "transformative_agreements": TA_CSV.encode(),
     "contracts": CONTRACTS_CSV.encode(),
     "additional_costs": b"",
     "bpc": b"",
 }
+RELEASE = OpenapcRelease(record_id=25017716, version="v5.17.2-1-0")
 
 
-async def _fake_download(session, ingest, source, entity_type, url, suffix, source_pk="", **kw):
-    data = RERUN_BODIES[entity_type]
-    await store_raw_file(session, source, entity_type, url, data, suffix, source_pk=source_pk)
-    return data, True
+def _release_zip() -> bytes:
+    """A minimal release archive in the bibliofabric layout: one snapshot
+    directory with the data/ tree below it."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as bundle:
+        for entity, member in RELEASE_FILES.items():
+            bundle.writestr(f"OpenAPC-openapc-de-test/data/{member}", RELEASE_BODIES[entity])
+    return buffer.getvalue()
+
+
+class _StubOpenapcClient:
+    """Offline stand-in for the bibliofabric OpenAPC client: resolves the
+    fixed release above and downloads the archive built from it."""
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        self.releases = self
+        self.files = self
+
+    async def resolve(
+        self, *, version: str | None = None, record_id: int | str | None = None
+    ) -> OpenapcRelease:
+        assert version == RELEASE.version, f"unexpected pin {version!r}"
+        return RELEASE
+
+    async def download_archive(self, release: OpenapcRelease, dest: str | Path) -> Path:
+        Path(dest).write_bytes(_release_zip())
+        return Path(dest)
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc_info: object):
+        return None
+
+
+@requires_db
+async def test_openapc_release_landing(db, monkeypatch, tmp_path):
+    """The pinned release lands its five CSVs from one Zenodo archive:
+    raw_files rows carry the record URL and archive member, the version
+    lands in the run stats, the archive copy itself does not stay, and a
+    rerun over the same release touches the stored copies."""
+    monkeypatch.setenv("JB_LANDING_DIR", str(tmp_path))
+    reset_settings_cache()
+    monkeypatch.setattr("journal_browser.harvest.openapc.OpenapcClient", _StubOpenapcClient)
+    try:
+        ingest = IngestSession(db)
+        await ingest.start_run("openapc", "apc_row", "all", {})
+        stats = await _body(ingest, None)
+        assert stats["release_version"] == "v5.17.2-1-0"
+        assert stats["release_record_id"] == 25017716
+        assert stats["files_new"] == 5
+        assert stats["files_known"] == 0
+        rows = (
+            (await db.execute(select(RawFile).where(RawFile.source == "openapc"))).scalars().all()
+        )
+        assert {r.entity_type for r in rows} == {
+            "apc",
+            "ta",
+            "contracts",
+            "additional_costs",
+            "bpc",
+        }
+        assert {r.url for r in rows} == {"https://zenodo.org/records/25017716"}
+        by_type = {r.entity_type: r for r in rows}
+        assert by_type["apc"].source_pk.endswith("data/apc_de.csv")
+        assert by_type["ta"].source_pk.endswith(
+            "transformative_agreements/transformative_agreements.csv"
+        )
+        assert all(Path(r.path).exists() for r in rows)
+        # The downloaded archive is scratch: only the CSVs stay landed.
+        assert not list((tmp_path / "downloads").glob("*.zip"))
+
+        # A rerun over the same release reuses the stored copies.
+        ingest = IngestSession(db)
+        await ingest.start_run("openapc", "apc_row", "all", {})
+        stats = await _body(ingest, None)
+        assert stats["files_new"] == 0
+        assert stats["files_known"] == 5
+        total = (
+            await db.execute(
+                select(func.count()).select_from(RawFile).where(RawFile.source == "openapc")
+            )
+        ).scalar_one()
+        assert total == 5
+    finally:
+        reset_settings_cache()
 
 
 @requires_db
@@ -423,7 +511,7 @@ async def test_openapc_rerun_keeps_evidence_links(db, monkeypatch, tmp_path):
     apc_evidence -> source_records provenance links."""
     monkeypatch.setenv("JB_LANDING_DIR", str(tmp_path))
     reset_settings_cache()
-    monkeypatch.setattr("journal_browser.harvest.openapc.download_to_landing", _fake_download)
+    monkeypatch.setattr("journal_browser.harvest.openapc.OpenapcClient", _StubOpenapcClient)
     try:
         for _ in range(2):  # second run: identical files -> duplicate source_records
             ingest = IngestSession(db)

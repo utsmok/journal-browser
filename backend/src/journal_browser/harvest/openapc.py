@@ -1,8 +1,9 @@
 """OpenAPC harvest: land release CSVs, journal ISSN-L×period aggregates, per-article evidence.
 
-ODbL data from github.com/OpenAPC/openapc-de. Collect-only: raw files land
-before any normalization, and every normalization pass re-reads the landed
-copy, never in-memory fetch bytes.
+ODbL data from the OpenAPC release archive on Zenodo, read through
+bibliofabric.openapc at the release named by RELEASE_PIN below.
+Collect-only: raw files land before any normalization, and every
+normalization pass re-reads the landed copy, never in-memory fetch bytes.
 """
 
 import logging
@@ -11,15 +12,16 @@ from pathlib import Path
 from statistics import fmean
 from typing import Any
 
+from bibliofabric.openapc import OpenapcClient, ReleaseArchive
 from sqlalchemy import delete, insert, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..config import get_settings
 from ..harvest.denorm import refresh_apcs
-from ..ingest import IngestSession, sha256_bytes
-from ..models import ApcEvidence, JournalApcAggregate, RawFile, SourceRecord
+from ..ingest import IngestSession, store_raw_file
+from ..models import ApcEvidence, JournalApcAggregate, SourceRecord
 from .common import (
-    download_to_landing,
     ensure_home_institution,
     issn_checksum_ok,
     lookup_issn_l,
@@ -32,15 +34,22 @@ from .common import (
 logger = logging.getLogger(__name__)
 
 SOURCE = "openapc"
-BASE = "https://raw.githubusercontent.com/OpenAPC/openapc-de/master/data"
 
-# entity_type -> URL. Every file lands raw; only apc + ta are normalized.
-FILES: dict[str, str] = {
-    "apc": f"{BASE}/apc_de.csv",
-    "ta": f"{BASE}/transformative_agreements/transformative_agreements.csv",
-    "contracts": f"{BASE}/transformative_agreements/contracts.csv",
-    "additional_costs": f"{BASE}/additional_costs.csv",
-    "bpc": f"{BASE}/bpc.csv",
+# The release the harvest reads (a Zenodo version tag of the OpenAPC
+# record family 6883472); None follows the newest release. The newest
+# release on 2026-12-09 was v5.17.2-1-0. Bumping the pin is a deliberate
+# data change: aggregates and evidence rows shift with the release.
+RELEASE_PIN: str | None = "v5.17.2-1-0"
+
+# Release-archive entity (the bibliofabric.openapc.dialect.RELEASE_FILES
+# keys, which follow the files) -> raw_files entity_type, the harvest
+# vocabulary. Every file lands raw; only apc + ta are normalized.
+ENTITIES: dict[str, str] = {
+    "apc_de": "apc",
+    "transformative_agreements": "ta",
+    "contracts": "contracts",
+    "additional_costs": "additional_costs",
+    "bpc": "bpc",
 }
 
 Resolver = Callable[[str | None], Awaitable[str | None]]
@@ -189,28 +198,68 @@ async def build_evidence(
     return items, filled
 
 
+async def _land_release(
+    session: AsyncSession, ingest: IngestSession
+) -> tuple[dict[str, Path], dict[str, Any]]:
+    """Download the pinned Zenodo release and land its five CSVs.
+
+    The archive streams to a temporary file through bibliofabric (its
+    pacing and retries), and every CSV member lands content-addressed via
+    store_raw_file, so a rerun over an unchanged file touches the stored
+    copy instead of duplicating it. Normalization reads those landed
+    copies, never the fetch bytes. Returns (entity_type -> landed path,
+    release facts for the run stats).
+    """
+    settings = get_settings()
+    async with OpenapcClient(mailto=settings.contact_email or None) as client:
+        release = await client.releases.resolve(version=RELEASE_PIN)
+        landing = Path(settings.landing_dir) / "downloads"
+        landing.mkdir(parents=True, exist_ok=True)
+        tmp = landing / f"openapc-{release.record_id}.zip"
+        try:
+            await client.files.download_archive(release, tmp)
+            record_url = f"https://zenodo.org/records/{release.record_id}"
+            paths: dict[str, Path] = {}
+            facts: dict[str, Any] = {
+                "release_version": release.version,
+                "release_record_id": release.record_id,
+                "files_new": 0,
+                "files_known": 0,
+            }
+            with ReleaseArchive(tmp, release=release) as archive:
+                for entity, entity_type in ENTITIES.items():
+                    path, _, is_new = await store_raw_file(
+                        session,
+                        SOURCE,
+                        entity_type,
+                        record_url,
+                        archive.file_bytes(entity),
+                        ".csv",
+                        source_pk=archive.member_name(entity),
+                        harvest_run_id=ingest.run_id,
+                    )
+                    paths[entity_type] = path
+                    facts["files_new" if is_new else "files_known"] += 1
+        finally:
+            tmp.unlink(missing_ok=True)
+    logger.info(
+        "openapc: release %s (record %s): %d files new, %d known",
+        release.version,
+        release.record_id,
+        facts["files_new"],
+        facts["files_known"],
+    )
+    return paths, facts
+
+
 async def _body(ingest: IngestSession, limit: int | None) -> dict[str, Any]:
     session = ingest.session
-    stats: dict[str, Any] = {"files_new": 0, "files_known": 0}
+    stats: dict[str, Any] = {}
 
-    # 1. Land every file; record paths from raw_files so normalization always
-    # re-reads the stored copy.
-    paths: dict[str, Path] = {}
-    for entity_type, url in FILES.items():
-        data, is_new = await download_to_landing(
-            session, ingest, SOURCE, entity_type, url, ".csv", source_pk=url
-        )
-        raw = await session.scalar(
-            select(RawFile).where(
-                RawFile.source == SOURCE,
-                RawFile.entity_type == entity_type,
-                RawFile.source_pk == url,
-                RawFile.content_hash == sha256_bytes(data),
-            )
-        )
-        assert raw is not None, f"landed file not recorded for {entity_type}"
-        paths[entity_type] = Path(raw.path)
-        stats["files_new" if is_new else "files_known"] += 1
+    # 1. Land the pinned release; normalization re-reads the landed
+    # copies, never the fetch bytes.
+    paths, landed = await _land_release(session, ingest)
+    stats.update(landed)
     await ingest.commit()
 
     _REQUIRED_HEADERS: dict[str, set[str]] = {
@@ -313,7 +362,7 @@ async def main(session: AsyncSession, limit: int | None = None) -> dict[str, Any
         SOURCE,
         "apc_row",
         "all",
-        {"urls": list(FILES.values()), "limit": limit},
+        {"release": RELEASE_PIN, "limit": limit},
         lambda ingest: _body(ingest, limit),
         session,
     )
