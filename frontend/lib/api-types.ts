@@ -1627,7 +1627,8 @@ export interface paths {
         };
         /**
          * Cited References Csv
-         * @description Every filtered reference on one row, streamed as CSV.
+         * @description Every filtered reference on one row, streamed as CSV. 413 when the
+         *     selection holds more references than one export.
          */
         get: operations["cited_references_csv_api_v1__institution_code__cited_references_csv_get"];
         put?: never;
@@ -1648,7 +1649,7 @@ export interface paths {
         /**
          * Cited References Xlsx
          * @description The references, per-DOI, unmatched, coverage and about sheets as
-         *     one workbook.
+         *     one workbook; 413 past EXPORT_MAX_REFERENCES rows.
          */
         get: operations["cited_references_xlsx_api_v1__institution_code__cited_references_xlsx_get"];
         put?: never;
@@ -3251,6 +3252,19 @@ export interface components {
             read_deal_name?: string | null;
             oa: components["schemas"]["CitedOaSplit"];
             deal?: components["schemas"]["CitedDealBrief"] | null;
+        };
+        /**
+         * CitedExportTooLarge
+         * @description 413 of a references export: the selection holds more reference
+         *     rows than one workbook or CSV.
+         */
+        CitedExportTooLarge: {
+            /** Message */
+            message: string;
+            /** Count */
+            count: number;
+            /** Limit */
+            limit: number;
         };
         /**
          * CitedFacets
@@ -12068,6 +12082,15 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
+            /** @description The selection holds more references than one export */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CitedExportTooLarge"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -12139,6 +12162,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description The selection holds more references than one export */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CitedExportTooLarge"];
                 };
             };
             /** @description Validation Error */
@@ -12216,6 +12248,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description The selection holds more references than one export */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CitedExportTooLarge"];
                 };
             };
             /** @description Validation Error */

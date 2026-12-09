@@ -651,6 +651,15 @@ class CitedReferencesExportRequest(BaseModel):
     dois: Annotated[list[str], Field(max_length=20_000)]
 
 
+class CitedExportTooLarge(BaseModel):
+    """413 of a references export: the selection holds more reference
+    rows than one workbook or CSV."""
+
+    message: str
+    count: int
+    limit: int
+
+
 class CitedCocitationFocus(BaseModel):
     source_id: str | None = None
     issn_l: str | None = None

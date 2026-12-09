@@ -25,6 +25,7 @@ from ..schemas import (
     CitedCocitationSearchResponse,
     CitedCoverageResponse,
     CitedDoiMatchResponse,
+    CitedExportTooLarge,
     CitedJournalsResponse,
     CitedOaTrendResponse,
     CitedPublisherDetail,
@@ -616,28 +617,51 @@ async def cited_citing_match(
     return await cited_service.match_dois(session, institution, filters, body.dois)
 
 
-@router.get("/references.csv")
+_TOO_LARGE_MESSAGE = "The selection holds more references than one export"
+_TOO_LARGE_RESPONSE = {"model": CitedExportTooLarge, "description": _TOO_LARGE_MESSAGE}
+
+
+def _too_large(exc: cited_service.ExportTooLarge) -> HTTPException:
+    """413 with the counts the download section words its message with."""
+    return HTTPException(
+        status_code=413,
+        detail=CitedExportTooLarge(
+            message=_TOO_LARGE_MESSAGE,
+            count=exc.count,
+            limit=exc.limit,
+        ).model_dump(),
+    )
+
+
+@router.get("/references.csv", responses={413: _TOO_LARGE_RESPONSE})
 async def cited_references_csv(
     session: SessionDep,
     institution: InstitutionDep,
     filters: FiltersDep,
 ) -> Response:
-    """Every filtered reference on one row, streamed as CSV."""
-    return await cited_service.references_csv(session, institution, filters)
+    """Every filtered reference on one row, streamed as CSV. 413 when the
+    selection holds more references than one export."""
+    try:
+        return await cited_service.references_csv(session, institution, filters)
+    except cited_service.ExportTooLarge as exc:
+        raise _too_large(exc) from exc
 
 
-@router.get("/references.xlsx")
+@router.get("/references.xlsx", responses={413: _TOO_LARGE_RESPONSE})
 async def cited_references_xlsx(
     session: SessionDep,
     institution: InstitutionDep,
     filters: FiltersDep,
 ) -> Response:
     """The references, per-DOI, unmatched, coverage and about sheets as
-    one workbook."""
-    return await cited_service.references_xlsx(session, institution, filters)
+    one workbook; 413 past EXPORT_MAX_REFERENCES rows."""
+    try:
+        return await cited_service.references_xlsx(session, institution, filters)
+    except cited_service.ExportTooLarge as exc:
+        raise _too_large(exc) from exc
 
 
-@router.post("/references.xlsx")
+@router.post("/references.xlsx", responses={413: _TOO_LARGE_RESPONSE})
 async def cited_references_dois_xlsx(
     session: SessionDep,
     institution: InstitutionDep,
@@ -647,7 +671,10 @@ async def cited_references_dois_xlsx(
     """The workbook restricted to the citing works the supplied DOIs
     resolve to; unmatched DOIs land on the unmatched sheet."""
     dois = cited_service.normalize_dois(body.dois)
-    return await cited_service.references_xlsx(session, institution, filters, dois=dois)
+    try:
+        return await cited_service.references_xlsx(session, institution, filters, dois=dois)
+    except cited_service.ExportTooLarge as exc:
+        raise _too_large(exc) from exc
 
 
 @router.get("/cocitation", response_model=CitedCocitationResponse)

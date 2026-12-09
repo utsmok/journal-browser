@@ -413,6 +413,8 @@ export type JournalSearchParams = {
 /** Error with an HTTP status; message stays technical (console only). */
 export class ApiError extends Error {
   status: number;
+  /** The counts of a 413 from the references exports, when the server sent them. */
+  tooLarge?: Pick<CitedExportTooLarge, "count" | "limit">;
   constructor(status: number, path: string) {
     super(`API ${status} on ${path}`);
     this.name = "ApiError";
@@ -1369,6 +1371,7 @@ export type CitedCoverageResponse = Schemas["CitedCoverageResponse"];
 export type CitedCoverageRow = Schemas["CitedCoverageRow"];
 export type CitedDoiMatchResponse = Schemas["CitedDoiMatchResponse"];
 export type CitedDoiMatchRow = Schemas["CitedDoiMatchRow"];
+export type CitedExportTooLarge = Schemas["CitedExportTooLarge"];
 export type CitedCocitationResponse = Schemas["CitedCocitationResponse"];
 export type CitedCocitationRow = Schemas["CitedCocitationRow"];
 export type CitedCocitationFocus = Schemas["CitedCocitationFocus"];
@@ -1562,7 +1565,7 @@ export async function downloadCitedFile(
   if (!res.ok) {
     console.error(`API ${res.status} on ${path}`);
     trackApiError(body !== undefined ? "POST" : "GET", path, res.status);
-    throw new ApiError(res.status, path);
+    throw await downloadError(res, path);
   }
   const blob = await res.blob();
   const name = filenameFromDisposition(res.headers.get("Content-Disposition"));
@@ -1577,4 +1580,20 @@ export async function downloadCitedFile(
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+/** The error for a refused download. A 413 from the references exports
+ * carries the counts the download section words its message with; any other
+ * failure stays the plain status error. */
+async function downloadError(res: Response, path: string): Promise<ApiError> {
+  const error = new ApiError(res.status, path);
+  if (res.status === 413) {
+    try {
+      const { count, limit } = (await res.json()).detail as Partial<CitedExportTooLarge>;
+      if (typeof count === "number" && typeof limit === "number") error.tooLarge = { count, limit };
+    } catch {
+      // The body is not the API's JSON: the status alone names the failure.
+    }
+  }
+  return error;
 }

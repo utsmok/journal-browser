@@ -348,8 +348,10 @@ export default function MarcoPage({ inst }: { inst: string }) {
       <Section id="marco-downloads" title="Downloads">
         <p className="max-w-prose text-sm">
           De bestanden bevatten alle referenties van de gekozen selectie. Het Excel-bestand voor
-          heel de UT is ongeveer 110 MB. Als niemand de selectie eerder downloadde, duurt het maken
-          ongeveer een minuut; daarna gaan herhaalde downloads direct.
+          heel de UT is ongeveer 100 MB. Als niemand de selectie eerder downloadde, duurt het maken
+          ongeveer een minuut; daarna gaan herhaalde downloads direct. Een download bevat hooguit
+          750.000 referenties, ongeveer vier publicatiejaren voor heel de UT. Een grotere selectie
+          weigert de server: kies dan minder jaren of een kleinere eenheid.
         </p>
         <div className="mt-3 flex flex-col gap-2">
           <DownloadList inst={inst} label="UT" filters={{ cy: CY }} />

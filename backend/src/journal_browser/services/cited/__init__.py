@@ -8,13 +8,14 @@ from .cocitation import cocitation, cocitation_csv, cocitation_pairs, cocitation
 from .journals import journals, journals_csv
 from .oa_trend import oa_trend
 from .publishers import publisher_detail, publishers, publishers_csv, scenario
-from .references import normalize_dois, references_csv, references_xlsx
+from .references import ExportTooLarge, normalize_dois, references_csv, references_xlsx
 from .summary import summary
 from .trend import trend, trend_csv
 from .unit_profile import unit_profile
 from .works import works, works_csv
 
 __all__ = [
+    "ExportTooLarge",
     "age",
     "age_csv",
     "agreements",

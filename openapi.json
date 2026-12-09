@@ -19429,7 +19429,7 @@
           "cited"
         ],
         "summary": "Cited References Csv",
-        "description": "Every filtered reference on one row, streamed as CSV.",
+        "description": "Every filtered reference on one row, streamed as CSV. 413 when the\nselection holds more references than one export.",
         "operationId": "cited_references_csv_api_v1__institution_code__cited_references_csv_get",
         "parameters": [
           {
@@ -19876,6 +19876,16 @@
               }
             }
           },
+          "413": {
+            "description": "The selection holds more references than one export",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CitedExportTooLarge"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -19895,7 +19905,7 @@
           "cited"
         ],
         "summary": "Cited References Xlsx",
-        "description": "The references, per-DOI, unmatched, coverage and about sheets as\none workbook.",
+        "description": "The references, per-DOI, unmatched, coverage and about sheets as\none workbook; 413 past EXPORT_MAX_REFERENCES rows.",
         "operationId": "cited_references_xlsx_api_v1__institution_code__cited_references_xlsx_get",
         "parameters": [
           {
@@ -20339,6 +20349,16 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "413": {
+            "description": "The selection holds more references than one export",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CitedExportTooLarge"
+                }
               }
             }
           },
@@ -20813,6 +20833,16 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "413": {
+            "description": "The selection holds more references than one export",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CitedExportTooLarge"
+                }
               }
             }
           },
@@ -27044,6 +27074,30 @@
         ],
         "title": "CitedDrawerJournal",
         "description": "Journal row inside the publisher drawer."
+      },
+      "CitedExportTooLarge": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message",
+          "count",
+          "limit"
+        ],
+        "title": "CitedExportTooLarge",
+        "description": "413 of a references export: the selection holds more reference\nrows than one workbook or CSV."
       },
       "CitedFacets": {
         "properties": {

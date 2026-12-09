@@ -32,8 +32,8 @@ import {
 } from "@/hooks/use-api";
 import { useInstitution } from "@/hooks/use-institution";
 import {
+  ApiError,
   citedCitingJournalsCsvHref,
-  citedReferencesCsvHref,
   citedReferencesQuery,
   downloadCitedFile,
   matchCitedDois,
@@ -380,11 +380,19 @@ function DownloadsPanel({ filters }: { filters: CitedSearchParams }) {
   const t = useTranslations("cited");
   const inst = useInstitution();
   const [doisText, setDoisText] = React.useState("");
-  const [busy, setBusy] = React.useState<"check" | "excel" | null>(null);
+  const [busy, setBusy] = React.useState<"check" | "excel" | "csv" | null>(null);
   const [failed, setFailed] = React.useState(false);
   const [match, setMatch] = React.useState<CitedDoiMatchRow[] | undefined>(undefined);
+  /** Why the server refused the last download, kept with the selection it
+   * was for: the message leaves with the filters or with the DOI list. */
+  const [refused, setRefused] = React.useState<{
+    selection: string;
+    counts: NonNullable<ApiError["tooLarge"]>;
+  } | null>(null);
 
   const dois = React.useMemo(() => parseDois(doisText), [doisText]);
+  const query = citedReferencesQuery(filters);
+  const tooLarge = refused?.selection === `${query}&${doisText}` ? refused.counts : null;
 
   const check = async () => {
     setBusy("check");
@@ -399,17 +407,22 @@ function DownloadsPanel({ filters }: { filters: CitedSearchParams }) {
     }
   };
 
-  const download = async () => {
-    setBusy("excel");
+  const download = async (kind: "excel" | "csv") => {
+    setBusy(kind);
     setFailed(false);
+    setRefused(null);
     try {
       await downloadCitedFile(
-        `/${inst}/cited/references.xlsx`,
-        citedReferencesQuery(filters),
-        dois.length > 0 ? { dois } : undefined,
+        `/${inst}/cited/references.${kind}`,
+        query,
+        kind === "excel" && dois.length > 0 ? { dois } : undefined,
       );
-    } catch {
-      setFailed(true);
+    } catch (err) {
+      if (err instanceof ApiError && err.tooLarge) {
+        setRefused({ selection: `${query}&${doisText}`, counts: err.tooLarge });
+      } else {
+        setFailed(true);
+      }
     } finally {
       setBusy(null);
     }
@@ -431,7 +444,7 @@ function DownloadsPanel({ filters }: { filters: CitedSearchParams }) {
         <Button
           variant="outline"
           size="sm"
-          onClick={() => void download()}
+          onClick={() => void download("excel")}
           disabled={busy !== null}
         >
           {busy === "excel" ? (
@@ -443,11 +456,28 @@ function DownloadsPanel({ filters }: { filters: CitedSearchParams }) {
             ? t("tabs.citing.download.excelDoisLabel", { count: dois.length })
             : t("tabs.citing.download.excelLabel")}
         </Button>
-        <GapCsvButton
-          href={citedReferencesCsvHref(inst, filters)}
-          label={t("tabs.citing.download.csvLabel")}
-        />
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => void download("csv")}
+          disabled={busy !== null}
+        >
+          {busy === "csv" ? (
+            <Loader2 aria-hidden className="size-3.5 animate-spin" />
+          ) : (
+            <Download aria-hidden className="size-3.5 shrink-0" />
+          )}
+          {t("tabs.citing.download.csvLabel")}
+        </Button>
       </div>
+      {tooLarge && (
+        <p role="alert" className="mt-3 max-w-prose text-xs text-red-600">
+          {t("tabs.citing.download.tooLarge", {
+            count: formatInt(tooLarge.count),
+            limit: formatInt(tooLarge.limit),
+          })}
+        </p>
+      )}
       <div className="mt-3 max-w-xl">
         <label htmlFor="cited-citing-dois" className="text-xs font-medium">
           {t("tabs.citing.download.doisLabel")}

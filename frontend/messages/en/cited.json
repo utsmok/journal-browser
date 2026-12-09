@@ -310,9 +310,10 @@
         "doisPlaceholder": "One DOI per line, or paste a column from Excel…",
         "checkLabel": "Check DOIs",
         "downloadError": "The download failed. Try again.",
+        "tooLarge": "This selection holds {count} references, and one download holds at most {limit}, about four citing years for the whole university. Narrow the citing years or the units.",
         "matchDoiHead": "DOI",
         "matchStatusHead": "Status",
-        "sheetsNote": "The workbook has six sheets: references (one row per reference), per DOI (one row per citing work with its cited journals in one cell, separated by ¦), citing journals (one row per journal of the citing works), unmatched (DOIs that produced no rows), coverage, and about. The references and per DOI sheets carry the journal title and ISSN-L of the citing work. The first download of a large selection can take about a minute; repeat downloads are instant."
+        "sheetsNote": "The workbook has five sheets: references (one row per reference), per DOI (one row per citing work with its cited journals in one cell, separated by ¦), citing journals (one row per journal of the citing works), coverage, and about. A workbook for a DOI list has a sixth sheet, unmatched, with the DOIs that produced no rows. The references and per DOI sheets carry the journal title and ISSN-L of the citing work. One download holds at most 750,000 references. The first download of a large selection can take about a minute; repeat downloads are instant."
       },
       "matchStatus": {
         "ok": "Has references",

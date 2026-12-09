@@ -5,6 +5,7 @@ asserted on the scenario seeded by test_cited_api's cited_api fixture
 
 import csv
 import io
+import zipfile
 
 import openpyxl
 from sqlalchemy import select
@@ -89,7 +90,7 @@ async def test_references_xlsx(cited_api, client, db):  # noqa: F811
     assert deal_row[13] == "Journal A"  # journal_title
     assert deal_row[14] == ISSN_A
     assert deal_row[18] == "Deal Publisher A"  # publishing_deal
-    assert deal_row[19] == ""  # read_access, no read deals seeded
+    assert deal_row[19] is None  # read_access, no read deals seeded: a blank cell
     own_row = next(r for r in by_work["w3"] if r[9] == "W4000000000")
     assert own_row[13] is None  # no journal
     assert own_row[16] in (None, "")  # publisher
@@ -131,7 +132,7 @@ async def test_references_xlsx(cited_api, client, db):  # noqa: F811
         "cited_journals",
         "read_covered_share",
     )
-    assert citing[1:] == [("[no journal]", "", 3, 6, 2.0, 2, 0.0)]
+    assert citing[1:] == [("[no journal]", None, 3, 6, 2.0, 2, 0.0)]  # blank ISSN-L cell
 
     coverage = list(book["coverage"].iter_rows(values_only=True))
     assert coverage[0] == (
@@ -292,6 +293,37 @@ async def test_references_csv(cited_api, client):  # noqa: F811
 
 
 @requires_db
+async def test_export_too_large(cited_api, client, db, monkeypatch):  # noqa: F811
+    """Past EXPORT_MAX_REFERENCES every export route answers 413 with the
+    counts instead of building; a selection under the cap still exports."""
+    from journal_browser.services.cited import references
+
+    ut = cited_api
+    for name in ("w1", "w2", "w3"):
+        (await db.get(Work, (ut.id, name))).doi_normalized = f"10.1/{name}"
+    await db.commit()
+    monkeypatch.setattr(references, "EXPORT_MAX_REFERENCES", 5)
+    expected = {
+        "detail": {
+            "message": "The selection holds more references than one export",
+            "count": 6,
+            "limit": 5,
+        }
+    }
+    resps = [
+        await client.get("/api/v1/ut/cited/references.xlsx"),
+        await client.get("/api/v1/ut/cited/references.csv"),
+        await client.post(
+            "/api/v1/ut/cited/references.xlsx",
+            json={"dois": ["10.1/w1", "10.1/w2", "10.1/w3"]},
+        ),
+    ]
+    assert [(r.status_code, r.json()) for r in resps] == [(413, expected)] * 3
+    under = await client.get("/api/v1/ut/cited/references.xlsx?cy=2021")  # 4 references
+    assert under.status_code == 200
+
+
+@requires_db
 async def test_coverage_endpoint(cited_api, client):  # noqa: F811
     resp = await client.get("/api/v1/ut/cited/coverage?cy=2021-2022")
     assert resp.status_code == 200
@@ -329,6 +361,30 @@ def test_per_doi_truncation():
     cell = group.as_row()[11]
     assert len(cell) <= CELL_MAX
     assert DELIM not in cell  # whole entries only: the second never joined
+
+
+def test_xlsx_shared_strings(tmp_path):
+    """A cell text that repeats is stored once and referenced by index,
+    a _Unique text stays out of that table, an empty text leaves the cell
+    out, and a reader sees the values."""
+    from journal_browser.services.cited.references import _Unique, _XlsxWriter
+
+    path = tmp_path / "book.xlsx"
+    book = _XlsxWriter(str(path))
+    book.add_sheet("s")
+    book.row(["Journal A", "", 2021])
+    book.row(["Journal A", _Unique("W1"), 2021])
+    book.close()
+
+    rows = list(openpyxl.load_workbook(path)["s"].iter_rows(values_only=True))
+    assert rows == [("Journal A", None, 2021), ("Journal A", "W1", 2021)]
+    with zipfile.ZipFile(path) as zf:
+        shared = zf.read("xl/sharedStrings.xml").decode()
+        sheet = zf.read("xl/worksheets/sheet1.xml").decode()
+    assert 'uniqueCount="1"' in shared  # "Journal A" only
+    assert "W1" not in shared
+    assert sheet.count(' t="s"') == 2 and 't="inlineStr"' in sheet
+    assert 'r="B1"' not in sheet
 
 
 @requires_db

@@ -1,9 +1,11 @@
 """Marco's reference-level export: every filtered cited reference on one
 row, one Excel workbook (references, per_doi, citing_journals, unmatched,
 coverage, about) or the references sheet alone as CSV. The xlsx writer
-streams sheet XML through lxml into a zip so the 500k-row unfiltered
-export stays bounded in memory and finishes in well under two minutes
-(openpyxl's write_only append measured 6x slower, 2026-12-04)."""
+formats sheet XML by hand and streams it into a zip, so memory stays
+bounded whatever the row count (openpyxl's write_only append measured 6x
+slower, 2026-12-04). Either export holds at most EXPORT_MAX_REFERENCES
+rows: Excel has to open the workbook, and a download of a gigabyte
+helps nobody."""
 
 import contextlib
 import os
@@ -51,6 +53,24 @@ DELIM = " ¦ "
 #: Excel's hard cell limit; the journals cell of the per_doi sheet is
 #: the only one that can approach it.
 CELL_MAX = 32767
+
+#: Most references one export holds, as a workbook or as CSV; the download
+#: copy names this number. The citing years 2022 to 2025 came to 715,000
+#: rows, 133 MB as a workbook and roughly 360 MB as CSV, so the cap keeps
+#: the workbook under about 150 MB. The unfiltered selection comes to 2.3
+#: million rows, more than the 1,048,576 one sheet can store, and exhausted
+#: the backend before the cap.
+EXPORT_MAX_REFERENCES = 750_000
+
+
+class ExportTooLarge(Exception):
+    """The selection holds more reference rows than one export may hold."""
+
+    def __init__(self, count: int) -> None:
+        super().__init__(f"{count} references, one export holds {EXPORT_MAX_REFERENCES}")
+        self.count = count
+        self.limit = EXPORT_MAX_REFERENCES
+
 
 XLSX_MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -107,8 +127,6 @@ _UNMATCHED_FIELDS = ["doi", "reason"]
 
 _ABOUT_FIELDS = ["topic", "description"]
 
-#: XML 1.0 forbids most control characters in text nodes; Excel refuses
-#: the sheet when one slips through.
 _CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 
@@ -131,25 +149,38 @@ _CELL_INT = '<c r="%s%d"><v>%d</v></c>'
 _CELL_FLOAT = '<c r="%s%d"><v>%r</v></c>'
 _CELL_BOOL = '<c r="%s%d" t="b"><v>%d</v></c>'
 _CELL_STR = '<c r="%s%d" t="inlineStr"><is><t xml:space="preserve">%s</t></is></c>'
+_CELL_SHARED = '<c r="%s%d" t="s"><v>%d</v></c>'
 
 
-def _cell_xml(value: Any, col: str, row_no: int) -> str:
-    """One inline-string cell; `col` is a pre-computed column letter."""
+class _Unique(str):
+    """Text that occurs once in its sheet, such as a title or a DOI. It
+    stays inline: a table entry costs what the cell it replaces cost."""
+
+
+def _xml_text(value: str) -> str:
+    """The text of a cell, escaped for XML. XML 1.0 forbids most control
+    characters in text nodes; Excel refuses the sheet when one slips
+    through."""
+    # isprintable() is a cheap C-level check that covers the control
+    # characters we strip; only the rare dirty string pays for the regex.
+    if not value.isprintable():
+        value = _CONTROL_CHARS.sub("", value)
+    return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _cell_xml(value: Any, col: str, row_no: int, shared: Callable[[str], int]) -> str:
+    """One cell; `col` is a pre-computed column letter. A plain str goes
+    through the shared-string table (`shared` returns its index): the
+    journal, publisher, deal and unit names repeat in most rows, and an
+    index costs a fraction of the text. An empty text leaves the cell out:
+    a spreadsheet counts a cell that holds "" as filled, a blank as empty."""
     t = type(value)
     if t is str:
-        # isprintable() is a cheap C-level check that covers the control
-        # characters we strip; only the rare dirty string pays for the regex.
-        if value.isprintable():
-            if "&" in value:
-                value = value.replace("&", "&amp;")
-            if "<" in value:
-                value = value.replace("<", "&lt;")
-            if ">" in value:
-                value = value.replace(">", "&gt;")
-        else:
-            value = _CONTROL_CHARS.sub("", value)
-            value = value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        return _CELL_STR % (col, row_no, value)
+        if not value:
+            return ""
+        return _CELL_SHARED % (col, row_no, shared(_xml_text(value)))
+    if isinstance(value, str):
+        return _CELL_STR % (col, row_no, _xml_text(value))
     if value is None:
         return ""
     if t is int:
@@ -158,11 +189,7 @@ def _cell_xml(value: Any, col: str, row_no: int) -> str:
         return _CELL_BOOL % (col, row_no, value)
     if t is float:
         return _CELL_FLOAT % (col, row_no, value)
-    text = str(value)
-    text = (
-        _CONTROL_CHARS.sub("", text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    )
-    return _CELL_STR % (col, row_no, text)
+    return _CELL_STR % (col, row_no, _xml_text(str(value)))
 
 
 def _column_name(index: int) -> str:
@@ -201,8 +228,10 @@ _STYLES_XML = (
 
 class _XlsxWriter:
     """A zip of hand-written sheet parts; rows are formatted into XML
-    strings and flushed to the zip member in ~1 MB buffers, so memory
-    stays bounded and there is no shared-string table."""
+    strings and flushed to the zip member in ~1 MB buffers. A plain str is
+    an index into one shared-string table, written when the workbook
+    closes, so the table holds only the values that repeat and memory
+    stays bounded whatever the row count."""
 
     def __init__(self, path: str) -> None:
         self._zf = zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=1)
@@ -212,6 +241,8 @@ class _XlsxWriter:
         self._buf_bytes = 0
         self._row_no = 0
         self._cols: list[str] = []
+        self._strings: dict[str, int] = {}
+        self._string_refs = 0
 
     def add_sheet(self, name: str) -> None:
         self._finish_sheet()
@@ -237,13 +268,21 @@ class _XlsxWriter:
             self._buf = []
             self._buf_bytes = 0
 
+    def _shared(self, text: str) -> int:
+        """The table index of an escaped cell text, added when new."""
+        index = self._strings.get(text)
+        if index is None:
+            index = self._strings[text] = len(self._strings)
+        self._string_refs += 1
+        return index
+
     def row(self, values: list[Any]) -> None:
         self._row_no += 1
         cols = self._cols
         while len(cols) < len(values):
             cols.append(_column_name(len(cols)))
         n = self._row_no
-        cells = [_cell_xml(value, cols[i], n) for i, value in enumerate(values)]
+        cells = [_cell_xml(value, cols[i], n, self._shared) for i, value in enumerate(values)]
         self._write(f'<row r="{n}">' + "".join(cells) + "</row>")
 
     def _finish_sheet(self) -> None:
@@ -254,6 +293,29 @@ class _XlsxWriter:
         self._file.close()
         self._file = None
 
+    def _write_shared_strings(self) -> None:
+        """xl/sharedStrings.xml: each distinct cell text once, in index
+        order."""
+        strings = self._strings
+        part = self._zf.open("xl/sharedStrings.xml", "w")
+        part.write(
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+            f'count="{self._string_refs}" uniqueCount="{len(strings)}">'.encode()
+        )
+        buf: list[str] = []
+        size = 0
+        for text in strings:
+            buf.append(f'<si><t xml:space="preserve">{text}</t></si>')
+            size += len(text) + 34
+            if size >= 1_000_000:
+                part.write("".join(buf).encode("utf-8"))
+                buf = []
+                size = 0
+        buf.append("</sst>")
+        part.write("".join(buf).encode("utf-8"))
+        part.close()
+
     def close(self) -> None:
         self._finish_sheet()
         count = len(self._sheet_names)
@@ -262,6 +324,11 @@ class _XlsxWriter:
             content.append(
                 f'<Override PartName="/xl/worksheets/sheet{i}.xml" ContentType='
                 '"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+            )
+        if self._strings:
+            content.append(
+                '<Override PartName="/xl/sharedStrings.xml" ContentType='
+                '"application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>'
             )
         content.append("</Types>")
         self._zf.writestr("[Content_Types].xml", "".join(content))
@@ -292,6 +359,12 @@ class _XlsxWriter:
             f'<Relationship Id="rId{count + 1}" Type="http://schemas.openxmlformats.org/'
             'officeDocument/2006/relationships/styles" Target="styles.xml"/>'
         )
+        if self._strings:
+            rels.append(
+                f'<Relationship Id="rId{count + 2}" '
+                'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
+                'sharedStrings" Target="sharedStrings.xml"/>'
+            )
         self._zf.writestr(
             "xl/_rels/workbook.xml.rels",
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships '
@@ -300,6 +373,7 @@ class _XlsxWriter:
             + "</Relationships>",
         )
         self._zf.writestr("xl/styles.xml", _STYLES_XML)
+        self._write_shared_strings()
         self._zf.close()
 
     def abort(self) -> None:
@@ -318,15 +392,40 @@ class _XlsxWriter:
 # --- statement ---------------------------------------------------------------
 
 
+def _reference_conditions(
+    institution: Institution, filters: CitedFilters, dois: list[str] | None
+) -> list[Any]:
+    """The WHERE clause of every reference query: the filters, and when
+    DOIs were supplied the citing works they resolve to."""
+    conds = list(conditions(institution, filters))
+    if dois is not None:
+        conds.append(_F.pure_uuid.in_(_doi_works(institution, dois)))
+    return conds
+
+
+async def _refuse_oversized(
+    session: AsyncSession, institution: Institution, filters: CitedFilters, dois: list[str] | None
+) -> None:
+    """Count the selection's reference rows and raise ExportTooLarge past
+    EXPORT_MAX_REFERENCES. It runs before the export cache is read, so a
+    file kept for a larger selection is never sent."""
+    stmt = (
+        select(func.count())
+        .select_from(_F)
+        .where(*_reference_conditions(institution, filters, dois))
+    )
+    count = int(await session.scalar(stmt) or 0)
+    if count > EXPORT_MAX_REFERENCES:
+        raise ExportTooLarge(count)
+
+
 def _references_stmt(
     institution: Institution, filters: CitedFilters, dois: list[str] | None
 ) -> Any:
     """The reference rows, ordered by citing work so the per_doi sheet
     can group them in the same stream. Columns: the _REFERENCES_FIELDS
     prefix, with deal_id and read_deal_id in place of their names."""
-    conds = list(conditions(institution, filters))
-    if dois is not None:
-        conds.append(_F.pure_uuid.in_(_doi_works(institution, dois)))
+    conds = _reference_conditions(institution, filters, dois)
     return (
         select(
             Work.doi_normalized,
@@ -387,7 +486,7 @@ def _reference_row(
     inserted after its type, deal_id and read_deal_id replaced by the
     deal names."""
     values = list(row)
-    return [
+    out = [
         *values[:5],
         *journal,
         *faculties,
@@ -395,6 +494,12 @@ def _reference_row(
         deals.get(values[14], "") if values[14] is not None else "",
         reads.get(values[15], "") if values[15] is not None else "",
     ]
+    # The cited work's id, DOI and title (cited_w_id to cited_title) occur
+    # once per row, so they stay out of the shared-string table.
+    for i in (9, 10, 11):
+        if out[i] is not None:
+            out[i] = _Unique(out[i])
+    return out
 
 
 def _journal_entry(
@@ -480,7 +585,7 @@ class _PerDoiGroup:
             self.groups,
             len(self.entries),
             self.n_with_journal,
-            DELIM.join(self.entries),
+            _Unique(DELIM.join(self.entries)),
             self.truncated,
         ]
 
@@ -579,6 +684,12 @@ def _about_rows(
             "Crossref has them; works without reference lists contribute none. Journal titles "
             "come from OpenAlex and may differ from Pure's spellings.",
         ],
+        [
+            "size limit",
+            f"The workbook and the CSV each hold at most {EXPORT_MAX_REFERENCES:,} references, "
+            "about four citing years for the whole university. A larger selection is not "
+            "exported: narrow the citing years or the units.",
+        ],
     ]
 
 
@@ -613,6 +724,7 @@ async def references_csv(
 ) -> Response:
     """The references sheet as streamed CSV, kept as a file after the
     first download (export_cache.py)."""
+    await _refuse_oversized(session, institution, filters, dois)
     key = await export_key(session, "cited-references", institution.id, filters, dois)
     kept = await export_hit(key, csv_filename(institution, "cited-references"))
     if kept is not None:
@@ -757,6 +869,7 @@ async def references_xlsx(
 ) -> Response:
     """The workbook (references, per_doi, citing_journals, unmatched,
     coverage, about), kept as a file after the first download."""
+    await _refuse_oversized(session, institution, filters, dois)
     key = await export_key(session, "cited-references-xlsx", institution.id, filters, dois)
     filename = f"{safe_filename(institution.code or 'cited')}-references.xlsx"
     kept = await export_hit(key, filename)
