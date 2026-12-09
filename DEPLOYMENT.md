@@ -156,11 +156,16 @@ in citation links on journal pages. Set it in `.env` before the first
 
 The API answers list, facet and detail requests from three caches in the backend's memory: search facets, list snapshots and stale detail bundles. Their keys carry the data epoch, so a harvest bump invalidates them, and each entry also expires on its own (after an hour or 24 hours). A search facet set lives 24 hours when it is a filter selection and an hour when the request carries a free-text query. Every entry the caches accept is also written to the `cache_store` table, and a backend that starts with empty memory reads its entries back. A restart therefore costs no rebuilds: the first request after a restart is as fast as a warm one.
 
+The backend builds the entries behind the default pages before a visitor asks for them. A warm pass runs two seconds after the backend starts. Another one runs whenever the data epoch has stayed the same for five minutes, which is after the last harvest run of a wave has bumped it, and again six hours after the previous pass. The pass sends the requests of the cited dashboard, of the journal, publisher, faculty, funder, collaboration and deal lists, and of the pages one click from those lists to itself, for every institution that has authors. Each pass ends with a `snapshot warm:` log line that gives the number of steps, the failed steps, the slowest step and the megabytes it built. A failed step is logged and the pass goes on with the next.
+
+Requests that arrive while an entry is being built wait for that one build instead of starting their own. Eight visitors who opened the cited dashboard on a cold cache used to start eight builds of its summary, at 31 to 82 seconds each, where one build alone takes 8.
+
+The coverage figures of the cited dashboard (how many citing works the references harvest has matched) change while the backfill of that harvest runs, so they live five minutes instead of a day. A summary with older coverage figures is answered at once, and the figures are rebuilt in the background.
+
 A deployment changes the code but keeps the table. Until an entry is built again, the table holds the previous build's answer for its key, and the backend serves that answer rather than make a visitor wait for a rebuild:
 
 - A detail bundle is served at once and rebuilt in the background, the same way as after a harvest bump.
-- A facet or snapshot entry is served at once, and the backend re-runs the same GET in the background with that entry bypassed, so the new code builds it. One of these re-runs runs at a time. A request that finds it busy keeps the stale answer, and the next request to that URL schedules the re-run again. The boot warmer rebuilds the default views the same way.
-
+- A facet or snapshot entry is served at once, and the backend re-runs the same GET in the background with that entry bypassed, so the new code builds it. One of these re-runs runs at a time. A request that finds it busy keeps the stale answer, and the next request to that URL schedules the re-run again. The warm pass rebuilds the default views the same way.
 So the first request to each URL after a deployment can return the previous build's answer. That is fine for most deployments. For one that must change answers at once (a response that has to stop showing some data, say), deploy with `JB_CACHE_STORE_RESET=1 ./deploy.sh`: the backend empties the table when it starts, and every first request is a cold build.
 
 New writes delete rows older than two days. The table holds at most 2 GB in 20,000 rows, and an entry above 32 MB stays in memory only. A restored backup brings its `cache_store` rows along; the backend rebuilds the ones the previous build wrote.
@@ -913,15 +918,11 @@ docker compose run --rm --entrypoint /bin/bash scheduler /app/scripts/source_wav
 docker compose run --rm --entrypoint /bin/sh scheduler /app/scripts/backup.sh
 ```
 
-Both waves end by running `backend/scripts/prewarm.py`, which requests the
-first pages a visitor reaches for every active institution and fills the
-cold Postgres pages and in-process caches before anyone visits. Run
-it by hand after a redeploy or before a demo:
-
-```bash
-docker compose exec scheduler uv run --no-dev python scripts/prewarm.py
-```
-
+The backend warms its caches itself. When the last harvest run of a wave has
+bumped the data epoch and five minutes pass without another bump, the
+backend requests the pages behind the default views (see
+[Response caches](#response-caches)). The waves do not trigger it, so it
+also runs after a wave in which a stage failed.
 
 ### Alerts and recovery
 

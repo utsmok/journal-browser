@@ -31,7 +31,7 @@ from ...schemas import (
     CitedDealBrief,
     CitedTrend,
 )
-from ..cache import FACET_CACHE, SNAPSHOT_TTL, cache_fetch, cache_put
+from ..cache import FACET_CACHE, SNAPSHOT_TTL, cache_build
 from ..concurrency import together
 from ..export_cache import export_keep
 from .common import _F, _as_float, _export, _ratio, _raw_csv
@@ -225,86 +225,86 @@ async def agreements(
     """One row per current read agreement, sorted by needs-access served."""
     epoch = await cache_epoch(session)
     key = ("cited_agreements", institution.id, filters, unit, direction, epoch)
-    hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
-    if hit is not None:
-        return hit
 
-    async def _q_deals(own: AsyncSession) -> list[Any]:
-        return await _read_deals(own, institution)
+    async def _build() -> CitedAgreementsResponse:
+        async def _q_deals(own: AsyncSession) -> list[Any]:
+            return await _read_deals(own, institution)
 
-    async def _q_agg(own: AsyncSession) -> dict[Any, Any]:
-        return {int(r[0]): r for r in await own.execute(_agg_stmt(institution, filters, unit))}
+        async def _q_agg(own: AsyncSession) -> dict[Any, Any]:
+            return {int(r[0]): r for r in await own.execute(_agg_stmt(institution, filters, unit))}
 
-    async def _q_breadth(own: AsyncSession) -> dict[int, tuple[int, int]]:
-        rows = await own.execute(_breadth_stmt(institution, filters))
-        return {int(r[0]): (int(r[1] or 0), int(r[2] or 0)) for r in rows}
+        async def _q_breadth(own: AsyncSession) -> dict[int, tuple[int, int]]:
+            rows = await own.execute(_breadth_stmt(institution, filters))
+            return {int(r[0]): (int(r[1] or 0), int(r[2] or 0)) for r in rows}
 
-    async def _q_trend(own: AsyncSession) -> dict[Any, dict[int, Any]]:
-        per: dict[Any, dict[int, Any]] = {}
-        for deal_id, year, n in await own.execute(_trend_stmt(institution, filters, unit)):
-            per.setdefault(deal_id, {})[int(year)] = int(n or 0)
-        return per
+        async def _q_trend(own: AsyncSession) -> dict[Any, dict[int, Any]]:
+            per: dict[Any, dict[int, Any]] = {}
+            for deal_id, year, n in await own.execute(_trend_stmt(institution, filters, unit)):
+                per.setdefault(deal_id, {})[int(year)] = int(n or 0)
+            return per
 
-    async def _q_medians(own: AsyncSession) -> dict[Any, Any]:
-        return {int(r[0]): r[1] for r in await own.execute(_median_stmt(institution, filters))}
+        async def _q_medians(own: AsyncSession) -> dict[Any, Any]:
+            return {int(r[0]): r[1] for r in await own.execute(_median_stmt(institution, filters))}
 
-    async def _q_pubs(own: AsyncSession) -> dict[int, str | None]:
-        return _publisher_by_deal(list(await own.execute(_publisher_stmt(institution, filters))))
-
-    async def _q_briefs(own: AsyncSession) -> dict[int, CitedDealBrief]:
-        deals = await _read_deals(own, institution)
-        return await _deal_briefs(own, [int(r[5]) for r in deals if r[5] is not None])
-
-    deals_rows, agg, breadth, trends, medians, briefs, top_pubs = await together(
-        session,
-        [
-            _q_deals,
-            _q_agg,
-            _q_breadth,
-            _q_trend,
-            _q_medians,
-            _q_briefs,
-            _q_pubs,
-        ],
-    )
-    total_served = sum(int(agg[int(r[0])][2] or 0) for r in deals_rows if int(r[0]) in agg)
-    years = sorted({y for per in trends.values() for y in per})
-    rows: list[CitedAgreementRow] = []
-    for deal in deals_rows:
-        deal_id, name, kind, evidence, publisher_name, linked_deal_id = (
-            int(deal[0]),
-            deal[1],
-            deal[2],
-            deal[3],
-            deal[4],
-            deal[5],
-        )
-        a = agg.get(deal_id)
-        refs = int(a[1] or 0) if a else 0
-        served = int(a[2] or 0) if a else 0
-        rows.append(
-            CitedAgreementRow(
-                id=deal_id,
-                name=name,
-                kind=kind,
-                evidence=evidence,
-                publisher_name=publisher_name,
-                publisher_id=top_pubs.get(deal_id),
-                deal=briefs.get(int(linked_deal_id)) if linked_deal_id is not None else None,
-                references=refs,
-                needs_access_served=served,
-                share=_ratio(served, total_served),
-                citing_works=int(a[3] or 0) if a else 0,
-                faculties=breadth.get(deal_id, (0, 0))[0],
-                groups=breadth.get(deal_id, (0, 0))[1],
-                median_age=_as_float(medians.get(deal_id)),
-                trend=CitedTrend(
-                    years=years,
-                    values=[float(trends.get(deal_id, {}).get(y) or 0) for y in years],
-                ),
+        async def _q_pubs(own: AsyncSession) -> dict[int, str | None]:
+            return _publisher_by_deal(
+                list(await own.execute(_publisher_stmt(institution, filters)))
             )
+
+        async def _q_briefs(own: AsyncSession) -> dict[int, CitedDealBrief]:
+            deals = await _read_deals(own, institution)
+            return await _deal_briefs(own, [int(r[5]) for r in deals if r[5] is not None])
+
+        deals_rows, agg, breadth, trends, medians, briefs, top_pubs = await together(
+            session,
+            [
+                _q_deals,
+                _q_agg,
+                _q_breadth,
+                _q_trend,
+                _q_medians,
+                _q_briefs,
+                _q_pubs,
+            ],
         )
-    rows.sort(key=lambda r: (r.needs_access_served, r.id), reverse=direction != "asc")
-    res = CitedAgreementsResponse(served_needs_access=total_served, rows=rows)
-    cache_put(FACET_CACHE, key, res)
-    return res
+        total_served = sum(int(agg[int(r[0])][2] or 0) for r in deals_rows if int(r[0]) in agg)
+        years = sorted({y for per in trends.values() for y in per})
+        rows: list[CitedAgreementRow] = []
+        for deal in deals_rows:
+            deal_id, name, kind, evidence, publisher_name, linked_deal_id = (
+                int(deal[0]),
+                deal[1],
+                deal[2],
+                deal[3],
+                deal[4],
+                deal[5],
+            )
+            a = agg.get(deal_id)
+            refs = int(a[1] or 0) if a else 0
+            served = int(a[2] or 0) if a else 0
+            rows.append(
+                CitedAgreementRow(
+                    id=deal_id,
+                    name=name,
+                    kind=kind,
+                    evidence=evidence,
+                    publisher_name=publisher_name,
+                    publisher_id=top_pubs.get(deal_id),
+                    deal=briefs.get(int(linked_deal_id)) if linked_deal_id is not None else None,
+                    references=refs,
+                    needs_access_served=served,
+                    share=_ratio(served, total_served),
+                    citing_works=int(a[3] or 0) if a else 0,
+                    faculties=breadth.get(deal_id, (0, 0))[0],
+                    groups=breadth.get(deal_id, (0, 0))[1],
+                    median_age=_as_float(medians.get(deal_id)),
+                    trend=CitedTrend(
+                        years=years,
+                        values=[float(trends.get(deal_id, {}).get(y) or 0) for y in years],
+                    ),
+                )
+            )
+        rows.sort(key=lambda r: (r.needs_access_served, r.id), reverse=direction != "asc")
+        return CitedAgreementsResponse(served_needs_access=total_served, rows=rows)
+
+    return await cache_build(FACET_CACHE, key, SNAPSHOT_TTL, _build)

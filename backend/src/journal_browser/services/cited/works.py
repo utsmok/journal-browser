@@ -16,7 +16,7 @@ from ...models import (
 )
 from ...queries import cache_epoch
 from ...schemas import CitedWorkRow, CitedWorksResponse
-from ..cache import FACET_CACHE, SNAPSHOT_TTL, cache_fetch, cache_put
+from ..cache import FACET_CACHE, SNAPSHOT_TTL, cache_build
 from ..csv_export import csv_response, csv_stream
 from ..export_cache import export_keep
 from .common import _F, _export, _work_authors_stmt, csv_filename
@@ -264,25 +264,23 @@ async def works(
         q_clean,
         epoch,
     )
-    hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
-    if hit is not None:
-        return hit
 
-    total = int(await session.scalar(_work_total_stmt(institution, filters, q_clean)) or 0)
-    paged = _work_page_stmt(institution, filters, unit, sort, direction, limit, offset, q_clean)
-    page = list((await session.execute(paged)).all())
-    ids = [row[0] for row in page]
-    authors: dict[str, int] = {}
-    if ids:
-        # One small per-page query for the authors, so the aggregate
-        # over all facts stays free of the multiplying author join.
-        authors = {
-            r[0]: int(r[1] or 0)
-            for r in await session.execute(_work_authors_stmt(institution, filters, ids))
-        }
-    built = CitedWorksResponse(total=total, rows=[_work_row(row, authors) for row in page])
-    cache_put(FACET_CACHE, key, built)
-    return built
+    async def _build() -> CitedWorksResponse:
+        total = int(await session.scalar(_work_total_stmt(institution, filters, q_clean)) or 0)
+        paged = _work_page_stmt(institution, filters, unit, sort, direction, limit, offset, q_clean)
+        page = list((await session.execute(paged)).all())
+        ids = [row[0] for row in page]
+        authors: dict[str, int] = {}
+        if ids:
+            # One small per-page query for the authors, so the aggregate
+            # over all facts stays free of the multiplying author join.
+            authors = {
+                r[0]: int(r[1] or 0)
+                for r in await session.execute(_work_authors_stmt(institution, filters, ids))
+            }
+        return CitedWorksResponse(total=total, rows=[_work_row(row, authors) for row in page])
+
+    return await cache_build(FACET_CACHE, key, SNAPSHOT_TTL, _build)
 
 
 async def works_csv(

@@ -1,6 +1,7 @@
 """Monotonic-TTL caches shared by search facets and the publisher/unit
-snapshots. A harvest bump (cache_epoch in the key) invalidates sooner
-than the TTL.
+snapshots, and cache_build(), which builds a cold key once for all the
+callers waiting on it. A harvest bump (cache_epoch in the key) invalidates
+sooner than the TTL.
 
 Every store is a dict in least-recently-used order, one entry per key:
 (stamp or epoch, value, size, seq). size estimates the RAM the value
@@ -74,6 +75,10 @@ _SAMPLE = 128
 #: Recency stamp over reads and writes in every store.
 _seq = itertools.count()
 
+#: Entries written into the memory stores since the process started:
+#: (count, estimated bytes).
+_inserted = [0, 0]
+
 
 def _nbytes(value: Any) -> int:
     """RAM estimate of a cached value: sys.getsizeof summed over the object
@@ -119,7 +124,10 @@ def _touch_and_evict(store: dict, key: tuple, entry: tuple, max_entries: int) ->
     shared stores fit JB_CACHE_MAX_MB. The entry just written always
     stays, even when it alone exceeds the byte cap."""
     store.pop(key, None)
-    store[key] = (*entry, _nbytes(entry[1]), next(_seq))
+    size = _nbytes(entry[1])
+    store[key] = (*entry, size, next(_seq))
+    _inserted[0] += 1
+    _inserted[1] += size
     if len(store) > max_entries:
         store.pop(next(iter(store)))
     stores = _shared_stores(store)
@@ -130,6 +138,12 @@ def _touch_and_evict(store: dict, key: tuple, entry: tuple, max_entries: int) ->
         # first entries is the least recently used entry overall.
         oldest = min((s for s in stores if s), key=lambda s: s[next(iter(s))][3])
         used -= oldest.pop(next(iter(oldest)))[2]
+
+
+def inserted() -> tuple[int, int]:
+    """(count, estimated bytes) of the entries written into the memory
+    stores since the process started."""
+    return _inserted[0], _inserted[1]
 
 
 def swr_get(store: dict, key: tuple, epoch: Any) -> tuple[bool, Any]:
@@ -815,6 +829,38 @@ async def _load(store: dict, key: tuple) -> tuple[Any, float, bool] | None:
     return value, age, row.build == current_build()
 
 
+async def _fetch(store: dict, key: tuple, max_age_seconds: float) -> tuple[Any, float] | None:
+    """cache_fetch's lookup: (value, age in seconds) for the key's entry
+    when it is younger than `max_age_seconds`, else None. A memory entry
+    that is older is dropped, as cache_get drops one past its TTL."""
+    if _revalidating.get() and key in _stale_keys:
+        return None
+    hit = store.get(key)
+    if hit is not None:
+        age = time.monotonic() - hit[0]
+        if age >= max_age_seconds:
+            store.pop(key, None)
+        else:
+            # Refresh as most recent so eviction keeps hot pages.
+            del store[key]
+            store[key] = (*hit[:3], next(_seq))
+            if key in _stale_keys:
+                _stale_served.set(True)
+            return hit[1], age
+    loaded = await _load(store, key)
+    if loaded is None:
+        return None
+    value, age, same_build = loaded
+    if age >= max_age_seconds or (not same_build and _revalidating.get()):
+        return None
+    _touch_and_evict(store, key, (time.monotonic() - age, value), _limit(store, None))
+    if same_build:
+        unmark_stale(key)
+    else:
+        mark_stale(key)
+    return value, age
+
+
 async def cache_fetch(store: dict, key: tuple, ttl_seconds: float) -> Any | None:
     """cache_get, and on a miss the persisted entry of the same key when it
     is still within its TTL. That entry returns to memory with its original
@@ -823,25 +869,21 @@ async def cache_fetch(store: dict, key: tuple, ttl_seconds: float) -> Any | None
     A row of another build is served the same way; its key stays flagged
     until cache_put() builds it again. The background re-run of the request
     (main.py) skips the flagged entries, so it is the one that builds them."""
-    if _revalidating.get() and key in _stale_keys:
-        return None
-    hit = cache_get(store, key, ttl_seconds)
-    if hit is not None:
-        if key in _stale_keys:
-            _stale_served.set(True)
-        return hit
-    loaded = await _load(store, key)
-    if loaded is None:
-        return None
-    value, age, same_build = loaded
-    if age >= ttl_seconds or (not same_build and _revalidating.get()):
-        return None
-    _touch_and_evict(store, key, (time.monotonic() - age, value), _limit(store, None))
-    if same_build:
-        unmark_stale(key)
-    else:
-        mark_stale(key)
-    return value
+    found = await _fetch(store, key, ttl_seconds)
+    return None if found is None else found[0]
+
+
+async def cache_fetch_stale(
+    store: dict, key: tuple, ttl_seconds: float, max_age_seconds: float
+) -> tuple[Any | None, bool]:
+    """cache_fetch with a second limit: (value, fresh). An entry older than
+    `ttl_seconds` but younger than `max_age_seconds` is returned with
+    fresh=False and stays cached, so the caller can answer with it now and
+    rebuild off the request path (cache_build_stale)."""
+    found = await _fetch(store, key, max_age_seconds)
+    if found is None:
+        return None, False
+    return found[0], found[1] < ttl_seconds
 
 
 async def swr_fetch(store: dict, key: tuple, epoch: Any) -> tuple[bool, Any]:
@@ -859,3 +901,125 @@ async def swr_fetch(store: dict, key: tuple, epoch: Any) -> tuple[bool, Any]:
         return False, None
     _touch_and_evict(store, key, value, SWR_MAX_ENTRIES)
     return same_build and value[0] == epoch, value[1]
+
+
+# --- build once ----------------------------------------------------------------
+#
+# cache_fetch() answers "nothing cached" to every caller of a cold key, so
+# each caller built the same entry: eight simultaneous cold builds of the
+# cited summary took 31 to 82 seconds each, where one alone takes 8.
+# cache_build() builds a key once and the other callers wait for that result.
+
+
+@dataclasses.dataclass(slots=True)
+class _Build:
+    #: What the waiting callers hold. The building caller resolves it with
+    #: the value or the exception.
+    future: asyncio.Future
+    waiters: int = 0
+
+
+_building: dict[tuple, _Build] = {}
+
+
+def _cancelling() -> bool:
+    """This task has been asked to stop (as opposed to the task it is
+    waiting on)."""
+    task = asyncio.current_task()
+    return task is not None and task.cancelling() > 0
+
+
+async def cache_build(
+    store: dict, key: tuple, ttl_seconds: float, build: Callable[[], Awaitable[Any]]
+) -> Any:
+    """cache_fetch, and on a miss `build()` once per key: callers that
+    arrive while it runs wait for its result instead of building the same
+    key again.
+
+    A caller that stops waiting does not stop the build. When the building
+    caller is cancelled, the others start or join a new build. A None
+    result is not cached, as with cache_put()."""
+    while True:
+        cached = await cache_fetch(store, key, ttl_seconds)
+        if cached is not None:
+            return cached
+        running = _building.get(key)
+        if running is None:
+            break
+        running.waiters += 1
+        try:
+            return await asyncio.shield(running.future)
+        except asyncio.CancelledError:
+            # The shield leaves `running` alone when this caller is
+            # cancelled; a future cancelled by its builder means the build
+            # has to start again.
+            if running.future.cancelled() and not _cancelling():
+                continue
+            raise
+    slot = _Build(asyncio.get_running_loop().create_future())
+    _building[key] = slot
+    try:
+        value = await build()
+    except BaseException as exc:
+        _building.pop(key, None)
+        if isinstance(exc, Exception):
+            slot.future.set_exception(exc)
+            # The building caller reports it; the waiters still receive it.
+            slot.future.exception()
+        else:
+            slot.future.cancel()
+        raise
+    _building.pop(key, None)
+    if value is not None:
+        cache_put(store, key, value)
+    slot.future.set_result(value)
+    if slot.waiters:
+        logger.info("cache build: %d callers joined one build of %r", slot.waiters, key[:2])
+    return value
+
+
+_rebuilds: dict[tuple, asyncio.Task] = {}
+
+
+def schedule_rebuild(
+    store: dict, key: tuple, ttl_seconds: float, build: Callable[[], Awaitable[Any]]
+) -> bool:
+    """Build `key` in the background for the next request. The build goes
+    through cache_build(), so a request that needs the same key meanwhile
+    waits for it instead of starting another. False when that rebuild is
+    already running."""
+    if key in _rebuilds:
+        return False
+
+    async def _run() -> None:
+        # Build with the running code, as the boot warmer does.
+        mark_revalidating()
+        try:
+            await cache_build(store, key, ttl_seconds, build)
+        except Exception:
+            logger.warning("cache rebuild failed for %r", key[:2], exc_info=True)
+
+    task = asyncio.create_task(_run())
+    _rebuilds[key] = task
+    task.add_done_callback(lambda _: _rebuilds.pop(key, None))
+    return True
+
+
+async def cache_build_stale(
+    store: dict,
+    key: tuple,
+    ttl_seconds: float,
+    max_age_seconds: float,
+    build: Callable[[], Awaitable[Any]],
+) -> Any:
+    """cache_build() for an entry that may be answered a little old. A
+    fresh entry is returned. An expired one younger than
+    `max_age_seconds` is returned now and rebuilt in the background.
+    With nothing cached the build runs here, once per key."""
+    value, fresh = await cache_fetch_stale(store, key, ttl_seconds, max_age_seconds)
+    if value is not None and fresh:
+        return value
+    if value is not None:
+        schedule_rebuild(store, key, ttl_seconds, build)
+        return value
+    return await cache_build(store, key, ttl_seconds, build)

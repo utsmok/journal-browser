@@ -45,8 +45,7 @@ from ..cache import (
     FACET_CACHE,
     SNAPSHOT_TTL,
     SWR_CACHE,
-    cache_fetch,
-    cache_put,
+    cache_build,
     swr_fetch,
     swr_put,
     swr_schedule,
@@ -218,26 +217,25 @@ async def _publisher_agg_and_total(
     """Cached lightweight publisher aggregates + total count."""
     epoch = await cache_epoch(session)
     key = ("cited_publishers_agg", institution.id, filters, unit, epoch)
-    hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
-    if hit is not None:
-        return hit
-    agg_stmt = _publisher_agg_stmt(institution, filters, unit)
-    tot_stmt = (
-        _rollup_totals_stmt(institution, filters)
-        if can_use_rollup(filters, unit)
-        else _totals_stmt(institution, filters, unit)
-    )
 
-    async def _q_agg(own: AsyncSession) -> list[Any]:
-        return list((await own.execute(agg_stmt)).all())
+    async def _build() -> tuple[list[Any], int]:
+        agg_stmt = _publisher_agg_stmt(institution, filters, unit)
+        tot_stmt = (
+            _rollup_totals_stmt(institution, filters)
+            if can_use_rollup(filters, unit)
+            else _totals_stmt(institution, filters, unit)
+        )
 
-    async def _q_tot(own: AsyncSession) -> Any:
-        return (await own.execute(tot_stmt)).one()
+        async def _q_agg(own: AsyncSession) -> list[Any]:
+            return list((await own.execute(agg_stmt)).all())
 
-    agg_rows, totals = await together(session, [_q_agg, _q_tot])
-    res = (agg_rows, int(totals[0] or 0))
-    cache_put(FACET_CACHE, key, res)
-    return res
+        async def _q_tot(own: AsyncSession) -> Any:
+            return (await own.execute(tot_stmt)).one()
+
+        agg_rows, totals = await together(session, [_q_agg, _q_tot])
+        return (agg_rows, int(totals[0] or 0))
+
+    return await cache_build(FACET_CACHE, key, SNAPSHOT_TTL, _build)
 
 
 async def _publisher_pieces(
@@ -594,17 +592,17 @@ async def _publishers_bundle(
     and CSV export."""
     epoch = await cache_epoch(session)
     key = ("cited_publishers", institution.id, filters, unit, epoch)
-    hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
-    if hit is None:
+
+    async def _build() -> CitedPublishersResponse:
         agg_rows, total = await _publisher_agg_and_total(session, institution, filters, unit)
         pieces = await _publisher_pieces(
             session, institution, filters, unit, agg_rows=agg_rows, total=total
         )
         rows = _publisher_rows(pieces)
         _order_publishers(rows, "uncovered", "desc")
-        hit = CitedPublishersResponse(total=len(rows), rows=rows)
-        cache_put(FACET_CACHE, key, hit)
-    return hit
+        return CitedPublishersResponse(total=len(rows), rows=rows)
+
+    return await cache_build(FACET_CACHE, key, SNAPSHOT_TTL, _build)
 
 
 async def _top_rows(
@@ -618,17 +616,16 @@ async def _top_rows(
     references; a page inside them needs no query of its own."""
     epoch = await cache_epoch(session)
     key = ("cited_publishers_top", institution.id, filters, unit, epoch)
-    hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
-    if hit is not None:
-        return hit
-    top = sorted(agg_rows, key=lambda r: int(r[2] or 0), reverse=True)[:TOP_ENRICHED]
-    _, total = await _publisher_agg_and_total(session, institution, filters, unit)
-    pieces = await _publisher_pieces(
-        session, institution, filters, unit, pids=[r[0] for r in top], agg_rows=top, total=total
-    )
-    hit = _publisher_rows(pieces)
-    cache_put(FACET_CACHE, key, hit)
-    return hit
+
+    async def _build() -> list[CitedPublisherRow]:
+        top = sorted(agg_rows, key=lambda r: int(r[2] or 0), reverse=True)[:TOP_ENRICHED]
+        _, total = await _publisher_agg_and_total(session, institution, filters, unit)
+        pieces = await _publisher_pieces(
+            session, institution, filters, unit, pids=[r[0] for r in top], agg_rows=top, total=total
+        )
+        return _publisher_rows(pieces)
+
+    return await cache_build(FACET_CACHE, key, SNAPSHOT_TTL, _build)
 
 
 async def publishers(
@@ -766,43 +763,44 @@ async def _read_agreements_by_pub(
     most-serving first. Cached per institution per epoch."""
     epoch = await cache_epoch(session)
     key = ("cited_read_agreements_by_pub", institution.id, epoch)
-    hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
-    if hit is not None:
-        return hit
-    rows = (
-        await session.execute(
-            select(
-                CitedReferenceRollup.top_publisher_id,
-                CitedReferenceRollup.read_deal_id,
-                func.sum(CitedReferenceRollup.ref_count),
+
+    async def _build() -> dict[Any, list[CitedReadAgreementBrief]]:
+        rows = (
+            await session.execute(
+                select(
+                    CitedReferenceRollup.top_publisher_id,
+                    CitedReferenceRollup.read_deal_id,
+                    func.sum(CitedReferenceRollup.ref_count),
+                )
+                .where(
+                    CitedReferenceRollup.institution_id == institution.id,
+                    CitedReferenceRollup.is_retracted.is_(False),
+                    CitedReferenceRollup.is_paratext.is_(False),
+                    CitedReferenceRollup.read_deal_id.is_not(None),
+                    CitedReferenceRollup.top_publisher_id.is_not(None),
+                    CitedReferenceRollup.top_publisher_id != NO_PUBLISHER_ID,
+                )
+                .group_by(CitedReferenceRollup.top_publisher_id, CitedReferenceRollup.read_deal_id)
             )
-            .where(
-                CitedReferenceRollup.institution_id == institution.id,
-                CitedReferenceRollup.is_retracted.is_(False),
-                CitedReferenceRollup.is_paratext.is_(False),
-                CitedReferenceRollup.read_deal_id.is_not(None),
-                CitedReferenceRollup.top_publisher_id.is_not(None),
-                CitedReferenceRollup.top_publisher_id != NO_PUBLISHER_ID,
-            )
-            .group_by(CitedReferenceRollup.top_publisher_id, CitedReferenceRollup.read_deal_id)
-        )
-    ).all()
-    names = {
-        rd.id: rd.name for rd in (await session.execute(select(ReadDeal.id, ReadDeal.name))).all()
-    }
-    votes: dict[Any, list[tuple[int, int]]] = {}
-    for pid, rd_id, n in rows:
-        if rd_id is None:
-            continue
-        votes.setdefault(pid, []).append((int(n or 0), int(rd_id)))
-    out: dict[Any, list[CitedReadAgreementBrief]] = {}
-    for pid, items in votes.items():
-        out[pid] = [
-            CitedReadAgreementBrief(id=rd_id, name=names.get(rd_id))
-            for _, rd_id in sorted(items, reverse=True)
-        ]
-    cache_put(FACET_CACHE, key, out)
-    return out
+        ).all()
+        names = {
+            rd.id: rd.name
+            for rd in (await session.execute(select(ReadDeal.id, ReadDeal.name))).all()
+        }
+        votes: dict[Any, list[tuple[int, int]]] = {}
+        for pid, rd_id, n in rows:
+            if rd_id is None:
+                continue
+            votes.setdefault(pid, []).append((int(n or 0), int(rd_id)))
+        out: dict[Any, list[CitedReadAgreementBrief]] = {}
+        for pid, items in votes.items():
+            out[pid] = [
+                CitedReadAgreementBrief(id=rd_id, name=names.get(rd_id))
+                for _, rd_id in sorted(items, reverse=True)
+            ]
+        return out
+
+    return await cache_build(FACET_CACHE, key, SNAPSHOT_TTL, _build)
 
 
 async def _excluded_kinds(
@@ -844,67 +842,65 @@ async def scenario(
     deal of the publisher's journals for comparison."""
     epoch = await cache_epoch(session)
     key = ("cited_scenario", institution.id, filters, unit, epoch)
-    hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
-    if hit is not None:
-        return hit
 
-    (agg_rows, _total), deals_by_pid, excluded_map = await together(
-        session,
-        [
-            lambda own: _publisher_agg_and_total(own, institution, filters, unit),
-            lambda own: _deals_with_pids(own, institution, filters),
-            lambda own: _excluded_kinds(own, institution, filters, unit),
-        ],
-    )
-    serial_i = 6 + _OA_N + 1
-    rows: list[CitedScenarioRow] = []
-    total_refs = 0
-    total_needs = 0
-    total_uncovered = 0
-    for row in agg_rows:
-        pid = row[0]
-        refs = int(row[2] or 0)
-        needs = int(row[3] or 0)
-        serial_uncovered = int(row[serial_i] or 0)
-        in_read = int(row[6 + _OA_N] or 0)
-        total_refs += refs
-        total_needs += needs
-        # The total is the Pareto base, so it counts serial references only;
-        # the other kinds are reported in `excluded`.
-        total_uncovered += serial_uncovered
-        rows.append(
-            CitedScenarioRow(
-                publisher_id=pid,
-                publisher_name=row[1] if pid is not None else None,
-                references=refs,
-                needs_access=needs,
-                needs_access_uncovered=serial_uncovered,
-                in_deal=in_read,
-                deal=(
-                    None
-                    if pid == NO_PUBLISHER_ID
-                    else _best_deal_weighted(deals_by_pid.get(pid, []))
-                ),
-            )
+    async def _build() -> CitedScenarioResponse:
+        (agg_rows, _total), deals_by_pid, excluded_map = await together(
+            session,
+            [
+                lambda own: _publisher_agg_and_total(own, institution, filters, unit),
+                lambda own: _deals_with_pids(own, institution, filters),
+                lambda own: _excluded_kinds(own, institution, filters, unit),
+            ],
         )
-    rows.sort(
-        key=lambda r: (r.needs_access_uncovered, r.needs_access, r.references),
-        reverse=True,
-    )
-    excluded = CitedScenarioExcluded(
-        unknown=excluded_map.get("unknown", 0),
-        repository=excluded_map.get("repository", 0),
-        book=excluded_map.get("book", 0),
-    )
-    res = CitedScenarioResponse(
-        total_references=total_refs,
-        total_needs_access=total_needs,
-        total_needs_access_uncovered=total_uncovered,
-        rows=rows,
-        excluded=excluded,
-    )
-    cache_put(FACET_CACHE, key, res)
-    return res
+        serial_i = 6 + _OA_N + 1
+        rows: list[CitedScenarioRow] = []
+        total_refs = 0
+        total_needs = 0
+        total_uncovered = 0
+        for row in agg_rows:
+            pid = row[0]
+            refs = int(row[2] or 0)
+            needs = int(row[3] or 0)
+            serial_uncovered = int(row[serial_i] or 0)
+            in_read = int(row[6 + _OA_N] or 0)
+            total_refs += refs
+            total_needs += needs
+            # The total is the Pareto base, so it counts serial references only;
+            # the other kinds are reported in `excluded`.
+            total_uncovered += serial_uncovered
+            rows.append(
+                CitedScenarioRow(
+                    publisher_id=pid,
+                    publisher_name=row[1] if pid is not None else None,
+                    references=refs,
+                    needs_access=needs,
+                    needs_access_uncovered=serial_uncovered,
+                    in_deal=in_read,
+                    deal=(
+                        None
+                        if pid == NO_PUBLISHER_ID
+                        else _best_deal_weighted(deals_by_pid.get(pid, []))
+                    ),
+                )
+            )
+        rows.sort(
+            key=lambda r: (r.needs_access_uncovered, r.needs_access, r.references),
+            reverse=True,
+        )
+        excluded = CitedScenarioExcluded(
+            unknown=excluded_map.get("unknown", 0),
+            repository=excluded_map.get("repository", 0),
+            book=excluded_map.get("book", 0),
+        )
+        return CitedScenarioResponse(
+            total_references=total_refs,
+            total_needs_access=total_needs,
+            total_needs_access_uncovered=total_uncovered,
+            rows=rows,
+            excluded=excluded,
+        )
+
+    return await cache_build(FACET_CACHE, key, SNAPSHOT_TTL, _build)
 
 
 def _detail_factory(iid: int, scoped: CitedFilters, p_id: str, unit: str) -> Any:

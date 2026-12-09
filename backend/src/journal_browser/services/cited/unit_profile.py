@@ -24,7 +24,7 @@ from ...schemas import (
     CitedUnitProfileYear,
 )
 from ...schemas import CitedUnitLevel as UnitLevel
-from ..cache import FACET_CACHE, SNAPSHOT_TTL, cache_fetch, cache_put
+from ..cache import FACET_CACHE, SNAPSHOT_TTL, cache_build
 from ..concurrency import together
 from .common import _F, _OA_N, _cw_name_sq, _journal_title_sq, _oa_split, _ratio
 from .filters import (
@@ -221,113 +221,111 @@ async def unit_profile(
     scoped = replace(filters, level=level, units=(unit,))
     epoch = await cache_epoch(session)
     key = ("cited_unit_profile", institution.id, scoped, pa, pb, epoch)
-    hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
-    if hit is not None:
-        return hit
 
-    async def _q_year_rows(own: AsyncSession) -> list[Any]:
-        return list((await own.execute(_year_rows_stmt(institution, scoped))).all())
+    async def _build() -> CitedUnitProfileResponse | None:
+        async def _q_year_rows(own: AsyncSession) -> list[Any]:
+            return list((await own.execute(_year_rows_stmt(institution, scoped))).all())
 
-    async def _q_journal_names(own: AsyncSession) -> list[Any]:
-        return list((await own.execute(_journal_names_stmt(institution, scoped))).all())
+        async def _q_journal_names(own: AsyncSession) -> list[Any]:
+            return list((await own.execute(_journal_names_stmt(institution, scoped))).all())
 
-    async def _q_per_journal_year(own: AsyncSession) -> dict[int, dict[str, int]]:
-        # References without a source (missing metadata, mostly cited works
-        # not fetched yet) say nothing about the journal mix.
-        sid = _F.source_id
-        stmt = (
-            select(_F.citing_year, sid, unit_count("references"))
-            .where(*conditions(institution, scoped), _F.source_id.is_not(None))
-            .group_by(_F.citing_year, sid)
-            .offset(0)
-        )
-        out: dict[int, dict[str, int]] = {}
-        for year, sid, n in await own.execute(stmt):
-            out.setdefault(int(year), {})[str(sid)] = int(n or 0)
-        return out
-
-    async def _q_inst(own: AsyncSession) -> tuple[dict[str, int], int]:
-        """Per-source references and the total for the whole university,
-        same filters minus the unit, for the relative-share column."""
-        inst_filters = replace(scoped, units=None)
-        rows = await own.execute(_journal_rows_stmt(institution, inst_filters))
-        per_source = {str(r[0]): int(r[1] or 0) for r in rows}
-        total_row = (
-            await own.execute(
-                select(unit_count("references")).where(*conditions(institution, inst_filters))
+        async def _q_per_journal_year(own: AsyncSession) -> dict[int, dict[str, int]]:
+            # References without a source (missing metadata, mostly cited works
+            # not fetched yet) say nothing about the journal mix.
+            sid = _F.source_id
+            stmt = (
+                select(_F.citing_year, sid, unit_count("references"))
+                .where(*conditions(institution, scoped), _F.source_id.is_not(None))
+                .group_by(_F.citing_year, sid)
+                .offset(0)
             )
-        ).one()
-        return per_source, int(total_row[0] or 0)
+            out: dict[int, dict[str, int]] = {}
+            for year, sid, n in await own.execute(stmt):
+                out.setdefault(int(year), {})[str(sid)] = int(n or 0)
+            return out
 
-    year_rows, top_rows, per_journal_year, inst_bundle = await together(
-        session,
-        [_q_year_rows, _q_journal_names, _q_per_journal_year, _q_inst],
-    )
-    if not year_rows:
-        return None
+        async def _q_inst(own: AsyncSession) -> tuple[dict[str, int], int]:
+            """Per-source references and the total for the whole university,
+            same filters minus the unit, for the relative-share column."""
+            inst_filters = replace(scoped, units=None)
+            rows = await own.execute(_journal_rows_stmt(institution, inst_filters))
+            per_source = {str(r[0]): int(r[1] or 0) for r in rows}
+            total_row = (
+                await own.execute(
+                    select(unit_count("references")).where(*conditions(institution, inst_filters))
+                )
+            ).one()
+            return per_source, int(total_row[0] or 0)
 
-    years = sorted(int(r[0]) for r in year_rows)
-    year_by_year = {int(r[0]): r for r in year_rows}
-    profile_years = [
-        CitedUnitProfileYear(
-            year=year,
-            references=int(row[1] or 0),
-            citing_works=int(row[2] or 0),
-            refs_per_work=_ratio(row[1], row[2]),
-            needs_access_share=_ratio(row[3], row[1]),
-            read_covered_share=_ratio(row[4], row[3]),
-            oa=_oa_split(row, 5),
-            median_age=None if row[5 + _OA_N] is None else float(row[5 + _OA_N]),
+        year_rows, top_rows, per_journal_year, inst_bundle = await together(
+            session,
+            [_q_year_rows, _q_journal_names, _q_per_journal_year, _q_inst],
         )
-        for year, row in sorted(year_by_year.items())
-    ]
-    total_refs = sum(int(r[1] or 0) for r in year_rows)
-    inst_refs, inst_total = inst_bundle
-    top_journals = [
-        CitedUnitJournal(
-            source_id=str(row[0]),
-            name=row[2],
-            references=int(row[1] or 0),
-            share=_ratio(row[1], total_refs),
-            relative_share=_unit_relative_share(
-                int(row[1] or 0), total_refs, inst_refs.get(str(row[0])), inst_total
+        if not year_rows:
+            return None
+
+        years = sorted(int(r[0]) for r in year_rows)
+        year_by_year = {int(r[0]): r for r in year_rows}
+        profile_years = [
+            CitedUnitProfileYear(
+                year=year,
+                references=int(row[1] or 0),
+                citing_works=int(row[2] or 0),
+                refs_per_work=_ratio(row[1], row[2]),
+                needs_access_share=_ratio(row[3], row[1]),
+                read_covered_share=_ratio(row[4], row[3]),
+                oa=_oa_split(row, 5),
+                median_age=None if row[5 + _OA_N] is None else float(row[5 + _OA_N]),
+            )
+            for year, row in sorted(year_by_year.items())
+        ]
+        total_refs = sum(int(r[1] or 0) for r in year_rows)
+        inst_refs, inst_total = inst_bundle
+        top_journals = [
+            CitedUnitJournal(
+                source_id=str(row[0]),
+                name=row[2],
+                references=int(row[1] or 0),
+                share=_ratio(row[1], total_refs),
+                relative_share=_unit_relative_share(
+                    int(row[1] or 0), total_refs, inst_refs.get(str(row[0])), inst_total
+                ),
+            )
+            for row in top_rows
+        ]
+        a_years, b_years = _split_periods(years)
+        pa_range, pb_range = parse_year_range(pa), parse_year_range(pb)
+        if pa_range is not None:
+            a_years = [y for y in years if pa_range[0] <= y <= pa_range[1]]
+        if pb_range is not None:
+            b_years = [y for y in years if pb_range[0] <= y <= pb_range[1]]
+        names = {str(r[0]): r[2] for r in top_rows}
+        per_journal: dict[str, int] = {}
+        for per_year in per_journal_year.values():
+            for j, n in per_year.items():
+                per_journal[j] = per_journal.get(j, 0) + n
+        mix = _mix_rows(per_journal, a_years, b_years, per_journal_year, names)
+        unnamed = [r.source_id for r in mix if not r.name]
+        if unnamed:
+            resolved = await _source_names(session, institution, unnamed)
+            for r in mix:
+                if not r.name:
+                    r.name = resolved.get(r.source_id)
+        year_total = {y: sum(per.values()) for y, per in per_journal_year.items()}
+        similarity = _mix_similarity(years, per_journal_year, year_total)
+        return CitedUnitProfileResponse(
+            level=level,
+            unit=unit,
+            years=profile_years,
+            top_journals=top_journals,
+            mix_periods=CitedMixPeriods(
+                a_from=a_years[0] if a_years else years[0],
+                a_to=a_years[-1] if a_years else years[-1],
+                b_from=b_years[0] if b_years else years[-1],
+                b_to=b_years[-1] if b_years else years[-1],
             ),
+            mix=mix,
+            mix_similarity=similarity,
         )
-        for row in top_rows
-    ]
-    a_years, b_years = _split_periods(years)
-    pa_range, pb_range = parse_year_range(pa), parse_year_range(pb)
-    if pa_range is not None:
-        a_years = [y for y in years if pa_range[0] <= y <= pa_range[1]]
-    if pb_range is not None:
-        b_years = [y for y in years if pb_range[0] <= y <= pb_range[1]]
-    names = {str(r[0]): r[2] for r in top_rows}
-    per_journal: dict[str, int] = {}
-    for per_year in per_journal_year.values():
-        for j, n in per_year.items():
-            per_journal[j] = per_journal.get(j, 0) + n
-    mix = _mix_rows(per_journal, a_years, b_years, per_journal_year, names)
-    unnamed = [r.source_id for r in mix if not r.name]
-    if unnamed:
-        resolved = await _source_names(session, institution, unnamed)
-        for r in mix:
-            if not r.name:
-                r.name = resolved.get(r.source_id)
-    year_total = {y: sum(per.values()) for y, per in per_journal_year.items()}
-    similarity = _mix_similarity(years, per_journal_year, year_total)
-    res = CitedUnitProfileResponse(
-        level=level,
-        unit=unit,
-        years=profile_years,
-        top_journals=top_journals,
-        mix_periods=CitedMixPeriods(
-            a_from=a_years[0] if a_years else years[0],
-            a_to=a_years[-1] if a_years else years[-1],
-            b_from=b_years[0] if b_years else years[-1],
-            b_to=b_years[-1] if b_years else years[-1],
-        ),
-        mix=mix,
-        mix_similarity=similarity,
-    )
-    cache_put(FACET_CACHE, key, res)
-    return res
+
+    return await cache_build(FACET_CACHE, key, SNAPSHOT_TTL, _build)

@@ -27,7 +27,7 @@ from ...models import (
 )
 from ...queries import cache_epoch
 from ...schemas.cited import CitedCocitationResponse, CitedCocitationSearchResponse
-from ..cache import FACET_CACHE, SNAPSHOT_TTL, cache_fetch, cache_put
+from ..cache import FACET_CACHE, SNAPSHOT_TTL, cache_build
 from ..concurrency import together
 from ..csv_export import csv_cells, csv_response
 from ..deal_coverage import dj_scope
@@ -113,181 +113,183 @@ async def cocitation(
 
     epoch = await cache_epoch(session)
     key = ("cited_cocitation_doc", institution.id, filters, focus, measure, limit, epoch)
-    hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
-    if hit is not None:
-        return hit
 
-    conds = conditions(institution, filters)
-    focus_cond = (
-        _F.source_id == focus_sid if focus_sid is not None else _F.journal_issn_l == focus_issn
-    )
-
-    async def _q_stats(own: AsyncSession) -> Any:
-        return (
-            await own.execute(
-                select(
-                    func.count(distinct(_F.pure_uuid)),
-                    func.count(),
-                    func.min(_F.source_id),
-                    func.min(_F.journal_issn_l),
-                    func.min(_F.top_publisher_id),
-                ).where(*conds, focus_cond)
-            )
-        ).one()
-
-    async def _q_pairs(own: AsyncSession) -> list[Any]:
-        return list(
-            (await own.execute(_pairs_stmt(institution, filters, focus_sid, focus_issn))).all()
+    async def _build() -> CitedCocitationResponse | None:
+        conds = conditions(institution, filters)
+        focus_cond = (
+            _F.source_id == focus_sid if focus_sid is not None else _F.journal_issn_l == focus_issn
         )
 
-    # Both queries are focus-scoped and ride the (institution, source_id)
-    # index; run them concurrently.
-    focus_stats_row, co_rows = await together(session, [_q_stats, _q_pairs])
-    focus_works = int(focus_stats_row[0] or 0)
-    focus_refs = int(focus_stats_row[1] or 0)
-    f_sid = focus_sid or focus_stats_row[2]
-    f_issn = focus_issn or focus_stats_row[3]
-    f_pid = focus_stats_row[4]
-    if focus_works == 0:
-        return None
-
-    # Denominators (citing works per source, ISSN, type, read deal) come
-    # from the cached per-filter source list instead of a second full
-    # facts aggregation per request.
-    sources = await cocitation_sources(session, institution, filters)
-    other = {
-        row["source_id"]: (
-            row["citing_works"],
-            row["issn_l"],
-            row.get("source_type"),
-            row.get("read_deal_id"),
-        )
-        for row in sources
-    }
-
-    page: list[dict[str, Any]] = []
-    for sid, co_works, co_refs in co_rows:
-        stats = other.get(sid)
-        if stats is None:
-            continue
-        other_works = int(stats[0])
-        if measure == "references":
-            co = int(co_refs)
-            o_works = focus_refs
-        else:
-            co = int(co_works)
-            o_works = focus_works
-        cosine = co / math.sqrt(o_works * other_works) if o_works and other_works else 0.0
-        union = focus_works + other_works - int(co_works)
-        page.append(
-            {
-                "source_id": sid,
-                "issn_l": stats[1],
-                "source_type": stats[2],
-                "read_deal_id": stats[3],
-                "co_citing_works": int(co_works),
-                "citing_works": other_works,
-                "cosine": cosine,
-                "jaccard": (int(co_works) / union) if union else 0.0,
-                "share_of_focus": int(co_works) / focus_works,
-            }
-        )
-    page.sort(key=lambda r: (-r["co_citing_works"], -r["cosine"], r["source_id"]))
-    page = page[:limit]
-
-    # The focus itself may sit outside the returned page but still needs
-    # its name and publisher resolved.
-    page_sids = ([f_sid] if f_sid else []) + [r["source_id"] for r in page]
-    names, publisher_names, pub_display = await _page_names(session, page_sids)
-    deal_issns = await _dealt_issns(
-        session, institution, [i for i in (r["issn_l"] for r in page) if i]
-    )
-    read_names = (
-        {
-            row[0]: row[1]
-            for row in await session.execute(
-                select(ReadDeal.id, ReadDeal.name).where(
-                    ReadDeal.id.in_({r["read_deal_id"] for r in page if r["read_deal_id"]})
+        async def _q_stats(own: AsyncSession) -> Any:
+            return (
+                await own.execute(
+                    select(
+                        func.count(distinct(_F.pure_uuid)),
+                        func.count(),
+                        func.min(_F.source_id),
+                        func.min(_F.journal_issn_l),
+                        func.min(_F.top_publisher_id),
+                    ).where(*conds, focus_cond)
                 )
-            )
-        }
-        if any(r["read_deal_id"] for r in page)
-        else {}
-    )
-    focus_publisher = pub_display.get(f_pid) if f_pid else None
+            ).one()
 
-    rows = []
-    for r in page:
-        jn = names.get(r["source_id"], (None, None))
-        rows.append(
+        async def _q_pairs(own: AsyncSession) -> list[Any]:
+            return list(
+                (await own.execute(_pairs_stmt(institution, filters, focus_sid, focus_issn))).all()
+            )
+
+        # Both queries are focus-scoped and ride the (institution, source_id)
+        # index; run them concurrently.
+        focus_stats_row, co_rows = await together(session, [_q_stats, _q_pairs])
+        focus_works = int(focus_stats_row[0] or 0)
+        focus_refs = int(focus_stats_row[1] or 0)
+        f_sid = focus_sid or focus_stats_row[2]
+        f_issn = focus_issn or focus_stats_row[3]
+        f_pid = focus_stats_row[4]
+        if focus_works == 0:
+            return None
+
+        # Denominators (citing works per source, ISSN, type, read deal) come
+        # from the cached per-filter source list instead of a second full
+        # facts aggregation per request.
+        sources = await cocitation_sources(session, institution, filters)
+        other = {
+            row["source_id"]: (
+                row["citing_works"],
+                row["issn_l"],
+                row.get("source_type"),
+                row.get("read_deal_id"),
+            )
+            for row in sources
+        }
+
+        page: list[dict[str, Any]] = []
+        for sid, co_works, co_refs in co_rows:
+            stats = other.get(sid)
+            if stats is None:
+                continue
+            other_works = int(stats[0])
+            if measure == "references":
+                co = int(co_refs)
+                o_works = focus_refs
+            else:
+                co = int(co_works)
+                o_works = focus_works
+            cosine = co / math.sqrt(o_works * other_works) if o_works and other_works else 0.0
+            union = focus_works + other_works - int(co_works)
+            page.append(
+                {
+                    "source_id": sid,
+                    "issn_l": stats[1],
+                    "source_type": stats[2],
+                    "read_deal_id": stats[3],
+                    "co_citing_works": int(co_works),
+                    "citing_works": other_works,
+                    "cosine": cosine,
+                    "jaccard": (int(co_works) / union) if union else 0.0,
+                    "share_of_focus": int(co_works) / focus_works,
+                }
+            )
+        page.sort(key=lambda r: (-r["co_citing_works"], -r["cosine"], r["source_id"]))
+        page = page[:limit]
+
+        # The focus itself may sit outside the returned page but still needs
+        # its name and publisher resolved.
+        page_sids = ([f_sid] if f_sid else []) + [r["source_id"] for r in page]
+        names, publisher_names, pub_display = await _page_names(session, page_sids)
+        deal_issns = await _dealt_issns(
+            session, institution, [i for i in (r["issn_l"] for r in page) if i]
+        )
+        read_names = (
             {
-                "source_id": r["source_id"],
-                "issn_l": jn[1] or r["issn_l"],
-                "name": jn[0],
-                "publisher_name": publisher_names.get(r["source_id"]),
-                "source_type": r["source_type"],
-                "co_citing_works": r["co_citing_works"],
-                "citing_works": r["citing_works"],
-                "cosine": round(r["cosine"], 6),
-                "jaccard": round(r["jaccard"], 6),
-                "share_of_focus": round(r["share_of_focus"], 6),
-                "in_publishing_deal": bool(r["issn_l"] and r["issn_l"] in deal_issns),
-                "read_access": read_names.get(r["read_deal_id"]),
+                row[0]: row[1]
+                for row in await session.execute(
+                    select(ReadDeal.id, ReadDeal.name).where(
+                        ReadDeal.id.in_({r["read_deal_id"] for r in page if r["read_deal_id"]})
+                    )
+                )
+            }
+            if any(r["read_deal_id"] for r in page)
+            else {}
+        )
+        focus_publisher = pub_display.get(f_pid) if f_pid else None
+
+        rows = []
+        for r in page:
+            jn = names.get(r["source_id"], (None, None))
+            rows.append(
+                {
+                    "source_id": r["source_id"],
+                    "issn_l": jn[1] or r["issn_l"],
+                    "name": jn[0],
+                    "publisher_name": publisher_names.get(r["source_id"]),
+                    "source_type": r["source_type"],
+                    "co_citing_works": r["co_citing_works"],
+                    "citing_works": r["citing_works"],
+                    "cosine": round(r["cosine"], 6),
+                    "jaccard": round(r["jaccard"], 6),
+                    "share_of_focus": round(r["share_of_focus"], 6),
+                    "in_publishing_deal": bool(r["issn_l"] and r["issn_l"] in deal_issns),
+                    "read_access": read_names.get(r["read_deal_id"]),
+                }
+            )
+
+        embedding: list[dict[str, Any]] | None = None
+        overlap: dict[str, Any] | None = None
+
+        def _issn(value: Any) -> str | None:
+            return normalize_issn_l(value) if value else None
+
+        co_rank = {
+            _issn(r["issn_l"]): (i, r["co_citing_works"])
+            for i, r in enumerate(rows, 1)
+            if r["issn_l"]
+        }
+        if f_issn:
+            journal_row = (
+                await session.execute(select(Journal.issn_l).where(Journal.issn_l == f_issn))
+            ).first()
+            if journal_row is not None:
+                similar = await similar_journals(session, f_issn, institution.id)
+                embedding = list((similar or {}).get("all", []))
+                for item in embedding:
+                    # similar_journals items carry the journal under "title".
+                    item["name"] = item.get("title")
+                    rank_co = co_rank.get(_issn(item.get("issn_l")))
+                    item["cocitation_rank"] = rank_co[0] if rank_co else None
+                    item["co_citing_works"] = rank_co[1] if rank_co else None
+                emb_issns = {
+                    _issn(i.get("issn_l")) for i in embedding[:_OVERLAP_K] if i.get("issn_l")
+                }
+                coc_issns = {_issn(r["issn_l"]) for r in rows[:_OVERLAP_K] if r["issn_l"]}
+                emb_issns.discard(None)
+                coc_issns.discard(None)
+                shared = len(emb_issns & coc_issns)
+                denom = 2 * _OVERLAP_K - shared
+                overlap = {
+                    "k": _OVERLAP_K,
+                    "shared": shared,
+                    "jaccard_at_k": round(shared / denom, 4) if denom else 0.0,
+                }
+
+        return CitedCocitationResponse.model_validate(
+            {
+                "focus": {
+                    "source_id": f_sid,
+                    "issn_l": f_issn,
+                    "name": names.get(f_sid, (None, None))[0] if f_sid else None,
+                    "publisher": focus_publisher,
+                    "citing_works": focus_works,
+                    "references": focus_refs,
+                },
+                "measure": measure,
+                "rows": rows,
+                "embedding": embedding,
+                "overlap": overlap,
             }
         )
 
-    embedding: list[dict[str, Any]] | None = None
-    overlap: dict[str, Any] | None = None
-
-    def _issn(value: Any) -> str | None:
-        return normalize_issn_l(value) if value else None
-
-    co_rank = {
-        _issn(r["issn_l"]): (i, r["co_citing_works"]) for i, r in enumerate(rows, 1) if r["issn_l"]
-    }
-    if f_issn:
-        journal_row = (
-            await session.execute(select(Journal.issn_l).where(Journal.issn_l == f_issn))
-        ).first()
-        if journal_row is not None:
-            similar = await similar_journals(session, f_issn, institution.id)
-            embedding = list((similar or {}).get("all", []))
-            for item in embedding:
-                # similar_journals items carry the journal under "title".
-                item["name"] = item.get("title")
-                rank_co = co_rank.get(_issn(item.get("issn_l")))
-                item["cocitation_rank"] = rank_co[0] if rank_co else None
-                item["co_citing_works"] = rank_co[1] if rank_co else None
-            emb_issns = {_issn(i.get("issn_l")) for i in embedding[:_OVERLAP_K] if i.get("issn_l")}
-            coc_issns = {_issn(r["issn_l"]) for r in rows[:_OVERLAP_K] if r["issn_l"]}
-            emb_issns.discard(None)
-            coc_issns.discard(None)
-            shared = len(emb_issns & coc_issns)
-            denom = 2 * _OVERLAP_K - shared
-            overlap = {
-                "k": _OVERLAP_K,
-                "shared": shared,
-                "jaccard_at_k": round(shared / denom, 4) if denom else 0.0,
-            }
-
-    doc = CitedCocitationResponse.model_validate(
-        {
-            "focus": {
-                "source_id": f_sid,
-                "issn_l": f_issn,
-                "name": names.get(f_sid, (None, None))[0] if f_sid else None,
-                "publisher": focus_publisher,
-                "citing_works": focus_works,
-                "references": focus_refs,
-            },
-            "measure": measure,
-            "rows": rows,
-            "embedding": embedding,
-            "overlap": overlap,
-        }
-    )
-    cache_put(FACET_CACHE, key, doc)
-    return doc
+    return await cache_build(FACET_CACHE, key, SNAPSHOT_TTL, _build)
 
 
 async def _page_names(
@@ -385,38 +387,37 @@ async def cocitation_sources(
     picker filters it in memory per keystroke."""
     epoch = await cache_epoch(session)
     key = ("cited_cocitation_sources", institution.id, filters, epoch)
-    hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
-    if hit is not None:
-        return hit
-    conds = conditions(institution, filters)
-    rows = [
-        {
-            "source_id": row[0],
-            "issn_l": row[1],
-            "name": row[2] or row[3],
-            "citing_works": int(row[4]),
-            "source_type": row[5],
-            "read_deal_id": row[6],
-        }
-        for row in await session.execute(
-            select(
-                _F.source_id,
-                func.min(_F.journal_issn_l),
-                func.min(Journal.title),
-                func.min(CitedWork.source_name),
-                func.count(distinct(_F.pure_uuid)),
-                func.min(_F.source_type),
-                func.min(_F.read_deal_id),
+
+    async def _build() -> list[dict[str, Any]]:
+        conds = conditions(institution, filters)
+        return [
+            {
+                "source_id": row[0],
+                "issn_l": row[1],
+                "name": row[2] or row[3],
+                "citing_works": int(row[4]),
+                "source_type": row[5],
+                "read_deal_id": row[6],
+            }
+            for row in await session.execute(
+                select(
+                    _F.source_id,
+                    func.min(_F.journal_issn_l),
+                    func.min(Journal.title),
+                    func.min(CitedWork.source_name),
+                    func.count(distinct(_F.pure_uuid)),
+                    func.min(_F.source_type),
+                    func.min(_F.read_deal_id),
+                )
+                .select_from(_F)
+                .outerjoin(Journal, Journal.openalex_id == _F.source_id)
+                .outerjoin(CitedWork, CitedWork.w_id == _F.cited_w_id)
+                .where(*conds, _F.source_id.is_not(None))
+                .group_by(_F.source_id)
             )
-            .select_from(_F)
-            .outerjoin(Journal, Journal.openalex_id == _F.source_id)
-            .outerjoin(CitedWork, CitedWork.w_id == _F.cited_w_id)
-            .where(*conds, _F.source_id.is_not(None))
-            .group_by(_F.source_id)
-        )
-    ]
-    cache_put(FACET_CACHE, key, rows)
-    return rows
+        ]
+
+    return await cache_build(FACET_CACHE, key, SNAPSHOT_TTL, _build)
 
 
 async def cocitation_search(

@@ -302,6 +302,18 @@ class _XlsxWriter:
         self._zf.writestr("xl/styles.xml", _STYLES_XML)
         self._zf.close()
 
+    def abort(self) -> None:
+        """Give up on a workbook that failed to build; the caller removes
+        its file."""
+        if self._file is not None:
+            with contextlib.suppress(OSError, RuntimeError, ValueError):
+                self._file.close()
+            self._file = None
+        fp = self._zf.fp
+        if fp is not None:
+            fp.close()
+        self._zf.fp = None
+
 
 # --- statement ---------------------------------------------------------------
 
@@ -709,8 +721,13 @@ async def _build_xlsx(
         book.row(_ABOUT_FIELDS)
         for about in _about_rows(institution, filters, dois):
             book.row(about)
-    finally:
         book.close()
+    except BaseException:
+        # The file is large; a failed build must not leave it behind.
+        book.abort()
+        with contextlib.suppress(OSError):
+            os.unlink(path)
+        raise
     return path
 
 

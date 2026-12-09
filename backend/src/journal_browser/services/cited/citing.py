@@ -30,7 +30,7 @@ from ...schemas import (
     CitedDoiMatchRow,
     CitedDoiStatus,
 )
-from ..cache import FACET_CACHE, SNAPSHOT_TTL, cache_fetch, cache_put
+from ..cache import FACET_CACHE, SNAPSHOT_TTL, cache_build
 from ..export_cache import export_keep
 from .common import _F, _export, _ratio, _raw_csv
 from .filters import CitedFilters, conditions, qualifying_works
@@ -193,10 +193,15 @@ async def coverage_rows(
     the facet filters do not apply here."""
     epoch = await cache_epoch(session)
     key = ("cited_citing_coverage", institution.id, filters, epoch)
-    hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
-    if hit is not None:
-        return hit
+    return await cache_build(
+        FACET_CACHE, key, SNAPSHOT_TTL, lambda: _coverage_rows(session, institution, filters)
+    )
 
+
+async def _coverage_rows(
+    session: AsyncSession, institution: Institution, filters: CitedFilters
+) -> CitedCoverageResponse:
+    """The queries behind coverage_rows()."""
     per_unit = bool(filters.units)
     qual = _covered_work_stmt(institution, filters, with_units=per_unit)
     if per_unit:
@@ -317,9 +322,7 @@ async def coverage_rows(
             )
             for row in await session.execute(stmt)
         ]
-    doc = CitedCoverageResponse(rows=rows)
-    cache_put(FACET_CACHE, key, doc)
-    return doc
+    return CitedCoverageResponse(rows=rows)
 
 
 def _by_cited_source(conds: list[Any]) -> Any:
@@ -403,40 +406,38 @@ async def citing(
     q_clean = q_clean or None
     epoch = await cache_epoch(session)
     key = ("cited_citing", institution.id, filters, sort, direction, offset, limit, q_clean, epoch)
-    hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
-    if hit is not None:
-        return hit
 
-    core = _citing_core(institution, filters, q_clean)
-    total = int(await session.scalar(select(func.count()).select_from(core.subquery())) or 0)
-    page = list(
-        (
-            await session.execute(
-                _citing_ordered(core, sort, direction).offset(offset).limit(limit)
-            )
-        ).all()
-    )
-    names = await _faculty_map(session, institution)
-    journals = await _journal_map(session, institution, [row[0] for row in page])
-    rows = [
-        CitedCitingRow(
-            pure_uuid=row[0],
-            doi=row[1],
-            title=row[2],
-            year=int(row[3]),
-            type=row[4],
-            journal_title=journals.get(row[0], (None, None))[0],
-            issn_l=journals.get(row[0], (None, None))[1],
-            faculties=names.get(row[0], (None, None))[0],
-            references=int(row[5]),
-            journals=int(row[6]),
-            read_covered_share=(int(row[7]) / int(row[5])) if int(row[5]) else None,
+    async def _build() -> CitedCitingResponse:
+        core = _citing_core(institution, filters, q_clean)
+        total = int(await session.scalar(select(func.count()).select_from(core.subquery())) or 0)
+        page = list(
+            (
+                await session.execute(
+                    _citing_ordered(core, sort, direction).offset(offset).limit(limit)
+                )
+            ).all()
         )
-        for row in page
-    ]
-    built = CitedCitingResponse(total=total, rows=rows)
-    cache_put(FACET_CACHE, key, built)
-    return built
+        names = await _faculty_map(session, institution)
+        journals = await _journal_map(session, institution, [row[0] for row in page])
+        rows = [
+            CitedCitingRow(
+                pure_uuid=row[0],
+                doi=row[1],
+                title=row[2],
+                year=int(row[3]),
+                type=row[4],
+                journal_title=journals.get(row[0], (None, None))[0],
+                issn_l=journals.get(row[0], (None, None))[1],
+                faculties=names.get(row[0], (None, None))[0],
+                references=int(row[5]),
+                journals=int(row[6]),
+                read_covered_share=(int(row[7]) / int(row[5])) if int(row[5]) else None,
+            )
+            for row in page
+        ]
+        return CitedCitingResponse(total=total, rows=rows)
+
+    return await cache_build(FACET_CACHE, key, SNAPSHOT_TTL, _build)
 
 
 def _citing_journals_stmt(
@@ -504,13 +505,12 @@ async def citing_journals(
     first."""
     epoch = await cache_epoch(session)
     key = ("cited_citing_journals", institution.id, filters, epoch)
-    hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
-    if hit is not None:
-        return hit
-    rows = await _citing_journal_rows(session, institution, filters, None)
-    doc = CitedCitingJournalsResponse(total=len(rows), rows=rows)
-    cache_put(FACET_CACHE, key, doc)
-    return doc
+
+    async def _build() -> CitedCitingJournalsResponse:
+        rows = await _citing_journal_rows(session, institution, filters, None)
+        return CitedCitingJournalsResponse(total=len(rows), rows=rows)
+
+    return await cache_build(FACET_CACHE, key, SNAPSHOT_TTL, _build)
 
 
 def _citing_journal_cells(rows: list[CitedCitingJournalRow]) -> list[list[Any]]:

@@ -21,7 +21,7 @@ from ...schemas import (
     CitedOaTrendResponse,
     CitedOaTrendRow,
 )
-from ..cache import FACET_CACHE, SNAPSHOT_TTL, cache_fetch, cache_put
+from ..cache import FACET_CACHE, SNAPSHOT_TTL, cache_build
 from ..concurrency import together
 from .common import _F, _ratio
 from .filters import (
@@ -267,59 +267,57 @@ async def oa_trend(
     rows table per unit level, publisher or read agreement."""
     epoch = await cache_epoch(session)
     key = ("cited_oa_trend", institution.id, filters, axis, rows, rows_limit, epoch)
-    hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
-    if hit is not None:
-        return hit
 
-    rollup = axis == "citing" and can_use_rollup(filters, "references")
-    rows_rollup = rollup and rows in ("publisher", "agreement")
+    async def _build() -> CitedOaTrendResponse:
+        rollup = axis == "citing" and can_use_rollup(filters, "references")
+        rows_rollup = rollup and rows in ("publisher", "agreement")
 
-    async def _series(own: AsyncSession) -> dict[int, dict[str, Any]]:
-        stmt = (
-            _rollup_year_counts(institution, filters)
-            if rollup
-            else _facts_year_counts(institution, filters, axis)
+        async def _series(own: AsyncSession) -> dict[int, dict[str, Any]]:
+            stmt = (
+                _rollup_year_counts(institution, filters)
+                if rollup
+                else _facts_year_counts(institution, filters, axis)
+            )
+            return _series_from_rows(list(await own.execute(stmt)))
+
+        async def _earlier(own: AsyncSession) -> int:
+            if axis != "published":
+                return 0
+            stmt = select(func.count()).where(
+                *conditions(institution, filters), _F.publication_year < PUBLISHED_FROM
+            )
+            return int((await own.execute(stmt)).scalar() or 0)
+
+        series, earlier = await together(session, [_series, _earlier])
+        years = sorted(series)
+
+        async def _rows(own: AsyncSession) -> list[CitedOaTrendRow]:
+            stmt = (
+                _rollup_rows_stmt(institution, filters, rows)
+                if rows_rollup
+                else _rows_stmt(institution, filters, rows, axis)
+            )
+            return _rows_from_pairs(list(await own.execute(stmt)), years, rows_limit)
+
+        built_rows = (await together(session, [_rows]))[0]
+
+        point_series = [
+            CitedOaTrendPoint(
+                year=year,
+                references=counts["references"],
+                known=counts["known"],
+                oa=CitedOaSplit(**counts["oa"]),
+                needs_read=counts["needs_read"],
+                needs_uncovered=counts["needs_uncovered"],
+            )
+            for year, counts in sorted(series.items())
+        ]
+        return CitedOaTrendResponse(
+            axis=axis,
+            years=years,
+            earlier=earlier,
+            series=point_series,
+            rows=built_rows,
         )
-        return _series_from_rows(list(await own.execute(stmt)))
 
-    async def _earlier(own: AsyncSession) -> int:
-        if axis != "published":
-            return 0
-        stmt = select(func.count()).where(
-            *conditions(institution, filters), _F.publication_year < PUBLISHED_FROM
-        )
-        return int((await own.execute(stmt)).scalar() or 0)
-
-    series, earlier = await together(session, [_series, _earlier])
-    years = sorted(series)
-
-    async def _rows(own: AsyncSession) -> list[CitedOaTrendRow]:
-        stmt = (
-            _rollup_rows_stmt(institution, filters, rows)
-            if rows_rollup
-            else _rows_stmt(institution, filters, rows, axis)
-        )
-        return _rows_from_pairs(list(await own.execute(stmt)), years, rows_limit)
-
-    built_rows = (await together(session, [_rows]))[0]
-
-    point_series = [
-        CitedOaTrendPoint(
-            year=year,
-            references=counts["references"],
-            known=counts["known"],
-            oa=CitedOaSplit(**counts["oa"]),
-            needs_read=counts["needs_read"],
-            needs_uncovered=counts["needs_uncovered"],
-        )
-        for year, counts in sorted(series.items())
-    ]
-    built = CitedOaTrendResponse(
-        axis=axis,
-        years=years,
-        earlier=earlier,
-        series=point_series,
-        rows=built_rows,
-    )
-    cache_put(FACET_CACHE, key, built)
-    return built
+    return await cache_build(FACET_CACHE, key, SNAPSHOT_TTL, _build)

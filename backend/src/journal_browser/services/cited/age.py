@@ -19,7 +19,7 @@ from ...schemas import (
     CitedOaSplit,
     CitedReadSplit,
 )
-from ..cache import FACET_CACHE, SNAPSHOT_TTL, cache_fetch, cache_put
+from ..cache import FACET_CACHE, SNAPSHOT_TTL, cache_build
 from ..concurrency import together
 from ..export_cache import export_keep
 from .common import (
@@ -206,19 +206,13 @@ def _pub_by_age_stmt(institution: Institution, filters: CitedFilters, pids: list
     )
 
 
-async def _load_age_base(
+async def _build_age_base(
     session: AsyncSession,
     institution: Institution,
     filters: CitedFilters,
     unit: str,
-    epoch: Any,
 ) -> dict[str, Any]:
-    """Load and cache the threshold-independent age base."""
-    base_key = ("cited_age_base", institution.id, filters, unit, epoch)
-    hit = await cache_fetch(FACET_CACHE, base_key, SNAPSHOT_TTL)
-    if hit is not None:
-        return hit
-
+    """Build the threshold-independent age base."""
     age_sq = _rows_sq(institution, filters, (_F.pure_uuid, _F.cited_w_id, _F.age_years))
     percentiles = select(
         func.percentile_cont(0.5).within_group(age_sq.c.age_years.asc()),
@@ -295,7 +289,7 @@ async def _load_age_base(
         names = await _publisher_names(session, institution, filters, pids)
         pub_by_age = None
 
-    base = {
+    return {
         "pct": pct,
         "hist_map": hist_map,
         "cells_map": cells_map,
@@ -306,8 +300,23 @@ async def _load_age_base(
         "overall_by_age": overall_by_age,
         "pub_by_age": pub_by_age,
     }
-    cache_put(FACET_CACHE, base_key, base)
-    return base
+
+
+async def _load_age_base(
+    session: AsyncSession,
+    institution: Institution,
+    filters: CitedFilters,
+    unit: str,
+    epoch: Any,
+) -> dict[str, Any]:
+    """Load and cache the threshold-independent age base."""
+    base_key = ("cited_age_base", institution.id, filters, unit, epoch)
+    return await cache_build(
+        FACET_CACHE,
+        base_key,
+        SNAPSHOT_TTL,
+        lambda: _build_age_base(session, institution, filters, unit),
+    )
 
 
 def _hist_counts(counts: tuple[int, ...]) -> tuple[tuple[int, ...], int, int, int]:
@@ -328,149 +337,151 @@ async def age(
     """Citation age quantiles, histogram, heatmap, and top-publisher breakdown."""
     epoch = await cache_epoch(session)
     key = ("cited_age", institution.id, filters, unit, threshold, epoch)
-    hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
-    if hit is not None:
-        return hit
 
-    base = await _load_age_base(session, institution, filters, unit, epoch)
-    pct = base["pct"]
-    hist_map: dict[int, tuple[int, ...]] = base["hist_map"]
-    cells_map: dict[int, dict[int, int]] = base["cells_map"]
-    earlier_map: dict[int, int] = base["earlier_map"]
-    pub_order: list[tuple[str, int]] = base["pub_order"]
-    pct_map: dict[Any, tuple[float | None, float | None, float | None]] = base["pct_map"]
-    names: dict[str, str | None] = base["names"]
+    async def _build() -> CitedAgeResponse:
+        base = await _load_age_base(session, institution, filters, unit, epoch)
+        pct = base["pct"]
+        hist_map: dict[int, tuple[int, ...]] = base["hist_map"]
+        cells_map: dict[int, dict[int, int]] = base["cells_map"]
+        earlier_map: dict[int, int] = base["earlier_map"]
+        pub_order: list[tuple[str, int]] = base["pub_order"]
+        pct_map: dict[Any, tuple[float | None, float | None, float | None]] = base["pct_map"]
+        names: dict[str, str | None] = base["names"]
 
-    hist_buckets = []
-    under = CitedOaSplit()
-    has_under = False
-    under_read = CitedReadSplit()
-    over = CitedOaSplit()
-    over_read = CitedReadSplit()
-    for age_value, counts in hist_map.items():
-        oa, covered, uncovered, open_n = _hist_counts(counts)
-        if age_value < 0:
-            for gi, group in enumerate(OA_GROUPS):
-                if oa[gi] > 0:
-                    has_under = True
-                setattr(under, group, getattr(under, group) + oa[gi])
-            under_read = CitedReadSplit(
-                covered=under_read.covered + covered,
-                uncovered=under_read.uncovered + uncovered,
-                open=under_read.open + open_n,
-            )
-        elif age_value > HISTOGRAM_MAX_AGE:
-            for gi, group in enumerate(OA_GROUPS):
-                setattr(over, group, getattr(over, group) + oa[gi])
-            over_read = CitedReadSplit(
-                covered=over_read.covered + covered,
-                uncovered=over_read.uncovered + uncovered,
-                open=over_read.open + open_n,
-            )
-    if has_under:
-        hist_buckets.append(CitedAgeBucket(label="<0", max_age=-1, oa=under, read=under_read))
-    for age_value in range(0, HISTOGRAM_MAX_AGE + 1):
-        counts = hist_map.get(age_value)
-        if counts is not None:
+        hist_buckets = []
+        under = CitedOaSplit()
+        has_under = False
+        under_read = CitedReadSplit()
+        over = CitedOaSplit()
+        over_read = CitedReadSplit()
+        for age_value, counts in hist_map.items():
             oa, covered, uncovered, open_n = _hist_counts(counts)
-            bucket = CitedOaSplit(**dict(zip(OA_GROUPS, oa, strict=True)))
-            read = CitedReadSplit(covered=covered, uncovered=uncovered, open=open_n)
+            if age_value < 0:
+                for gi, group in enumerate(OA_GROUPS):
+                    if oa[gi] > 0:
+                        has_under = True
+                    setattr(under, group, getattr(under, group) + oa[gi])
+                under_read = CitedReadSplit(
+                    covered=under_read.covered + covered,
+                    uncovered=under_read.uncovered + uncovered,
+                    open=under_read.open + open_n,
+                )
+            elif age_value > HISTOGRAM_MAX_AGE:
+                for gi, group in enumerate(OA_GROUPS):
+                    setattr(over, group, getattr(over, group) + oa[gi])
+                over_read = CitedReadSplit(
+                    covered=over_read.covered + covered,
+                    uncovered=over_read.uncovered + uncovered,
+                    open=over_read.open + open_n,
+                )
+        if has_under:
+            hist_buckets.append(CitedAgeBucket(label="<0", max_age=-1, oa=under, read=under_read))
+        for age_value in range(0, HISTOGRAM_MAX_AGE + 1):
+            counts = hist_map.get(age_value)
+            if counts is not None:
+                oa, covered, uncovered, open_n = _hist_counts(counts)
+                bucket = CitedOaSplit(**dict(zip(OA_GROUPS, oa, strict=True)))
+                read = CitedReadSplit(covered=covered, uncovered=uncovered, open=open_n)
+            else:
+                bucket = CitedOaSplit()
+                read = CitedReadSplit()
+            hist_buckets.append(
+                CitedAgeBucket(label=str(age_value), max_age=age_value, oa=bucket, read=read)
+            )
+        hist_buckets.append(CitedAgeBucket(label="30+", max_age=None, oa=over, read=over_read))
+
+        y_years = sorted(set(cells_map) | set(earlier_map))
+        x_years = list(range(HEATMAP_FROM_YEAR, date.today().year + 1))
+        x_index = {year: i for i, year in enumerate(x_years)}
+        y_index = {year: i for i, year in enumerate(y_years)}
+        cells = [[0] * len(x_years) for _ in y_years]
+        earlier = [earlier_map.get(y, 0) for y in y_years]
+        for year, row in cells_map.items():
+            for pub_year, n in row.items():
+                if pub_year in x_index:
+                    cells[y_index[year]][x_index[pub_year]] = n
+
+        if unit == "references":
+            overall_by_age: dict[int, tuple[int, int]] = base["overall_by_age"]
+            pub_by_age: dict[str, dict[int, tuple[int, int]]] = base["pub_by_age"]
+            den = sum(c for c, _ in overall_by_age.values())
+            older = sum(c for a, (c, _) in overall_by_age.items() if a > threshold)
+            window = sum(c for a, (c, _) in overall_by_age.items() if a <= threshold)
+            window_closed = sum(nc for a, (_, nc) in overall_by_age.items() if a <= threshold)
+            card = []
+            for pid, n in pub_order:
+                p_ages = pub_by_age.get(pid, {})
+                p_den = sum(c for c, _ in p_ages.values())
+                p_older = sum(c for a, (c, _) in p_ages.items() if a > threshold)
+                p_window = sum(c for a, (c, _) in p_ages.items() if a <= threshold)
+                p_window_closed = sum(nc for a, (_, nc) in p_ages.items() if a <= threshold)
+                pub_pct = pct_map.get(pid)
+                card.append(
+                    CitedAgePublisher(
+                        publisher_id=pid,
+                        publisher_name=names.get(pid),
+                        references=n,
+                        median=pub_pct[0] if pub_pct is not None else None,
+                        p25=pub_pct[1] if pub_pct is not None else None,
+                        p75=pub_pct[2] if pub_pct is not None else None,
+                        older_share=_ratio(p_older, p_den),
+                        window_closed_share=_ratio(p_window_closed, p_window),
+                    )
+                )
         else:
-            bucket = CitedOaSplit()
-            read = CitedReadSplit()
-        hist_buckets.append(
-            CitedAgeBucket(label=str(age_value), max_age=age_value, oa=bucket, read=read)
-        )
-    hist_buckets.append(CitedAgeBucket(label="30+", max_age=None, oa=over, read=over_read))
-
-    y_years = sorted(set(cells_map) | set(earlier_map))
-    x_years = list(range(HEATMAP_FROM_YEAR, date.today().year + 1))
-    x_index = {year: i for i, year in enumerate(x_years)}
-    y_index = {year: i for i, year in enumerate(y_years)}
-    cells = [[0] * len(x_years) for _ in y_years]
-    earlier = [earlier_map.get(y, 0) for y in y_years]
-    for year, row in cells_map.items():
-        for pub_year, n in row.items():
-            if pub_year in x_index:
-                cells[y_index[year]][x_index[pub_year]] = n
-
-    if unit == "references":
-        overall_by_age: dict[int, tuple[int, int]] = base["overall_by_age"]
-        pub_by_age: dict[str, dict[int, tuple[int, int]]] = base["pub_by_age"]
-        den = sum(c for c, _ in overall_by_age.values())
-        older = sum(c for a, (c, _) in overall_by_age.items() if a > threshold)
-        window = sum(c for a, (c, _) in overall_by_age.items() if a <= threshold)
-        window_closed = sum(nc for a, (_, nc) in overall_by_age.items() if a <= threshold)
-        card = []
-        for pid, n in pub_order:
-            p_ages = pub_by_age.get(pid, {})
-            p_den = sum(c for c, _ in p_ages.values())
-            p_older = sum(c for a, (c, _) in p_ages.items() if a > threshold)
-            p_window = sum(c for a, (c, _) in p_ages.items() if a <= threshold)
-            p_window_closed = sum(nc for a, (_, nc) in p_ages.items() if a <= threshold)
-            pub_pct = pct_map.get(pid)
-            card.append(
-                CitedAgePublisher(
-                    publisher_id=pid,
-                    publisher_name=names.get(pid),
-                    references=n,
-                    median=pub_pct[0] if pub_pct is not None else None,
-                    p25=pub_pct[1] if pub_pct is not None else None,
-                    p75=pub_pct[2] if pub_pct is not None else None,
-                    older_share=_ratio(p_older, p_den),
-                    window_closed_share=_ratio(p_window_closed, p_window),
-                )
+            shares, card_rows = await together(
+                session,
+                [
+                    lambda own: own.execute(
+                        _age_shares_stmt(institution, filters, unit, threshold)
+                    ),
+                    lambda own: own.execute(
+                        _age_publisher_stmt(institution, filters, threshold, unit)
+                    ),
+                ],
             )
-    else:
-        shares, card_rows = await together(
-            session,
-            [
-                lambda own: own.execute(_age_shares_stmt(institution, filters, unit, threshold)),
-                lambda own: own.execute(_age_publisher_stmt(institution, filters, threshold, unit)),
-            ],
-        )
-        shares_row = shares.one()
-        den, older, window_closed, window = (
-            int(shares_row[0] or 0),
-            int(shares_row[1] or 0),
-            int(shares_row[2] or 0),
-            int(shares_row[3] or 0),
-        )
-        card = []
-        for row in card_rows.all():
-            pid = row[0]
-            n = int(row[1] or 0)
-            p_window = int(row[4] or 0)
-            p_non_null_n = int(row[5] or 0)
-            pub_pct = pct_map.get(pid)
-            card.append(
-                CitedAgePublisher(
-                    publisher_id=pid,
-                    publisher_name=names.get(pid),
-                    references=n,
-                    median=pub_pct[0] if pub_pct is not None else None,
-                    p25=pub_pct[1] if pub_pct is not None else None,
-                    p75=pub_pct[2] if pub_pct is not None else None,
-                    older_share=_ratio(row[2], p_non_null_n),
-                    window_closed_share=_ratio(row[3], p_window),
-                )
+            shares_row = shares.one()
+            den, older, window_closed, window = (
+                int(shares_row[0] or 0),
+                int(shares_row[1] or 0),
+                int(shares_row[2] or 0),
+                int(shares_row[3] or 0),
             )
+            card = []
+            for row in card_rows.all():
+                pid = row[0]
+                n = int(row[1] or 0)
+                p_window = int(row[4] or 0)
+                p_non_null_n = int(row[5] or 0)
+                pub_pct = pct_map.get(pid)
+                card.append(
+                    CitedAgePublisher(
+                        publisher_id=pid,
+                        publisher_name=names.get(pid),
+                        references=n,
+                        median=pub_pct[0] if pub_pct is not None else None,
+                        p25=pub_pct[1] if pub_pct is not None else None,
+                        p75=pub_pct[2] if pub_pct is not None else None,
+                        older_share=_ratio(row[2], p_non_null_n),
+                        window_closed_share=_ratio(row[3], p_window),
+                    )
+                )
 
-    built = CitedAgeResponse(
-        threshold=threshold,
-        overall=CitedAgeStats(
-            median=pct[0],
-            p25=pct[1],
-            p75=pct[2],
-            older_share=_ratio(older, den),
-            window_closed_share=_ratio(window_closed, window),
-        ),
-        histogram=hist_buckets,
-        heatmap=CitedHeatmap(x_years=x_years, y_years=y_years, cells=cells, earlier=earlier),
-        publishers=card,
-    )
-    cache_put(FACET_CACHE, key, built)
-    return built
+        return CitedAgeResponse(
+            threshold=threshold,
+            overall=CitedAgeStats(
+                median=pct[0],
+                p25=pct[1],
+                p75=pct[2],
+                older_share=_ratio(older, den),
+                window_closed_share=_ratio(window_closed, window),
+            ),
+            histogram=hist_buckets,
+            heatmap=CitedHeatmap(x_years=x_years, y_years=y_years, cells=cells, earlier=earlier),
+            publishers=card,
+        )
+
+    return await cache_build(FACET_CACHE, key, SNAPSHOT_TTL, _build)
 
 
 async def age_csv(

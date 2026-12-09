@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ...models import CitedReferenceFact, CitedReferenceRollup, Institution
 from ...queries import cache_epoch
 from ...schemas import CitedOaShare, CitedTrendParts, CitedTrendResponse, CitedTrendSeries, OaGroups
-from ..cache import FACET_CACHE, SNAPSHOT_TTL, cache_fetch, cache_put
+from ..cache import FACET_CACHE, SNAPSHOT_TTL, cache_build
 from ..concurrency import together
 from ..export_cache import export_keep
 from .common import (
@@ -238,93 +238,93 @@ async def trend(
         other,
         epoch,
     )
-    hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
-    if hit is not None:
-        return hit
 
-    if series.startswith("top:"):
-        selected = await _top_publisher_ids(
-            session, institution, filters, unit, max(1, int(series[4:]))
-        )
-    else:
-        selected = _pids_of(series)
+    async def _build() -> CitedTrendResponse:
+        if series.startswith("top:"):
+            selected = await _top_publisher_ids(
+                session, institution, filters, unit, max(1, int(series[4:]))
+            )
+        else:
+            selected = _pids_of(series)
 
-    async def _empty_dict() -> dict[Any, Any]:
-        return {}
+        async def _empty_dict() -> dict[Any, Any]:
+            return {}
 
-    async def _none() -> None:
-        return None
+        async def _none() -> None:
+            return None
 
-    (
-        year_totals,
-        names,
-        per1000,
-        oa_counts,
-        series_map,
-        other_map,
-        split_parts,
-    ) = await together(
-        session,
-        [
-            lambda own: _trend_year_totals(own, institution, filters, unit),
-            lambda own: _publisher_names(own, institution, filters, selected),
-            (
-                (lambda own: _per1000_denominators(own, institution, filters))
-                if measure == "per1000"
-                else (lambda _own: _empty_dict())
-            ),
-            lambda own: _oa_counts(own, institution, filters, unit),
-            lambda own: _series_counts(own, institution, filters, unit, selected),
-            (
-                (lambda own: _other_counts(own, institution, filters, unit, selected))
-                if other
-                else (lambda _own: _empty_dict())
-            ),
-            (
-                (lambda own: _split_parts(own, institution, filters, unit, split))
-                if split
-                else (lambda _own: _none())
-            ),
-        ],
-    )
-
-    years = sorted(year_totals)
-    oa_years = years
-    oa_parts: dict[OaGroups, list[float]] = {
-        g: [_ratio(oa_counts.get(y, {}).get(g, 0), year_totals.get(y, 0)) for y in oa_years]
-        for g in OA_GROUPS
-    }
-
-    # smooth 0-3 maps to windows 1, 3, 5, 7 so every value is distinct.
-    smooth_window = 2 * smooth + 1
-
-    def values_for(per_year: dict[int, tuple[int, int]]) -> list[float]:
-        return _smooth(
+        (
+            year_totals,
+            names,
+            per1000,
+            oa_counts,
+            series_map,
+            other_map,
+            split_parts,
+        ) = await together(
+            session,
             [
-                _measure_value(
-                    measure,
-                    *per_year.get(year, (0, 0)),
-                    year_totals.get(year, 0),
-                    per1000.get(year, 0),
-                )
-                for year in years
+                lambda own: _trend_year_totals(own, institution, filters, unit),
+                lambda own: _publisher_names(own, institution, filters, selected),
+                (
+                    (lambda own: _per1000_denominators(own, institution, filters))
+                    if measure == "per1000"
+                    else (lambda _own: _empty_dict())
+                ),
+                lambda own: _oa_counts(own, institution, filters, unit),
+                lambda own: _series_counts(own, institution, filters, unit, selected),
+                (
+                    (lambda own: _other_counts(own, institution, filters, unit, selected))
+                    if other
+                    else (lambda _own: _empty_dict())
+                ),
+                (
+                    (lambda own: _split_parts(own, institution, filters, unit, split))
+                    if split
+                    else (lambda _own: _none())
+                ),
             ],
-            smooth_window,
         )
 
-    built = [
-        CitedTrendSeries(id=pid, name=names.get(pid), values=values_for(series_map.get(pid, {})))
-        for pid in selected
-    ]
-    built_response = CitedTrendResponse(
-        years=years,
-        series=built,
-        oa_share=CitedOaShare(years=oa_years, parts=oa_parts),
-        other=CitedTrendSeries(id="other", values=values_for(other_map)) if other else None,
-        split=split_parts,
-    )
-    cache_put(FACET_CACHE, key, built_response)
-    return built_response
+        years = sorted(year_totals)
+        oa_years = years
+        oa_parts: dict[OaGroups, list[float]] = {
+            g: [_ratio(oa_counts.get(y, {}).get(g, 0), year_totals.get(y, 0)) for y in oa_years]
+            for g in OA_GROUPS
+        }
+
+        # smooth 0-3 maps to windows 1, 3, 5, 7 so every value is distinct.
+        smooth_window = 2 * smooth + 1
+
+        def values_for(per_year: dict[int, tuple[int, int]]) -> list[float]:
+            return _smooth(
+                [
+                    _measure_value(
+                        measure,
+                        *per_year.get(year, (0, 0)),
+                        year_totals.get(year, 0),
+                        per1000.get(year, 0),
+                    )
+                    for year in years
+                ],
+                smooth_window,
+            )
+
+        built = [
+            CitedTrendSeries(
+                id=pid, name=names.get(pid), values=values_for(series_map.get(pid, {}))
+            )
+            for pid in selected
+        ]
+        return CitedTrendResponse(
+            years=years,
+            series=built,
+            oa_share=CitedOaShare(years=oa_years, parts=oa_parts),
+            other=CitedTrendSeries(id="other", values=values_for(other_map)) if other else None,
+            split=split_parts,
+        )
+
+    return await cache_build(FACET_CACHE, key, SNAPSHOT_TTL, _build)
 
 
 async def trend_csv(

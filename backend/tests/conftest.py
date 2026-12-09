@@ -159,6 +159,8 @@ async def db_engine(_test_db):
     cache.SNAPSHOT_CACHE.clear()
     cache.SWR_CACHE.clear()
     cache._stale_keys.clear()
+    cache._building.clear()
+    cache._rebuilds.clear()
     # Kept exports of an earlier test would answer a same-keyed request
     # here: a fresh database starts from the same institution ids and epoch.
     await export_cache.clear_exports()

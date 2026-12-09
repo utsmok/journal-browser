@@ -23,7 +23,7 @@ from ...models import (
 )
 from ...queries import cache_epoch
 from ...schemas import CitedJournalRow, CitedJournalsResponse
-from ..cache import FACET_CACHE, SNAPSHOT_TTL, cache_fetch, cache_put
+from ..cache import FACET_CACHE, SNAPSHOT_TTL, cache_build
 from ..concurrency import together
 from ..csv_export import csv_cells, csv_response
 from ..export_cache import export_keep
@@ -213,64 +213,67 @@ async def _lean_journals_bundle(
 ) -> _LeanJournalsDoc:
     epoch = await cache_epoch(session)
     key = ("cited_journals_lean", institution.id, filters, unit, epoch)
-    hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
-    if hit is not None:
-        return hit
 
-    async def _q_agg(own: AsyncSession) -> list[Any]:
-        return list((await own.execute(_lean_journal_agg_stmt(institution, filters, unit))).all())
+    async def _build() -> _LeanJournalsDoc:
+        async def _q_agg(own: AsyncSession) -> list[Any]:
+            return list(
+                (await own.execute(_lean_journal_agg_stmt(institution, filters, unit))).all()
+            )
 
-    async def _q_total(own: AsyncSession) -> Any:
-        return (await own.execute(_totals_stmt(institution, filters, unit))).one()
+        async def _q_total(own: AsyncSession) -> Any:
+            return (await own.execute(_totals_stmt(institution, filters, unit))).one()
 
-    agg_rows, totals = await together(session, [lambda own: _q_agg(own), lambda own: _q_total(own)])
-    total_refs = int(totals[0] or 0)
-    inst_rows: dict[Any, Any] = {}
-    inst_total: int | None = None
-    if filters.units:
-        inst_filters = replace(filters, units=None)
-        inst_rows = {
-            row[0]: int(row[5] or 0)
-            for row in (
-                await session.execute(_lean_journal_agg_stmt(institution, inst_filters, unit))
-            ).all()
-        }
-        inst_total = int(
-            (await session.execute(_totals_stmt(institution, inst_filters, unit))).one()[0] or 0
+        agg_rows, totals = await together(
+            session,
+            [lambda own: _q_agg(own), lambda own: _q_total(own)],
         )
-    rows: list[dict[str, Any]] = []
-    for row in agg_rows:
-        refs = int(row[5] or 0)
-        needs = int(row[6] or 0)
-        uncovered = int(row[7] or 0)
-        in_deal = int(row[8] or 0)
-        in_read = int(row[16] or 0)
-        rows.append(
-            {
-                "source_id": row[0],
-                "source_type": row[1],
-                "publisher_id": row[2],
-                "publisher_name": row[3] if row[2] is not None else None,
-                "journal_issn_l": row[4],
-                "references": refs,
-                "share": _ratio(refs, total_refs),
-                "needs_access": needs,
-                "needs_access_share": _ratio(needs, refs),
-                "needs_access_uncovered": uncovered,
-                "needs_access_uncovered_share": _ratio(uncovered, refs),
-                "in_deal": in_deal,
-                "in_deal_share": _ratio(in_deal, refs),
-                "oa": _oa_split(row, 9).model_dump(),
-                "in_read": in_read,
-                "in_read_share": _ratio(in_read, refs),
-                "relative_share": _relative_share(
-                    refs, total_refs, inst_rows.get(row[0]), inst_total
-                ),
+        total_refs = int(totals[0] or 0)
+        inst_rows: dict[Any, Any] = {}
+        inst_total: int | None = None
+        if filters.units:
+            inst_filters = replace(filters, units=None)
+            inst_rows = {
+                row[0]: int(row[5] or 0)
+                for row in (
+                    await session.execute(_lean_journal_agg_stmt(institution, inst_filters, unit))
+                ).all()
             }
-        )
-    hit = _LeanJournalsDoc(total_refs=total_refs, rows=rows)
-    cache_put(FACET_CACHE, key, hit)
-    return hit
+            inst_total = int(
+                (await session.execute(_totals_stmt(institution, inst_filters, unit))).one()[0] or 0
+            )
+        rows: list[dict[str, Any]] = []
+        for row in agg_rows:
+            refs = int(row[5] or 0)
+            needs = int(row[6] or 0)
+            uncovered = int(row[7] or 0)
+            in_deal = int(row[8] or 0)
+            in_read = int(row[16] or 0)
+            rows.append(
+                {
+                    "source_id": row[0],
+                    "source_type": row[1],
+                    "publisher_id": row[2],
+                    "publisher_name": row[3] if row[2] is not None else None,
+                    "journal_issn_l": row[4],
+                    "references": refs,
+                    "share": _ratio(refs, total_refs),
+                    "needs_access": needs,
+                    "needs_access_share": _ratio(needs, refs),
+                    "needs_access_uncovered": uncovered,
+                    "needs_access_uncovered_share": _ratio(uncovered, refs),
+                    "in_deal": in_deal,
+                    "in_deal_share": _ratio(in_deal, refs),
+                    "oa": _oa_split(row, 9).model_dump(),
+                    "in_read": in_read,
+                    "in_read_share": _ratio(in_read, refs),
+                    "relative_share": _relative_share(
+                        refs, total_refs, inst_rows.get(row[0]), inst_total
+                    ),
+                }
+            )
+        return _LeanJournalsDoc(total_refs=total_refs, rows=rows)
+
+    return await cache_build(FACET_CACHE, key, SNAPSHOT_TTL, _build)
 
 
 async def _read_deal_names_by_sid(
@@ -689,14 +692,14 @@ async def _journals_bundle(
 ) -> _CitedJournalsDoc:
     epoch = await cache_epoch(session)
     key = ("cited_journals_doc", institution.id, filters, unit, epoch)
-    hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
-    if hit is None:
+
+    async def _build() -> _CitedJournalsDoc:
         rows = await asyncio.to_thread(
             _journal_rows, await _journal_bundle(session, institution, filters, unit)
         )
-        hit = _CitedJournalsDoc(total=len(rows), rows=rows)
-        cache_put(FACET_CACHE, key, hit)
-    return hit
+        return _CitedJournalsDoc(total=len(rows), rows=rows)
+
+    return await cache_build(FACET_CACHE, key, SNAPSHOT_TTL, _build)
 
 
 async def journals(
@@ -726,25 +729,22 @@ async def journals(
         limit,
         epoch,
     )
-    hit = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
-    if hit is not None:
-        return hit
 
-    if sort in _PAGE_FIRST_SORTS:
-        lean = await _lean_journals_bundle(session, institution, filters, unit)
-        rows = list(lean.rows)
-        _order_journals(rows, sort, direction)
-        page_rows = rows[offset : offset + limit]
-        page = await _enrich_page_journals(session, institution, filters, unit, page_rows)
-        doc = CitedJournalsResponse(total=len(rows), rows=page)
-    else:
+    async def _build() -> CitedJournalsResponse:
+        if sort in _PAGE_FIRST_SORTS:
+            lean = await _lean_journals_bundle(session, institution, filters, unit)
+            rows = list(lean.rows)
+            _order_journals(rows, sort, direction)
+            page_rows = rows[offset : offset + limit]
+            page = await _enrich_page_journals(session, institution, filters, unit, page_rows)
+            return CitedJournalsResponse(total=len(rows), rows=page)
         bundle = await _journals_bundle(session, institution, filters, unit)
         rows = list(bundle.rows)
         _order_journals(rows, sort, direction)
         page = [CitedJournalRow.model_validate(r) for r in rows[offset : offset + limit]]
-        doc = CitedJournalsResponse(total=bundle.total, rows=page)
-    cache_put(FACET_CACHE, key, doc)
-    return doc
+        return CitedJournalsResponse(total=bundle.total, rows=page)
+
+    return await cache_build(FACET_CACHE, key, SNAPSHOT_TTL, _build)
 
 
 def _flat_journal_row(r: dict[str, Any]) -> list[Any]:
