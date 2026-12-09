@@ -1,10 +1,11 @@
 """Scimagojr SJR + quartile ingest (per-year CSV export).
 
-scimagojr.com sits behind a browser challenge for plain HTTP clients, so
-this harvester reads the export from the landing dir: `fetch_step.py` in
-the repo (or a manual download of journalrank.php?out=xls&year=<y>) puts
-the file at landing/scimagojr/export_<year>.csv. Everything downstream
-works from that landed copy.
+scimagojr.com answers scripts with a bot challenge, so the yearly exports
+are a manual download; the procedure for a new year is in DEPLOYMENT.md
+under "Manual and repair jobs". Everything downstream works from the
+landed copy at landing/scimagojr/export_<year>.csv; the parsing and the
+format checks (including the year-in-file-name check) live in
+``websources.scimago``.
 
 The exports are parsed once and indexed by ISSN; journals are then matched
 in batches through issn_map (every variant ISSN of a journal). A full run
@@ -13,10 +14,7 @@ journals stamped since the last run, so the bootstrap can attach
 quartiles while the journals sweep is still landing pages.
 """
 
-import csv
-import io
 import logging
-import re
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
@@ -25,9 +23,11 @@ from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from websources.scimago import issn_candidates, metric_values, parse_export
+
 from ..ingest import IngestSession
 from ..models import IssnMap, Journal, ScimagojrMetric
-from .common import issn_checksum_ok, normalize_issn, require_headers
+from .common import run_harvest
 from .denorm import refresh_quartiles
 from .follow import follow_batches, journals_write_lock, latest_seq, set_watermark, watermark
 
@@ -40,67 +40,12 @@ FOLLOW_STEP = "scimagojr"
 #: Journals matched per transaction.
 BATCH = 5_000
 
-# The export is semicolon-separated, latin-1 encoded, with a 2-line preamble.
-QUARTILES = frozenset({"Q1", "Q2", "Q3", "Q4"})
-
-COLUMNS = {
-    "Rank": "rank",
-    "Sourceid": "sourceid",
-    "Title": "title",
-    "Issn": "issn",
-    "SJR": "sjr",
-    "SJR Best Quartile": "quartile",
-    "H index": "h_index",
-}
-
 #: ISSN -> [(year, metric values)] over every loaded export.
 ExportIndex = dict[str, list[tuple[int, dict[str, Any]]]]
 
-
-def parse_export(data: bytes) -> list[dict[str, str]]:
-    """Parse a scimagojr yearly export into row dicts (verbatim strings)."""
-    text = data.decode("latin-1", errors="replace")
-    reader = csv.reader(io.StringIO(text), delimiter=";", quotechar='"')
-    rows = []
-    header = None
-    for values in reader:
-        if not values or not any(v.strip() for v in values):
-            continue
-        if header is None:
-            if values[0].strip() != "Rank":
-                continue  # preamble lines
-            header = [h.strip() for h in values]
-            continue
-        values = [v.strip() for v in values]
-        if len(values) < len(header):
-            values += [""] * (len(header) - len(values))
-        rows.append(dict(zip(header, values, strict=False)))
-    require_headers(rows, set(COLUMNS), "scimagojr export")
-    return rows
-
-
-def issn_candidates(raw: str) -> list[str]:
-    """The export sometimes lists several ISSNs in one cell. Checksum-bad
-    ones are dropped: they can never resolve to a journal row."""
-    return [
-        i
-        for i in (normalize_issn(part) for part in re.split(r"[^0-9Xx]+", raw or ""))
-        if i and issn_checksum_ok(i)
-    ]
-
-
-def metric_values(row: dict[str, str]) -> dict[str, Any]:
-    """scimagojr_metrics columns of one export row; raises on a bad number."""
-    sjr = float(row.get("SJR", "").replace(",", ".")) if row.get("SJR") else None
-    h_index = int(row["H index"]) if row.get("H index", "").isdigit() else None
-    # Scimago writes "-" for a listed title without a quartile.
-    quartile = row.get("SJR Best Quartile") or None
-    return {
-        "sjr": sjr,
-        "best_quartile": quartile if quartile in QUARTILES else None,
-        "h_index": h_index,
-        "extras": {k: v for k, v in row.items() if k not in COLUMNS},
-    }
+# Re-exports: the parser moved to websources.scimago (web-sources plan 6.5)
+# and older callers still import these names from here.
+__all__ = ["SOURCE", "ingest_exports", "issn_candidates", "metric_values", "parse_export"]
 
 
 def build_index(exports: dict[int, list[dict[str, str]]]) -> tuple[ExportIndex, list[dict]]:
@@ -166,63 +111,81 @@ async def ingest_exports(
     landing_dir: Path,
     follow: bool = False,
     upto: int | None = None,
+    limit: int | None = None,
+    allow_drop: bool = False,
 ) -> dict[str, Any]:
     """Load the yearly exports from the landing dir and match journals:
     every journal (full run) or only those stamped since the last run
-    (follow=True, up to stamp `upto`)."""
+    (follow=True, up to stamp `upto`).
+
+    ``allow_drop`` accepts a run whose per-year row counts fell more than
+    30 percent below the last full run (the drop guard, run_harvest;
+    web-sources plan 4.3)."""
     exports: dict[int, list[dict[str, str]]] = {}
     files: dict[int, bytes] = {}
     for year in years:
         path = landing_dir / SOURCE / f"export_{year}.csv"
         if path.exists():
             files[year] = path.read_bytes()
-            exports[year] = parse_export(files[year])
+            exports[year] = parse_export(files[year], year)
     if not exports:
         return {"status": "missing_file", "years": years}
 
-    ingest = IngestSession(session)
-    mode = "follow" if follow else "full"
-    await ingest.start_run(SOURCE, ENTITY_TYPE, mode, {"years": sorted(exports)})
-    for year, data in files.items():
-        await ingest.ingest_record(
-            str(year), {"filename": f"export_{year}.csv", "bytes_sha_head": data[:64].hex()}
-        )
-    index, failures = build_index(exports)
-    for failure in failures:
-        await ingest.record_parse_failure(failure)
-    await ingest.commit()
-
-    totals: Counter[str] = Counter()
-    if follow:
-        async for batch in follow_batches(session, FOLLOW_STEP, [Journal.issn_l], BATCH, upto):
-            totals += await store_matches(session, index, [r.issn_l for r in batch])
-    else:
-        high = await latest_seq(session)
-        after = ""
-        while True:
-            issn_ls = list(
-                (
-                    await session.execute(
-                        select(Journal.issn_l)
-                        .where(Journal.issn_l > after)
-                        .order_by(Journal.issn_l)
-                        .limit(BATCH)
-                    )
-                ).scalars()
+    async def body(ingest: IngestSession) -> dict[str, Any]:
+        for year, data in files.items():
+            await ingest.ingest_record(
+                str(year), {"filename": f"export_{year}.csv", "bytes_sha_head": data[:64].hex()}
             )
-            if not issn_ls:
-                break
-            totals += await store_matches(session, index, issn_ls)
-            await session.commit()
-            after = issn_ls[-1]
-        if high > await watermark(session, FOLLOW_STEP):
-            await set_watermark(session, FOLLOW_STEP, high)
-    if not follow:
-        await refresh_quartiles(session)
-    stats = await ingest.finish_run(
-        "completed",
-        {"rows": sum(len(r) for r in exports.values()), "parse_failures": len(failures), **totals},
+        index, failures = build_index(exports)
+        for failure in failures:
+            await ingest.record_parse_failure(failure)
+        await ingest.commit()
+
+        totals: Counter[str] = Counter()
+        if follow:
+            async for batch in follow_batches(session, FOLLOW_STEP, [Journal.issn_l], BATCH, upto):
+                totals += await store_matches(session, index, [r.issn_l for r in batch])
+        else:
+            high = await latest_seq(session)
+            after = ""
+            while True:
+                issn_ls = list(
+                    (
+                        await session.execute(
+                            select(Journal.issn_l)
+                            .where(Journal.issn_l > after)
+                            .order_by(Journal.issn_l)
+                            .limit(BATCH)
+                        )
+                    ).scalars()
+                )
+                if not issn_ls:
+                    break
+                totals += await store_matches(session, index, issn_ls)
+                await session.commit()
+                after = issn_ls[-1]
+            if high > await watermark(session, FOLLOW_STEP):
+                await set_watermark(session, FOLLOW_STEP, high)
+        if not follow:
+            await refresh_quartiles(session)
+        logger.info("scimagojr %s run over %s: %s", mode, sorted(exports), dict(totals))
+        return {
+            "mode": mode,
+            "rows": sum(len(rows) for rows in exports.values()),
+            "parse_failures": len(failures),
+            # Drop-guard counts (web-sources plan 4.3): the rows per loaded year.
+            **{f"rows_{year}": len(rows) for year, rows in sorted(exports.items())},
+            **totals,
+        }
+
+    mode = "follow" if follow else "full"
+    return await run_harvest(
+        SOURCE,
+        ENTITY_TYPE,
+        mode,
+        {"years": sorted(exports), "limit": limit},
+        body,
+        session,
+        drop_guard_keys=[f"rows_{year}" for year in sorted(exports)],
+        allow_drop=allow_drop,
     )
-    await session.commit()
-    logger.info("scimagojr %s run over %s: %s", mode, sorted(exports), dict(totals))
-    return {"status": "ok", "mode": mode, **stats}

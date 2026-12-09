@@ -285,7 +285,7 @@ wave" below) repeats a subset of these stages.
 | `harvest_issn_portal` | ISSN Portal (free, no key) | Resolves the deal journal ISSNs `backfill_issn_l` still flags, one JSON-LD request per ISSN at one request per second, and writes `issn_map` rows with source `issn_portal`. Cancelled ISSNs (the old identifiers of renamed journals) resolve through their successor. Rows whose ISSN-L now matches a journal lose the `needs_curation` flag; the rest stay flagged. Only flagged ISSNs are asked about, so a finished database makes no calls |
 | `harvest_publisher_ror` | OpenAlex publishers (cached responses, free route) and ROR API (free, no key) | For publishers without a ROR link: confirms the match from the registry ids on the OpenAlex record (ROR, Wikidata, GRID) and stores `ror_id`, `ror_match_method`, `ror_matched_at`, country, and types. A single exact name match is only logged as a review candidate; ambiguous names are never written. Only unmatched publishers are asked about, so a finished database makes no calls |
 | `ingest_openapc` | OpenAPC dataset | APC evidence and per-journal aggregates |
-| `ingest_scimagojr` | tracked seed CSVs, materialized into landing on first use | Quartiles (scimagojr.com is behind Cloudflare protection; to update, drop `export_<year>.csv` into `backend/landing/scimagojr/`, which the next weekly source wave ingests, or rerun the job by hand; `backend/data/` holds the tracked first-boot seeds only) |
+| `ingest_scimagojr` | tracked seed CSVs, materialized into landing on first use | Quartiles (scimagojr.com is behind Cloudflare protection; the update procedure is under "Manual and repair jobs" below; `backend/data/` holds the tracked first-boot seeds only) |
 | `backfill_flags` | register + stats | Curation flags, browse visibility |
 | `harvest_oa_colors` | locally stored OpenAlex works | Observed OA status on journals. Fills NULLs only; it never refreshes a color already set, so rerunning is safe but never corrects old values |
 | `harvest_doaj` | DOAJ bulk CSV | DOAJ canon: `doaj_in_doaj`, APC flags per journal, plus the record's license list, preservation services, languages, subjects, OA start year, BOAI flag, and review process (`doaj_*` columns) |
@@ -386,8 +386,10 @@ Rules of the guard:
   parse failure, as before; the guard catches the case where many fail
   or the pages themselves state less.
 
-The jobs that parse manual files (Scimago) or further page sites (OA
-Forward, people.utwente.nl) opt in as their stages land.
+A `scimagojr` run names one `rows_<year>` key per loaded export (the
+export row counts), and the ingest fails when a year's count drops more
+than 30 percent below the last full run. The jobs that parse further page
+sites (OA Forward, people.utwente.nl) opt in as their stages land.
 
 #### The live check
 
@@ -448,6 +450,55 @@ These jobs are not in bootstrap or the daily wave. All run from `backend/` as
 | `jobs/harvest_portal_persons.py` | research.utwente.nl portal persons + the ORCID disambiguation file |
 | `prune_source_records.py` | Deletes superseded `source_records` payload versions. Dry run by default, `--apply` deletes. See [source_records retention](#source-records-retention) |
 | `strip_source_records.py` | Removes the payload keys that the ingest projection no longer stores from rows written before it existed. Dry run by default, `--apply` rewrites. See [source_records retention](#source-records-retention) |
+
+#### Adding a Scimago year
+
+scimagojr.com answers scripts with a bot challenge, so the yearly export is a
+manual download. `jobs/ingest_scimagojr.py` reads the landed copies
+(`backend/landing/scimagojr/export_<year>.csv`) and `backend/data/scimagojr/`
+holds the tracked first-boot seeds only.
+
+1. Open https://www.scimagojr.com/journalrank.php in a normal browser.
+2. Pick the year in the selector at the top of the page. The direct link
+   skips the selector: `https://www.scimagojr.com/journalrank.php?year=2025&out=xls`.
+3. Click "Download journal list in this page". The browser saves a text file.
+   The address says `out=xls`, but the file is not an Excel file.
+4. Rename the file to `export_<year>.csv`, with the year you picked in step 2.
+5. Check the file before you go on. The first line starts with
+   `Rank;Sourceid;Title;Type;Issn;`. It contains the column
+   `Total Docs. (<year>)` with the year of the file name. It is about 11 MB
+   and about 32,000 lines. The loader rejects a file whose header has no
+   `Total Docs. (<year>)` column for the year in its name.
+6. Put the file in one or both of two places.
+   - To load it on this host now, copy it to
+     `/home/dockeruser/journal-browser/backend/landing/scimagojr/export_<year>.csv`
+     and make it readable by every user (`chmod 644`). The next weekly source
+     wave loads it, or you run `cd backend && uv run python jobs/ingest_scimagojr.py`
+     by hand.
+   - To ship it with the repository, compress it and commit the result as
+     `backend/data/scimagojr/export_<year>.csv.gz`
+     (`gzip -9 -k export_<year>.csv`). A fresh install then starts with the
+     new year.
+7. Check the result. This query shows the new year with roughly 30,000 rows,
+   and `harvest_runs` has a completed run with source `scimagojr`.
+
+   ```
+   docker exec journal-browser-db-1 psql -U journal -d journalbrowser -Atc \
+     "select year, count(*) from scimagojr_metrics group by 1 order by 1"
+   ```
+
+Required format: plain text, semicolon-separated, fields quoted with `"`,
+stored as 8-bit text that the loader reads as latin-1. Do not re-save the
+file from Excel or a text editor, which changes the separators or the
+encoding. These columns are required: `Rank`, `Sourceid`, `Title`, `Issn`,
+`SJR`, `SJR Best Quartile`, `H index`. Numbers use decimal commas, one cell
+can hold several ISSNs, and `-` in the quartile column means no quartile;
+the loader handles all three. A run whose per-year row counts fall more than
+30 percent below the last full run fails the drop guard; rerun it with
+`--allow-drop` to accept.
+
+Licence: read the notice at https://www.scimagojr.com/legal-notice.php once
+in your browser. Two search results describe the data as CC BY-NC-SA.
 
 ### The deal register
 

@@ -1,6 +1,32 @@
-"""Scimago export loader and format checks (no network) move here in
-stage 6 of docs/plans/web-sources-apis.md: ``parse_export``,
-``issn_candidates`` and ``metric_values``, plus the load-time checks for
-the manual download (a wrong year, a missing column or an unknown name
-fails the step). The stub exists so the import-linter contracts name all
-four site modules from the start."""
+"""Scimago export loader: parsing and format checks, no network.
+
+scimagojr.com answers scripts with a bot challenge, so the yearly exports
+are a manual download (decision 2 in docs/plans/web-sources-apis.md); the
+procedure for a new year lives in DEPLOYMENT.md under "Manual and repair
+jobs". Public surface: :func:`parse_export` (which rejects a file named
+for a year its header does not cover), :func:`issn_candidates` and
+:func:`metric_values`; the storage side stays in
+``journal_browser.harvest.scimagojr``.
+"""
+
+from ..core import (
+    SourceChangedError,
+    WebsourceError,
+)
+from .parse import (
+    COLUMNS,
+    QUARTILES,
+    issn_candidates,
+    metric_values,
+    parse_export,
+)
+
+__all__ = [
+    "COLUMNS",
+    "QUARTILES",
+    "SourceChangedError",
+    "WebsourceError",
+    "issn_candidates",
+    "metric_values",
+    "parse_export",
+]
