@@ -7,6 +7,7 @@ import * as React from "react";
 import { OaTrend } from "@/components/oa-trend";
 import { TopicChipList, type TopicChipItem } from "@/components/topic-chips";
 import { Card } from "@/components/ui/card";
+import { Hint } from "@/components/ui/hint";
 import type { StatsYear } from "@/lib/api";
 
 export type DetailStatItem = {
@@ -82,13 +83,17 @@ export function DetailSummaryPanel({
         {stats.map((item) => (
           <div
             key={item.label}
-            title={item.hint}
-            tabIndex={item.hint ? 0 : undefined}
             className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--muted)]/35 px-3 py-2.5"
           >
             <dt className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--muted-foreground)]">
               {item.icon}
-              <span className="truncate">{item.label}</span>
+              {item.hint ? (
+                <Hint content={item.hint}>
+                  <span className="truncate">{item.label}</span>
+                </Hint>
+              ) : (
+                <span className="truncate">{item.label}</span>
+              )}
             </dt>
             <dd className="mt-1 text-lg font-bold leading-tight tracking-tight tabular-nums text-[var(--foreground)]">
               {item.value}

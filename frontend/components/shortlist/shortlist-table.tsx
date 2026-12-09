@@ -6,6 +6,8 @@ import { useTranslations } from "next-intl";
 import * as React from "react";
 
 import { DealBadge, OaTypeBadge, QuartileBadge } from "@/components/badges";
+import { Hint } from "@/components/ui/hint";
+import { TableHead } from "@/components/ui/table";
 import { useSiteMeta } from "@/hooks/use-site-meta";
 import { useYearRange } from "@/hooks/use-year-filter";
 import type { JournalBatchItem } from "@/lib/api";
@@ -229,8 +231,6 @@ export function ShortlistTable({
   const text = useShortlistLabels();
   const { columns: c } = text;
   const withAdded = rows.some((row) => row.addedAt !== null);
-  const head =
-    "h-10 whitespace-nowrap px-3 text-left align-middle text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]";
 
   return (
     <div className="md:overflow-x-auto">
@@ -238,50 +238,31 @@ export function ShortlistTable({
         {/* Visually hidden below md: the cells carry their own column names. */}
         <thead className="sr-only md:not-sr-only">
           <tr className="border-b border-[var(--border)]">
-            <th scope="col" className={cn(head, "min-w-56")}>
-              {c.journal}
-            </th>
-            <th scope="col" className={head}>
-              {c.publisher}
-            </th>
-            <th scope="col" className={head}>
-              {c.deal}
-            </th>
-            <th scope="col" className={head}>
-              {c.oaType}
-            </th>
-            <th scope="col" className={head} title={th("table.apcTooltip")}>
+            <TableHead className="min-w-56 whitespace-nowrap">{c.journal}</TableHead>
+            <TableHead className="whitespace-nowrap">{c.publisher}</TableHead>
+            <TableHead className="whitespace-nowrap">{c.deal}</TableHead>
+            <TableHead className="whitespace-nowrap">{c.oaType}</TableHead>
+            <TableHead className="whitespace-nowrap" hint={th("table.apcTooltip")}>
               {c.apc}
-            </th>
-            <th scope="col" className={head}>
-              {c.quartile}
-            </th>
-            <th
-              scope="col"
-              className={head}
-              title={th("table.worksTitle", {
+            </TableHead>
+            <TableHead className="whitespace-nowrap">{c.quartile}</TableHead>
+            <TableHead
+              className="whitespace-nowrap"
+              hint={th("table.worksTitle", {
                 inst: site.short,
                 windowStart: site.windowStart === undefined ? "none" : String(site.windowStart),
                 yearRange: year_from === undefined ? "none" : `${year_from} to ${year_to}`,
               })}
             >
               {c.works}
-            </th>
-            <th scope="col" className={head}>
-              {c.doaj}
-            </th>
-            <th scope="col" className={head}>
-              {c.greenOa}
-            </th>
-            {withAdded && (
-              <th scope="col" className={head}>
-                {c.added}
-              </th>
-            )}
+            </TableHead>
+            <TableHead className="whitespace-nowrap">{c.doaj}</TableHead>
+            <TableHead className="whitespace-nowrap">{c.greenOa}</TableHead>
+            {withAdded && <TableHead className="whitespace-nowrap">{c.added}</TableHead>}
             {onRemove && (
-              <th scope="col" className={cn(head, "shortlist-screen w-10")}>
+              <TableHead className="shortlist-screen w-10">
                 <span className="sr-only">{c.remove}</span>
-              </th>
+              </TableHead>
             )}
           </tr>
         </thead>
@@ -346,11 +327,8 @@ function JournalRow({
             {title}
           </Link>
         ) : (
-          <span
-            className={cn("font-medium", MUTED)}
-            title={t("cells.unavailableTitle", { institution: site.name })}
-          >
-            {title}
+          <span className={cn("font-medium", MUTED)}>
+            <Hint content={t("cells.unavailableTitle", { institution: site.name })}>{title}</Hint>
           </span>
         )}
         {title !== row.issnL && <span className={cn("block text-xs", MUTED)}>{row.issnL}</span>}
@@ -402,20 +380,21 @@ function JournalRow({
       </Cell>
       <Cell label={c.apc} className="whitespace-nowrap">
         {apc ? (
-          <span
-            className="inline-flex items-center gap-1"
-            title={
-              item?.apc_source === "openalex" || item?.apc_source === "doaj"
-                ? th("table.listPriceTitle")
-                : th("table.apcTooltip")
-            }
-          >
-            <span className="tabular-nums">{apc}</span>
-            {item?.apc_source === "openapc" && (
-              <span className="text-[11px] text-[var(--muted-foreground)]">
-                {tc("apc.paidLabel")}
-              </span>
-            )}
+          <span className="inline-flex items-center gap-1">
+            <Hint
+              content={
+                item?.apc_source === "openalex" || item?.apc_source === "doaj"
+                  ? th("table.listPriceTitle")
+                  : th("table.apcTooltip")
+              }
+            >
+              <span className="tabular-nums">{apc}</span>
+              {item?.apc_source === "openapc" && (
+                <span className="text-[11px] text-[var(--muted-foreground)]">
+                  {tc("apc.paidLabel")}
+                </span>
+              )}
+            </Hint>
           </span>
         ) : (
           <span className={cn("tabular-nums", MUTED)}>{text.none}</span>
@@ -432,17 +411,27 @@ function JournalRow({
         <span className="tabular-nums">{item ? formatInt(item.works) : text.none}</span>
       </Cell>
       <Cell label={c.doaj} className="whitespace-nowrap">
-        <span
-          title={
-            item ? tc(item.is_in_doaj ? "facets.titleDoajYes" : "facets.titleDoajNo") : undefined
-          }
-        >
-          {item ? (item.is_in_doaj ? text.yes : text.no) : text.none}
+        <span>
+          {item ? (
+            <Hint content={tc(item.is_in_doaj ? "facets.titleDoajYes" : "facets.titleDoajNo")}>
+              {item.is_in_doaj ? text.yes : text.no}
+            </Hint>
+          ) : (
+            text.none
+          )}
         </span>
       </Cell>
       <Cell label={c.greenOa} className="whitespace-nowrap">
-        <span title={greenTitle}>
-          {item ? text.greenOa(greenRoute) : <span className={MUTED}>{text.none}</span>}
+        <span>
+          {item ? (
+            greenTitle ? (
+              <Hint content={greenTitle}>{text.greenOa(greenRoute)}</Hint>
+            ) : (
+              text.greenOa(greenRoute)
+            )
+          ) : (
+            <span className={MUTED}>{text.none}</span>
+          )}
         </span>
       </Cell>
       {withAdded && (

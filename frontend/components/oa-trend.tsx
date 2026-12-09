@@ -1,6 +1,7 @@
 "use client";
 
 import { OA_STATUS_META, OA_STATUS_ORDER } from "@/components/badges";
+import { Hint } from "@/components/ui/hint";
 import { useSiteMeta } from "@/hooks/use-site-meta";
 import { useTranslations } from "next-intl";
 import * as React from "react";
@@ -79,7 +80,7 @@ export function OaTrend({ stats, compact = false }: { stats: StatsYear[]; compac
                 className={`max-w-full overflow-hidden ${compact ? "text-[10px]" : "text-[11px]"} tabular-nums text-[var(--muted-foreground)] ${i % 2 === 1 ? "max-sm:hidden" : ""}`}
               >
                 {compact && ordered.length > 9 ? `'${String(s.year).slice(-2)}` : s.year}
-                {s.year === currentYear && <span title={t("trend.yearInProgress")}>*</span>}
+                {s.year === currentYear && <Hint content={t("trend.yearInProgress")}>*</Hint>}
               </span>
             </div>
           );
@@ -106,19 +107,19 @@ export function OaTrend({ stats, compact = false }: { stats: StatsYear[]; compac
       <ul
         className={`mt-2 flex flex-wrap ${compact ? "gap-x-2.5 gap-y-0.5 text-[11px]" : "gap-x-3 gap-y-1 text-xs"} text-[var(--muted-foreground)]`}
       >
-        {OA_STATUS_ORDER.map((status) => (
-          <li
-            key={status}
-            className="flex items-center gap-1"
-            title={status === "bronze" && compact ? t("trend.bronzeNote") : undefined}
-          >
-            <span
-              aria-hidden
-              className={`inline-block size-2 rounded-full ${OA_STATUS_META[status].bar}`}
-            />
-            {t(STATUS_LABEL_KEYS[status])}
-          </li>
-        ))}
+        {OA_STATUS_ORDER.map((status) => {
+          const note = status === "bronze" && compact ? t("trend.bronzeNote") : undefined;
+          const label = t(STATUS_LABEL_KEYS[status]);
+          return (
+            <li key={status} className="flex items-center gap-1">
+              <span
+                aria-hidden
+                className={`inline-block size-2 rounded-full ${OA_STATUS_META[status].bar}`}
+              />
+              {note ? <Hint content={note}>{label}</Hint> : label}
+            </li>
+          );
+        })}
         {ordered.some((s) => s.year === currentYear) && <li>{t("trend.yearInProgressLegend")}</li>}
       </ul>
       {!compact && (

@@ -26,6 +26,7 @@ import { SourceNote } from "@/components/source-note";
 import { ListSkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Hint } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
 import {
   Table,
@@ -293,27 +294,20 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
                 {info.row.original.title ?? info.row.original.issn_l}
               </Link>
               {info.row.original.pub_type && info.row.original.pub_type !== "journal" && (
-                <span
-                  className="ml-2 text-xs text-[var(--muted-foreground)]"
-                  title={t("table.pubTypeTooltip", { type: info.row.original.pub_type })}
-                >
-                  {pubTypeLabel(info.row.original.pub_type)}
+                <span className="ml-2 text-xs text-[var(--muted-foreground)]">
+                  <Hint content={t("table.pubTypeTooltip", { type: info.row.original.pub_type })}>
+                    {pubTypeLabel(info.row.original.pub_type)}
+                  </Hint>
                 </span>
               )}
               {info.row.original.is_in_doaj && (
-                <span
-                  className="ml-2 cursor-help align-middle text-[10px] font-medium uppercase tracking-wide text-[var(--muted-foreground)]"
-                  title={t("table.doajTooltip")}
-                >
-                  DOAJ
+                <span className="ml-2 cursor-help align-middle text-[10px] font-medium uppercase tracking-wide text-[var(--muted-foreground)]">
+                  <Hint content={t("table.doajTooltip")}>DOAJ</Hint>
                 </span>
               )}
               {info.row.original.license && (
-                <span
-                  className="ml-2 cursor-help align-middle text-[10px] font-medium uppercase tracking-wide text-[var(--muted-foreground)]"
-                  title={t("table.licenseTooltip")}
-                >
-                  {info.row.original.license}
+                <span className="ml-2 cursor-help align-middle text-[10px] font-medium uppercase tracking-wide text-[var(--muted-foreground)]">
+                  <Hint content={t("table.licenseTooltip")}>{info.row.original.license}</Hint>
                 </span>
               )}
             </div>
@@ -399,8 +393,8 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
           return v == null ? (
             <span className="text-[var(--muted-foreground)]">—</span>
           ) : (
-            <span className="tabular-nums" title={t("table.citednessCellTitle")}>
-              {v.toFixed(2)}
+            <span className="tabular-nums">
+              <Hint content={t("table.citednessCellTitle")}>{v.toFixed(2)}</Hint>
             </span>
           );
         },
@@ -840,20 +834,19 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
                 ))}
               </select>
             )}
-            <label
-              className="flex min-h-11 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[var(--radius)] border border-[var(--input)] bg-[var(--card)] px-2.5 text-sm select-none min-[1024px]:h-10 min-[1024px]:min-h-0"
-              title={t("search.semanticTitle")}
-            >
-              <input
-                type="checkbox"
-                className="size-4 accent-[var(--primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2"
-                checked={semanticMode}
-                onChange={(event) =>
-                  update({ mode: event.target.checked ? "semantic" : undefined })
-                }
-              />
-              {t("search.semanticLabel")}
-            </label>
+            <Hint content={t("search.semanticTitle")}>
+              <label className="flex min-h-11 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[var(--radius)] border border-[var(--input)] bg-[var(--card)] px-2.5 text-sm select-none min-[1024px]:h-10 min-[1024px]:min-h-0">
+                <input
+                  type="checkbox"
+                  className="size-4 accent-[var(--primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2"
+                  checked={semanticMode}
+                  onChange={(event) =>
+                    update({ mode: event.target.checked ? "semantic" : undefined })
+                  }
+                />
+                {t("search.semanticLabel")}
+              </label>
+            </Hint>
             <Button type="submit" className="flex-1 min-[560px]:flex-none">
               <Search aria-hidden className="size-4" /> {t("search.submit")}
             </Button>
@@ -949,21 +942,24 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
                         >
                           {t("toolbar.sortBy")}
                         </label>
-                        <select
-                          id="sort"
-                          title={t("toolbar.sortTitle")}
-                          value={sort}
-                          onChange={(event) => update({ sort: event.target.value, dir: undefined })}
-                          className="h-9 w-full rounded-[var(--radius)] border border-[var(--input)] bg-[var(--card)] px-2 text-sm min-[768px]:w-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2"
-                        >
-                          {SORTS.map((s) => (
-                            <option key={s.value} value={s.value}>
-                              {s.value === "institution_works"
-                                ? t("toolbar.sortInstitutionWorks", { inst: instShort })
-                                : ts(s.labelKey)}
-                            </option>
-                          ))}
-                        </select>
+                        <Hint content={t("toolbar.sortTitle")}>
+                          <select
+                            id="sort"
+                            value={sort}
+                            onChange={(event) =>
+                              update({ sort: event.target.value, dir: undefined })
+                            }
+                            className="h-9 w-full rounded-[var(--radius)] border border-[var(--input)] bg-[var(--card)] px-2 text-sm min-[768px]:w-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2"
+                          >
+                            {SORTS.map((s) => (
+                              <option key={s.value} value={s.value}>
+                                {s.value === "institution_works"
+                                  ? t("toolbar.sortInstitutionWorks", { inst: instShort })
+                                  : ts(s.labelKey)}
+                              </option>
+                            ))}
+                          </select>
+                        </Hint>
                       </div>
                     )
                   }

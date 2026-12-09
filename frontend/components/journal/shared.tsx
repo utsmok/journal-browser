@@ -4,6 +4,7 @@ import { Check, Copy, ExternalLink, X } from "lucide-react";
 import * as React from "react";
 import { useTranslations } from "next-intl";
 
+import { Hint } from "@/components/ui/hint";
 import type { JournalDetailResponse } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -58,10 +59,11 @@ export function Metric({
   hint?: string;
 }) {
   return (
-    // Focusable so keyboard users can raise the title-tooltip too.
-    <div title={hint} tabIndex={hint ? 0 : undefined}>
+    <div>
       <div className="text-2xl font-semibold tabular-nums">{value}</div>
-      <div className="text-xs font-medium">{label}</div>
+      <div className="text-xs font-medium">
+        {hint ? <Hint content={hint}>{label}</Hint> : label}
+      </div>
       {note && <div className="text-[11px] text-[var(--muted-foreground)]">{note}</div>}
     </div>
   );

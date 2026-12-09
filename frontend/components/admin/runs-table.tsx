@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 
 import { Badge } from "@/components/ui/badge";
+import { Hint } from "@/components/ui/hint";
 import {
   Table,
   TableBody,
@@ -24,14 +25,14 @@ export function StatusBadge({ status }: { status: string }) {
         : status === "running"
           ? "default"
           : "muted";
-  return (
-    <Badge
-      variant={variant}
-      title={status === "superseded" ? t("runs.supersededTitle") : undefined}
-    >
-      {status}
-    </Badge>
-  );
+  if (status === "superseded") {
+    return (
+      <Hint content={t("runs.supersededTitle")}>
+        <Badge variant={variant}>{status}</Badge>
+      </Hint>
+    );
+  }
+  return <Badge variant={variant}>{status}</Badge>;
 }
 
 /** Top stat pairs as compact copy ("3,875 policies · 282 funders"); the

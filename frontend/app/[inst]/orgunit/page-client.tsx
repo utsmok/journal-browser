@@ -22,6 +22,7 @@ import { SortHead } from "@/components/search/sort-head";
 import { ListSkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Hint } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
 import {
   Table,
@@ -82,9 +83,11 @@ function DealWorksCell({ unit }: { unit: OrgUnitItem }) {
   const t = useTranslations("orgunits");
   const share = unit.n_works > 0 ? Math.round((unit.deal_works / unit.n_works) * 100) : 0;
   return (
-    <span className="tabular-nums" title={t("tooltips.dealWorks")}>
-      {unit.deal_works.toLocaleString("en")}
-      {unit.n_works > 0 && <span className="text-[var(--muted-foreground)]"> ({share}%)</span>}
+    <span className="tabular-nums">
+      <Hint content={t("tooltips.dealWorks")}>
+        {unit.deal_works.toLocaleString("en")}
+        {unit.n_works > 0 && <span className="text-[var(--muted-foreground)]"> ({share}%)</span>}
+      </Hint>
     </span>
   );
 }
@@ -606,11 +609,13 @@ function OrgUnitsView() {
                           {showApc && (
                             <TableCell className="whitespace-nowrap text-right tabular-nums">
                               {u.apc_n > 0 ? (
-                                <span title={t("tooltips.apc", { count: u.apc_n })}>
-                                  {formatEur(u.apc_euro_total)} €{" "}
-                                  <span className="text-[var(--muted-foreground)]">
-                                    ({u.apc_n})
-                                  </span>
+                                <span>
+                                  <Hint content={t("tooltips.apc", { count: u.apc_n })}>
+                                    {formatEur(u.apc_euro_total)} €{" "}
+                                    <span className="text-[var(--muted-foreground)]">
+                                      ({u.apc_n})
+                                    </span>
+                                  </Hint>
                                 </span>
                               ) : (
                                 <span className="text-[var(--muted-foreground)]">—</span>

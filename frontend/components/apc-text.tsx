@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 
+import { Hint } from "@/components/ui/hint";
 import { apcStatsText, apcSummary, type ApcFields } from "@/lib/format";
 
 /**
@@ -29,8 +30,8 @@ export function ApcText({ apc, className }: { apc: ApcFields; className?: string
             })
           : t("apc.listTitle", { amount: s.amount, source, year });
     return (
-      <span className={`whitespace-nowrap tabular-nums ${className ?? ""}`} title={title}>
-        {s.amount}
+      <span className={`whitespace-nowrap tabular-nums ${className ?? ""}`}>
+        <Hint content={title}>{s.amount}</Hint>
       </span>
     );
   }
@@ -43,20 +44,21 @@ export function ApcText({ apc, className }: { apc: ApcFields; className?: string
         : t("apc.paidTitleNoCount", { range: s.amount, year: period, mean: s.paid.amount });
     return (
       <span className={`inline-flex items-center gap-1 whitespace-nowrap ${className ?? ""}`}>
-        <span className="tabular-nums" title={detail || paidTitle}>
-          {s.amount}
+        <span className="tabular-nums">
+          <Hint content={detail || paidTitle}>{s.amount}</Hint>
         </span>
-        <span className="text-[11px] text-[var(--muted-foreground)]" title={paidTitle}>
-          {t("apc.paidLabel")}
+        <span className="text-[11px] text-[var(--muted-foreground)]">
+          <Hint content={paidTitle}>{t("apc.paidLabel")}</Hint>
         </span>
         {detail && (
-          <span
-            className="cursor-help rounded-full border border-[var(--muted-foreground)]/50 px-[5px] text-[10px] leading-[14px] text-[var(--muted-foreground)]"
-            title={t("apc.paidDetail", { detail })}
-            aria-label={t("apc.paidAria")}
-          >
-            ?
-          </span>
+          <Hint content={t("apc.paidDetail", { detail })}>
+            <span
+              className="cursor-help rounded-full border border-[var(--muted-foreground)]/50 px-[5px] text-[10px] leading-[14px] text-[var(--muted-foreground)]"
+              aria-label={t("apc.paidAria")}
+            >
+              ?
+            </span>
+          </Hint>
         )}
       </span>
     );

@@ -13,6 +13,7 @@ import {
   type LockState,
   QuartileGlyph,
 } from "@/components/data-icons";
+import { Hint } from "@/components/ui/hint";
 import type { WorkParent } from "@/lib/api";
 
 export { ACCESS_TEXT, DealGlyph, DoajGlyph, LockIcon, QuartileGlyph };
@@ -36,32 +37,31 @@ function Lockup({
   children: React.ReactNode;
 }) {
   return (
-    <span
-      className={`jb-badge relative inline-flex shrink-0 items-center ${className}`}
-      title={title}
-    >
-      <svg
-        viewBox={`0 0 ${width} 16`}
-        className="h-4 w-auto overflow-visible"
-        role="img"
-        aria-label={title}
-        focusable="false"
-      >
-        {children}
-        <text
-          x={15}
-          y={14}
-          fontSize={10}
-          fontWeight={700}
-          letterSpacing={1.1}
-          fill="currentColor"
-          fontFamily={WORDMARK_FONT}
+    <Hint content={title}>
+      <span className={`jb-badge relative inline-flex shrink-0 items-center ${className}`}>
+        <svg
+          viewBox={`0 0 ${width} 16`}
+          className="h-4 w-auto overflow-visible"
+          role="img"
+          aria-label={title}
+          focusable="false"
         >
-          {label}
-        </text>
-      </svg>
-      {overlay}
-    </span>
+          {children}
+          <text
+            x={15}
+            y={14}
+            fontSize={10}
+            fontWeight={700}
+            letterSpacing={1.1}
+            fill="currentColor"
+            fontFamily={WORDMARK_FONT}
+          >
+            {label}
+          </text>
+        </svg>
+        {overlay}
+      </span>
+    </Hint>
   );
 }
 
@@ -239,24 +239,24 @@ export function PureMatchBadge({ match, url }: { match?: string | null; url?: st
   const meta = PURE_MATCH_META[match];
   if (!meta) return null;
   const badge = (
-    <span
-      className="inline-flex shrink-0 items-center rounded-[var(--radius)] border border-[var(--border)] px-2 py-0.5 text-[11px] font-normal text-[var(--muted-foreground)]"
-      title={t(meta.titleKey)}
-    >
+    <span className="inline-flex shrink-0 items-center rounded-[var(--radius)] border border-[var(--border)] px-2 py-0.5 text-[11px] font-normal text-[var(--muted-foreground)]">
       {t(meta.labelKey)}
     </span>
   );
-  if (!url) return badge;
+  if (!url) {
+    return <Hint content={t(meta.titleKey)}>{badge}</Hint>;
+  }
   return (
-    <a
-      href={url}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="underline-offset-2 hover:text-[var(--primary-text)] hover:underline"
-      title={t(meta.titleKey)}
-    >
-      {badge}
-    </a>
+    <Hint content={t(meta.titleKey)}>
+      <a
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="underline-offset-2 hover:text-[var(--primary-text)] hover:underline"
+      >
+        {badge}
+      </a>
+    </Hint>
   );
 }
 
@@ -405,12 +405,12 @@ export function FunderFitBadge({
   if (!status) return null;
   const { Icon, color } = FIT_SPEC[status];
   const label = t(FIT_LABEL_KEYS[status]);
+  const reasonsText = reasons.length > 0 ? `${label}. ${reasons.join(" ")}` : label;
   return (
-    <span
-      className={`jb-badge inline-flex shrink-0 items-center gap-0.5 ${color}`}
-      title={reasons.length > 0 ? `${label}. ${reasons.join(" ")}` : label}
-    >
-      <Icon aria-label={t("badges.funderFitTooltip", { label })} className="size-4" role="img" />
-    </span>
+    <Hint content={reasonsText}>
+      <span className={`jb-badge inline-flex shrink-0 items-center gap-0.5 ${color}`}>
+        <Icon aria-label={t("badges.funderFitTooltip", { label })} className="size-4" role="img" />
+      </span>
+    </Hint>
   );
 }

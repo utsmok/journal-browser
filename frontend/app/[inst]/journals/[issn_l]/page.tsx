@@ -43,6 +43,7 @@ import { ErrorPanel, JournalDetailSkeleton } from "@/components/states";
 import { InsetPanel } from "@/components/sub-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Hint } from "@/components/ui/hint";
 import {
   Table,
   TableBody,
@@ -362,25 +363,21 @@ function JournalPageInner() {
               <QuartileBadge quartile={journal.quartile ?? null} />
               <DealBadge covered={journal.deal_covered} capped={journal.deal_cap_reached} />
               {journal.is_in_doaj && (
-                <Badge
-                  variant="outline"
-                  className="inline-flex items-center gap-1"
-                  title={t("header.doajHint")}
-                >
-                  <DataIcon className={`size-3.5 ${ACCESS_TEXT.doaj}`}>
-                    <DoajGlyph />
-                  </DataIcon>
-                  {t("header.doajBadge")}
-                </Badge>
+                <Hint content={t("header.doajHint")}>
+                  <Badge variant="outline" className="inline-flex items-center gap-1">
+                    <DataIcon className={`size-3.5 ${ACCESS_TEXT.doaj}`}>
+                      <DoajGlyph />
+                    </DataIcon>
+                    {t("header.doajBadge")}
+                  </Badge>
+                </Hint>
               )}
               <span className="inline-flex items-center gap-1">
-                <Badge
-                  variant="muted"
-                  className="font-normal tabular-nums"
-                  title={t("header.issnLHint")}
-                >
-                  ISSN-L {journal.issn_l}
-                </Badge>
+                <Hint content={t("header.issnLHint")}>
+                  <Badge variant="muted" className="font-normal tabular-nums">
+                    ISSN-L {journal.issn_l}
+                  </Badge>
+                </Hint>
                 <CopyButton text={journal.issn_l} label={`ISSN-L ${journal.issn_l}`} />
               </span>
             </div>
@@ -672,17 +669,17 @@ function JournalPageInner() {
                   <caption className="sr-only">{t("apc.caption")}</caption>
                   <TableHeader>
                     <TableRow>
-                      <TableHead title={t("apc.yearColHint")}>{t("apc.yearCol")}</TableHead>
-                      <TableHead className="text-right" title={t("apc.countColHint")}>
+                      <TableHead hint={t("apc.yearColHint")}>{t("apc.yearCol")}</TableHead>
+                      <TableHead className="text-right" hint={t("apc.countColHint")}>
                         {t("apc.countCol")}
                       </TableHead>
-                      <TableHead className="text-right" title={t("apc.zeroColHint")}>
+                      <TableHead className="text-right" hint={t("apc.zeroColHint")}>
                         {t("apc.zeroCol")}
                       </TableHead>
-                      <TableHead className="text-right" title={t("apc.meanColHint")}>
+                      <TableHead className="text-right" hint={t("apc.meanColHint")}>
                         {t("apc.meanCol")}
                       </TableHead>
-                      <TableHead className="text-right" title={t("apc.rangeColHint")}>
+                      <TableHead className="text-right" hint={t("apc.rangeColHint")}>
                         {t("apc.rangeCol")}
                       </TableHead>
                     </TableRow>
@@ -845,29 +842,29 @@ function JournalPageInner() {
                               <span className="ml-auto flex flex-wrap items-center gap-2">
                                 <DealBadge covered={s.deal_covered} capped={s.deal_cap_reached} />
                                 {s.works > 0 && (
-                                  <span
-                                    className="text-xs text-[var(--muted-foreground)]"
-                                    title={t("similar.publicationsHint", { name: site.name })}
-                                  >
-                                    {t("similar.publications", {
-                                      count: s.works,
-                                      short: site.short,
-                                    })}
+                                  <span className="text-xs text-[var(--muted-foreground)]">
+                                    <Hint
+                                      content={t("similar.publicationsHint", { name: site.name })}
+                                    >
+                                      {t("similar.publications", {
+                                        count: s.works,
+                                        short: site.short,
+                                      })}
+                                    </Hint>
                                   </span>
                                 )}
                                 <QuartileBadge quartile={s.quartile ?? null} />
-                                <span
-                                  className="text-xs text-[var(--muted-foreground)]"
-                                  title={t("similar.similarityTitle")}
-                                >
-                                  {s.similarity != null
-                                    ? t("similar.percentMatch", {
-                                        percent: String(Math.round(s.similarity * 100)),
-                                      })
-                                    : t("similar.sharedTopics", { count: s.shared_topics })}
-                                  {s.similarity != null && (
-                                    <span className="sr-only">{` ${t("similar.embeddingNote")}`}</span>
-                                  )}
+                                <span className="text-xs text-[var(--muted-foreground)]">
+                                  <Hint content={t("similar.similarityTitle")}>
+                                    {s.similarity != null
+                                      ? t("similar.percentMatch", {
+                                          percent: String(Math.round(s.similarity * 100)),
+                                        })
+                                      : t("similar.sharedTopics", { count: s.shared_topics })}
+                                    {s.similarity != null && (
+                                      <span className="sr-only">{` ${t("similar.embeddingNote")}`}</span>
+                                    )}
+                                  </Hint>
                                 </span>
                               </span>
                             </li>
@@ -948,12 +945,10 @@ function JournalPageInner() {
                 ].map((item) => (
                   <div
                     key={item.label}
-                    title={item.hint}
-                    tabIndex={item.hint ? 0 : undefined}
                     className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--muted)]/35 px-3 py-2"
                   >
                     <dt className="truncate text-[11px] font-medium text-[var(--muted-foreground)]">
-                      {item.label}
+                      {item.hint ? <Hint content={item.hint}>{item.label}</Hint> : item.label}
                     </dt>
                     <dd className="mt-0.5 text-lg font-bold leading-tight tabular-nums text-[var(--foreground)]">
                       {item.value}
@@ -979,13 +974,11 @@ function JournalPageInner() {
               <InsetPanel title={t("metrics.groupInst", { short: site.short })}>
                 <dl className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                   {metrics && (
-                    <div
-                      title={t("metrics.fwciHint", { short: site.short })}
-                      tabIndex={0}
-                      className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--muted)]/35 px-3 py-2"
-                    >
+                    <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--muted)]/35 px-3 py-2">
                       <dt className="truncate text-[11px] font-medium text-[var(--muted-foreground)]">
-                        {t("metrics.fwciLabel", { short: site.short })}
+                        <Hint content={t("metrics.fwciHint", { short: site.short })}>
+                          {t("metrics.fwciLabel", { short: site.short })}
+                        </Hint>
                       </dt>
                       <dd className="mt-0.5 text-lg font-bold leading-tight tabular-nums text-[var(--foreground)]">
                         {metrics.fwci_avg != null && metrics.fwci_n > 0
@@ -998,13 +991,11 @@ function JournalPageInner() {
                     </div>
                   )}
                   {metrics && metrics.retracted > 0 && (
-                    <div
-                      title={t("metrics.retractedHint", { short: site.short })}
-                      tabIndex={0}
-                      className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--muted)]/35 px-3 py-2"
-                    >
+                    <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--muted)]/35 px-3 py-2">
                       <dt className="truncate text-[11px] font-medium text-[var(--muted-foreground)]">
-                        {t("metrics.retractedLabel", { short: site.short })}
+                        <Hint content={t("metrics.retractedHint", { short: site.short })}>
+                          {t("metrics.retractedLabel", { short: site.short })}
+                        </Hint>
                       </dt>
                       <dd className="mt-0.5 text-lg font-bold leading-tight tabular-nums text-[var(--foreground)]">
                         {metrics.retracted.toLocaleString("en")}
@@ -1018,13 +1009,11 @@ function JournalPageInner() {
                     </div>
                   )}
                   {openaire && (
-                    <div
-                      title={t("metrics.openaireHint", { name: site.name })}
-                      tabIndex={0}
-                      className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--muted)]/35 px-3 py-2"
-                    >
+                    <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--muted)]/35 px-3 py-2">
                       <dt className="truncate text-[11px] font-medium text-[var(--muted-foreground)]">
-                        {t("metrics.openaireLabel")}
+                        <Hint content={t("metrics.openaireHint", { name: site.name })}>
+                          {t("metrics.openaireLabel")}
+                        </Hint>
                       </dt>
                       <dd className="mt-0.5 text-lg font-bold leading-tight tabular-nums text-[var(--foreground)]">
                         {openaire.matched_works.toLocaleString("en")}
@@ -1052,13 +1041,9 @@ function JournalPageInner() {
             {latestSjr && (
               <InsetPanel title={t("metrics.groupScimago")}>
                 <dl className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                  <div
-                    title={t("metrics.sjrHint")}
-                    tabIndex={0}
-                    className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--muted)]/35 px-3 py-2"
-                  >
+                  <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--muted)]/35 px-3 py-2">
                     <dt className="truncate text-[11px] font-medium text-[var(--muted-foreground)]">
-                      {t("metrics.sjrLabel")}
+                      <Hint content={t("metrics.sjrHint")}>{t("metrics.sjrLabel")}</Hint>
                     </dt>
                     <dd className="mt-0.5 text-lg font-bold leading-tight tabular-nums text-[var(--foreground)]">
                       {latestSjr.sjr !== null ? latestSjr.sjr.toFixed(3) : "—"}
@@ -1069,25 +1054,21 @@ function JournalPageInner() {
                       </div>
                     )}
                   </div>
-                  <div
-                    title={t("metrics.bestQuartileHint")}
-                    tabIndex={0}
-                    className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--muted)]/35 px-3 py-2"
-                  >
+                  <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--muted)]/35 px-3 py-2">
                     <dt className="truncate text-[11px] font-medium text-[var(--muted-foreground)]">
-                      {t("metrics.bestQuartileLabel")}
+                      <Hint content={t("metrics.bestQuartileHint")}>
+                        {t("metrics.bestQuartileLabel")}
+                      </Hint>
                     </dt>
                     <dd className="mt-0.5 text-lg font-bold leading-tight tabular-nums text-[var(--foreground)]">
                       {latestSjr.best_quartile ?? "—"}
                     </dd>
                   </div>
-                  <div
-                    title={t("metrics.sjrHIndexHint")}
-                    tabIndex={0}
-                    className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--muted)]/35 px-3 py-2"
-                  >
+                  <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--muted)]/35 px-3 py-2">
                     <dt className="truncate text-[11px] font-medium text-[var(--muted-foreground)]">
-                      {t("metrics.sjrHIndexLabel")}
+                      <Hint content={t("metrics.sjrHIndexHint")}>
+                        {t("metrics.sjrHIndexLabel")}
+                      </Hint>
                     </dt>
                     <dd className="mt-0.5 text-lg font-bold leading-tight tabular-nums text-[var(--foreground)]">
                       {latestSjr.h_index?.toLocaleString("en") ?? "—"}

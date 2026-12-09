@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it } from "vitest";
 import "@testing-library/jest-dom/vitest";
@@ -29,8 +29,9 @@ describe("ApcText", () => {
       apc_original_price: 4890,
       ...noPaid,
     });
-    expect(screen.getByText("€4,460")).toHaveAttribute(
-      "title",
+    expect(screen.getByText("€4,460")).toBeInTheDocument();
+    fireEvent.focus(screen.getByText("€4,460"));
+    expect(screen.getByRole("tooltip")).toHaveTextContent(
       "List price: €4,460 from OpenAlex (2026), converted from $4,890 at the 1 January exchange rate of the European Central Bank.",
     );
     expect(screen.queryByText("paid")).toBeNull();
@@ -57,8 +58,8 @@ describe("ApcText", () => {
       ],
     });
     expect(screen.getByText("€1,800 to 2,500")).toBeInTheDocument();
-    expect(screen.getByText("paid")).toHaveAttribute(
-      "title",
+    fireEvent.focus(screen.getByText("paid"));
+    expect(screen.getByRole("tooltip")).toHaveTextContent(
       "No list price is known. Institutions reported paying €1,800 to 2,500 per article for this journal (OpenAPC). In 2024 the mean was €2,190 over 22 paid articles.",
     );
   });
@@ -83,13 +84,16 @@ describe("ApcText", () => {
         },
       ],
     });
-    expect(screen.getByText("paid")).toHaveAttribute(
-      "title",
+    fireEvent.focus(screen.getByText("paid"));
+    expect(screen.getByRole("tooltip")).toHaveTextContent(
       "No list price is known. Institutions reported paying €1,800 to 2,500 per article for this journal (OpenAPC). In 2024 the mean was €2,190 over 12 paid articles.",
     );
-    expect(screen.getByLabelText("OpenAPC APC detail")).toHaveAttribute(
-      "title",
-      "Reported to OpenAPC per year:\n2024: €1,800–2,500 · 12 paid · mean €2,190",
+    fireEvent.blur(screen.getByText("paid"));
+    const chip = screen.getByLabelText("OpenAPC APC detail");
+    expect(chip.parentElement).toHaveClass("underline", "decoration-dotted");
+    fireEvent.focus(chip.parentElement as HTMLElement);
+    expect(screen.getByRole("tooltip")).toHaveTextContent(
+      "Reported to OpenAPC per year: 2024: €1,800–2,500 · 12 paid · mean €2,190",
     );
   });
 

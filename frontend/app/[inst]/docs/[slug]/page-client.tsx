@@ -9,6 +9,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { EditToolbar } from "@/components/docs/edit-toolbar";
 import { BlockContent, TableMarkup } from "@/components/docs/markdown";
 import { Button } from "@/components/ui/button";
+import { Hint } from "@/components/ui/hint";
 import { useInstitution } from "@/hooks/use-institution";
 import { AdminError, adminDelete, adminPut, useAdminToken } from "@/lib/admin";
 import { errorMessage } from "@/lib/api";
@@ -207,10 +208,12 @@ export default function DocPage() {
 function EditedDot() {
   const t = useTranslations("docs");
   return (
-    <span
-      title={t("doc.editedTitle")}
-      className="absolute -right-3 top-2 size-2 rounded-full bg-[var(--primary-text)]"
-    />
+    <Hint content={t("doc.editedTitle")}>
+      <span
+        tabIndex={0}
+        className="absolute -right-3 top-2 size-2 rounded-full bg-[var(--primary-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+      />
+    </Hint>
   );
 }
 

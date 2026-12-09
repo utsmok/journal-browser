@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import * as React from "react";
 
+import { Hint } from "@/components/ui/hint";
 import { useInstitution } from "@/hooks/use-institution";
 import { useFunders } from "@/hooks/use-api";
 import { countryName } from "@/lib/format";
@@ -47,11 +48,10 @@ export function FunderPicker({ fullWidth = false }: { fullWidth?: boolean } = {}
           fullWidth && "flex w-full",
         )}
       >
-        <span
-          className={cn("truncate", fullWidth ? "min-w-0 flex-1" : "max-w-[220px]")}
-          title={t("funder.selectedTitle", { name: funder.name })}
-        >
-          {t("funder.selectedLabel", { name: funder.name })}
+        <span className={cn("truncate", fullWidth ? "min-w-0 flex-1" : "max-w-[220px]")}>
+          <Hint content={t("funder.selectedTitle", { name: funder.name })}>
+            {t("funder.selectedLabel", { name: funder.name })}
+          </Hint>
         </span>
         <button
           type="button"
@@ -126,11 +126,10 @@ export function FunderPicker({ fullWidth = false }: { fullWidth?: boolean } = {}
                   {f.policy_structured ? "" : t("funder.textOnlyPolicy")}
                 </span>
               </button>
-              <span
-                className="shrink-0 rounded-full bg-[var(--muted)] px-1.5 py-0.5 text-xs tabular-nums"
-                title={t("funder.worksTitle", { count: f.n_ut_works })}
-              >
-                {f.n_ut_works}
+              <span className="shrink-0 rounded-full bg-[var(--muted)] px-1.5 py-0.5 text-xs tabular-nums">
+                <Hint content={t("funder.worksTitle", { count: f.n_ut_works })}>
+                  {f.n_ut_works}
+                </Hint>
               </span>
               <Link
                 href={`/${inst}/funders/${f.id}`}

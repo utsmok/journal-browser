@@ -8,6 +8,7 @@ import { MoreToggle } from "@/components/journal/shared";
 import { SourceNote } from "@/components/source-note";
 import { InsetPanel } from "@/components/sub-panel";
 import { Badge } from "@/components/ui/badge";
+import { Hint } from "@/components/ui/hint";
 import { useSiteMeta } from "@/hooks/use-site-meta";
 import type { Attribution, OpenaireInfo } from "@/lib/api";
 
@@ -112,12 +113,10 @@ export function OpenaireCard({
         {kpis.map((item) => (
           <div
             key={item.label}
-            title={item.hint}
-            tabIndex={item.hint ? 0 : undefined}
             className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--muted)]/35 px-3 py-2"
           >
             <dt className="truncate text-[11px] font-medium text-[var(--muted-foreground)]">
-              {item.label}
+              {item.hint ? <Hint content={item.hint}>{item.label}</Hint> : item.label}
             </dt>
             <dd className="mt-0.5 text-lg font-bold leading-tight tabular-nums text-[var(--foreground)]">
               {item.value}

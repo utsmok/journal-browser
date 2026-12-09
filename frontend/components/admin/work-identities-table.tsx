@@ -8,6 +8,7 @@ import { CardPager } from "@/components/card-pager";
 import { useReviewer } from "@/components/admin/record";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Hint } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
 import {
   Table,
@@ -216,22 +217,23 @@ export function WorkIdentitiesPanel({
         <label htmlFor="work-identity-status-filter" className="whitespace-nowrap">
           {t("workIdentities.statusLabel")}
         </label>
-        <select
-          id="work-identity-status-filter"
-          title={t("workIdentities.statusFilterTitle")}
-          value={filter}
-          onChange={(event) => {
-            setFilter(event.target.value as StatusFilter);
-            setPage(1);
-          }}
-          className={SELECT_CLASS}
-        >
-          {STATUS_FILTERS.map((value) => (
-            <option key={value} value={value}>
-              {t(FILTER_LABEL_KEYS[value])}
-            </option>
-          ))}
-        </select>
+        <Hint content={t("workIdentities.statusFilterTitle")}>
+          <select
+            id="work-identity-status-filter"
+            value={filter}
+            onChange={(event) => {
+              setFilter(event.target.value as StatusFilter);
+              setPage(1);
+            }}
+            className={SELECT_CLASS}
+          >
+            {STATUS_FILTERS.map((value) => (
+              <option key={value} value={value}>
+                {t(FILTER_LABEL_KEYS[value])}
+              </option>
+            ))}
+          </select>
+        </Hint>
         <label htmlFor="work-identity-reviewer" className="whitespace-nowrap text-muted-foreground">
           {t("workIdentities.reviewer")}
         </label>

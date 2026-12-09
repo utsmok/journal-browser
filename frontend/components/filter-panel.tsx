@@ -14,6 +14,7 @@ import {
   QuartileGlyph,
   WorksGlyph,
 } from "@/components/data-icons";
+import { Hint } from "@/components/ui/hint";
 import { useSiteMeta } from "@/hooks/use-site-meta";
 import { PUB_TYPE_LABELS } from "@/lib/search-config";
 
@@ -315,10 +316,15 @@ function FacetGroup({
       aria-label={t("facets.filterBy", { label })}
     >
       <summary
-        title={summaryTitle}
         className={`${focus} flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded py-2 text-sm font-semibold text-[var(--foreground)] hover:text-[var(--primary-text)] [&::-webkit-details-marker]:hidden min-[960px]:min-h-0 min-[960px]:py-1 min-[960px]:text-xs`}
       >
-        <span>{label}</span>
+        {summaryTitle ? (
+          <Hint content={summaryTitle}>
+            <span>{label}</span>
+          </Hint>
+        ) : (
+          <span>{label}</span>
+        )}
         <span className="flex items-center gap-1.5">
           {activeValues.length > 0 && (
             <span className="rounded-full bg-[var(--brand-tint-bg)] px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--primary-text)]">
@@ -379,14 +385,16 @@ function FacetGroup({
                 {active && <Check className="size-2.5 stroke-[2.5]" />}
               </span>
             );
-            const labelText = f.label ?? f.value;
+            const optionTitle =
+              facetTitle(t, key, f.value, site.name, site.short, site.windowStart) ??
+              (f.value.length > 24 ? f.value : undefined);
             // An unknown count is never a zero: render the em dash so a slow
             // facets request or an uncounted active value cannot read as
             // "no journals".
             const countNode =
               f.count === undefined ? (
-                <span className="shrink-0 tabular-nums opacity-70" title={t("facets.countPending")}>
-                  —
+                <span className="shrink-0 tabular-nums opacity-70">
+                  <Hint content={t("facets.countPending")}>—</Hint>
                 </span>
               ) : (
                 <span
@@ -397,6 +405,11 @@ function FacetGroup({
                   {f.count.toLocaleString("en")}
                 </span>
               );
+            const labelText = optionTitle ? (
+              <Hint content={optionTitle}>{f.label ?? f.value}</Hint>
+            ) : (
+              (f.label ?? f.value)
+            );
             const inner = (
               <>
                 <span className="flex min-w-0 items-center gap-1.5">
@@ -406,11 +419,8 @@ function FacetGroup({
                 {countNode}
               </>
             );
-            const optionTitle =
-              facetTitle(t, key, f.value, site.name, site.short, site.windowStart) ??
-              (f.value.length > 24 ? f.value : undefined);
             return zero ? (
-              <span key={f.value} aria-disabled="true" title={optionTitle} className={className}>
+              <span key={f.value} aria-disabled="true" className={className}>
                 {inner}
               </span>
             ) : (
@@ -421,7 +431,6 @@ function FacetGroup({
                 aria-disabled={loading || undefined}
                 onClick={() => onToggle(key, f.value)}
                 aria-pressed={active}
-                title={optionTitle}
                 className={className}
               >
                 {inner}

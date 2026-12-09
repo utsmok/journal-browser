@@ -106,6 +106,9 @@ fails if the committed file drifted.
   rules as ty matures.
 - Frontend: Biome formats (2-space, double quotes, semicolons), ESLint
   lints (`next/core-web-vitals`). One formatter, one linter — no more.
+- Explainers use `<Hint>`, `<InfoTip>` or the `hint` prop of `TableHead`
+  and `SortHead`. A native `title` names an icon-only control, a chart
+  element or a truncated value.
 - SQLAlchemy: `CheckConstraint` + plain Text columns, not pg enums.
   Migrations must be reversible on a test DB (`alembic downgrade`).
 - Feature flags: `JB_ENABLE_*` env vars flow through `settings_schema.py`

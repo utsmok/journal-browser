@@ -1,5 +1,7 @@
 import type * as React from "react";
 
+import { Hint } from "@/components/ui/hint";
+
 export type KpiItem = {
   label: string;
   value: React.ReactNode;
@@ -26,10 +28,11 @@ export function DetailKpiStrip({
       {items.map((item) => (
         <div
           key={item.label}
-          title={item.hint}
           className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] px-4 py-3"
         >
-          <dt className="text-xs font-medium text-[var(--muted-foreground)]">{item.label}</dt>
+          <dt className="text-xs font-medium text-[var(--muted-foreground)]">
+            {item.hint ? <Hint content={item.hint}>{item.label}</Hint> : item.label}
+          </dt>
           <dd className="mt-1 text-xl font-bold tracking-tight tabular-nums text-[var(--foreground)]">
             {item.value}
           </dd>

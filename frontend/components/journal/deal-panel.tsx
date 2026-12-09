@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 
 import { Badge } from "@/components/ui/badge";
+import { Hint } from "@/components/ui/hint";
 import { DealBadge } from "@/components/badges";
 import { CollapsibleCard } from "@/components/collapsible-card";
 import { DealCapUsage } from "@/components/deal-cap-usage";
@@ -47,9 +48,9 @@ export function DealPanel({
           {publisher || t("deal.title")}
           <DealBadge covered capped={capUsageReached} />
           {deal.corresponding_authors_only && (
-            <Badge variant="muted" title={t("deal.correspondingOnlyHint", { name: site.name })}>
-              {t("deal.correspondingOnly")}
-            </Badge>
+            <Hint content={t("deal.correspondingOnlyHint", { name: site.name })}>
+              <Badge variant="muted">{t("deal.correspondingOnly")}</Badge>
+            </Hint>
           )}
           {deal.needs_curation && (
             <Badge

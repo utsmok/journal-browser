@@ -23,6 +23,7 @@ import { ResearchOutputsSection } from "@/components/research-outputs";
 import { SourceNote } from "@/components/source-note";
 import { DetailSkeleton, ErrorPanel } from "@/components/states";
 import { InsetPanel } from "@/components/sub-panel";
+import { Hint } from "@/components/ui/hint";
 import {
   Table,
   TableBody,
@@ -60,11 +61,10 @@ function SimilarRow({ inst, s }: { inst: string; s: AuthorSimilarJournal }) {
       </Link>
       <OaTypeBadge oaType={s.oa_type} />
       {s.deal_covered && <DealBadge covered />}
-      <span
-        className="ml-auto text-xs tabular-nums text-[var(--muted-foreground)]"
-        title={t("detail.matchScoreTitle")}
-      >
-        {t("detail.matchScore", { score: (s.score * 100).toFixed(1) })}
+      <span className="ml-auto text-xs tabular-nums text-[var(--muted-foreground)]">
+        <Hint content={t("detail.matchScoreTitle")}>
+          {t("detail.matchScore", { score: (s.score * 100).toFixed(1) })}
+        </Hint>
       </span>
     </li>
   );

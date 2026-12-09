@@ -8,6 +8,7 @@ import { CardPager } from "@/components/card-pager";
 import { useReviewer } from "@/components/admin/record";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Hint } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
 import {
   Table,
@@ -134,22 +135,23 @@ export function IdentitiesPanel({
         <label htmlFor="identity-status-filter" className="whitespace-nowrap">
           {t("identities.statusLabel")}
         </label>
-        <select
-          id="identity-status-filter"
-          title={t("identities.statusFilterTitle")}
-          value={filter}
-          onChange={(event) => {
-            setFilter(event.target.value as StatusFilter);
-            setPage(1);
-          }}
-          className={SELECT_CLASS}
-        >
-          {STATUS_FILTERS.map((value) => (
-            <option key={value} value={value}>
-              {t(FILTER_LABEL_KEYS[value])}
-            </option>
-          ))}
-        </select>
+        <Hint content={t("identities.statusFilterTitle")}>
+          <select
+            id="identity-status-filter"
+            value={filter}
+            onChange={(event) => {
+              setFilter(event.target.value as StatusFilter);
+              setPage(1);
+            }}
+            className={SELECT_CLASS}
+          >
+            {STATUS_FILTERS.map((value) => (
+              <option key={value} value={value}>
+                {t(FILTER_LABEL_KEYS[value])}
+              </option>
+            ))}
+          </select>
+        </Hint>
         <label htmlFor="identity-reviewer" className="whitespace-nowrap text-muted-foreground">
           {t("identities.reviewer")}
         </label>
@@ -214,9 +216,11 @@ export function IdentitiesPanel({
                 <TableCell>
                   <StatusBadge status={row.status} />
                   {row.orcid_corroborated && (
-                    <Badge variant="muted" className="ml-1" title={t("identities.orcidBadgeTitle")}>
-                      {t("identities.orcidBadge")}
-                    </Badge>
+                    <Hint content={t("identities.orcidBadgeTitle")}>
+                      <Badge variant="muted" className="ml-1">
+                        {t("identities.orcidBadge")}
+                      </Badge>
+                    </Hint>
                   )}
                 </TableCell>
                 <TableCell className="text-xs">{row.method ?? "—"}</TableCell>

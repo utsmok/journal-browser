@@ -21,6 +21,7 @@ import { startNavigationProgress } from "@/components/navigation-progress";
 import { ListSkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Hint } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
 import { useCollaborationMap, useCollaborations } from "@/hooks/use-api";
 import { useDebounced } from "@/hooks/use-debounced";
@@ -199,18 +200,17 @@ function PartnersPageInner() {
           </div>
         </div>
 
-        <label
-          className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 select-none min-[1024px]:min-h-0"
-          title={t("modes.rollupHint")}
-        >
-          <input
-            type="checkbox"
-            checked={rollup}
-            onChange={(e) => update({ rollup: e.target.checked ? undefined : false })}
-            className="size-3.5 accent-[var(--primary)]"
-          />
-          <span className="font-medium text-[var(--foreground)]">{t("modes.rollupOn")}</span>
-        </label>
+        <Hint content={t("modes.rollupHint")}>
+          <label className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 select-none min-[1024px]:min-h-0">
+            <input
+              type="checkbox"
+              checked={rollup}
+              onChange={(e) => update({ rollup: e.target.checked ? undefined : false })}
+              className="size-3.5 accent-[var(--primary)]"
+            />
+            <span className="font-medium text-[var(--foreground)]">{t("modes.rollupOn")}</span>
+          </label>
+        </Hint>
 
         <div className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 min-[960px]:min-h-0">
           <label htmlFor="collab-lead" className="text-[var(--muted-foreground)]">

@@ -4,6 +4,7 @@ import * as React from "react";
 import { useTranslations } from "next-intl";
 
 import { Badge } from "@/components/ui/badge";
+import { Hint } from "@/components/ui/hint";
 import { CollapsibleCard } from "@/components/collapsible-card";
 import { External } from "@/components/journal/shared";
 import { SourceNote } from "@/components/source-note";
@@ -112,9 +113,9 @@ export function GreenOaPanel({
           <h3 className="flex flex-wrap items-center gap-2 font-semibold">
             {GREEN_OA_VERSION_KEYS[version] ? t(GREEN_OA_VERSION_KEYS[version]) : version}
             {route.additional_oa_fee === "yes" && (
-              <Badge variant="muted" title={t("greenOa.feeHint")}>
-                {t("greenOa.feeBadge")}
-              </Badge>
+              <Hint content={t("greenOa.feeHint")}>
+                <Badge variant="muted">{t("greenOa.feeBadge")}</Badge>
+              </Hint>
             )}
           </h3>
           {route.locations.length > 0 && (

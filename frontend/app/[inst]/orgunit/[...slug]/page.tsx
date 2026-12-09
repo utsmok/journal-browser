@@ -480,7 +480,7 @@ function OrgUnitDetail({
                 <TableHeader>
                   <TableRow>
                     <TableHead>{t("columns.author")}</TableHead>
-                    <TableHead className="text-right" title={t("detail.authors.shareHeaderTitle")}>
+                    <TableHead className="text-right" hint={t("detail.authors.shareHeaderTitle")}>
                       {t("detail.authors.shareHeader")}
                     </TableHead>
                     <TableHead className="text-right">{t("columns.works")}</TableHead>

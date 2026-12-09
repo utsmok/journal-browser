@@ -22,6 +22,7 @@ import { SortHead } from "@/components/search/sort-head";
 import { ListSkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Hint } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
 import {
   Table,
@@ -97,19 +98,22 @@ function QuartileChips({ item }: { item: PublisherListItem }) {
         return (
           <span
             key={q}
-            title={
-              n
-                ? t("quartileChipHint", { quartile: q.toUpperCase(), count: n })
-                : t("quartileChipNoneHint", { quartile: q.toUpperCase() })
-            }
             className={
               n
                 ? "rounded bg-[var(--secondary)] px-1 py-0.5 text-[var(--secondary-foreground)]"
                 : "rounded bg-[var(--muted)] px-1 py-0.5 text-[var(--muted-foreground)]"
             }
           >
-            {q.toUpperCase()}
-            {n > 0 ? ` ${n}` : ""}
+            <Hint
+              content={
+                n
+                  ? t("quartileChipHint", { quartile: q.toUpperCase(), count: n })
+                  : t("quartileChipNoneHint", { quartile: q.toUpperCase() })
+              }
+            >
+              {q.toUpperCase()}
+              {n > 0 ? ` ${n}` : ""}
+            </Hint>
           </span>
         );
       })}
@@ -128,9 +132,11 @@ function ApcCell({ item }: { item: PublisherListItem }) {
       ? `€${formatEur(min)}–${formatEur(max)}`
       : `€${formatEur(max ?? (min as number))}`;
   return (
-    <span className="tabular-nums" title={t("apcCoverage", { count: n_journals })}>
-      {range}{" "}
-      <span className="text-[var(--muted-foreground)]">({n_journals.toLocaleString("en")})</span>
+    <span className="tabular-nums">
+      <Hint content={t("apcCoverage", { count: n_journals })}>
+        {range}{" "}
+        <span className="text-[var(--muted-foreground)]">({n_journals.toLocaleString("en")})</span>
+      </Hint>
     </span>
   );
 }

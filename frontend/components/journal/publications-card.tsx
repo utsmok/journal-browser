@@ -6,7 +6,6 @@ import * as React from "react";
 
 import Link from "next/link";
 
-import { Badge } from "@/components/ui/badge";
 import { OaStatusChip } from "@/components/badges";
 import { CardPager } from "@/components/card-pager";
 import { CollapsibleCard } from "@/components/collapsible-card";
@@ -23,6 +22,8 @@ import { useYearRange } from "@/hooks/use-year-filter";
 import { encodeNamePath } from "@/lib/api";
 import { patchSearchParams } from "@/lib/url-params";
 import { SourceNote } from "@/components/source-note";
+import { Badge } from "@/components/ui/badge";
+import { Hint } from "@/components/ui/hint";
 import { OpenCitationsCitation, WorkSignalLinks } from "@/components/work-signals";
 import type { Attribution, OpenalexSource, WorksPage } from "@/lib/api";
 
@@ -154,13 +155,14 @@ export function PublicationsCard({
                   </span>
                 )}
                 {!w.in_openalex && (
-                  <Badge
-                    variant="outline"
-                    className="font-normal text-[11px] text-[var(--muted-foreground)]"
-                    title={t("publications.pureOnlyHint")}
-                  >
-                    {t("publications.pureOnly")}
-                  </Badge>
+                  <Hint content={t("publications.pureOnlyHint")}>
+                    <Badge
+                      variant="outline"
+                      className="font-normal text-[11px] text-[var(--muted-foreground)]"
+                    >
+                      {t("publications.pureOnly")}
+                    </Badge>
+                  </Hint>
                 )}
                 {w.year != null && (
                   <span className="tabular-nums text-[var(--muted-foreground)]">{w.year}</span>
@@ -170,27 +172,23 @@ export function PublicationsCard({
                 w.citation_count_opencitations != null ? (
                   <OpenCitationsCitation count={w.citation_count_opencitations} />
                 ) : (
-                  <span
-                    className="text-xs tabular-nums text-[var(--muted-foreground)]"
-                    title={t("publications.citationsTitle")}
-                  >
-                    {t("publications.citations", { count: w.cited_by_count })}
+                  <span className="text-xs tabular-nums text-[var(--muted-foreground)]">
+                    <Hint content={t("publications.citationsTitle")}>
+                      {t("publications.citations", { count: w.cited_by_count })}
+                    </Hint>
                   </span>
                 )}
-                <span
-                  className="text-xs tabular-nums text-[var(--muted-foreground)]"
-                  title={t("publications.fwciTitle")}
-                >
-                  {t("publications.fwci", { value: w.fwci != null ? w.fwci.toFixed(2) : "—" })}
+                <span className="text-xs tabular-nums text-[var(--muted-foreground)]">
+                  <Hint content={t("publications.fwciTitle")}>
+                    {t("publications.fwci", { value: w.fwci != null ? w.fwci.toFixed(2) : "—" })}
+                  </Hint>
                 </span>
                 {oa?.openaire_id && (
-                  <External
-                    href={openairePublicationHref(oa.openaire_id)}
-                    className="text-xs"
-                    title={t("publications.openaireCopyHint")}
-                  >
-                    {t("publications.openaireCopy")}
-                  </External>
+                  <Hint content={t("publications.openaireCopyHint")}>
+                    <External href={openairePublicationHref(oa.openaire_id)} className="text-xs">
+                      {t("publications.openaireCopy")}
+                    </External>
+                  </Hint>
                 )}
                 {/* The citations column above already shows the OpenCitations
                     count, so the links leave it out. */}
@@ -202,30 +200,29 @@ export function PublicationsCard({
                   retractionNoticeDoi={w.retraction_notice_doi}
                 />
                 {usage.length > 0 && (
-                  <span
-                    className="text-xs tabular-nums text-[var(--muted-foreground)]"
-                    title={t("publications.usageTitle")}
-                  >
-                    {usage.join(" · ")}
+                  <span className="text-xs tabular-nums text-[var(--muted-foreground)]">
+                    <Hint content={t("publications.usageTitle")}>{usage.join(" · ")}</Hint>
                   </span>
                 )}
                 {oa?.license && (
-                  <Badge
-                    variant="outline"
-                    className="font-normal text-[11px] text-[var(--muted-foreground)]"
-                    title={licenseUrl ?? t("publications.licenseHint")}
-                  >
-                    {licenseUrl ? urlHost(licenseUrl) : oa.license}
-                  </Badge>
+                  <Hint content={licenseUrl ?? t("publications.licenseHint")}>
+                    <Badge
+                      variant="outline"
+                      className="font-normal text-[11px] text-[var(--muted-foreground)]"
+                    >
+                      {licenseUrl ? urlHost(licenseUrl) : oa.license}
+                    </Badge>
+                  </Hint>
                 )}
                 {w.is_retracted && (
-                  <Badge
-                    variant="outline"
-                    title={t("publications.retractedHint")}
-                    className="border-red-300 bg-red-100 text-red-700 dark:border-red-400/40 dark:bg-red-400/15 dark:text-red-300"
-                  >
-                    {t("publications.retracted")}
-                  </Badge>
+                  <Hint content={t("publications.retractedHint")}>
+                    <Badge
+                      variant="outline"
+                      className="border-red-300 bg-red-100 text-red-700 dark:border-red-400/40 dark:bg-red-400/15 dark:text-red-300"
+                    >
+                      {t("publications.retracted")}
+                    </Badge>
+                  </Hint>
                 )}
                 {(w.ut_authors.length > 0 || w.ut_groups.length > 0 || funderNames.length > 0) && (
                   <div className="w-full text-xs text-[var(--muted-foreground)]">

@@ -8,6 +8,7 @@ import * as React from "react";
 import { OaStatusChip, PartChip, PureMatchBadge, PureRegisteredBadge } from "@/components/badges";
 import { UtAuthorLine } from "@/components/ut-author-line";
 import { Badge } from "@/components/ui/badge";
+import { Hint } from "@/components/ui/hint";
 import { External } from "@/components/journal/shared";
 import { TableCell, TableRow } from "@/components/ui/table";
 import { encodeNamePath } from "@/lib/api";
@@ -300,13 +301,14 @@ function GapTableRow({
         ) : (
           (w.title ?? t("detail.untitled"))
         )}
-        <Badge
-          variant="outline"
-          className="ml-2 font-normal text-[11px] text-[var(--muted-foreground)]"
-          title={t("detail.oaOnlyTitle")}
-        >
-          {t("detail.oaOnlyBadge")}
-        </Badge>
+        <Hint content={t("detail.oaOnlyTitle")}>
+          <Badge
+            variant="outline"
+            className="ml-2 font-normal text-[11px] text-[var(--muted-foreground)]"
+          >
+            {t("detail.oaOnlyBadge")}
+          </Badge>
+        </Hint>
         <PureMatchBadge match={w.pure_match} url={w.pure_match_url} />
         <UtAuthorLine authors={w.ut_authors ?? []} />
       </TableCell>

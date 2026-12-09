@@ -17,6 +17,7 @@ import { SourceNote } from "@/components/source-note";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Hint } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
 import { useDeals, useReadDeals } from "@/hooks/use-api";
 import { useInstitution } from "@/hooks/use-institution";
@@ -34,9 +35,11 @@ import { cleanProse } from "@/lib/utils";
 function ConditionLine({ label }: { label: string }) {
   const t = useTranslations("deals");
   return (
-    <span className="inline-flex items-center gap-1" title={t("condition.applies")}>
-      <CircleCheck aria-hidden className="size-3.5 text-emerald-700 dark:text-emerald-400" />
-      {label}
+    <span className="inline-flex items-center gap-1">
+      <Hint content={t("condition.applies")}>
+        <CircleCheck aria-hidden className="size-3.5 text-emerald-700 dark:text-emerald-400" />
+        {label}
+      </Hint>
     </span>
   );
 }
@@ -104,16 +107,13 @@ function DealCard({ deal, archived }: { deal: DealOut; archived?: boolean }) {
         <>
           {displayPublisherName(deal.publisher_name) || t("card.fallbackTitle", { id: deal.id })}
           {archived ? (
-            <Badge variant="muted" title={t("card.archiveBadgeTitle")}>
-              {t("card.archiveBadge")}
-            </Badge>
+            <Hint content={t("card.archiveBadgeTitle")}>
+              <Badge variant="muted">{t("card.archiveBadge")}</Badge>
+            </Hint>
           ) : (
-            <Badge
-              variant="secondary"
-              title={t("card.currentBadgeTitle", { institution: site.name })}
-            >
-              {t("card.currentBadge")}
-            </Badge>
+            <Hint content={t("card.currentBadgeTitle", { institution: site.name })}>
+              <Badge variant="secondary">{t("card.currentBadge")}</Badge>
+            </Hint>
           )}
           {capUsageReached && <DealBadge covered capped />}
           {deal.needs_curation && (
@@ -165,8 +165,10 @@ function DealCard({ deal, archived }: { deal: DealOut; archived?: boolean }) {
           <span>{t("card.apcMean", { mean: formatApc(deal.apc_euro_total / deal.apc_n) })}</span>
         )}
         {deal.apc_n > 0 && deal.apc_euro_total === 0 && (
-          <span title={t("card.noCostDataTitle", { count: deal.apc_n })}>
-            {t("card.noCostData")}
+          <span>
+            <Hint content={t("card.noCostDataTitle", { count: deal.apc_n })}>
+              {t("card.noCostData")}
+            </Hint>
           </span>
         )}
       </div>
