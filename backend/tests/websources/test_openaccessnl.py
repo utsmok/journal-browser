@@ -267,6 +267,7 @@ async def test_client_crawls_in_order_and_merges_listing():
     assert deal.per_year_oa_counts is None
     assert deal.url == f"{BASE_URL}/en/publisherdeal/acm-2021-2030"
     assert deal.openaccess_nl_url == deal.url
+    assert deal.summary is not None
     assert deal.summary.startswith("Corresponding authors of participating institutions")
     assert deal.contract_url is not None and deal.contract_url.endswith(".pdf")
     assert deal.curation_reasons == []
