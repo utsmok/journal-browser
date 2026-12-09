@@ -23,6 +23,24 @@ const eslintConfig = [
       // and the search table is the only call site. refs and
       // static-components had no remaining sites, so their defaults apply.
       "react-hooks/incompatible-library": "off",
+      // Explainers use <Hint>, <InfoTip> or the `hint` prop of TableHead
+      // and SortHead (AGENTS.md). These two selectors catch the two shapes
+      // a native-title explainer takes: a focusable element with a title,
+      // and a header cell with a title. Chart grid cells keep their title:
+      // it names the cell's value.
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "JSXOpeningElement:has(JSXAttribute[name.name='tabIndex']):has(JSXAttribute[name.name='title']):not(:has(JSXAttribute[name.name='role'][value.value='gridcell']))",
+          message: "Explainers use <Hint> or <InfoTip>, not a title on a focusable element.",
+        },
+        {
+          selector:
+            "JSXOpeningElement[name.name=/^(th|TableHead)$/]:has(JSXAttribute[name.name='title'])",
+          message: "Header explainers use the `hint` prop of TableHead or SortHead, not title.",
+        },
+      ],
     },
   },
 ];
