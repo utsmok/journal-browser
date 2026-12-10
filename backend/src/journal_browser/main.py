@@ -38,6 +38,7 @@ from .routers import (
     usage,
 )
 from .services.cache import (
+    SNAPSHOT_TTL,
     disable_store,
     enable_store,
     revalidating,
@@ -116,7 +117,6 @@ class RequestObservabilityMiddleware:
             await self.app(scope, receive, send_with_request_id)
         finally:
             elapsed_ms = round((time.perf_counter() - started) * 1000)
-            request_id_ctx.reset(token)
             logger.info(
                 "%s %s -> %s (%s ms)",
                 scope.get("method", "-"),
@@ -124,6 +124,7 @@ class RequestObservabilityMiddleware:
                 status if status is not None else "no-response",
                 elapsed_ms,
             )
+            request_id_ctx.reset(token)
 
 
 def _inbound_request_id(scope: Scope) -> str | None:
@@ -264,9 +265,15 @@ async def _warm_snapshots_task(app: ASGIApp) -> None:
         try:
             async with async_sessionmaker(get_engine(), expire_on_commit=False)() as session:
                 epoch = await cache_epoch(session)
-            if schedule.due(time.monotonic(), epoch):
-                await warm.warm_pass(app)
-                schedule.done(time.monotonic(), epoch)
+            pass_started = time.monotonic()
+            if schedule.due(pass_started, epoch):
+                max_age_s = (
+                    max(60.0, SNAPSHOT_TTL - SNAPSHOT_REFRESH_INTERVAL_S)
+                    if schedule.is_periodic_refresh(epoch)
+                    else None
+                )
+                await warm.warm_pass(app, max_age_s=max_age_s)
+                schedule.done(pass_started, epoch)
         except Exception:
             logger.exception("snapshot warm failed")
             delay = WARM_FAILURE_RETRY_S

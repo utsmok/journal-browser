@@ -88,8 +88,8 @@ class Settings(BaseSettings):
     # stale detail bundles) may hold together, estimated from the cached
     # objects. Above it the least recently used entry goes first. The
     # entry caps alone let a few hundred multi-megabyte snapshots add up
-    # to gigabytes; one orgunit snapshot holds about 100 MB.
-    cache_max_mb: int = 256
+    # to gigabytes; one publisher snapshot holds ~111 MB in RAM.
+    cache_max_mb: int = 640
     # API engine pool. One request can hold five connections (its own plus
     # four from services/concurrency.py `together()`), and stale-while-
     # revalidate rebuilds each take one more, so the driver defaults

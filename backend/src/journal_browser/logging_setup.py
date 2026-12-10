@@ -124,5 +124,7 @@ def configure_logging() -> None:
         handler.addFilter(RedactionFilter())
         if fmt == "json":
             handler.setFormatter(JsonFormatter())
+        else:
+            handler.setFormatter(logging.Formatter("%(levelname)s [%(request_id)s] %(message)s"))
         app_logger.addHandler(handler)
     app_logger.setLevel(logging.INFO)

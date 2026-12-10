@@ -334,6 +334,7 @@ async def test_query_rows_and_defaultdicts_survive_a_restart(store):
     loaded = await cache.cache_fetch(cache.FACET_CACHE, key, 3600)
 
     assert loaded is not None
+    assert cache._nbytes(row) > 100  # Row column contents are sized, not just empty shell
     back = loaded[0][0]
     assert isinstance(back, Row)
     assert back == row
@@ -417,6 +418,16 @@ async def test_swr_row_of_another_build_is_stale(store):
     await _relabel_rows_as_another_build(store)
     cache.SWR_CACHE.clear()
     assert await cache.swr_fetch(cache.SWR_CACHE, key, "epoch") == (False, {"a": 1})
+    # Subsequent reads stay stale until swr_put replaces the bundle.
+    assert await cache.swr_fetch(cache.SWR_CACHE, key, "epoch") == (False, {"a": 1})
+    # Revalidating bypasses the stale old-build bundle so warm_pass rebuilds inline.
+    cache.mark_revalidating()
+    try:
+        assert await cache.swr_fetch(cache.SWR_CACHE, key, "epoch") == (False, None)
+    finally:
+        cache._revalidating.set(False)
+    cache.swr_put(cache.SWR_CACHE, key, "epoch", {"a": 2})
+    assert await cache.swr_fetch(cache.SWR_CACHE, key, "epoch") == (True, {"a": 2})
 
 
 @requires_db

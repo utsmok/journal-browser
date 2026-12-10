@@ -220,3 +220,24 @@ async def test_a_failed_rebuild_is_logged_and_the_key_can_be_scheduled_again(
     assert cache.schedule_rebuild(STORE, KEY, _work) is True
     await asyncio.wait_for(asyncio.gather(*list(cache._rebuilds.values())), timeout=5)
     assert STORE[KEY][1] == "new"
+
+
+async def test_schedule_rebuild_does_not_clobber_active_build(memory_only) -> None:
+    builder = _Builder(value="built")
+    task = asyncio.create_task(cache.cache_build(STORE, KEY, TTL, builder))
+    await asyncio.wait_for(builder.started.wait(), timeout=5)
+    assert KEY in cache._building
+    assert cache.schedule_rebuild(STORE, KEY, _Builder(value="other")) is False
+    builder.release.set()
+    assert await asyncio.wait_for(task, timeout=5) == "built"
+
+
+async def test_stale_served_propagates_across_asyncio_gather(memory_only) -> None:
+    cache.start_request()
+
+    async def _child() -> None:
+        cache.mark_stale(KEY)
+
+    await asyncio.gather(_child())
+    assert cache.stale_served() is True
+    cache._stale_keys.discard(KEY)

@@ -32,6 +32,13 @@ def _schedule() -> WarmSchedule:
 
 def test_first_pass_is_due_at_once() -> None:
     assert _schedule().due(0.0, 3) is True
+    schedule = _schedule()
+    assert schedule.due(0.0, None) is True
+    assert schedule.is_periodic_refresh(None) is False
+    schedule.done(1.0, None)
+    assert schedule.due(2.0, None) is False
+    assert schedule.is_periodic_refresh(None) is True
+    assert schedule.due(1.0 + REFRESH_S, None) is True
 
 
 def test_bump_is_due_once_the_epoch_has_stopped_moving() -> None:
@@ -268,3 +275,16 @@ async def test_failed_workbook_leaves_no_file(db, ut, monkeypatch, tmp_path, fai
     with pytest.raises(RuntimeError, match=message):
         await build(db, ut, cited_filters(institution=ut, cy=None), None)
     assert list(tmp_path.iterdir()) == []
+
+
+@requires_db
+async def test_request_id_logged_before_context_reset(client, ut, caplog) -> None:
+    """RequestObservabilityMiddleware emits its access line while the
+    request_id ContextVar is still active."""
+    with caplog.at_level("INFO", logger="journal_browser.main"):
+        resp = await client.get("/api/v1/healthz", headers={"x-request-id": "warm-check-1"})
+    assert resp.status_code == 200
+    assert resp.headers.get("x-request-id") == "warm-check-1"
+    matching = [r for r in caplog.records if "/api/v1/healthz" in r.getMessage()]
+    assert matching
+    assert getattr(matching[-1], "request_id", None) == "warm-check-1"

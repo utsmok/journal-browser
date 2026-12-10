@@ -42,7 +42,7 @@ from .services.works_query import clamped_year_range
 
 logger = logging.getLogger(__name__)
 
-#: Publishers whose detail page a pass builds, most journals first.
+#: Publishers whose detail page a pass builds, most institution works first.
 DETAIL_PUBLISHERS = 10
 
 #: Journals whose page a pass builds, most institution works first.
@@ -73,8 +73,6 @@ def _cited_requests(recent: str) -> list[str]:
         "cited/publishers?cy={recent}&read=no&kind=serial&unit={unit}&sort=uncovered&dir=desc",
         "cited/scenario?cy={recent}&unit={unit}",
         "cited/agreements?cy={recent}&unit={unit}&dir=desc",
-        # Units: publishers ranked over all harvested years
-        "cited/publishers?unit={unit}",
         # Explore: the publishers table and the journals table
         "cited/publishers?unit={unit}&sort=uncovered&offset=0&limit=50",
         "cited/journals?unit={unit}&sort=uncovered&dir=desc&offset=0&limit=50",
@@ -124,6 +122,7 @@ def _browse_requests(last5: tuple[int, int] | None) -> list[str]:
             if last5 is None
             else [
                 f"journals?{years}&include_facets=true&limit=1",
+                f"journals?{years}&sort=institution_works&limit=40&include_facets=false",
                 f"publishers?include_facets=true&{years}",
                 f"orgunits?level=faculty&include_facets=true&{years}",
             ]
@@ -237,23 +236,24 @@ async def _warm_institution(
     base = f"/api/v1/{institution.code}"
     year = datetime.now(UTC).year
     cited_on = get_settings().enable_cited_works
-    paths = _browse_requests(_last5(institution, year))
-    if cited_on:
-        complete = last_complete_citing_year()
-        paths = _cited_requests(f"{complete - 2}-{complete}") + paths
-    for path in paths:
-        url = f"{base}/{path}"
-        await _step(report, url, _request(client, url))
 
-    if cited_on:
-        # The cocitation tab's journal picker searches a typed name, and
-        # every search reads the same list of cited sources.
-        filters = cited_filters(institution=institution, cy=None)
-        await _step(
-            report,
-            f"{base}/cited/cocitation sources",
-            _in_session(maker, cocitation_sources, institution, filters),
-        )
+    # Warm browse pages + details first so heavy publishers_snap(None) is
+    # reused while hot in RAM, and /cited entries stay resident afterward.
+    issns: list[str] = []
+    for path in _browse_requests(_last5(institution, year)):
+        url = f"{base}/{path}"
+        if path == JOURNALS_PAGE:
+
+            async def _first_journals(u: str = url) -> None:
+                response = await _get(client, u)
+                issns.extend(
+                    row["issn_l"] for row in response.json().get("items", []) if row.get("issn_l")
+                )
+
+            await _step(report, url, _first_journals)
+        else:
+            await _step(report, url, _request(client, url))
+
     # Semantic search ranks this corpus in memory.
     await _step(
         report,
@@ -266,22 +266,17 @@ async def _warm_institution(
             vouched=True,
         ),
     )
+
     # Pages one click from the lists, without their gap tables (the
     # first view a visitor gets): the first journals of the list, every
     # faculty and the largest publishers.
-    issns: list[str] = []
-
-    async def _first_journals() -> None:
-        response = await _get(client, f"{base}/{JOURNALS_PAGE}")
-        issns.extend(row["issn_l"] for row in response.json().get("items", []) if row.get("issn_l"))
-
-    await _step(report, f"{base}/{JOURNALS_PAGE}", _first_journals)
     for issn in issns[:DETAIL_JOURNALS]:
         page = f"{base}/journals/{quote(issn, safe='')}"
         await _step(
             report, f"{page}?include_gaps=false", _request(client, f"{page}?include_gaps=false")
         )
         await _step(report, f"{page}/similar", _request(client, f"{page}/similar"))
+
     names: list[tuple[str, str]] = []
     await _step(
         report,
@@ -296,8 +291,22 @@ async def _warm_institution(
             _in_session(maker, build[kind], institution, name),
         )
 
+    if cited_on:
+        complete = last_complete_citing_year()
+        for path in _cited_requests(f"{complete - 2}-{complete}"):
+            url = f"{base}/{path}"
+            await _step(report, url, _request(client, url))
+        # The cocitation tab's journal picker searches a typed name, and
+        # every search reads the same list of cited sources.
+        filters = cited_filters(institution=institution, cy=None)
+        await _step(
+            report,
+            f"{base}/cited/cocitation sources",
+            _in_session(maker, cocitation_sources, institution, filters),
+        )
 
-async def warm_pass(app: ASGIApp) -> WarmReport:
+
+async def warm_pass(app: ASGIApp, *, max_age_s: float | None = None) -> WarmReport:
     """Build the default views of every active institution that has
     authors. Raises only when the institution list cannot be read."""
     started = time.monotonic()
@@ -318,7 +327,7 @@ async def warm_pass(app: ASGIApp) -> WarmReport:
     report.institutions = [institution.code or "" for institution in institutions]
     # A pass builds with the running code. Entries the previous
     # deployment built are otherwise served and rebuilt in the background.
-    mark_revalidating()
+    mark_revalidating(max_age_s=max_age_s)
     # No timeout: a cold build is the work.
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(
@@ -362,8 +371,13 @@ class WarmSchedule:
         self.refresh_s = refresh_s
         self._seen: Any = _UNSET
         self._changed_at = 0.0
-        self._built: Any = None
+        self._built: Any = _UNSET
         self._last_pass: float | None = None
+
+    def is_periodic_refresh(self, epoch: Any) -> bool:
+        """True when the next due pass is a timed refresh of an already
+        warmed epoch rather than a boot or harvest-bump pass."""
+        return self._built is not _UNSET and epoch == self._built
 
     def due(self, now: float, epoch: Any) -> bool:
         if epoch != self._seen:

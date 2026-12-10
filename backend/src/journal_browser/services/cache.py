@@ -90,7 +90,20 @@ _rebuild_tasks: set[asyncio.Task] = set()
 
 
 #: Containers with more items than this are sized from an even sample.
-_SAMPLE = 128
+_SAMPLE = 512
+
+#: Concurrent background SWR / stale-cache rebuilds allowed at once.
+REBUILD_MAX_IN_FLIGHT = 2
+_rebuild_sem: tuple[asyncio.AbstractEventLoop, asyncio.Semaphore] | None = None
+
+
+def _get_rebuild_sem() -> asyncio.Semaphore:
+    global _rebuild_sem
+    loop = asyncio.get_running_loop()
+    if _rebuild_sem is None or _rebuild_sem[0] is not loop:
+        _rebuild_sem = (loop, asyncio.Semaphore(REBUILD_MAX_IN_FLIGHT))
+    return _rebuild_sem[1]
+
 
 #: Recency stamp over reads and writes in every store.
 _seq = itertools.count()
@@ -115,6 +128,9 @@ def _walk(value: Any, seen: set[int]) -> int:
     total = sys.getsizeof(value)
     if isinstance(value, dict):
         count, items = len(value), value.items()
+    elif isinstance(value, Row):
+        values = tuple(value)
+        count, items = len(values), ((None, item) for item in values)
     elif isinstance(value, (list, tuple, set, frozenset)):
         count, items = len(value), ((None, item) for item in value)
     else:
@@ -127,7 +143,9 @@ def _walk(value: Any, seen: set[int]) -> int:
         return total + sum(_walk(getattr(value, s), seen) for s in slots if hasattr(value, s))
     if not count:
         return total
-    sample = list(itertools.islice(items, 0, None, max(1, count // _SAMPLE)))
+    step = max(1, count // _SAMPLE)
+    start = step // 2 if count > _SAMPLE else 0
+    sample = list(itertools.islice(items, start, None, step))
     return total + sum(_walk(k, seen) + _walk(v, seen) for k, v in sample) * count // len(sample)
 
 
@@ -156,7 +174,13 @@ def _lru_entry(stores: list[dict], mirrored: bool, keep: tuple) -> tuple[dict, t
 
 
 def _touch_and_evict(
-    store: dict, key: tuple, entry: tuple, max_entries: int, mirrored: bool = False
+    store: dict,
+    key: tuple,
+    entry: tuple,
+    max_entries: int,
+    mirrored: bool = False,
+    *,
+    count_build: bool = True,
 ) -> None:
     """Insert or refresh `key` as the most recent entry, then drop least
     recently used entries until the store fits its entry cap and the
@@ -172,8 +196,9 @@ def _touch_and_evict(
     store.pop(key, None)
     size = _nbytes(entry[1])
     store[key] = Entry(*entry, size, next(_seq), mirrored)
-    _inserted[0] += 1
-    _inserted[1] += size
+    if count_build:
+        _inserted[0] += 1
+        _inserted[1] += size
     if len(store) > max_entries:
         store.pop(next(iter(store)))
     stores = _shared_stores(store)
@@ -207,7 +232,7 @@ def swr_get(store: dict, key: tuple, epoch: Any) -> tuple[bool, Any]:
     del store[key]
     store[key] = hit._replace(seq=next(_seq))
     old_epoch, bundle = hit[:2]
-    return old_epoch == epoch, bundle
+    return old_epoch == epoch and key not in _stale_keys, bundle
 
 
 def swr_put(
@@ -222,6 +247,7 @@ def swr_put(
         _delete_persisted(store, key)
         return
     _touch_and_evict(store, key, (epoch, bundle), max_entries)
+    _stale_keys.discard(key)
     _persist(store, key, (epoch, bundle), bundle)
 
 
@@ -235,7 +261,8 @@ def swr_schedule(store: dict, key: tuple, factory: Any) -> bool:
 
     async def _run() -> None:
         try:
-            epoch, bundle = await factory()
+            async with _get_rebuild_sem():
+                epoch, bundle = await factory()
             swr_put(store, key, epoch, bundle)
         except Exception:
             logger.exception("swr rebuild failed for %s", key)
@@ -335,10 +362,11 @@ async def disable_store() -> None:
     (bounded), then off."""
     global _store_engine
     _store_engine = None
-    for task in _revalidate_tasks:
+    tasks = [*_revalidate_tasks, *_rebuild_tasks, *_rebuilds.values()]
+    for task in tasks:
         task.cancel()
-    if _revalidate_tasks:
-        await asyncio.wait(list(_revalidate_tasks), timeout=10)
+    if tasks:
+        await asyncio.wait(tasks, timeout=10)
     if _store_tasks:
         await asyncio.wait(list(_store_tasks), timeout=10)
 
@@ -397,15 +425,17 @@ def _build_digest() -> str:
 REVALIDATE_MAX_IN_FLIGHT = 1
 
 _stale_keys: set[tuple] = set()
-_stale_served: ContextVar[bool] = ContextVar("cache_stale_served", default=False)
+_stale_flag: ContextVar[list[bool] | None] = ContextVar("cache_stale_flag", default=None)
 _revalidating: ContextVar[bool] = ContextVar("cache_revalidating", default=False)
+_max_age_override: ContextVar[float | None] = ContextVar("cache_max_age_override", default=None)
 _revalidating_now: set[tuple] = set()
 _revalidate_tasks: set[asyncio.Task] = set()
 
 
 def stale_served() -> bool:
     """This request answered from at least one entry of another build."""
-    return _stale_served.get()
+    flag = _stale_flag.get()
+    return bool(flag and flag[0])
 
 
 def revalidating() -> bool:
@@ -413,11 +443,19 @@ def revalidating() -> bool:
     return _revalidating.get()
 
 
+def _set_stale_served() -> None:
+    flag = _stale_flag.get()
+    if flag is not None:
+        flag[0] = True
+    else:
+        _stale_flag.set([True])
+
+
 def mark_stale(key: tuple) -> None:
     """Credit this request with an answer of another build for `key`: the
     revalidation middleware re-runs it, and that re-run skips the key."""
     _stale_keys.add(key)
-    _stale_served.set(True)
+    _set_stale_served()
 
 
 def unmark_stale(key: tuple) -> None:
@@ -427,15 +465,17 @@ def unmark_stale(key: tuple) -> None:
 
 def start_request() -> None:
     """Credit this context with no stale answer yet."""
-    _stale_served.set(False)
+    _stale_flag.set([False])
 
 
-def mark_revalidating() -> None:
+def mark_revalidating(*, max_age_s: float | None = None) -> None:
     """Make cache_fetch() in this task skip entries of another build, so
     it builds them with the current code. The boot warmer and the
-    background re-runs of requests work this way."""
+    background re-runs of requests work this way. When `max_age_s` is set,
+    same-build entries older than that are also rebuilt."""
     _revalidating.set(True)
-    _stale_served.set(False)
+    _stale_flag.set([False])
+    _max_age_override.set(max_age_s)
 
 
 def schedule_revalidation(key: tuple, rerun: Callable[[], Awaitable[None]]) -> bool:
@@ -875,12 +915,13 @@ async def _write(store: dict, key: tuple, value: Any, held: Any) -> None:
 
 
 async def _prune(engine: AsyncEngine) -> None:
-    """Rows past the retention, then the oldest rows beyond the byte and
-    row caps. Rows of another build stay until then: they are what the
-    app serves while it rebuilds after a deployment."""
+    """Rows past the retention, older superseded builds (keeping at most
+    the current build and the single most recent previous build), then
+    the oldest rows beyond the byte and row caps."""
     if _prune_lock.locked():
         return
     async with _prune_lock:
+        build = current_build()
         order = (CacheStore.stored_at.desc(), CacheStore.store, CacheStore.key_hash)
         running = select(
             CacheStore.store,
@@ -891,6 +932,14 @@ async def _prune(engine: AsyncEngine) -> None:
             await conn.execute(
                 delete(CacheStore).where(CacheStore.stored_at < datetime.now(UTC) - STORE_RETENTION)
             )
+            prev_build = await conn.scalar(
+                select(CacheStore.build)
+                .where(CacheStore.build != build)
+                .order_by(CacheStore.stored_at.desc())
+                .limit(1)
+            )
+            keep_builds = [build] if prev_build is None else [build, prev_build]
+            await conn.execute(delete(CacheStore).where(CacheStore.build.not_in(keep_builds)))
             await conn.execute(
                 delete(CacheStore).where(
                     tuple_(CacheStore.store, CacheStore.key_hash).in_(
@@ -955,25 +1004,34 @@ async def _fetch(store: dict, key: tuple, max_age_seconds: float) -> tuple[Any, 
     that is older is dropped, as cache_get drops one past its TTL."""
     if _revalidating.get() and key in _stale_keys:
         return None
+    override = _max_age_override.get()
+    effective_max_age = min(max_age_seconds, override) if override is not None else max_age_seconds
     hit = store.get(key)
     if hit is not None:
         age = time.monotonic() - hit.stamp
-        if age >= max_age_seconds:
+        if age >= effective_max_age:
             store.pop(key, None)
         else:
             # Refresh as most recent so eviction keeps hot pages.
             del store[key]
             store[key] = hit._replace(seq=next(_seq))
             if key in _stale_keys:
-                _stale_served.set(True)
+                _set_stale_served()
             return hit.value, age
     loaded = await _load(store, key)
     if loaded is None:
         return None
     value, age, same_build = loaded
-    if age >= max_age_seconds or (not same_build and _revalidating.get()):
+    if age >= effective_max_age or (not same_build and _revalidating.get()):
         return None
-    _touch_and_evict(store, key, (time.monotonic() - age, value), _limit(store, None), True)
+    _touch_and_evict(
+        store,
+        key,
+        (time.monotonic() - age, value),
+        _limit(store, None),
+        True,
+        count_build=False,
+    )
     if same_build:
         unmark_stale(key)
     else:
@@ -1010,8 +1068,12 @@ async def swr_fetch(store: dict, key: tuple, epoch: Any) -> tuple[bool, Any]:
     """swr_get, and on a miss the persisted (epoch, bundle) of the same
     key: fresh when its epoch is the current one and this build wrote it,
     else the stale bundle to serve while the caller rebuilds."""
+    if _revalidating.get() and key in _stale_keys:
+        return False, None
     fresh, bundle = swr_get(store, key, epoch)
     if bundle is not None:
+        if not fresh and _revalidating.get():
+            return False, None
         return fresh, bundle
     loaded = await _load(store, key)
     if loaded is None:
@@ -1019,7 +1081,13 @@ async def swr_fetch(store: dict, key: tuple, epoch: Any) -> tuple[bool, Any]:
     value, _age, same_build = loaded
     if not (isinstance(value, tuple) and len(value) == 2):
         return False, None
-    _touch_and_evict(store, key, value, SWR_MAX_ENTRIES, True)
+    if not same_build and _revalidating.get():
+        return False, None
+    _touch_and_evict(store, key, value, SWR_MAX_ENTRIES, True, count_build=False)
+    if same_build:
+        _stale_keys.discard(key)
+    else:
+        _stale_keys.add(key)
     return same_build and value[0] == epoch, value[1]
 
 
@@ -1114,14 +1182,15 @@ def schedule_rebuild(store: dict, key: tuple, build: Callable[[], Awaitable[Any]
     another. The old entry stays in memory until the new one replaces it,
     so a request answered from it does not wait. False when that rebuild
     is already running."""
-    if key in _rebuilds:
+    if key in _rebuilds or key in _building:
         return False
 
     async def _run() -> None:
         # Build with the running code, as the boot warmer does.
         mark_revalidating()
         try:
-            await _build_once(store, key, build)
+            async with _get_rebuild_sem():
+                await _build_once(store, key, build)
         except Exception:
             logger.warning("cache rebuild failed for %r", key[:2], exc_info=True)
 

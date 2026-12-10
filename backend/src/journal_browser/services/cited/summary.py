@@ -443,7 +443,7 @@ async def summary(
     )
     parts = await cache_build(
         FACET_CACHE,
-        ("cited_summary_rest", institution.id, filters, unit, epoch),
+        ("cited_summary_rest", institution.id, filters, unit, last_complete_citing_year(), epoch),
         SNAPSHOT_TTL,
         lambda: _summary_rest(session, institution, filters, unit),
     )
