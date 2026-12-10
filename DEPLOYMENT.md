@@ -124,7 +124,7 @@ in citation links on journal pages. Set it in `.env` before the first
 | `JB_RATE_LIMIT_FEEDBACK_PER_MINUTE` | Separate per-IP limit for feedback submissions | `10` |
 | `JB_CORS_ORIGINS` | JSON list of the origins the API accepts cross-origin requests from (CORS) | `["http://localhost:3000"]` |
 | `JB_STATEMENT_TIMEOUT_MS` | Longest API statement, in ms, before it fails instead of holding a pool connection | `60000` |
-| `JB_CACHE_MAX_MB` | RAM the three in-process caches (search facets, list snapshots, stale detail bundles) may hold together, estimated from the cached objects. Above it the least recently used entry goes, whichever cache holds it. An entry that the `cache_store` table holds goes before one that exists only in memory, because a miss on the second rebuilds it. One orgunit snapshot holds about 100 MB, so leave room for it inside the backend's 2 GB container limit. A warm pass builds about 600 MB for two institutions, so it fills this budget. An entry it built early is read back from the table on its first request, which takes 10 to 45 ms for most entries and about a second for the largest (28 MB) | `256` |
+| `JB_CACHE_MAX_MB` | RAM the three in-process caches (search facets, list snapshots, stale detail bundles) may hold together, estimated from the cached objects. Above it the least recently used entry goes, whichever cache holds it. An entry that the `cache_store` table holds goes before one that exists only in memory, because a miss on the second rebuilds it. One orgunit snapshot holds about 100 MB, so leave room for it inside the backend's 2 GB container limit. A warm pass builds about 600 MB for two institutions, so the 640 MB default holds the full warm set without evicting early entries mid-pass. Any evicted entry can still be read back from `cache_store`, which takes 10 to 45 ms for most entries and about a second for the largest (28 MB) | `640` |
 | `JB_CACHE_STORE_RESET` | `1` empties the response cache table (`cache_store`) when the backend starts. Set it for one deployment that must change answers at once; leave it empty otherwise. See [Response caches](#response-caches) | empty |
 | `JB_WORK_FUNDERS_TTL_DAYS` | Days before `harvest_work_funders` re-fetches a work's funder records. The job reads it from the environment; it is not part of the admin settings schema | `30` |
 | `JB_WORK_CITATIONS_TTL_DAYS` | Days before `harvest_work_citations` asks a DOI's citation count again | `30` |
@@ -418,11 +418,12 @@ landing store:
 
     cd backend && uv run python scripts/verify_websources.py --source openaccessnl --limit 5
     cd backend && uv run python scripts/verify_websources.py --source oaforward --limit 5
+    cd backend && uv run python scripts/verify_websources.py --source peopleutwente --limit 5
 
 Run it after a suspected break (the failed run's landing files are the
-input for the repair loop) and at the end of the weekly source wave, as
-a report. Exit status 1 means the module raised `SourceChangedError` or
-`AccessBlockedError` on the sample.
+input for the repair loop) and at the end of the weekly source wave, where
+`source_wave.sh` runs all three as a non-fatal report. Exit status 1 means
+the module raised `SourceChangedError` or `AccessBlockedError` on the sample.
 
 ### APC prices
 
