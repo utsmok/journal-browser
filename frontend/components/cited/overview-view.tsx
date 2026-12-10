@@ -182,7 +182,7 @@ export function OverviewView({
         />
       ) : (
         <>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <AccessCard
               label={t("tabs.overview.cards.open")}
               value={formatInt(openRefs)}
@@ -246,7 +246,7 @@ export function OverviewView({
                     need={params.filters.need}
                     readLabels={readLabels}
                     needs={{
-                      covered: totals.needs_access - totals.needs_access_uncovered,
+                      covered: totals.needs_access_covered,
                       uncovered: totals.needs_access_uncovered,
                     }}
                     className="h-3.5"
@@ -267,8 +267,11 @@ export function OverviewView({
                   {access
                     .filter((row) => row.needs_access > 0)
                     .map((row) => (
-                      <li key={row.kind} className="flex items-center gap-3">
-                        <span className="w-44 shrink-0 truncate text-sm">
+                      <li
+                        key={row.kind}
+                        className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-3"
+                      >
+                        <span className="truncate text-sm sm:w-44 sm:shrink-0">
                           {t(`tabs.overview.kinds.${row.kind}`)}
                         </span>
                         <ReadBar
@@ -277,7 +280,7 @@ export function OverviewView({
                             { key: "uncovered", value: row.uncovered },
                           ]}
                         />
-                        <span className="w-40 shrink-0 text-right text-xs tabular-nums text-[var(--muted-foreground)]">
+                        <span className="text-xs tabular-nums text-[var(--muted-foreground)] sm:w-44 sm:shrink-0 sm:text-right">
                           {t("tabs.overview.barsShare", {
                             covered: formatInt(row.read_covered),
                             uncovered: formatInt(row.uncovered),
@@ -317,7 +320,12 @@ export function OverviewView({
                     />
                   </div>
                   <p className="mt-2 text-xs text-[var(--muted-foreground)]">
-                    {t("tabs.overview.yearsCaption", { range: allYearsRange })}
+                    {t(
+                      dashedTail
+                        ? "tabs.overview.yearsCaption"
+                        : "tabs.overview.yearsCaptionComplete",
+                      { range: allYearsRange },
+                    )}
                   </p>
                 </>
               ) : null}

@@ -223,9 +223,19 @@ function CitedPageInner() {
   // One labelled indicator names the active citing window and says whether
   // it is the view default (no `cy` in the URL, no year lens set).
   const windowIsDefault = !params.filters.cy && !lensCy;
-  const allYears = summary.data?.year_range
-    ? `${summary.data.year_range.min}–${summary.data.year_range.max}`
-    : "—";
+  const displayMaxYear =
+    summary.data?.year_range?.max != null
+      ? params.filters.partial
+        ? summary.data.year_range.max
+        : Math.min(
+            summary.data.year_range.max,
+            summary.data.year_range.complete_max ?? summary.data.year_range.max,
+          )
+      : undefined;
+  const allYears =
+    summary.data?.year_range?.min != null && displayMaxYear !== undefined
+      ? `${summary.data.year_range.min}–${displayMaxYear}`
+      : "—";
   const windowLabel = windowIsDefault
     ? defaultCy
       ? t("citingWindow.recent", { range: defaultCy })
@@ -463,7 +473,7 @@ function CitedPageInner() {
             ) : params.tab === "gaps" ? (
               <GapsView params={scoped} update={update} summary={summary.data} />
             ) : params.tab === "agreements" ? (
-              <AgreementsView params={scoped} update={update} />
+              <AgreementsView params={scoped} update={update} completeMax={completeMax} />
             ) : // The units view covers the remaining tab; this branch is a
             // type guard, not a placeholder.
             null}

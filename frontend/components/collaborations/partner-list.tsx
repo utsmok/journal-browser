@@ -6,6 +6,7 @@ import Link from "next/link";
 
 import { orgTypeCssVar, useCollabLabels } from "@/components/collaborations/labels";
 import { Badge } from "@/components/ui/badge";
+import { Hint } from "@/components/ui/hint";
 import {
   Table,
   TableBody,
@@ -46,11 +47,10 @@ function SortButton({
     ? { sort: column.key, dir: sorting.dir === "asc" ? ("desc" as const) : ("asc" as const) }
     : { sort: column.key, dir: column.key === "name" ? ("asc" as const) : ("desc" as const) };
   const Icon = active ? (sorting.dir === "asc" ? ArrowUp : ArrowDown) : null;
-  return (
+  const btn = (
     <button
       type="button"
       onClick={() => onSort(next)}
-      title={t("table.sort", { column: column.label })}
       aria-pressed={chip ? active : undefined}
       className={cn(
         "inline-flex min-h-11 min-w-11 items-center gap-1 rounded-[var(--radius)] text-left hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] min-[1024px]:min-h-0 min-[1024px]:min-w-0",
@@ -65,6 +65,7 @@ function SortButton({
       {Icon && <Icon aria-hidden className="size-3.5" />}
     </button>
   );
+  return <Hint content={t("table.sort", { column: column.label })}>{btn}</Hint>;
 }
 
 function SortHead({

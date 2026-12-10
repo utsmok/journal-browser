@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import * as React from "react";
 
+import { Hint } from "@/components/ui/hint";
 import { useInstitution } from "@/hooks/use-institution";
 import { cn } from "@/lib/utils";
 
@@ -111,11 +112,10 @@ export function SectionNav({
             filled the whole first viewport, so there a compact select
             carries the same jump list. */}
         <ul className="hidden min-w-0 flex-wrap items-center gap-1 sm:flex">
-          {sections.map((s) => (
-            <li key={s.id}>
+          {sections.map((s) => {
+            const link = (
               <a
                 href={`#${s.id}`}
-                title={s.hint}
                 aria-current={active === s.id ? "true" : undefined}
                 onClick={(e) => {
                   e.preventDefault();
@@ -131,8 +131,9 @@ export function SectionNav({
               >
                 {s.label}
               </a>
-            </li>
-          ))}
+            );
+            return <li key={s.id}>{s.hint ? <Hint content={s.hint}>{link}</Hint> : link}</li>;
+          })}
         </ul>
         <select
           aria-label={t("nav.sections")}

@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import * as React from "react";
 
 import { Button } from "@/components/ui/button";
+import { Hint } from "@/components/ui/hint";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { SHEET_KEEP, useSheetDialog } from "@/hooks/use-sheet-dialog";
 import { cn } from "@/lib/utils";
@@ -135,7 +136,7 @@ export function FilterLayout({
             )}
           >
             <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-1 min-[960px]:border-b-0 min-[960px]:px-4 min-[960px]:pb-0 min-[960px]:pt-4">
-              <span className="flex min-h-11 items-center gap-2 text-base font-semibold min-[960px]:min-h-0 min-[960px]:text-xs min-[960px]:uppercase min-[960px]:tracking-wide min-[960px]:text-[var(--muted-foreground)]">
+              <span className="flex min-h-11 items-center gap-2 text-base font-semibold min-[960px]:min-h-0 min-[960px]:text-xs min-[960px]:text-[var(--muted-foreground)]">
                 <span id={labelId}>{t("facets.sidebarHeading")}</span>
                 {activeCount > 0 && <span className={countBadge}>{activeCount}</span>}
                 {updating && (
@@ -145,16 +146,20 @@ export function FilterLayout({
                   />
                 )}
               </span>
-              {onReset && activeCount > 0 && (
-                <button
-                  type="button"
-                  onClick={onReset}
-                  title={resetTitle}
-                  className="inline-flex min-h-11 items-center rounded-[var(--radius)] px-2 text-sm font-medium text-[var(--primary-text)] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] min-[960px]:min-h-0 min-[960px]:px-0 min-[960px]:text-xs"
-                >
-                  {t("facets.sidebarReset")}
-                </button>
-              )}
+              {onReset &&
+                activeCount > 0 &&
+                (() => {
+                  const resetBtn = (
+                    <button
+                      type="button"
+                      onClick={onReset}
+                      className="inline-flex min-h-11 items-center rounded-[var(--radius)] px-2 text-sm font-medium text-[var(--primary-text)] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] min-[960px]:min-h-0 min-[960px]:px-0 min-[960px]:text-xs"
+                    >
+                      {t("facets.sidebarReset")}
+                    </button>
+                  );
+                  return resetTitle ? <Hint content={resetTitle}>{resetBtn}</Hint> : resetBtn;
+                })()}
               <button
                 type="button"
                 aria-label={t("facets.closeFilters")}

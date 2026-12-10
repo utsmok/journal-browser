@@ -181,7 +181,6 @@ function FacetSection({
                 type="button"
                 disabled={loading}
                 aria-pressed={active}
-                title={opt.label}
                 onClick={() => onToggle(group.key, opt.value)}
                 className={cls}
               >
@@ -193,7 +192,9 @@ function FacetSection({
                       style={{ backgroundColor: opt.swatch }}
                     />
                   )}
-                  <span className="min-w-0 block truncate">{opt.label}</span>
+                  <span className="min-w-0 block truncate" title={opt.label}>
+                    {opt.label}
+                  </span>
                 </span>
                 <span
                   className={`shrink-0 tabular-nums transition-opacity duration-150 ${

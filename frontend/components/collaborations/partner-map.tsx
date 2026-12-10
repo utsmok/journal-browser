@@ -17,6 +17,7 @@ import type {
 
 import { useCollabLabels } from "@/components/collaborations/labels";
 import { Button } from "@/components/ui/button";
+import { Hint } from "@/components/ui/hint";
 import { useSiteMeta } from "@/hooks/use-site-meta";
 import type { CollaborationMapPoint } from "@/lib/api";
 
@@ -699,30 +700,31 @@ export function PartnerMap({
                 const active = activeTypes.includes(type);
                 return (
                   <li key={type}>
-                    <button
-                      type="button"
-                      disabled={!onToggleType}
-                      aria-pressed={active}
-                      title={t("map.legendHint")}
-                      onClick={() => onToggleType?.(type)}
-                      className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-2 py-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] min-[1024px]:min-h-0 ${
-                        active
-                          ? "border-[var(--brand-tint-border)] bg-[var(--brand-tint-bg)] font-medium text-[var(--primary-text)]"
-                          : "border-transparent text-[var(--muted-foreground)] hover:border-[var(--border)] hover:text-[var(--foreground)]"
-                      }`}
-                    >
-                      <span
-                        aria-hidden
-                        className="inline-block size-2.5 rounded-full"
-                        style={{ backgroundColor: `var(--org-${type})` }}
-                      />
-                      <span className={active ? "" : "text-[var(--foreground)]"}>
-                        {labels.orgType(type)}
-                      </span>
-                      <span className="tabular-nums">
-                        {format.number(inView.byType[type] ?? 0)}
-                      </span>
-                    </button>
+                    <Hint content={t("map.legendHint")}>
+                      <button
+                        type="button"
+                        disabled={!onToggleType}
+                        aria-pressed={active}
+                        onClick={() => onToggleType?.(type)}
+                        className={`inline-flex min-h-11 items-center gap-1.5 rounded-full border px-2 py-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] min-[1024px]:min-h-0 ${
+                          active
+                            ? "border-[var(--brand-tint-border)] bg-[var(--brand-tint-bg)] font-medium text-[var(--primary-text)]"
+                            : "border-transparent text-[var(--muted-foreground)] hover:border-[var(--border)] hover:text-[var(--foreground)]"
+                        }`}
+                      >
+                        <span
+                          aria-hidden
+                          className="inline-block size-2.5 rounded-full"
+                          style={{ backgroundColor: `var(--org-${type})` }}
+                        />
+                        <span className={active ? "" : "text-[var(--foreground)]"}>
+                          {labels.orgType(type)}
+                        </span>
+                        <span className="tabular-nums">
+                          {format.number(inView.byType[type] ?? 0)}
+                        </span>
+                      </button>
+                    </Hint>
                   </li>
                 );
               })}

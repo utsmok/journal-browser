@@ -21,7 +21,7 @@ import { LoadingBar } from "@/components/loading-bar";
 import { ListSkeletonRows } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
-import { Hint } from "@/components/ui/hint";
+import { Hint, InfoTip } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
 import { SortHead } from "@/components/ui/sort-head";
 import {
@@ -209,19 +209,22 @@ export function WorksTab({ params, update }: { params: CitedParams; update: Upda
               aria-label={t("tabs.works.searchPlaceholder")}
               className="h-8 w-64 text-xs"
             />
-            <label
-              htmlFor="cited-works-fetched"
-              className="flex min-w-0 cursor-pointer items-center gap-1.5 text-[var(--muted-foreground)]"
-            >
-              <input
-                id="cited-works-fetched"
-                type="checkbox"
-                checked={fetched}
-                onChange={(e) => update({ fetched: e.target.checked ? undefined : false })}
-                className="size-3.5 accent-[var(--primary)]"
-              />
-              <Hint content={t("tabs.works.fetchedHint")}>{t("tabs.works.fetchedLabel")}</Hint>
-            </label>
+            <span className="inline-flex items-center gap-1.5">
+              <label
+                htmlFor="cited-works-fetched"
+                className="flex min-w-0 cursor-pointer items-center gap-1.5 text-[var(--muted-foreground)]"
+              >
+                <input
+                  id="cited-works-fetched"
+                  type="checkbox"
+                  checked={fetched}
+                  onChange={(e) => update({ fetched: e.target.checked ? undefined : false })}
+                  className="size-3.5 accent-[var(--primary)]"
+                />
+                <span>{t("tabs.works.fetchedLabel")}</span>
+              </label>
+              <InfoTip label={t("tabs.works.fetchedLabel")} content={t("tabs.works.fetchedHint")} />
+            </span>
           </div>
           <GapCsvButton href={worksCsvHref} />
         </div>
@@ -324,11 +327,17 @@ export function WorksTab({ params, update }: { params: CitedParams; update: Upda
                           </TableCell>
                           <TableCell>
                             {row.in_read ? (
-                              <span title={row.read_deal_name ?? undefined}>
+                              row.read_deal_name ? (
+                                <Hint content={row.read_deal_name}>
+                                  <Badge variant="muted" className="text-[10px] font-normal">
+                                    {t("tabs.works.readBadge")}
+                                  </Badge>
+                                </Hint>
+                              ) : (
                                 <Badge variant="muted" className="text-[10px] font-normal">
                                   {t("tabs.works.readBadge")}
                                 </Badge>
-                              </span>
+                              )
                             ) : (
                               <span className="text-[var(--muted-foreground)]">—</span>
                             )}

@@ -21,7 +21,7 @@ import { startNavigationProgress } from "@/components/navigation-progress";
 import { ListSkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Hint } from "@/components/ui/hint";
+import { Hint, InfoTip } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
 import { useCollaborationMap, useCollaborations } from "@/hooks/use-api";
 import { useDebounced } from "@/hooks/use-debounced";
@@ -182,25 +182,25 @@ function PartnersPageInner() {
                 { value: "all", label: t("modes.sizeAll"), title: t("modes.sizeAllHint") },
               ] as const
             ).map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                aria-pressed={size === opt.value}
-                title={opt.title}
-                onClick={() => update({ size: opt.value === "standard" ? undefined : opt.value })}
-                className={`min-h-11 px-2.5 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] min-[1024px]:min-h-0 min-[1024px]:py-1 min-[1024px]:text-xs ${
-                  size === opt.value
-                    ? "bg-[var(--secondary)] font-medium text-[var(--secondary-foreground)]"
-                    : "bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                }`}
-              >
-                {opt.label}
-              </button>
+              <Hint key={opt.value} content={opt.title}>
+                <button
+                  type="button"
+                  aria-pressed={size === opt.value}
+                  onClick={() => update({ size: opt.value === "standard" ? undefined : opt.value })}
+                  className={`min-h-11 px-2.5 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] min-[1024px]:min-h-0 min-[1024px]:py-1 min-[1024px]:text-xs ${
+                    size === opt.value
+                      ? "bg-[var(--secondary)] font-medium text-[var(--secondary-foreground)]"
+                      : "bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              </Hint>
             ))}
           </div>
         </div>
 
-        <Hint content={t("modes.rollupHint")}>
+        <span className="inline-flex items-center gap-1.5">
           <label className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 select-none min-[1024px]:min-h-0">
             <input
               type="checkbox"
@@ -210,7 +210,8 @@ function PartnersPageInner() {
             />
             <span className="font-medium text-[var(--foreground)]">{t("modes.rollupOn")}</span>
           </label>
-        </Hint>
+          <InfoTip label={t("modes.rollupOn")} content={t("modes.rollupHint")} />
+        </span>
 
         <div className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 min-[960px]:min-h-0">
           <label htmlFor="collab-lead" className="text-[var(--muted-foreground)]">

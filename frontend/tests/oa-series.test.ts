@@ -4,6 +4,7 @@ import { oaStackSeries } from "@/components/cited/oa-series";
 import {
   CITED_OA_GROUPS,
   citedOaColor,
+  pct,
   READ_SPLIT_COLORS,
   type CitedOaGroup,
   type ReadSplitKey,
@@ -87,6 +88,11 @@ describe("oaStackSeries", () => {
       { labels, readLabels, need: NEED_ALL },
     );
     expect(lines.map((l) => l.id)).toEqual(["diamond", "needs_read", "needs_uncovered"]);
+  });
+
+  it("guards NaN shares in pct()", () => {
+    expect(pct(Number.NaN)).toBe("—");
+    expect(pct(null)).toBe("—");
   });
 
   it("plots raw counts in count mode and adds the unknown layer", () => {

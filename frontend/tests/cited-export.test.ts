@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { citedReferencesExport } from "@/lib/api";
+import { citedReferencesExport, matchCitedDois } from "@/lib/api";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("citedReferencesExport", () => {
   const dois = ["10.1000/a", "10.1000/b"];
@@ -20,5 +24,21 @@ describe("citedReferencesExport", () => {
     });
     expect(citedReferencesExport("ut", "excel", "cy=2023", []).body).toBeUndefined();
     expect(citedReferencesExport("ut", "csv", "cy=2023", dois).body).toBeUndefined();
+  });
+});
+
+describe("matchCitedDois", () => {
+  it("forwards the cited reference filters as query parameters", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ rows: [] }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await matchCitedDois("ut", { cy: "2023-2025", stype: ["journal"] }, ["10.1000/a"]);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toContain("/api/v1/ut/cited/citing/match?");
+    expect(url).toContain("cy=2023-2025");
+    expect(url).toContain("stype=journal");
+    expect(init.method).toBe("POST");
   });
 });

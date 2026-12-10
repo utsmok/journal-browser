@@ -23,7 +23,7 @@ import { encodeNamePath } from "@/lib/api";
 import { patchSearchParams } from "@/lib/url-params";
 import { SourceNote } from "@/components/source-note";
 import { Badge } from "@/components/ui/badge";
-import { Hint } from "@/components/ui/hint";
+import { Hint, InfoTip } from "@/components/ui/hint";
 import { OpenCitationsCitation, WorkSignalLinks } from "@/components/work-signals";
 import type { Attribution, OpenalexSource, WorksPage } from "@/lib/api";
 
@@ -184,11 +184,15 @@ export function PublicationsCard({
                   </Hint>
                 </span>
                 {oa?.openaire_id && (
-                  <Hint content={t("publications.openaireCopyHint")}>
+                  <span className="inline-flex items-center gap-1">
                     <External href={openairePublicationHref(oa.openaire_id)} className="text-xs">
                       {t("publications.openaireCopy")}
                     </External>
-                  </Hint>
+                    <InfoTip
+                      label={t("publications.openaireCopy")}
+                      content={t("publications.openaireCopyHint")}
+                    />
+                  </span>
                 )}
                 {/* The citations column above already shows the OpenCitations
                     count, so the links leave it out. */}

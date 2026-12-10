@@ -8,6 +8,7 @@ import { CollapsibleCard } from "@/components/collapsible-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Hint } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
 import { ListSkeletonRows } from "@/components/states";
 import { useInstitution } from "@/hooks/use-institution";
@@ -52,21 +53,26 @@ function ReadDealCard({ deal }: { deal: ReadDealOut }) {
           <Badge variant="secondary">
             {deal.kind === "read_publish" ? t("read.kindReadPublish") : t("read.kindReadOnly")}
           </Badge>
-          <Badge
-            variant="muted"
-            title={deal.evidence_note ?? undefined}
-            className="text-[10px] font-normal"
-          >
-            {t(`read.evidence.${deal.evidence}`)}
-          </Badge>
+          {deal.evidence_note ? (
+            <Hint content={deal.evidence_note}>
+              <Badge variant="muted" className="text-[10px] font-normal">
+                {t(`read.evidence.${deal.evidence}`)}
+              </Badge>
+            </Hint>
+          ) : (
+            <Badge variant="muted" className="text-[10px] font-normal">
+              {t(`read.evidence.${deal.evidence}`)}
+            </Badge>
+          )}
           {deal.deal_id != null && (
-            <a
-              href={`#deal-${deal.deal_id}`}
-              className="text-xs font-normal text-[var(--primary-text)] underline-offset-2 hover:underline"
-              title={t("read.dealLinkTitle")}
-            >
-              {t("read.dealLink")}
-            </a>
+            <Hint content={t("read.dealLinkTitle")}>
+              <a
+                href={`#deal-${deal.deal_id}`}
+                className="text-xs font-normal text-[var(--primary-text)] underline-offset-2 hover:underline"
+              >
+                {t("read.dealLink")}
+              </a>
+            </Hint>
           )}
         </>
       }
@@ -88,8 +94,8 @@ function ReadDealCard({ deal }: { deal: ReadDealOut }) {
           <p className="mb-1 text-xs text-[var(--muted-foreground)]">{t("read.rulesLabel")}</p>
           <ul className="space-y-1">
             {deal.rules.map((rule, i) => (
-              <li key={`${rule.rule_type}-${i}`} className="text-xs" title={rule.note ?? undefined}>
-                {ruleLine(rule)}
+              <li key={`${rule.rule_type}-${i}`} className="text-xs">
+                {rule.note ? <Hint content={rule.note}>{ruleLine(rule)}</Hint> : ruleLine(rule)}
               </li>
             ))}
           </ul>

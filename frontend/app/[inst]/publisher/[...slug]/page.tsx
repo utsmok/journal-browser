@@ -20,6 +20,7 @@ import { OaCompositionBar, OaCompositionLegend } from "@/components/oa-compositi
 import { DetailSkeleton, ErrorPanel } from "@/components/states";
 import { SourceNote } from "@/components/source-note";
 import { InsetPanel } from "@/components/sub-panel";
+import { Hint } from "@/components/ui/hint";
 import {
   Table,
   TableBody,
@@ -393,27 +394,29 @@ export default function PublisherPage() {
           {(publisher.external_ids?.openaccess_nl_slug || publisher.external_ids?.ror) && (
             <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs text-[var(--muted-foreground)] [&>a]:min-h-11 [&>a]:min-w-11 min-[1024px]:[&>a]:min-h-0 min-[1024px]:[&>a]:min-w-0">
               {publisher.external_ids?.openaccess_nl_slug && (
-                <a
-                  href={`https://openaccess.nl/en/publisher/${publisher.external_ids.openaccess_nl_slug}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-[var(--primary-text)] underline-offset-2 hover:underline"
-                  title={t("detail.openAccessNlHint")}
-                >
-                  {t("detail.openAccessNl")}{" "}
-                  <ExternalLink aria-hidden className="size-3.5 shrink-0" />
-                </a>
+                <Hint content={t("detail.openAccessNlHint")}>
+                  <a
+                    href={`https://openaccess.nl/en/publisher/${publisher.external_ids.openaccess_nl_slug}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[var(--primary-text)] underline-offset-2 hover:underline"
+                  >
+                    {t("detail.openAccessNl")}{" "}
+                    <ExternalLink aria-hidden className="size-3.5 shrink-0" />
+                  </a>
+                </Hint>
               )}
               {publisher.external_ids?.ror && (
-                <a
-                  href={publisher.external_ids.ror}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-[var(--primary-text)] underline-offset-2 hover:underline"
-                  title={t("detail.rorHint")}
-                >
-                  {t("detail.ror")} <ExternalLink aria-hidden className="size-3.5 shrink-0" />
-                </a>
+                <Hint content={t("detail.rorHint")}>
+                  <a
+                    href={publisher.external_ids.ror}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[var(--primary-text)] underline-offset-2 hover:underline"
+                  >
+                    {t("detail.ror")} <ExternalLink aria-hidden className="size-3.5 shrink-0" />
+                  </a>
+                </Hint>
               )}
               {publisher.external_ids?.ror_country_name && (
                 <span>

@@ -1544,7 +1544,9 @@ export async function matchCitedDois(
   p: CitedSearchParams,
   dois: string[],
 ): Promise<CitedDoiMatchResponse> {
-  return apiPost<CitedDoiMatchResponse>(`/${inst}/cited/citing/match`, { dois });
+  const qs = citedReferencesQuery(p);
+  const path = qs ? `/${inst}/cited/citing/match?${qs}` : `/${inst}/cited/citing/match`;
+  return apiPost<CitedDoiMatchResponse>(path, { dois });
 }
 
 /** Filename out of a Content-Disposition header; the RFC 5987 form wins. */

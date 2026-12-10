@@ -131,7 +131,6 @@ function FacetSection({
                 type="button"
                 disabled={loading}
                 aria-pressed={active}
-                title={opt.sublabel ? `${opt.label} — ${opt.sublabel}` : opt.label}
                 onClick={() => onToggle(group.key, opt.value)}
                 className={cls}
               >
@@ -143,7 +142,10 @@ function FacetSection({
                       style={{ backgroundColor: opt.swatch }}
                     />
                   )}
-                  <span className="min-w-0">
+                  <span
+                    className="min-w-0"
+                    title={opt.sublabel ? `${opt.label} — ${opt.sublabel}` : opt.label}
+                  >
                     <span className="block truncate">{opt.label}</span>
                     {!chips && opt.sublabel && (
                       <span className="block truncate text-[10px] opacity-75">{opt.sublabel}</span>

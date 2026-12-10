@@ -52,15 +52,24 @@ export function DealPanel({
               <Badge variant="muted">{t("deal.correspondingOnly")}</Badge>
             </Hint>
           )}
-          {deal.needs_curation && (
-            <Badge
-              variant="outline"
-              className="border-[var(--primary)] text-[var(--primary-text)] normal-case"
-              title={deal.needs_curation_reason ?? undefined}
-            >
-              {t("deal.curationPending")}
-            </Badge>
-          )}
+          {deal.needs_curation &&
+            (deal.needs_curation_reason ? (
+              <Hint content={deal.needs_curation_reason}>
+                <Badge
+                  variant="outline"
+                  className="border-[var(--primary)] text-[var(--primary-text)] normal-case"
+                >
+                  {t("deal.curationPending")}
+                </Badge>
+              </Hint>
+            ) : (
+              <Badge
+                variant="outline"
+                className="border-[var(--primary)] text-[var(--primary-text)] normal-case"
+              >
+                {t("deal.curationPending")}
+              </Badge>
+            ))}
         </>
       }
       description={<p className="text-xs text-[var(--muted-foreground)]">{subtitle}</p>}

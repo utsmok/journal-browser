@@ -253,6 +253,9 @@ export function PublisherTable({
                           <button
                             type="button"
                             aria-expanded={open}
+                            aria-label={
+                              open ? t("publishers.collapse") : t("publishers.expand", { name })
+                            }
                             onClick={() => {
                               setOpenPublisher(open ? null : publisherKey);
                               setOpenImprint(null);
@@ -384,38 +387,41 @@ export function PublisherTable({
                                   return (
                                     <li key={imprintKey}>
                                       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-sm">
-                                        <button
-                                          type="button"
-                                          aria-expanded={imprintOpen}
-                                          onClick={() =>
-                                            setOpenImprint(imprintOpen ? null : imprintKey)
-                                          }
-                                          title={
+                                        <Hint
+                                          content={
                                             imprintOpen
                                               ? t("publishers.imprintClose")
                                               : t("publishers.imprintOpen", {
                                                   name: displayPublisherName(imprint.name) || "",
                                                 })
                                           }
-                                          className="inline-flex min-h-11 min-w-0 items-center gap-1.5 text-left font-medium hover:text-[var(--primary-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] min-[1024px]:min-h-0"
                                         >
-                                          {imprintOpen ? (
-                                            <ChevronDown
-                                              aria-hidden
-                                              className="size-3.5 shrink-0"
-                                            />
-                                          ) : (
-                                            <ChevronRight
-                                              aria-hidden
-                                              className="size-3.5 shrink-0"
-                                            />
-                                          )}
-                                          <span className="truncate">
-                                            {displayPublisherName(imprint.name) ||
-                                              imprint.id ||
-                                              "—"}
-                                          </span>
-                                        </button>
+                                          <button
+                                            type="button"
+                                            aria-expanded={imprintOpen}
+                                            onClick={() =>
+                                              setOpenImprint(imprintOpen ? null : imprintKey)
+                                            }
+                                            className="inline-flex min-h-11 min-w-0 items-center gap-1.5 text-left font-medium hover:text-[var(--primary-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] min-[1024px]:min-h-0"
+                                          >
+                                            {imprintOpen ? (
+                                              <ChevronDown
+                                                aria-hidden
+                                                className="size-3.5 shrink-0"
+                                              />
+                                            ) : (
+                                              <ChevronRight
+                                                aria-hidden
+                                                className="size-3.5 shrink-0"
+                                              />
+                                            )}
+                                            <span className="truncate">
+                                              {displayPublisherName(imprint.name) ||
+                                                imprint.id ||
+                                                "—"}
+                                            </span>
+                                          </button>
+                                        </Hint>
                                         <span className="flex items-center gap-2 text-xs tabular-nums text-[var(--muted-foreground)]">
                                           <span>{formatInt(imprint.needs_access)}</span>
                                           <OaBar

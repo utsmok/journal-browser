@@ -318,13 +318,7 @@ function FacetGroup({
       <summary
         className={`${focus} flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded py-2 text-sm font-semibold text-[var(--foreground)] hover:text-[var(--primary-text)] [&::-webkit-details-marker]:hidden min-[960px]:min-h-0 min-[960px]:py-1 min-[960px]:text-xs`}
       >
-        {summaryTitle ? (
-          <Hint content={summaryTitle}>
-            <span>{label}</span>
-          </Hint>
-        ) : (
-          <span>{label}</span>
-        )}
+        <span>{label}</span>
         <span className="flex items-center gap-1.5">
           {activeValues.length > 0 && (
             <span className="rounded-full bg-[var(--brand-tint-bg)] px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--primary-text)]">
@@ -338,6 +332,9 @@ function FacetGroup({
         </span>
       </summary>
       <div className="mt-2 space-y-1.5">
+        {summaryTitle && (
+          <p className="text-[11px] leading-snug text-[var(--muted-foreground)]">{summaryTitle}</p>
+        )}
         {searchable && values.length > initialLimit && (
           <input
             type="search"
@@ -385,17 +382,18 @@ function FacetGroup({
                 {active && <Check className="size-2.5 stroke-[2.5]" />}
               </span>
             );
-            const optionTitle =
-              facetTitle(t, key, f.value, site.name, site.short, site.windowStart) ??
-              (f.value.length > 24 ? f.value : undefined);
+            const explainer = facetTitle(t, key, f.value, site.name, site.short, site.windowStart);
+            const truncatedTitle = !explainer && f.value.length > 24 ? f.value : undefined;
+            const buttonHint =
+              [explainer, f.count === undefined ? t("facets.countPending") : undefined]
+                .filter(Boolean)
+                .join(" · ") || undefined;
             // An unknown count is never a zero: render the em dash so a slow
             // facets request or an uncounted active value cannot read as
             // "no journals".
             const countNode =
               f.count === undefined ? (
-                <span className="shrink-0 tabular-nums opacity-70">
-                  <Hint content={t("facets.countPending")}>—</Hint>
-                </span>
+                <span className="shrink-0 tabular-nums opacity-70">—</span>
               ) : (
                 <span
                   className={`shrink-0 tabular-nums transition-opacity duration-150 ${
@@ -405,25 +403,25 @@ function FacetGroup({
                   {f.count.toLocaleString("en")}
                 </span>
               );
-            const labelText = optionTitle ? (
-              <Hint content={optionTitle}>{f.label ?? f.value}</Hint>
-            ) : (
-              (f.label ?? f.value)
-            );
             const inner = (
               <>
                 <span className="flex min-w-0 items-center gap-1.5">
                   {iconNode}
-                  <span className="truncate">{labelText}</span>
+                  <span className="truncate" title={truncatedTitle}>
+                    {f.label ?? f.value}
+                  </span>
                 </span>
                 {countNode}
               </>
             );
-            return zero ? (
-              <span key={f.value} aria-disabled="true" className={className}>
-                {inner}
-              </span>
-            ) : (
+            if (zero) {
+              return (
+                <span key={f.value} aria-disabled="true" className={className}>
+                  {inner}
+                </span>
+              );
+            }
+            const btn = (
               <button
                 key={f.value}
                 type="button"
@@ -435,6 +433,13 @@ function FacetGroup({
               >
                 {inner}
               </button>
+            );
+            return buttonHint ? (
+              <Hint key={f.value} content={buttonHint}>
+                {btn}
+              </Hint>
+            ) : (
+              btn
             );
           })}
         </div>
@@ -535,7 +540,6 @@ export function QualityToggles({
           type="button"
           onClick={() => onToggle(item.key)}
           aria-pressed={item.on}
-          title={item.label}
           className={`flex min-h-11 w-full items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs transition-[colors,transform] duration-100 active:scale-[0.99] lg:min-h-0 ${focus} ${
             item.on
               ? "border border-[var(--border)] font-medium text-[var(--foreground)]"

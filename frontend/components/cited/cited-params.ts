@@ -170,7 +170,7 @@ export function incompleteYearsLabel(
 /** The end year of a citing range, or undefined when the end is open
  * ("2021-") or the range is empty. */
 export function rangeEnd(range: string | undefined): number | undefined {
-  if (range == null) return undefined;
+  if (!range) return undefined;
   const sep = range.indexOf("-");
   if (sep === -1) return Number(range);
   const hi = range.slice(sep + 1);
@@ -178,13 +178,18 @@ export function rangeEnd(range: string | undefined): number | undefined {
 }
 
 /** The same citing range with its end set to `year`; an open or missing
- * end gains one. */
+ * end gains one, and inverted or single-year collapses drop the range. */
 export function withEnd(range: string | undefined, year: number): string | undefined {
-  if (range == null) return undefined;
+  if (!range) return undefined;
   const sep = range.indexOf("-");
-  if (sep === -1) return `${range}-${year}`;
-  const lo = range.slice(0, sep);
-  return lo === String(year) ? undefined : `${lo}-${year}`;
+  if (sep === -1) {
+    const lo = Number(range);
+    return lo >= year ? undefined : `${range}-${year}`;
+  }
+  const loStr = range.slice(0, sep);
+  const lo = loStr ? Number(loStr) : undefined;
+  if (lo !== undefined && lo >= year) return undefined;
+  return `${loStr}-${year}`;
 }
 
 /** `2021`, `2021-2023`, `2021-`, `-2024`; also negative/open age ranges like `-3--1` or `0-10`. */
@@ -258,7 +263,7 @@ export function readCitedParams(sp: URLSearchParams): CitedParams {
   const sorts = citedView({ tab, view });
   const sort = sorts && sortRaw && VIEW_SORTS[sorts].includes(sortRaw) ? sortRaw : undefined;
   const dirRaw = sp.get("dir");
-  const dir = sort && (dirRaw === "asc" || dirRaw === "desc") ? dirRaw : undefined;
+  const dir = sorts && (dirRaw === "asc" || dirRaw === "desc") ? dirRaw : undefined;
 
   // Cocitation counts by works by default; its measures are works and
   // references. The other views keep their own measure values.

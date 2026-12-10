@@ -8,7 +8,7 @@ import { CardPager } from "@/components/card-pager";
 import { useReviewer } from "@/components/admin/record";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Hint } from "@/components/ui/hint";
+import { Hint, InfoTip } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
 import {
   Table,
@@ -135,23 +135,22 @@ export function IdentitiesPanel({
         <label htmlFor="identity-status-filter" className="whitespace-nowrap">
           {t("identities.statusLabel")}
         </label>
-        <Hint content={t("identities.statusFilterTitle")}>
-          <select
-            id="identity-status-filter"
-            value={filter}
-            onChange={(event) => {
-              setFilter(event.target.value as StatusFilter);
-              setPage(1);
-            }}
-            className={SELECT_CLASS}
-          >
-            {STATUS_FILTERS.map((value) => (
-              <option key={value} value={value}>
-                {t(FILTER_LABEL_KEYS[value])}
-              </option>
-            ))}
-          </select>
-        </Hint>
+        <InfoTip label={t("identities.statusLabel")} content={t("identities.statusFilterTitle")} />
+        <select
+          id="identity-status-filter"
+          value={filter}
+          onChange={(event) => {
+            setFilter(event.target.value as StatusFilter);
+            setPage(1);
+          }}
+          className={SELECT_CLASS}
+        >
+          {STATUS_FILTERS.map((value) => (
+            <option key={value} value={value}>
+              {t(FILTER_LABEL_KEYS[value])}
+            </option>
+          ))}
+        </select>
         <label htmlFor="identity-reviewer" className="whitespace-nowrap text-muted-foreground">
           {t("identities.reviewer")}
         </label>
@@ -185,12 +184,7 @@ export function IdentitiesPanel({
           {items.map((row) => {
             const key = rowKey(row);
             return (
-              <TableRow
-                key={key}
-                className="cursor-pointer"
-                title={t("identities.rowTitle")}
-                onClick={() => setSelectedKey(key)}
-              >
+              <TableRow key={key} className="cursor-pointer" onClick={() => setSelectedKey(key)}>
                 <TableCell className="font-medium">
                   {row.author_name ?? (
                     <span className="font-mono text-xs">{row.author_pure_uuid}</span>

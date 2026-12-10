@@ -16,6 +16,7 @@ import {
 import { Histogram } from "@/components/charts/histogram";
 import { LoadingBar } from "@/components/loading-bar";
 import { Badge } from "@/components/ui/badge";
+import { Hint } from "@/components/ui/hint";
 import { formatInt } from "@/lib/format";
 import { useCitedPublisher } from "@/hooks/use-api";
 
@@ -142,13 +143,12 @@ export function PublisherDrawer({
                     <span className="flex items-center gap-2 text-xs tabular-nums text-[var(--muted-foreground)]">
                       {journal.deal?.name && <span>{journal.deal.name}</span>}
                       {journal.in_read > 0 && (
-                        <span
-                          className="inline-flex items-center gap-1"
-                          title={journal.read_deal_name ?? t("drawer.readBadgeTitle")}
-                        >
-                          <Badge variant="muted" className="text-[10px] font-normal">
-                            {t("drawer.readBadge")}
-                          </Badge>
+                        <span className="inline-flex items-center gap-1">
+                          <Hint content={journal.read_deal_name ?? t("drawer.readBadgeTitle")}>
+                            <Badge variant="muted" className="text-[10px] font-normal">
+                              {t("drawer.readBadge")}
+                            </Badge>
+                          </Hint>
                           {journal.read_deal_name && <span>{journal.read_deal_name}</span>}
                         </span>
                       )}

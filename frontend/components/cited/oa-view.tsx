@@ -1,17 +1,19 @@
 "use client";
 
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import * as React from "react";
 
 import { LineChart, type LineSeries } from "@/components/charts/line-chart";
 import { Sparkline } from "@/components/charts/sparkline";
-import type {
-  CitedOaAxis,
-  CitedOaRows,
-  CitedParams,
-  UpdateCitedParams,
+import {
+  hasActiveCitedFilters,
+  writeCitedParams,
+  type CitedOaAxis,
+  type CitedOaRows,
+  type CitedParams,
+  type UpdateCitedParams,
 } from "@/components/cited/cited-params";
-import { hasActiveCitedFilters } from "@/components/cited/cited-params";
 import {
   CitedEmpty,
   CitedError,
@@ -89,12 +91,15 @@ export function OaView({
   const cutoff = completeMax ?? new Date().getFullYear() - 1;
   const last = lastCompleteYear(points, cutoff);
   const first = [...points].find((p) => p.year <= cutoff);
-  const openShare = last
-    ? (last.known - last.needs_read - last.needs_uncovered) / last.known
-    : null;
-  const reliance = last ? last.needs_read / last.known : null;
+  const openShare =
+    last && last.known > 0
+      ? (last.known - last.needs_read - last.needs_uncovered) / last.known
+      : null;
+  const reliance = last && last.known > 0 ? last.needs_read / last.known : null;
   const relianceChange =
-    first && last ? change(first.needs_read / first.known, last.needs_read / last.known) : null;
+    first && first.known > 0 && last && last.known > 0
+      ? change(first.needs_read / first.known, last.needs_read / last.known)
+      : null;
 
   // 100% stacked area (share mode) or raw counts (count mode): the open
   // groups plus the two needs-access parts, unknown included in count
@@ -149,12 +154,12 @@ export function OaView({
           onChange={(next) => update({ oaMode: next === "count" ? "count" : undefined })}
         />
         {axis === "published" && (
-          <a
-            href={`/${inst}/cited?tab=explore&view=age`}
+          <Link
+            href={`/${inst}/cited?${writeCitedParams({ ...params, tab: "explore", view: "age" })}`}
             className="text-xs text-[var(--primary-text)] underline-offset-2 hover:underline"
           >
             {t("tabs.openaccess.agePointer")}
-          </a>
+          </Link>
         )}
       </div>
 
@@ -229,6 +234,7 @@ export function OaView({
                 <LineChart
                   series={stackLines}
                   stacked
+                  partialLastX={(years.at(-1) ?? 0) > cutoff}
                   height={240}
                   yLabel={mode === "count" ? t("tabs.openaccess.yReferences") : "%"}
                   formatValue={mode === "count" ? formatInt : pct}
@@ -308,46 +314,53 @@ export function OaView({
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {(oa.data?.rows ?? []).map((row) => (
-                    <TableRow
-                      key={row.key}
-                      onClick={() => rowClick(row)}
-                      className={
-                        rowsLevel === "agreement" || row.key === "none"
-                          ? undefined
-                          : "cursor-pointer"
-                      }
-                    >
-                      <TableCell className="max-w-56">
-                        <span className="block truncate">{row.name ?? row.key}</span>
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {formatInt(row.references)}
-                      </TableCell>
-                      <TableCell>
-                        <Sparkline
-                          values={row.open_share}
-                          ariaLabel={t("tabs.openaccess.openAria", {
-                            name: row.name ?? row.key,
-                          })}
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <Sparkline
-                          values={row.reliance}
-                          ariaLabel={t("tabs.openaccess.relianceAria", {
-                            name: row.name ?? row.key,
-                          })}
-                        />
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {fmtGrowthPp(change(row.open_first ?? null, row.open_last ?? null))}
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {fmtGrowthPp(change(row.reliance_first ?? null, row.reliance_last ?? null))}
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                  {(oa.data?.rows ?? []).map((row) => {
+                    const clickable = rowsLevel !== "agreement" && row.key !== "none";
+                    return (
+                      <TableRow key={row.key}>
+                        <TableCell className="max-w-56">
+                          {clickable ? (
+                            <button
+                              type="button"
+                              onClick={() => rowClick(row)}
+                              className="block w-full truncate text-left font-medium text-[var(--foreground)] underline-offset-2 hover:text-[var(--primary-text)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                            >
+                              {row.name ?? row.key}
+                            </button>
+                          ) : (
+                            <span className="block truncate">{row.name ?? row.key}</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {formatInt(row.references)}
+                        </TableCell>
+                        <TableCell>
+                          <Sparkline
+                            values={row.open_share}
+                            ariaLabel={t("tabs.openaccess.openAria", {
+                              name: row.name ?? row.key,
+                            })}
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <Sparkline
+                            values={row.reliance}
+                            ariaLabel={t("tabs.openaccess.relianceAria", {
+                              name: row.name ?? row.key,
+                            })}
+                          />
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {fmtGrowthPp(change(row.open_first ?? null, row.open_last ?? null))}
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums">
+                          {fmtGrowthPp(
+                            change(row.reliance_first ?? null, row.reliance_last ?? null),
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
                 </TableBody>
               </Table>
             )}

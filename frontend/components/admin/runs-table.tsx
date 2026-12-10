@@ -78,7 +78,6 @@ export function RunsTable({
           <TableRow
             key={run.id}
             className={onRowClick ? "cursor-pointer" : undefined}
-            title={onRowClick ? t("runs.clickForDetails") : undefined}
             onClick={onRowClick ? () => onRowClick(run) : undefined}
           >
             <TableCell>{run.id}</TableCell>

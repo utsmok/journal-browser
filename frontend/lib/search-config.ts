@@ -86,4 +86,5 @@ export const PUB_TYPE_LABELS: Record<string, string> = {
   conference: "pubTypes.conference",
   "ebook platform": "pubTypes.ebookPlatform",
   repository: "pubTypes.repository",
+  other: "pubTypes.other",
 };

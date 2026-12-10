@@ -28,10 +28,13 @@ import type { CitedAgreementRow } from "@/lib/api";
 import { citedCsvHref } from "@/lib/api";
 import { formatInt } from "@/lib/format";
 
-/** Change between the first and the last non-null value of a series with
- * gaps, as a fraction for fmtGrowthPp; null with fewer than two values. */
-function growth(values: (number | null)[]): number | null {
-  const present = values.filter((v) => v != null);
+/** Change between the first and the last non-null value on or below `cutoff`,
+ * as a fraction for fmtGrowthPp; null with fewer than two complete values. */
+function growth(
+  trend: { years: number[]; values: (number | null)[] },
+  cutoff: number,
+): number | null {
+  const present = trend.values.filter((v, i) => v != null && (trend.years[i] ?? cutoff) <= cutoff);
   if (present.length < 2) return null;
   return (present.at(-1) as number) - (present[0] as number);
 }
@@ -42,12 +45,14 @@ function AgreementRow({
   inst,
   params,
   row,
+  completeMax,
   open,
   onToggle,
 }: {
   inst: string;
   params: CitedParams;
   row: CitedAgreementRow;
+  completeMax: number;
   open: boolean;
   onToggle: () => void;
 }) {
@@ -118,7 +123,7 @@ function AgreementRow({
                 ariaLabel={t("tabs.agreements.openTrendAria", { name })}
               />
               <span className="text-xs tabular-nums text-[var(--muted-foreground)]">
-                {fmtGrowthPp(growth(row.open_trend.values))}
+                {fmtGrowthPp(growth(row.open_trend, completeMax))}
               </span>
             </div>
           ) : (
@@ -165,14 +170,17 @@ function AgreementRow({
 export function AgreementsView({
   params,
   update,
+  completeMax,
 }: {
   params: CitedParams;
   update: UpdateCitedParams;
+  completeMax?: number;
 }) {
   const t = useTranslations("cited");
   const inst = useInstitution();
   const [dir, setDir] = React.useState<"asc" | "desc">("desc");
   const [openId, setOpenId] = React.useState<number | null>(null);
+  const cutoff = completeMax ?? new Date().getFullYear() - 1;
   const agreements = useCitedAgreements(params.filters, params.unit, dir);
   const rows = agreements.data?.rows ?? [];
 
@@ -194,7 +202,15 @@ export function AgreementsView({
           >
             {t("tabs.agreements.dealsLink")}
           </a>
-          <GapCsvButton href={citedCsvHref(inst, "agreements.csv", params.filters, params.unit)} />
+          <GapCsvButton
+            href={citedCsvHref(
+              inst,
+              "agreements.csv",
+              params.filters,
+              params.unit,
+              dir === "asc" ? "dir=asc" : undefined,
+            )}
+          />
         </div>
       </div>
       <p className="mt-1 max-w-prose text-xs text-[var(--muted-foreground)]">
@@ -231,7 +247,10 @@ export function AgreementsView({
                   <TableHead hint={t("tabs.agreements.colKindHint")}>
                     {t("tabs.agreements.colKind")}
                   </TableHead>
-                  <TableHead className="text-right">
+                  <TableHead
+                    className="text-right"
+                    aria-sort={dir === "asc" ? "ascending" : "descending"}
+                  >
                     <SortHead
                       label={t("tabs.agreements.colServed")}
                       hint={t("tabs.agreements.servedHint")}
@@ -273,6 +292,7 @@ export function AgreementsView({
                     inst={inst}
                     params={params}
                     row={row}
+                    completeMax={cutoff}
                     open={openId === row.id}
                     onToggle={() => setOpenId((current) => (current === row.id ? null : row.id))}
                   />

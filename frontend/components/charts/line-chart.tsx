@@ -137,21 +137,34 @@ export function LineChart({
     return out;
   };
   const areaPath = (si: number, vals: (number | null)[]) => {
-    const paths: string[] = [];
-    for (const run of runsOf(vals)) {
-      const top = run.ys.map((y, k) => {
-        const i = run.start + k;
+    const parts: { d: string; tail: boolean }[] = [];
+    const buildPoly = (start: number, slice: number[]) => {
+      const top = slice.map((y, k) => {
+        const i = start + k;
         return `${px(i)},${py(y + baseAt(si, i))}`;
       });
-      const bottom = run.ys
+      const bottom = slice
         .map((_, k) => {
-          const i = run.start + k;
+          const i = start + k;
           return `${px(i)},${py(baseAt(si, i))}`;
         })
         .reverse();
-      paths.push(`M ${top.join(" L ")} L ${bottom.join(" L ")} Z`);
+      return `M ${top.join(" L ")} L ${bottom.join(" L ")} Z`;
+    };
+    for (const run of runsOf(vals)) {
+      const hasTail = partialLastX && run.ys.length >= 2 && run.start + run.ys.length - 1 === n - 1;
+      if (!hasTail) {
+        parts.push({ d: buildPoly(run.start, run.ys), tail: false });
+      } else {
+        const solid = run.ys.slice(0, -1);
+        if (solid.length >= 2) parts.push({ d: buildPoly(run.start, solid), tail: false });
+        parts.push({
+          d: buildPoly(run.start + run.ys.length - 2, run.ys.slice(-2)),
+          tail: true,
+        });
+      }
     }
-    return paths;
+    return parts;
   };
   const boundaryValues = (si: number) =>
     seriesValues[si].map((v, i) => (v === null ? null : v + baseAt(si, i)));
@@ -244,8 +257,13 @@ export function LineChart({
             {stacked &&
               visibleSeries.map((s, si) => {
                 const dimmed = highlightId != null && highlightId !== s.id;
-                return areaPath(si, seriesValues[si]).map((d) => (
-                  <path key={`${s.id}-${d}`} d={d} fill={s.color} fillOpacity={dimmed ? 0.25 : 1} />
+                return areaPath(si, seriesValues[si]).map((part) => (
+                  <path
+                    key={`${s.id}-${part.tail ? "tail" : "solid"}-${part.d}`}
+                    d={part.d}
+                    fill={s.color}
+                    fillOpacity={part.tail ? (dimmed ? 0.15 : 0.45) : dimmed ? 0.25 : 1}
+                  />
                 ));
               })}
             {visibleSeries.map((s, si) => {

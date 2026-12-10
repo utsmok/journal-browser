@@ -58,7 +58,22 @@
       "publisher-ror": "ROR registry links for publishers, resolved from the registry ids on the publisher's OpenAlex record and confirmed against the ROR API.",
       "jisc-policies": "Policies for green open access, also called self-archiving. They say which article version a publisher allows to be archived where, and under which licence and embargo.",
       "scimago": "SJR indicator, best quartile, and SJR h-index.",
-      "ror": "Research Organization Registry (CC0): canonical names, aliases, organisation types, hierarchies, and map coordinates for collaboration partners."
+      "ror": "Research Organization Registry (CC0): canonical names, aliases, organisation types, hierarchies, and map coordinates for collaboration partners.",
+      "orcid": "Author ORCID profiles: works and employment affiliations asserted by researchers.",
+      "jisc-opf": "Raw Jisc Open Policy Finder records stored in the archive.",
+      "datacite": "DOI registration agency lookups plus metadata records, datasets, and software outputs registered with DataCite.",
+      "arxiv": "Title-matched arXiv preprints behind curated work identity candidates.",
+      "rxiv": "bioRxiv and medRxiv preprint-to-published article DOI links.",
+      "zenodo": "Zenodo datasets and software crediting the institution.",
+      "scholexplorer": "Scholarly links connecting the institution's papers to datasets and software.",
+      "openalex-awards": "OpenAlex grant and award records matching institutional funders.",
+      "opencitations": "Open citation counts for DOIs missing from OpenAlex.",
+      "crossref-retractions": "Crossref retraction notices and update links for flagged DOIs.",
+      "europepmc": "PubMed Central ids and free full-text availability.",
+      "ecb-rates": "European Central Bank daily euro foreign-exchange reference rates used to convert APC prices.",
+      "wikidata": "Fallback journal homepages and publication languages queried by ISSN.",
+      "crossref-journals": "Per-year Crossref DOI deposit counts and metadata completeness fractions.",
+      "issn-ltwa": "ISSN List of Title Word Abbreviations used to compute short journal titles."
     },
     "statsWindow": "Publication statistics cover works published in {window} or later. The search lists journals with more than 3 publications in that window.",
     "statsWindowFallback": "the institution's data window"

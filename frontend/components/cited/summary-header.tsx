@@ -33,9 +33,20 @@ export function SummaryHeader({
   const totals = summary?.totals;
   const provisional = coverage?.backfill_complete === false;
 
+  const displayMaxYear =
+    summary?.year_range?.max != null
+      ? params.filters.partial
+        ? summary.year_range.max
+        : Math.min(
+            summary.year_range.max,
+            summary.year_range.complete_max ?? summary.year_range.max,
+          )
+      : undefined;
   const cyRange =
     params.filters.cy ??
-    (summary?.year_range ? `${summary.year_range.min}–${summary.year_range.max}` : "—");
+    (summary?.year_range?.min != null && displayMaxYear !== undefined
+      ? `${summary.year_range.min}–${displayMaxYear}`
+      : "—");
 
   return (
     <div className="mt-3">

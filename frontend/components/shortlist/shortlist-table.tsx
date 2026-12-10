@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import * as React from "react";
 
 import { DealBadge, OaTypeBadge, QuartileBadge } from "@/components/badges";
-import { Hint } from "@/components/ui/hint";
+import { Hint, InfoTip } from "@/components/ui/hint";
 import { TableHead } from "@/components/ui/table";
 import { useSiteMeta } from "@/hooks/use-site-meta";
 import { useYearRange } from "@/hooks/use-year-filter";
@@ -356,14 +356,22 @@ function JournalRow({
             <DealBadge covered capped={item.deal_cap_reached} />
             {item.deals.length > 0 ? (
               item.deals.map((deal) => (
-                <Link
-                  key={deal.id}
-                  href={`/${inst}/deals#deal-${deal.id}`}
-                  className="underline-offset-2 hover:text-[var(--primary-text)] hover:underline"
-                  title={deal.duration_text ?? undefined}
-                >
-                  {displayPublisherName(deal.publisher_name) || text.dealFallback(deal.id)}
-                </Link>
+                <span key={deal.id} className="inline-flex items-center gap-1">
+                  <Link
+                    href={`/${inst}/deals#deal-${deal.id}`}
+                    className="underline-offset-2 hover:text-[var(--primary-text)] hover:underline"
+                  >
+                    {displayPublisherName(deal.publisher_name) || text.dealFallback(deal.id)}
+                  </Link>
+                  {deal.duration_text && (
+                    <InfoTip
+                      label={
+                        displayPublisherName(deal.publisher_name) || text.dealFallback(deal.id)
+                      }
+                      content={deal.duration_text}
+                    />
+                  )}
+                </span>
               ))
             ) : (
               <span>{tc("facets.dealCovered")}</span>

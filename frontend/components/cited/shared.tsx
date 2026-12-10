@@ -55,7 +55,7 @@ export function citedAgeMixColor(bucket: string): string {
   if (bucket === "under0") return "var(--oa-unknown)";
   const step = AGE_MIX_GROUPS.indexOf(bucket as AgeMixGroup);
   const strength = [45, 58, 71, 84, 92, 100][step] ?? 100;
-  return `color-mix(in oklab, var(--primary) ${strength}%, white)`;
+  return `color-mix(in oklab, var(--primary) ${strength}%, var(--card))`;
 }
 
 /** Display names of the seven OA groups (cited.json `shared.oa.*`). */
@@ -160,7 +160,7 @@ export function OaBar({
 /** Fraction to a percentage, the same rounding as the partner table:
  * "12.3%", "<0.1%", "0%"; null and undefined read as an em dash. */
 export function pct(share: number | null | undefined): string {
-  if (share == null) return "—";
+  if (share == null || Number.isNaN(share)) return "—";
   const value = share * 100;
   if (value > 0 && value < 0.1) return "<0.1%";
   return `${value.toFixed(1).replace(/\.0$/, "")}%`;
@@ -325,6 +325,7 @@ export function sourceTypeLabel(value: string | null | undefined, t: LabelT): st
     repository: "shared.stype.repository",
     "postprint repository": "shared.stype.repository",
     "preprint repository": "shared.stype.repository",
+    other: "shared.stype.other",
   };
   const key = known[value];
   return key ? t(key) : value;
@@ -391,9 +392,12 @@ export const READ_SPLIT_COLORS: Record<ReadSplitKey, string> = {
  * `shared.read.*`). */
 export function useCitedReadLabels(): Record<ReadSplitKey, string> {
   const t = useTranslations("cited");
-  return {
-    covered: t("shared.read.covered"),
-    uncovered: t("shared.read.uncovered"),
-    open: t("shared.read.open"),
-  };
+  return React.useMemo(
+    () => ({
+      covered: t("shared.read.covered"),
+      uncovered: t("shared.read.uncovered"),
+      open: t("shared.read.open"),
+    }),
+    [t],
+  );
 }

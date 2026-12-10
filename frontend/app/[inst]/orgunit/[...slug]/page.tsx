@@ -19,6 +19,7 @@ import { OrcidLink } from "@/components/orcid-link";
 import { DetailSkeleton, ErrorPanel } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { InfoTip } from "@/components/ui/hint";
 import {
   Table,
   TableBody,
@@ -450,7 +451,6 @@ function OrgUnitDetail({
                       size="sm"
                       className="h-11 rounded-none px-2.5 text-xs min-[1024px]:h-7"
                       aria-pressed={authorSort === "share"}
-                      title={t("detail.authors.shareSortTitle")}
                       onClick={() => onAuthorSortChange("share")}
                     >
                       {t("detail.authors.shareSort")}
@@ -465,6 +465,10 @@ function OrgUnitDetail({
                       {t("detail.authors.worksSort")}
                     </Button>
                   </div>
+                  <InfoTip
+                    label={t("detail.authors.shareSort")}
+                    content={t("detail.authors.shareSortTitle")}
+                  />
                   {isFetching && (
                     <Loader2
                       aria-hidden

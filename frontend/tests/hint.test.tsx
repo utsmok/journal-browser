@@ -113,8 +113,9 @@ describe("Hint", () => {
 });
 
 describe("InfoTip", () => {
-  it("opens on click, keeps aria-expanded in step, and closes on Escape", () => {
-    renderInProvider(
+  it("opens on click, toggles closed cleanly, keeps aria-expanded in step, and renders inline", () => {
+    vi.useFakeTimers();
+    const { container } = renderInProvider(
       <InfoTip
         label="Open access"
         content={
@@ -128,22 +129,39 @@ describe("InfoTip", () => {
     expect(button).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(button);
     expect(button).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("tooltip")).toHaveTextContent("Gold, hybrid, diamond");
+    const region = screen.getByRole("region", { name: "Open access" });
+    expect(region).toHaveTextContent("Gold, hybrid, diamond");
+    expect(button.getAttribute("aria-controls")).toBe(region.id);
+    expect(container.contains(region)).toBe(true);
     expect(screen.getByRole("link", { name: "Read more" })).toBeInTheDocument();
+
+    // Pointer leaving the button does not close a click-pinned disclosure.
+    fireEvent.pointerOut(button);
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(screen.getByRole("region", { name: "Open access" })).toBeInTheDocument();
+
+    // Re-clicking closes it.
+    fireEvent.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("region")).not.toBeInTheDocument();
+
+    // Escape also closes it.
+    fireEvent.click(button);
+    expect(screen.getByRole("region")).toBeInTheDocument();
     fireEvent.keyDown(document, { key: "Escape" });
     expect(button).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
-    fireEvent.click(button);
-    expect(screen.getByRole("tooltip")).toBeInTheDocument();
+    expect(screen.queryByRole("region")).not.toBeInTheDocument();
   });
 
   it("closes on a pointer press outside", () => {
     renderInProvider(<InfoTip label="Agreements" content="Read and publish deals" />);
     const button = screen.getByRole("button", { name: "More about Agreements" });
     fireEvent.click(button);
-    expect(screen.getByRole("tooltip")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Agreements" })).toBeInTheDocument();
     fireEvent.pointerDown(document.body);
-    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region")).not.toBeInTheDocument();
   });
 });
 

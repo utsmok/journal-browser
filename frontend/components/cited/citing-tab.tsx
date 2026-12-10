@@ -15,6 +15,7 @@ import { LoadingBar } from "@/components/loading-bar";
 import { ListSkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Hint } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
 import { SortHead } from "@/components/ui/sort-head";
 import {
@@ -131,14 +132,14 @@ function parseDois(text: string): string[] {
 /** One count and its share of the citable population. */
 function CountCell({ count, of }: { count: number; of: number }) {
   return (
-    <td className="text-right tabular-nums">
+    <TableCell className="text-right tabular-nums">
       {formatInt(count)}
       {of > 0 && (
         <span className="ml-1 text-[var(--muted-foreground)]">
           {pct(of > 0 ? count / of : null)}
         </span>
       )}
-    </td>
+    </TableCell>
   );
 }
 
@@ -167,7 +168,7 @@ function JournalCell({
           {name}
         </Link>
       ) : (
-        <span className={`block truncate ${title ? undefined : "text-[var(--muted-foreground)]"}`}>
+        <span className={`block truncate ${title ? "" : "text-[var(--muted-foreground)]"}`}>
           {name}
         </span>
       )}
@@ -334,7 +335,7 @@ function CoverageTable({ filters }: { filters: CitedSearchParams }) {
   const t = useTranslations("cited");
   const coverage = useCitedCoverage(filters);
   const rows = coverage.data?.rows ?? [];
-  const showUnit = Boolean(filters.level && (filters.units?.length ?? 0) > 0);
+  const showUnit = Boolean((filters.units?.length ?? 0) > 0);
 
   return (
     <Card className="relative overflow-hidden">
@@ -384,11 +385,15 @@ function CoverageTable({ filters }: { filters: CitedSearchParams }) {
                   <TableRow key={`${row.year}-${row.faculty ?? ""}`}>
                     <TableCell>{row.year}</TableCell>
                     {showUnit && <TableCell>{row.faculty ?? "—"}</TableCell>}
-                    <td className="text-right tabular-nums">{formatInt(row.pure_works)}</td>
+                    <TableCell className="text-right tabular-nums">
+                      {formatInt(row.pure_works)}
+                    </TableCell>
                     <CountCell count={row.with_doi} of={row.pure_works} />
                     <CountCell count={row.openalex_matched} of={row.pure_works} />
                     <CountCell count={row.with_references} of={row.pure_works} />
-                    <td className="text-right tabular-nums">{formatInt(row.references)}</td>
+                    <TableCell className="text-right tabular-nums">
+                      {formatInt(row.references)}
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -497,7 +502,7 @@ function DownloadsPanel({ filters }: { filters: CitedSearchParams }) {
         </Button>
       </div>
       {tooLarge && (
-        <p role="alert" className="mt-3 max-w-prose text-xs text-red-600">
+        <p role="alert" className="mt-3 max-w-prose text-xs text-[var(--destructive)]">
           {t("tabs.citing.download.tooLarge", {
             count: formatInt(tooLarge.count),
             limit: formatInt(tooLarge.limit),
@@ -526,7 +531,7 @@ function DownloadsPanel({ filters }: { filters: CitedSearchParams }) {
             {t("tabs.citing.download.checkLabel", { count: dois.length })}
           </Button>
           {failed && (
-            <p role="alert" className="text-xs text-red-600">
+            <p role="alert" className="text-xs text-[var(--destructive)]">
               {t("tabs.citing.download.downloadError")}
             </p>
           )}
@@ -536,8 +541,11 @@ function DownloadsPanel({ filters }: { filters: CitedSearchParams }) {
         <div className="mt-3 max-w-xl">
           <p className="text-xs text-[var(--muted-foreground)]">
             {MATCH_STATUSES.map((status) => (
-              <span key={status} className="mr-3">
-                {t(`tabs.citing.matchStatus.${status}`)}: {formatInt(counts.get(status) ?? 0)}
+              <span key={status} className="mr-3 inline-flex items-baseline gap-1">
+                <Hint content={t(`tabs.citing.matchStatusHint.${status}`)}>
+                  {t(`tabs.citing.matchStatus.${status}`)}
+                </Hint>
+                <span className="tabular-nums">: {formatInt(counts.get(status) ?? 0)}</span>
               </span>
             ))}
           </p>
@@ -546,7 +554,9 @@ function DownloadsPanel({ filters }: { filters: CitedSearchParams }) {
               <TableHeader>
                 <TableRow>
                   <TableHead>{t("tabs.citing.download.matchDoiHead")}</TableHead>
-                  <TableHead>{t("tabs.citing.download.matchStatusHead")}</TableHead>
+                  <TableHead hint={t("tabs.citing.download.matchStatusHint")}>
+                    {t("tabs.citing.download.matchStatusHead")}
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -695,9 +705,7 @@ export function CitingTab({ params, update }: { params: CitedParams; update: Upd
                   <TableHeader>
                     <TableRow>
                       <SortTh column={columns[0]} sort={sort} dir={dir} onSort={onSort} />
-                      <TableHead hint={t("tabs.citing.titleHeadHint")}>
-                        {t("tabs.citing.titleHead")}
-                      </TableHead>
+                      <SortTh column={columns[2]} sort={sort} dir={dir} onSort={onSort} />
                       <TableHead hint={t("tabs.citing.typeHeadHint")}>
                         {t("tabs.citing.typeHead")}
                       </TableHead>

@@ -74,97 +74,104 @@ export async function DagDiagram() {
 
   return (
     <div>
-      <svg
-        viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
-        className="w-full"
-        role="img"
-        aria-label={t("dag.ariaLabel", {
-          global: stepLabels("global").join(", "),
-          institution: stepLabels("institution").join(", "),
-          final: stepLabels("final").join(", "),
-        })}
-      >
-        <defs>
-          <marker
-            id="dp-dag-arrow"
-            viewBox="0 0 10 10"
-            refX="9"
-            refY="5"
-            markerWidth="7"
-            markerHeight="7"
-            orient="auto-start-reverse"
-          >
-            <path d="M 0 0 L 10 5 L 0 10 z" className="fill-[var(--muted-foreground)]" />
-          </marker>
-        </defs>
+      <div className="overflow-x-auto pb-2">
+        <svg
+          viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
+          className="w-full min-w-[840px]"
+          role="img"
+          aria-label={t("dag.ariaLabel", {
+            global: stepLabels("global").join(", "),
+            institution: stepLabels("institution").join(", "),
+            final: stepLabels("final").join(", "),
+          })}
+        >
+          <defs>
+            <marker
+              id="dp-dag-arrow"
+              viewBox="0 0 10 10"
+              refX="9"
+              refY="5"
+              markerWidth="7"
+              markerHeight="7"
+              orient="auto-start-reverse"
+            >
+              <path d="M 0 0 L 10 5 L 0 10 z" className="fill-[var(--muted-foreground)]" />
+            </marker>
+          </defs>
 
-        {DAG_BANDS.map((band) => (
-          <g key={band.id}>
-            <title>{t(`bands.${band.id}`)}</title>
-            <rect
-              x={band.x}
-              y={band.y}
-              width={band.w}
-              height={band.h}
-              rx={8}
-              className="fill-[var(--muted)] opacity-40"
+          {DAG_BANDS.map((band) => (
+            <g key={band.id}>
+              <title>{t(`bands.${band.id}`)}</title>
+              <rect
+                x={band.x}
+                y={band.y}
+                width={band.w}
+                height={band.h}
+                rx={8}
+                className="fill-[var(--muted)]/80 stroke-[var(--border)]/70"
+              />
+              <text
+                x={band.x + 12}
+                y={band.y + 20}
+                fontSize={10}
+                className="fill-[var(--muted-foreground)] tracking-wide"
+              >
+                {t(`bands.${band.id}`)}
+              </text>
+            </g>
+          ))}
+
+          {DAG_EDGES.map((edge) => (
+            <path
+              key={`${edge.from}-${edge.to}`}
+              d={edge.d}
+              fill="none"
+              strokeWidth={1.5}
+              opacity={0.7}
+              markerEnd="url(#dp-dag-arrow)"
+              className="stroke-[var(--muted-foreground)]"
             />
-            <text
-              x={band.x + 12}
-              y={band.y + 20}
-              fontSize={10}
-              className="fill-[var(--muted-foreground)] tracking-wide"
-            >
-              {t(`bands.${band.id}`)}
-            </text>
-          </g>
-        ))}
+          ))}
 
-        {DAG_EDGES.map((edge) => (
-          <path
-            key={`${edge.from}-${edge.to}`}
-            d={edge.d}
-            fill="none"
-            strokeWidth={1.5}
-            opacity={0.7}
-            markerEnd="url(#dp-dag-arrow)"
-            className="stroke-[var(--muted-foreground)]"
-          />
-        ))}
-
-        {DAG_STEPS.map((step) => (
-          <g key={step.id}>
-            <title>{t("dag.nodeTooltip", { label: t(`steps.${step.id}`), job: step.job })}</title>
-            <rect
-              x={step.x}
-              y={step.y}
-              width={NODE_W}
-              height={NODE_H}
-              rx={6}
-              className="fill-[var(--card)] stroke-[var(--border)]"
-            />
-            {step.sources.map((source, i) => (
-              <SourceDot key={source} source={source} cx={step.x + 14 + i * 13} cy={step.y + 11} />
-            ))}
-            <text
-              x={step.x + 10}
-              y={step.y + 27}
-              fontSize={12.5}
-              className="fill-[var(--foreground)]"
-            >
-              {t(`steps.${step.id}`)}
-            </text>
-            <text
-              x={step.x + 10}
-              y={step.y + 38}
-              fontSize={10}
-              className="fill-[var(--muted-foreground)]"
-            >
-              {step.job}
-            </text>
-          </g>
-        ))}
-      </svg>
+          {DAG_STEPS.map((step) => (
+            <g key={step.id}>
+              <title>{t("dag.nodeTooltip", { label: t(`steps.${step.id}`), job: step.job })}</title>
+              <rect
+                x={step.x}
+                y={step.y}
+                width={NODE_W}
+                height={NODE_H}
+                rx={6}
+                className="fill-[var(--card)] stroke-[var(--border)]"
+              />
+              {step.sources.map((source, i) => (
+                <SourceDot
+                  key={source}
+                  source={source}
+                  cx={step.x + 14 + i * 13}
+                  cy={step.y + 11}
+                />
+              ))}
+              <text
+                x={step.x + 10}
+                y={step.y + 27}
+                fontSize={12.5}
+                className="fill-[var(--foreground)]"
+              >
+                {t(`steps.${step.id}`)}
+              </text>
+              <text
+                x={step.x + 10}
+                y={step.y + 38}
+                fontSize={10}
+                className="fill-[var(--muted-foreground)]"
+              >
+                {step.job}
+              </text>
+            </g>
+          ))}
+        </svg>
+      </div>
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--muted-foreground)]">
         {LEGEND.map((item) => {
           const label = item.messageKey ? t(item.messageKey) : (item.label as string);

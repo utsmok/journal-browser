@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import * as React from "react";
 
+import { Hint, InfoTip } from "@/components/ui/hint";
 import { effectiveYearRange, useYearBounds, useYearRange } from "@/hooks/use-year-filter";
 import { cn } from "@/lib/utils";
 
@@ -84,7 +85,6 @@ export function YearFilterControl() {
       )}
       aria-label={t("yearFilter.groupLabel")}
       role="group"
-      title={yearScoped ? t("yearFilter.presetHint") : t("yearFilter.inactivePageHint")}
     >
       <Calendar aria-hidden className="size-3.5 shrink-0 text-white/80" />
       <span className="text-xs text-white/75 lg:hidden xl:inline">
@@ -92,7 +92,6 @@ export function YearFilterControl() {
       </span>
       <select
         aria-label={t("yearFilter.presetLabel")}
-        title={t("yearFilter.presetHint")}
         className={cn(selectClass, "min-w-0 flex-1 lg:flex-none")}
         value={preset}
         onChange={(event) => {
@@ -145,6 +144,11 @@ export function YearFilterControl() {
           </select>
         </>
       )}
+      <InfoTip
+        label={t("yearFilter.groupLabel")}
+        content={yearScoped ? t("yearFilter.presetHint") : t("yearFilter.inactivePageHint")}
+        triggerClassName="text-white/80 hover:text-white"
+      />
     </div>
   );
 }
@@ -163,16 +167,17 @@ export function YearFilterChip({
   if (!inst || !mounted || !yearScoped || !active) return null;
   const label = isLast5 ? t("yearFilter.last5Years") : `${active.from}–${active.to}`;
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-haspopup="dialog"
-      aria-label={`${t("yearFilter.groupLabel")}: ${label}`}
-      title={t("yearFilter.presetHint")}
-      className="inline-flex h-11 max-w-44 items-center gap-1.5 rounded-[var(--radius)] border border-[var(--primary)]/80 bg-white/15 px-2.5 text-sm font-medium text-white hover:bg-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 lg:hidden"
-    >
-      <Calendar aria-hidden className="size-4 shrink-0 text-white/80" />
-      <span className="truncate">{label}</span>
-    </button>
+    <Hint content={t("yearFilter.presetHint")}>
+      <button
+        type="button"
+        onClick={onClick}
+        aria-haspopup="dialog"
+        aria-label={`${t("yearFilter.groupLabel")}: ${label}`}
+        className="inline-flex h-11 max-w-44 items-center gap-1.5 rounded-[var(--radius)] border border-[var(--primary)]/80 bg-white/15 px-2.5 text-sm font-medium text-white hover:bg-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 lg:hidden"
+      >
+        <Calendar aria-hidden className="size-4 shrink-0 text-white/80" />
+        <span className="truncate">{label}</span>
+      </button>
+    </Hint>
   );
 }

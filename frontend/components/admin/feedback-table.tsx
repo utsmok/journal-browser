@@ -219,7 +219,6 @@ export function FeedbackSection({
             <Fragment key={item.id}>
               <TableRow
                 className="cursor-pointer"
-                title={t("feedback.rowTitle")}
                 onClick={() => setOpenId(openId === item.id ? null : item.id)}
               >
                 <TableCell className="whitespace-nowrap text-xs text-muted-foreground">

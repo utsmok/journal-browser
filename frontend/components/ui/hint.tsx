@@ -3,7 +3,6 @@
 import { Info } from "lucide-react";
 import { useTranslations } from "next-intl";
 import * as React from "react";
-import { createPortal } from "react-dom";
 
 import { cn } from "@/lib/utils";
 
@@ -14,7 +13,7 @@ const VIEWPORT_MARGIN = 8;
 const ANCHOR_GAP = 6;
 
 const PANEL_CLASS =
-  "max-w-xs max-h-[60vh] overflow-y-auto rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs leading-relaxed text-[var(--foreground)] shadow-md";
+  "z-50 max-w-xs max-h-[60vh] overflow-y-auto rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs leading-relaxed text-[var(--foreground)] shadow-md";
 
 const useIsomorphicLayoutEffect =
   typeof window === "undefined" ? React.useEffect : React.useLayoutEffect;
@@ -60,8 +59,10 @@ type HintBaseProps = {
   side?: HintSide;
   className?: string;
   children: React.ReactNode;
-  /** Toggletip behaviour: a click opens, a pointer press outside closes. */
+  /** Toggletip behaviour: a click pins open, a pointer press outside closes. */
   tip?: boolean;
+  /** Accessible name for the disclosure region when `tip` is true. */
+  tipLabel?: string;
 };
 
 function isFocusableElement(node: React.ReactNode): node is React.ReactElement {
@@ -74,13 +75,22 @@ function isFocusableElement(node: React.ReactNode): node is React.ReactElement {
   return (node.props as Record<string, unknown>).tabIndex !== undefined;
 }
 
-function HintImpl({ content, side = "top", className, children, tip = false }: HintBaseProps) {
+function HintImpl({
+  content,
+  side = "top",
+  className,
+  children,
+  tip = false,
+  tipLabel,
+}: HintBaseProps) {
   const hintId = React.useId();
   const [open, setOpen] = React.useState(false);
+  const [pinned, setPinned] = React.useState(false);
   const [pos, setPos] = React.useState({ top: 0, left: 0, side });
   const triggerRef = React.useRef<HTMLSpanElement | null>(null);
   const panelRef = React.useRef<HTMLDivElement | null>(null);
   const openRef = React.useRef(false);
+  const pinnedRef = React.useRef(false);
   const openTimer = React.useRef(0);
   const closeTimer = React.useRef(0);
   const pressTimer = React.useRef(0);
@@ -89,6 +99,10 @@ function HintImpl({ content, side = "top", className, children, tip = false }: H
   React.useEffect(() => {
     openRef.current = open;
   }, [open]);
+
+  React.useEffect(() => {
+    pinnedRef.current = pinned;
+  }, [pinned]);
 
   React.useEffect(
     () => () => {
@@ -103,6 +117,7 @@ function HintImpl({ content, side = "top", className, children, tip = false }: H
     window.clearTimeout(openTimer.current);
     window.clearTimeout(closeTimer.current);
     window.clearTimeout(pressTimer.current);
+    setPinned(false);
     setOpen(false);
   }, []);
 
@@ -128,9 +143,21 @@ function HintImpl({ content, side = "top", className, children, tip = false }: H
     if (!open) return;
     updatePosition();
     const panel = panelRef.current;
-    if (panel && typeof panel.showPopover === "function") panel.showPopover();
+    if (panel && typeof panel.showPopover === "function") {
+      try {
+        panel.showPopover();
+      } catch {
+        // Ignore invalid state if unmounted concurrently.
+      }
+    }
     return () => {
-      if (panel && typeof panel.hidePopover === "function") panel.hidePopover();
+      if (panel && typeof panel.hidePopover === "function") {
+        try {
+          panel.hidePopover();
+        } catch {
+          // Ignore invalid state if detached before cleanup.
+        }
+      }
     };
   }, [open, updatePosition]);
 
@@ -146,7 +173,17 @@ function HintImpl({ content, side = "top", className, children, tip = false }: H
   React.useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close();
+      if (event.key === "Escape") {
+        const active = document.activeElement;
+        const focusInsidePanel = active instanceof Node && panelRef.current?.contains(active);
+        close();
+        if (focusInsidePanel) {
+          const target = triggerRef.current?.querySelector<HTMLElement>(
+            "button, a, input, select, textarea, [tabindex]",
+          );
+          (target ?? triggerRef.current)?.focus();
+        }
+      }
     };
     const onReposition = () => updatePosition();
     const onOutsidePress = (event: PointerEvent) => {
@@ -174,6 +211,7 @@ function HintImpl({ content, side = "top", className, children, tip = false }: H
 
   // The delay lets the pointer travel from the trigger onto the hint.
   const startCloseTimer = () => {
+    if (pinnedRef.current) return;
     window.clearTimeout(openTimer.current);
     stopPress();
     window.clearTimeout(closeTimer.current);
@@ -224,12 +262,34 @@ function HintImpl({ content, side = "top", className, children, tip = false }: H
 
   const onTriggerBlur = (event: React.FocusEvent) => {
     const next = event.relatedTarget;
-    if (next instanceof Node && panelRef.current?.contains(next)) return;
+    if (
+      next instanceof Node &&
+      (panelRef.current?.contains(next) || triggerRef.current?.contains(next))
+    )
+      return;
+    close();
+  };
+
+  const onPanelBlur = (event: React.FocusEvent) => {
+    const next = event.relatedTarget;
+    if (
+      next instanceof Node &&
+      (panelRef.current?.contains(next) || triggerRef.current?.contains(next))
+    )
+      return;
     close();
   };
 
   const onTriggerClick = () => {
-    if (tip) setOpen(true);
+    if (!tip) return;
+    window.clearTimeout(openTimer.current);
+    window.clearTimeout(closeTimer.current);
+    if (pinnedRef.current) {
+      close();
+    } else {
+      setPinned(true);
+      setOpen(true);
+    }
   };
 
   const child = React.Children.count(children) === 1 ? React.Children.toArray(children)[0] : null;
@@ -249,12 +309,17 @@ function HintImpl({ content, side = "top", className, children, tip = false }: H
       | string
       | undefined;
     const aria: Record<string, unknown> = {};
-    if (prevDescribedBy || open) {
+    if (!tip && (prevDescribedBy || open)) {
       aria["aria-describedby"] = [prevDescribedBy, open ? hintId : undefined]
         .filter(Boolean)
         .join(" ");
+    } else if (prevDescribedBy) {
+      aria["aria-describedby"] = prevDescribedBy;
     }
-    if (tip) aria["aria-expanded"] = open;
+    if (tip) {
+      aria["aria-expanded"] = open;
+      aria["aria-controls"] = hintId;
+    }
     trigger = (
       <span ref={triggerRef} className="inline-flex" {...triggerProps}>
         {React.cloneElement(child as React.ReactElement<Record<string, unknown>>, aria)}
@@ -265,10 +330,11 @@ function HintImpl({ content, side = "top", className, children, tip = false }: H
       <span
         ref={triggerRef}
         tabIndex={0}
-        className="cursor-help underline decoration-dotted underline-offset-2"
+        className="cursor-help underline decoration-dotted underline-offset-2 focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
         {...triggerProps}
-        aria-describedby={open ? hintId : undefined}
+        aria-describedby={!tip && open ? hintId : undefined}
         aria-expanded={tip ? open : undefined}
+        aria-controls={tip ? hintId : undefined}
       >
         {child ?? children}
       </span>
@@ -278,32 +344,32 @@ function HintImpl({ content, side = "top", className, children, tip = false }: H
   return (
     <>
       {trigger}
-      {open &&
-        createPortal(
-          <div
-            ref={panelRef}
-            id={hintId}
-            role="tooltip"
-            popover="manual"
-            className={cn(PANEL_CLASS, className)}
-            style={{
-              position: "fixed",
-              top: pos.top,
-              left: pos.left,
-              // The popover UA style centres with inset: 0 and margin: auto;
-              // reset the other edges so top and left position the panel.
-              right: "auto",
-              bottom: "auto",
-              margin: 0,
-              display: "block",
-            }}
-            onPointerEnter={() => window.clearTimeout(closeTimer.current)}
-            onPointerLeave={startCloseTimer}
-          >
-            {content}
-          </div>,
-          document.body,
-        )}
+      {open && (
+        <div
+          ref={panelRef}
+          id={hintId}
+          role={tip ? "region" : "tooltip"}
+          aria-label={tip ? tipLabel : undefined}
+          popover="manual"
+          className={cn(PANEL_CLASS, className)}
+          style={{
+            position: "fixed",
+            top: pos.top,
+            left: pos.left,
+            // The popover UA style centres with inset: 0 and margin: auto;
+            // reset the other edges so top and left position the panel.
+            right: "auto",
+            bottom: "auto",
+            margin: 0,
+            display: "block",
+          }}
+          onPointerEnter={() => window.clearTimeout(closeTimer.current)}
+          onPointerLeave={startCloseTimer}
+          onBlur={onPanelBlur}
+        >
+          {content}
+        </div>
+      )}
     </>
   );
 }
@@ -311,31 +377,37 @@ function HintImpl({ content, side = "top", className, children, tip = false }: H
 /** Shows `content` on hover, keyboard focus and long-press. When `children`
  * is a focusable element it gets `aria-describedby` while open; any other
  * content is wrapped in a focusable trigger with a dotted underline. */
-export function Hint(props: Omit<HintBaseProps, "tip">) {
+export function Hint(props: Omit<HintBaseProps, "tip" | "tipLabel">) {
   return <HintImpl {...props} />;
 }
 
 /** A toggletip: a small info-icon button with `aria-label="More about
- * {label}"` that opens on click, Enter, hover and focus, and closes on
- * Escape, an outside press, blur or when the pointer leaves. */
+ * {label}"` that toggles open on click, Enter, hover and focus, stays open
+ * while pinned or hovered/focused, and closes on re-click, Escape, an outside
+ * press, blur or when the pointer leaves. */
 export function InfoTip({
   label,
   content,
   side,
   className,
+  triggerClassName,
 }: {
   label: string;
   content: React.ReactNode;
   side?: HintSide;
   className?: string;
+  triggerClassName?: string;
 }) {
   const t = useTranslations("common");
   return (
-    <HintImpl tip content={content} side={side} className={className}>
+    <HintImpl tip tipLabel={label} content={content} side={side} className={className}>
       <button
         type="button"
         aria-label={t("moreAbout", { label })}
-        className="inline-flex size-4 items-center justify-center rounded-[var(--radius)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+        className={cn(
+          "relative inline-flex size-4 items-center justify-center rounded-[var(--radius)] text-[var(--muted-foreground)] before:absolute before:-inset-3.5 before:content-[''] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] min-[1024px]:before:-inset-1",
+          triggerClassName,
+        )}
       >
         <Info aria-hidden className="size-3.5" />
       </button>

@@ -351,16 +351,19 @@ export function CocitationTab({
                                   {i + 1}
                                 </TableCell>
                                 <TableCell className="max-w-72">
-                                  <button
-                                    type="button"
-                                    onClick={() => setFocus(row.source_id)}
-                                    title={t("tabs.cocitation.setFocusTitle", {
+                                  <Hint
+                                    content={t("tabs.cocitation.setFocusTitle", {
                                       name: row.name ?? row.source_id,
                                     })}
-                                    className="text-left font-medium underline-offset-2 hover:text-[var(--primary-text)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                                   >
-                                    {row.name ?? row.source_id}
-                                  </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setFocus(row.source_id)}
+                                      className="text-left font-medium underline-offset-2 hover:text-[var(--primary-text)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                                    >
+                                      {row.name ?? row.source_id}
+                                    </button>
+                                  </Hint>
                                   <span className="block max-w-72 truncate text-xs text-[var(--muted-foreground)]">
                                     {row.publisher_name ?? ""}
                                   </span>

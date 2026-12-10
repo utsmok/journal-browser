@@ -118,7 +118,6 @@ export function AuditSection() {
             <TableRow
               key={change.id}
               className="cursor-pointer"
-              title={t("audit.rowTitle")}
               onClick={() => setSelected(change)}
             >
               <TableCell className="whitespace-nowrap text-xs text-muted-foreground">

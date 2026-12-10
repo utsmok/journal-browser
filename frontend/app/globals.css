@@ -680,3 +680,9 @@
     opacity: 0.7;
   }
 }
+
+@media print {
+  [popover] {
+    display: none !important;
+  }
+}

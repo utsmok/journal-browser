@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Hint } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
 import {
   Table,
@@ -91,10 +92,11 @@ export function DealStatusBadge({ status }: { status: string }) {
 function FlagBadge({ deal }: { deal: AdminDeal }) {
   const t = useTranslations("admin");
   if (!deal.needs_curation) return null;
-  return (
-    <Badge variant="outline" title={deal.needs_curation_reason ?? undefined}>
-      {t("deals.flagged")}
-    </Badge>
+  const badge = <Badge variant="outline">{t("deals.flagged")}</Badge>;
+  return deal.needs_curation_reason ? (
+    <Hint content={deal.needs_curation_reason}>{badge}</Hint>
+  ) : (
+    badge
   );
 }
 

@@ -111,12 +111,7 @@ export function DealsSection({ basePath }: { basePath?: string }) {
           </TableHeader>
           <TableBody>
             {(flagged.data ?? []).map((deal) => (
-              <TableRow
-                key={deal.id}
-                className="cursor-pointer"
-                title={t("deals.flaggedRowTitle")}
-                onClick={() => openDeal(deal.id)}
-              >
+              <TableRow key={deal.id} className="cursor-pointer" onClick={() => openDeal(deal.id)}>
                 <TableCell className="font-medium">{deal.publisher}</TableCell>
                 <TableCell className="font-mono text-xs">{deal.esac_id ?? "—"}</TableCell>
                 <TableCell>

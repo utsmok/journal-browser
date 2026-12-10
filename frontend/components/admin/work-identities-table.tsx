@@ -8,7 +8,7 @@ import { CardPager } from "@/components/card-pager";
 import { useReviewer } from "@/components/admin/record";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Hint } from "@/components/ui/hint";
+import { Hint, InfoTip } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
 import {
   Table,
@@ -217,23 +217,25 @@ export function WorkIdentitiesPanel({
         <label htmlFor="work-identity-status-filter" className="whitespace-nowrap">
           {t("workIdentities.statusLabel")}
         </label>
-        <Hint content={t("workIdentities.statusFilterTitle")}>
-          <select
-            id="work-identity-status-filter"
-            value={filter}
-            onChange={(event) => {
-              setFilter(event.target.value as StatusFilter);
-              setPage(1);
-            }}
-            className={SELECT_CLASS}
-          >
-            {STATUS_FILTERS.map((value) => (
-              <option key={value} value={value}>
-                {t(FILTER_LABEL_KEYS[value])}
-              </option>
-            ))}
-          </select>
-        </Hint>
+        <InfoTip
+          label={t("workIdentities.statusLabel")}
+          content={t("workIdentities.statusFilterTitle")}
+        />
+        <select
+          id="work-identity-status-filter"
+          value={filter}
+          onChange={(event) => {
+            setFilter(event.target.value as StatusFilter);
+            setPage(1);
+          }}
+          className={SELECT_CLASS}
+        >
+          {STATUS_FILTERS.map((value) => (
+            <option key={value} value={value}>
+              {t(FILTER_LABEL_KEYS[value])}
+            </option>
+          ))}
+        </select>
         <label htmlFor="work-identity-reviewer" className="whitespace-nowrap text-muted-foreground">
           {t("workIdentities.reviewer")}
         </label>
@@ -319,12 +321,7 @@ export function WorkIdentitiesPanel({
           {items.map((row) => {
             const key = rowKey(row);
             return (
-              <TableRow
-                key={key}
-                className="cursor-pointer"
-                title={t("workIdentities.rowTitle")}
-                onClick={() => setSelectedKey(key)}
-              >
+              <TableRow key={key} className="cursor-pointer" onClick={() => setSelectedKey(key)}>
                 <TableCell onClick={(event) => event.stopPropagation()}>
                   <input
                     type="checkbox"
@@ -348,9 +345,11 @@ export function WorkIdentitiesPanel({
                 <TableCell>
                   <StatusBadge status={row.status} />
                   {row.note && (
-                    <Badge variant="muted" className="ml-1" title={row.note}>
-                      {t("workIdentities.noteBadge")}
-                    </Badge>
+                    <Hint content={row.note}>
+                      <Badge variant="muted" className="ml-1">
+                        {t("workIdentities.noteBadge")}
+                      </Badge>
+                    </Hint>
                   )}
                 </TableCell>
                 <TableCell>

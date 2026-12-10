@@ -1,5 +1,6 @@
 "use client";
 
+import { Download, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import * as React from "react";
@@ -7,12 +8,15 @@ import * as React from "react";
 import { CitedError, pct } from "@/components/cited/shared";
 import {
   CITED_DEFAULTS,
+  defaultCitingWindow,
+  incompleteYearsLabel,
   writeCitedParams,
   type CitedParams,
 } from "@/components/cited/cited-params";
 import { GapCsvButton } from "@/components/gap-csv-button";
 import { LoadingBar } from "@/components/loading-bar";
 import { ListSkeletonRows } from "@/components/states";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Table,
@@ -24,20 +28,17 @@ import {
 } from "@/components/ui/table";
 import { useCitedCocitation, useCitedCoverage, useCitedJournals } from "@/hooks/use-api";
 import {
+  ApiError,
   citedCocitationCsvHref,
-  citedReferencesCsvHref,
+  citedReferencesExport,
   citedReferencesQuery,
+  downloadCitedFile,
   type CitedSearchParams,
 } from "@/lib/api";
 import { formatInt } from "@/lib/format";
 
-const CY = "2023-2025";
 const ITC = "Faculty of Geo-Information Science and Earth Observation";
 const EEMCS = "Faculty of Electrical Engineering, Mathematics and Computer Science";
-
-const UT_FILTERS: CitedSearchParams = { cy: CY, stype: ["journal"] };
-const ITC_FILTERS: CitedSearchParams = { ...UT_FILTERS, level: "faculty", units: [ITC] };
-const EEMCS_FILTERS: CitedSearchParams = { ...UT_FILTERS, level: "faculty", units: [EEMCS] };
 
 const TOP = { sort: "references", dir: "desc", offset: 0, limit: 15 } as const;
 
@@ -69,9 +70,9 @@ function Section({
   );
 }
 
-function CoverageBlock() {
+function CoverageBlock({ cy, partial }: { cy: string; partial: boolean }) {
   const t = useTranslations("cited");
-  const coverage = useCitedCoverage({ cy: CY });
+  const coverage = useCitedCoverage(partial ? { cy, partial: true } : { cy });
   const rows = coverage.data?.rows ?? [];
   return (
     <Card className="relative overflow-hidden">
@@ -139,12 +140,74 @@ function DownloadList({
   label: string;
   filters: CitedSearchParams;
 }) {
-  const qs = citedReferencesQuery(filters);
+  const t = useTranslations("cited");
+  const query = citedReferencesQuery(filters);
+  const [busy, setBusy] = React.useState<"excel" | "csv" | null>(null);
+  const [failed, setFailed] = React.useState(false);
+  const [refused, setRefused] = React.useState<NonNullable<ApiError["tooLarge"]> | null>(null);
+
+  const download = async (kind: "excel" | "csv") => {
+    setBusy(kind);
+    setFailed(false);
+    setRefused(null);
+    try {
+      const request = citedReferencesExport(inst, kind, query, []);
+      await downloadCitedFile(request.path, request.query, request.body);
+    } catch (err) {
+      if (err instanceof ApiError && err.tooLarge) {
+        setRefused(err.tooLarge);
+      } else {
+        setFailed(true);
+      }
+    } finally {
+      setBusy(null);
+    }
+  };
+
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-      <span className="w-16 text-sm font-medium">{label}</span>
-      <GapCsvButton href={`/api/v1/${inst}/cited/references.xlsx?${qs}`} label="Excel" />
-      <GapCsvButton href={citedReferencesCsvHref(inst, filters)} label="CSV" />
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <span className="w-16 text-sm font-medium">{label}</span>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => void download("excel")}
+          disabled={busy !== null}
+        >
+          {busy === "excel" ? (
+            <Loader2 aria-hidden className="size-3.5 animate-spin" />
+          ) : (
+            <Download aria-hidden className="size-3.5 shrink-0" />
+          )}
+          Excel
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => void download("csv")}
+          disabled={busy !== null}
+        >
+          {busy === "csv" ? (
+            <Loader2 aria-hidden className="size-3.5 animate-spin" />
+          ) : (
+            <Download aria-hidden className="size-3.5 shrink-0" />
+          )}
+          CSV
+        </Button>
+      </div>
+      {refused && (
+        <p role="alert" className="text-xs text-[var(--destructive)]">
+          {t("tabs.citing.download.tooLarge", {
+            count: formatInt(refused.count),
+            limit: formatInt(refused.limit),
+          })}
+        </p>
+      )}
+      {failed && (
+        <p role="alert" className="text-xs text-[var(--destructive)]">
+          {t("tabs.citing.download.downloadError")}
+        </p>
+      )}
     </div>
   );
 }
@@ -325,12 +388,43 @@ function CocitationBlock({
 
 /** One-off answer page for Marco about cited journals in UT publications. */
 export default function MarcoPage({ inst }: { inst: string }) {
+  const t = useTranslations("cited");
+  const [partial, setPartial] = React.useState(false);
+  const currentYear = new Date().getFullYear();
+  const completeMax = currentYear - 1;
+  const cy = defaultCitingWindow("overview", completeMax, undefined, partial) ?? "2023-2025";
+  const baseAll: CitedSearchParams = partial ? { cy, partial: true } : { cy };
+  const utJournalFilters: CitedSearchParams = { ...baseAll, stype: ["journal"] };
+  const itcAllFilters: CitedSearchParams = { ...baseAll, level: "faculty", units: [ITC] };
+  const eemcsAllFilters: CitedSearchParams = { ...baseAll, level: "faculty", units: [EEMCS] };
+  const itcJournalFilters: CitedSearchParams = {
+    ...utJournalFilters,
+    level: "faculty",
+    units: [ITC],
+  };
+  const eemcsJournalFilters: CitedSearchParams = {
+    ...utJournalFilters,
+    level: "faculty",
+    units: [EEMCS],
+  };
+
   return (
     <div className="mx-auto max-w-screen-2xl px-4 py-10">
       <header>
         <h1 className="text-3xl font-bold text-balance">
-          Voor Marco: geciteerde journals in UT-publicaties 2023 tot en met 2025
+          Voor Marco: geciteerde journals in UT-publicaties ({cy.replace("-", " tot en met ")})
         </h1>
+        <label className="mt-3 inline-flex cursor-pointer items-center gap-1.5 text-xs">
+          <input
+            type="checkbox"
+            checked={partial}
+            onChange={(e) => setPartial(e.target.checked)}
+            className="size-3.5 accent-[var(--primary)]"
+          />
+          {t("citingWindow.includePartial", {
+            years: incompleteYearsLabel(currentYear, completeMax, currentYear),
+          })}
+        </label>
         <p className="mt-3 max-w-prose text-sm">
           OpenAlex bevat de referentielijsten van UT-publicaties en koppelt elke referentie aan een
           journal met titel, ISSN-L en uitgever. Die stap deed je eerder zelf met je eigen
@@ -339,8 +433,8 @@ export default function MarcoPage({ inst }: { inst: string }) {
         <p className="mt-2 max-w-prose text-sm">
           Op deze pagina staat hoe volledig de data is, de downloads voor heel de UT en voor ITC en
           EEMCS apart, de meest geciteerde journals, en twee co-citatievoorbeelden. Alle getallen
-          komen live uit dezelfde database als het dashboard, met publicatiejaren 2023 tot en met
-          2025.
+          komen live uit dezelfde database als het dashboard, met publicatiejaren{" "}
+          {cy.replace("-", " tot en met ")}.
         </p>
         <p className="mt-2 max-w-prose text-sm">
           De faculteitsindeling komt nu uit de organisatorische eenheden die Pure bij elke
@@ -354,7 +448,7 @@ export default function MarcoPage({ inst }: { inst: string }) {
           hebben, hoeveel OpenAlex daarbij heeft gevonden, en hoeveel daarvan een referentielijst
           hebben. Publicaties zonder referentielijst in OpenAlex kunnen niet meegeteld worden.
         </p>
-        <CoverageBlock />
+        <CoverageBlock cy={cy} partial={partial} />
         <p className="mt-3 max-w-prose text-sm">
           Een steekproef van 79 UT-artikelen en conferentiebijdragen uit 2024 met open
           Crossref-referentielijsten geeft 2.939 referenties in OpenAlex tegen 3.137 bij Crossref,
@@ -371,13 +465,13 @@ export default function MarcoPage({ inst }: { inst: string }) {
           De bestanden bevatten alle referenties van de gekozen selectie. Het Excel-bestand voor
           heel de UT is ongeveer 100 MB. Als niemand de selectie eerder downloadde, duurt het maken
           ongeveer een minuut; daarna gaan herhaalde downloads direct. Een download bevat hooguit
-          750.000 referenties, ongeveer vier publicatiejaren voor heel de UT. Een grotere selectie
-          weigert de server: kies dan minder jaren of een kleinere eenheid.
+          750.000 referenties in Excel (250.000 in CSV). Een grotere selectie weigert de server:
+          kies dan minder jaren of een kleinere eenheid.
         </p>
         <div className="mt-3 flex flex-col gap-2">
-          <DownloadList inst={inst} label="UT" filters={{ cy: CY }} />
-          <DownloadList inst={inst} label="ITC" filters={ITC_FILTERS} />
-          <DownloadList inst={inst} label="EEMCS" filters={EEMCS_FILTERS} />
+          <DownloadList inst={inst} label="UT" filters={baseAll} />
+          <DownloadList inst={inst} label="ITC" filters={itcAllFilters} />
+          <DownloadList inst={inst} label="EEMCS" filters={eemcsAllFilters} />
         </div>
         <ul className="mt-4 max-w-prose list-disc space-y-1 pl-5 text-sm">
           <li>
@@ -409,7 +503,7 @@ export default function MarcoPage({ inst }: { inst: string }) {
         <p className="mt-3 max-w-prose text-sm">
           Heb je een eigen DOI-lijst, plak die dan in het dashboard op de tab{" "}
           <Link
-            href={dashHref(inst, { tab: "explore", view: "citing", filters: { cy: CY } })}
+            href={dashHref(inst, { tab: "explore", view: "citing", filters: baseAll })}
             className="underline underline-offset-2"
           >
             Citing works
@@ -433,28 +527,28 @@ export default function MarcoPage({ inst }: { inst: string }) {
         <div className="flex flex-col gap-6">
           <JournalsBlock
             title="Universiteit Twente"
-            filters={UT_FILTERS}
+            filters={utJournalFilters}
             dashboardHref={dashHref(inst, {
               tab: "explore",
               view: "journals",
-              filters: UT_FILTERS,
+              filters: utJournalFilters,
             })}
           />
           <JournalsBlock
             title="ITC"
-            filters={ITC_FILTERS}
+            filters={itcJournalFilters}
             dashboardHref={dashHref(inst, {
               tab: "units",
-              filters: { cy: CY, level: "faculty", units: [ITC] },
+              filters: itcAllFilters,
             })}
             withRelative
           />
           <JournalsBlock
             title="EEMCS"
-            filters={EEMCS_FILTERS}
+            filters={eemcsJournalFilters}
             dashboardHref={dashHref(inst, {
               tab: "units",
-              filters: { cy: CY, level: "faculty", units: [EEMCS] },
+              filters: eemcsAllFilters,
             })}
             withRelative
           />
@@ -473,13 +567,13 @@ export default function MarcoPage({ inst }: { inst: string }) {
             inst={inst}
             title="ITC, focus Remote Sensing of Environment"
             issn="0034-4257"
-            filters={ITC_FILTERS}
+            filters={itcJournalFilters}
           />
           <CocitationBlock
             inst={inst}
             title="EEMCS, focus IEEE Transactions on Automatic Control"
             issn="0018-9286"
-            filters={EEMCS_FILTERS}
+            filters={eemcsJournalFilters}
           />
         </div>
       </Section>

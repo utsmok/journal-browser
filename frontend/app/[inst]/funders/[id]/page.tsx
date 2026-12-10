@@ -17,6 +17,7 @@ import { SourceNote } from "@/components/source-note";
 import { DetailSkeleton, ErrorPanel } from "@/components/states";
 import { InsetPanel } from "@/components/sub-panel";
 import { Button } from "@/components/ui/button";
+import { InfoTip } from "@/components/ui/hint";
 import {
   Table,
   TableBody,
@@ -477,7 +478,6 @@ export default function FunderPage() {
                       : { id: data.id, name: data.name ?? t("unnamedFunder", { id: data.id }) },
                   )
                 }
-                title={mine ? t("detail.myFunderHintOn") : t("detail.myFunderHintOff")}
               >
                 {mine ? (
                   <>
@@ -488,6 +488,10 @@ export default function FunderPage() {
                   t("detail.useAsMyFunder")
                 )}
               </Button>
+              <InfoTip
+                label={mine ? t("detail.yourFunder") : t("detail.useAsMyFunder")}
+                content={mine ? t("detail.myFunderHintOn") : t("detail.myFunderHintOff")}
+              />
               {data.openalex_funder_id && (
                 <Link
                   href={`/${inst}/collaborations?funder=${encodeURIComponent(`openalex:${data.openalex_funder_id}`)}`}

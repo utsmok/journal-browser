@@ -33,6 +33,8 @@ export const SOURCES: SourceRow[] = [
   { id: "dbip", name: "DB-IP Country Lite" },
   { id: "europepmc", name: "Europe PMC" },
   { id: "purePortal", name: "Pure research portal" },
+  { id: "orgEdges", name: "Curated org edges" },
+  { id: "ecb", name: "ECB exchange rates" },
   { id: "utMetadata", name: "institutional metadata platform" },
   { id: "embeddings", name: "BAAI/bge-small-en-v1.5" },
 ];

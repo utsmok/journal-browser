@@ -22,7 +22,8 @@
     "bookSeries": "Book series",
     "conference": "Conference",
     "ebookPlatform": "E-book platform",
-    "repository": "Repository"
+    "repository": "Repository",
+    "other": "Other"
   },
 
   "languages": {

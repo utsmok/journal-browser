@@ -40,6 +40,16 @@ const eslintConfig = [
             "JSXOpeningElement[name.name=/^(th|TableHead)$/]:has(JSXAttribute[name.name='title'])",
           message: "Header explainers use the `hint` prop of TableHead or SortHead, not title.",
         },
+        {
+          selector:
+            "JSXOpeningElement[name.name='button']:has(JSXAttribute[name.name='title']):not(:has(JSXAttribute[name.name='aria-label']))",
+          message: "Button explainers use <Hint> or <InfoTip>, not a native title.",
+        },
+        {
+          selector:
+            "JSXOpeningElement[name.name=/^(Badge|TableRow|tr|dt|label)$/]:has(JSXAttribute[name.name='title'])",
+          message: "Explainers use <Hint> or <InfoTip>, not a native title on this element.",
+        },
       ],
     },
   },

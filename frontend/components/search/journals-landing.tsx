@@ -26,7 +26,7 @@ import { SourceNote } from "@/components/source-note";
 import { ListSkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Hint } from "@/components/ui/hint";
+import { Hint, InfoTip } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
 import {
   Table,
@@ -440,17 +440,18 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
           const v = info.getValue<string | null>();
           if (!v) return <span className="text-[var(--muted-foreground)]">—</span>;
           return (
-            <button
-              type="button"
-              className="block max-w-44 truncate text-left underline-offset-2 hover:text-[var(--primary-text)] hover:underline"
-              title={t("table.topicFilterTitle", { topic: v })}
-              onClick={(event) => {
-                event.stopPropagation();
-                update({ topic: (topics.includes(v) ? topics : [...topics, v]).join("|") });
-              }}
-            >
-              {v}
-            </button>
+            <Hint content={t("table.topicFilterTitle", { topic: v })}>
+              <button
+                type="button"
+                className="block max-w-44 truncate text-left underline-offset-2 hover:text-[var(--primary-text)] hover:underline"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  update({ topic: (topics.includes(v) ? topics : [...topics, v]).join("|") });
+                }}
+              >
+                {v}
+              </button>
+            </Hint>
           );
         },
       },
@@ -834,7 +835,7 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
                 ))}
               </select>
             )}
-            <Hint content={t("search.semanticTitle")}>
+            <span className="inline-flex items-center gap-1.5">
               <label className="flex min-h-11 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[var(--radius)] border border-[var(--input)] bg-[var(--card)] px-2.5 text-sm select-none min-[1024px]:h-10 min-[1024px]:min-h-0">
                 <input
                   type="checkbox"
@@ -846,7 +847,8 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
                 />
                 {t("search.semanticLabel")}
               </label>
-            </Hint>
+              <InfoTip label={t("search.semanticLabel")} content={t("search.semanticTitle")} />
+            </span>
             <Button type="submit" className="flex-1 min-[560px]:flex-none">
               <Search aria-hidden className="size-4" /> {t("search.submit")}
             </Button>
@@ -936,30 +938,29 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
                       </p>
                     ) : (
                       <div className="flex min-w-0 flex-col items-start gap-1 text-sm min-[768px]:flex-row min-[768px]:items-center min-[768px]:gap-2">
-                        <label
-                          htmlFor="sort"
-                          className="whitespace-nowrap text-xs text-[var(--muted-foreground)]"
-                        >
-                          {t("toolbar.sortBy")}
-                        </label>
-                        <Hint content={t("toolbar.sortTitle")}>
-                          <select
-                            id="sort"
-                            value={sort}
-                            onChange={(event) =>
-                              update({ sort: event.target.value, dir: undefined })
-                            }
-                            className="h-9 w-full rounded-[var(--radius)] border border-[var(--input)] bg-[var(--card)] px-2 text-sm min-[768px]:w-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2"
+                        <span className="inline-flex items-center gap-1">
+                          <label
+                            htmlFor="sort"
+                            className="whitespace-nowrap text-xs text-[var(--muted-foreground)]"
                           >
-                            {SORTS.map((s) => (
-                              <option key={s.value} value={s.value}>
-                                {s.value === "institution_works"
-                                  ? t("toolbar.sortInstitutionWorks", { inst: instShort })
-                                  : ts(s.labelKey)}
-                              </option>
-                            ))}
-                          </select>
-                        </Hint>
+                            {t("toolbar.sortBy")}
+                          </label>
+                          <InfoTip label={t("toolbar.sortBy")} content={t("toolbar.sortTitle")} />
+                        </span>
+                        <select
+                          id="sort"
+                          value={sort}
+                          onChange={(event) => update({ sort: event.target.value, dir: undefined })}
+                          className="h-9 w-full rounded-[var(--radius)] border border-[var(--input)] bg-[var(--card)] px-2 text-sm min-[768px]:w-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2"
+                        >
+                          {SORTS.map((s) => (
+                            <option key={s.value} value={s.value}>
+                              {s.value === "institution_works"
+                                ? t("toolbar.sortInstitutionWorks", { inst: instShort })
+                                : ts(s.labelKey)}
+                            </option>
+                          ))}
+                        </select>
                       </div>
                     )
                   }
@@ -1091,22 +1092,23 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
                               {topicVal && (
                                 <>
                                   {" · "}
-                                  <button
-                                    type="button"
-                                    className="relative z-10 text-left underline-offset-2 hover:text-[var(--primary-text)] hover:underline"
-                                    title={t("table.topicFilterTitle", { topic: topicVal })}
-                                    onClick={(event) => {
-                                      event.stopPropagation();
-                                      update({
-                                        topic: (topics.includes(topicVal)
-                                          ? topics
-                                          : [...topics, topicVal]
-                                        ).join("|"),
-                                      });
-                                    }}
-                                  >
-                                    {topicVal}
-                                  </button>
+                                  <Hint content={t("table.topicFilterTitle", { topic: topicVal })}>
+                                    <button
+                                      type="button"
+                                      className="relative z-10 text-left underline-offset-2 hover:text-[var(--primary-text)] hover:underline"
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+                                        update({
+                                          topic: (topics.includes(topicVal)
+                                            ? topics
+                                            : [...topics, topicVal]
+                                          ).join("|"),
+                                        });
+                                      }}
+                                    >
+                                      {topicVal}
+                                    </button>
+                                  </Hint>
                                 </>
                               )}
                             </div>

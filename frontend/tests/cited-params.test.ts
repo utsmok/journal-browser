@@ -114,15 +114,24 @@ describe("cited URL params", () => {
     expect(rangeEnd("2020-")).toBeUndefined();
     expect(rangeEnd("2020-2024")).toBe(2024);
     expect(rangeEnd("2021")).toBe(2021);
+    expect(rangeEnd("")).toBeUndefined();
     expect(rangeEnd(undefined)).toBeUndefined();
   });
 
-  it("withEnd rewrites the range end and drops a collapsed single-year range", () => {
+  it("withEnd rewrites the range end and drops collapsed or inverted ranges", () => {
     expect(withEnd("2020-2024", 2026)).toBe("2020-2026");
     expect(withEnd("2020-", 2026)).toBe("2020-2026");
     expect(withEnd("2020-2026", 2026)).toBe("2020-2026");
     expect(withEnd("2026-2026", 2026)).toBeUndefined();
+    expect(withEnd("2026", 2025)).toBeUndefined();
+    expect(withEnd("2026-2026", 2025)).toBeUndefined();
     expect(withEnd(undefined, 2026)).toBeUndefined();
+  });
+
+  it("preserves sort direction even when sort is the default column", () => {
+    const parsed = readCitedParams(new URLSearchParams("tab=explore&view=citing&dir=asc"));
+    expect(parsed.sort).toBeUndefined();
+    expect(parsed.dir).toBe("asc");
   });
 
   it("labels the incomplete years the checkbox names", () => {

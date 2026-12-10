@@ -53,7 +53,7 @@ export type PlanStep = {
 
 export const PLAN = planJson as { generatedAt: string; steps: PlanStep[] };
 
-export const NODE_W = 168;
+export const NODE_W = 192;
 export const NODE_H = 44;
 
 // Presentation only: source dots, and a job suffix where two steps run the
