@@ -7,7 +7,7 @@ Open Journal Browser combines directory declarations, observed payments, recent 
 Each journal receives one open access type calculated from six rules evaluated in order, where the first matching rule wins:
 
 1. **Gold**: The journal has open access evidence (listed in DOAJ or marked open access in OpenAlex) and any fee evidence (DOAJ declares an APC, OpenAPC records paid fees, or OpenAlex lists APC prices). Observed OpenAPC payments override a DOAJ no-APC claim.
-2. **Diamond**: The journal is listed in DOAJ with an explicit declaration of no APC, or OpenAIRE flags its works as published in a diamond journal.
+2. **Diamond**: The journal is listed in DOAJ with an explicit declaration of no APC, or it has open access evidence and OpenAIRE marks at least one of its publications as published in a diamond journal. The OpenAIRE flag alone is not enough, because OpenAIRE files a publication under the journal of its own record, and a publication that also appeared in another journal inherits that journal's flag.
 3. **Observed status**: When neither DOAJ nor fee data resolves the model, the browser checks the most common non-green open access status across the journal's 20 most recent works in OpenAlex, applying `gold`, `diamond`, or `hybrid` when present. Observations of `bronze`, `closed`, or `green` fall through.
 4. **Hybrid**: The journal is covered by an active open access publishing deal for the institution.
 5. **OA status unknown**: The journal carries open access evidence in OpenAlex with no confirmed charge or fee-free model.

@@ -408,7 +408,7 @@
   },
   "oaRules": {
     "ruleEvidenceAndCharge": "Open-access evidence and charge evidence both present",
-    "ruleInDoajNoApc": "In DOAJ, with doaj_has_apc explicitly false",
+    "ruleInDoajNoApc": "In DOAJ with doaj_has_apc explicitly false, or an open-access journal with a publication that OpenAIRE flags as diamond",
     "ruleObservedColor": "An observed work color exists",
     "ruleDealCovered": "The journal is covered by a deal",
     "ruleOtherEvidence": "Any other open-access evidence exists",
