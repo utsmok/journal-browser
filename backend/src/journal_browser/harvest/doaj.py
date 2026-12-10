@@ -33,6 +33,7 @@ from ..models import Journal, RawFile
 from .common import (
     HarvestDataError,
     _polite_user_agent,
+    download_with_retry,
     issn_checksum_ok,
     normalize_issn,
     parse_csv_rows,
@@ -253,7 +254,12 @@ async def _download_csv(session: AsyncSession, ingest: IngestSession) -> bytes:
     tmp = landing / f"doaj-{uuid4().hex}.csv"
     try:
         async with _doaj_client() as client:
-            await client.journals.download_csv(tmp)
+            await download_with_retry(
+                lambda: client.journals.download_csv(tmp),
+                tmp,
+                retries=3,
+                label="doaj/csv",
+            )
         data = tmp.read_bytes()
     finally:
         tmp.unlink(missing_ok=True)

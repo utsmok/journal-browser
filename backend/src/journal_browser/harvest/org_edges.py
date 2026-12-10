@@ -105,18 +105,23 @@ async def apply_portal_tree(
                 f"org-edges[{institution.code}]: {kind} {name!r} matches no org row"
             )
         if len(uuids) > 1:
-            raise HarvestDataError(
-                f"org-edges[{institution.code}]: {kind} {name!r} matches "
-                f"{len(uuids)} org rows; pin it with parent_uuid"
-            )
+            hint = "; pin it with parent_uuid" if kind == "parent" else ""
+            msg = f"org-edges[{institution.code}]: {kind} {name!r} matches {len(uuids)} org rows"
+            raise HarvestDataError(f"{msg}{hint}")
         return uuids[0]
 
+    seen_units: set[str] = set()
     new_edges: list[PureOrgParent] = []
     payloads: list[tuple[str, dict]] = []
     for unit in units:
         if store_payloads:
             payloads.append((name_key(unit.name), unit.payload()))
         uuid = one_uuid("unit", unit.name)
+        if uuid in seen_units:
+            raise HarvestDataError(
+                f"org-edges[{institution.code}]: duplicate unit entry {unit.name!r}"
+            )
+        seen_units.add(uuid)
         # Parent edge: fill the gap, never override an OAI edge.
         if uuid in parented:
             stats["already_parented"] += 1
@@ -151,7 +156,7 @@ async def apply_portal_tree(
     safe_edges: list[PureOrgParent] = []
     for edge in new_edges:
         cyclic = False
-        current = parent_of.get(edge.parent_uuid)
+        current: str | None = edge.parent_uuid
         steps = 0
         while current is not None and steps <= MAX_DEPTH:
             if current == edge.org_uuid:

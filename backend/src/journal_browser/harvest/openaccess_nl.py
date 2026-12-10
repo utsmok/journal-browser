@@ -16,6 +16,7 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
+from bibliofabric.exceptions import APIError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,9 +24,9 @@ from websources.core import Fetcher, RawPayload, ResourceRef
 from websources.openaccessnl import OVERVIEW_URL, OpenAccessNlClient, Snapshot
 from websources.openaccessnl import Deal as CrawledDeal
 
-from ..ingest import IngestSession, apply_overrides
+from ..ingest import IngestSession, apply_overrides, store_raw_file
 from ..models import Deal, Publisher
-from .common import download_to_landing, run_harvest
+from .common import check_drop_guard, download_to_landing, run_harvest
 from .deal_publishers import is_list_reason
 
 logger = logging.getLogger(__name__)
@@ -54,23 +55,51 @@ DROP_GUARD_KEYS = ("publishers", "deals_parsed")
 def _landing_fetcher(ingest: IngestSession, session: AsyncSession) -> Fetcher:
     """Adapt ``download_to_landing`` to the websources Fetcher protocol:
     save the bytes, record the file, commit, and hand the client a
-    RawPayload. download_to_landing raises on any HTTP failure after its
-    retries, so a returned payload is a 200."""
+    RawPayload. Status errors carrying an HTTP response (403, 404, ...)
+    are translated into RawPayload so the websources client decides
+    between AccessBlockedError and SourceChangedError."""
 
     async def land(ref: ResourceRef) -> RawPayload:
-        data, _ = await download_to_landing(
-            session, ingest, SOURCE, ref.kind, ref.url, ".html", source_pk=ref.key
-        )
-        await ingest.commit()
-        return RawPayload(
-            ref=ref,
-            body=data,
-            status=200,
-            content_type="text/html",
-            etag=None,
-            last_modified=None,
-            fetched_at=datetime.now(UTC),
-        )
+        try:
+            data, _ = await download_to_landing(
+                session, ingest, SOURCE, ref.kind, ref.url, ".html", source_pk=ref.key
+            )
+            await ingest.commit()
+            return RawPayload(
+                ref=ref,
+                body=data,
+                status=200,
+                content_type="text/html",
+                etag=None,
+                last_modified=None,
+                fetched_at=datetime.now(UTC),
+            )
+        except APIError as exc:
+            if exc.response is None:
+                raise
+            body = exc.response.content
+            if body:
+                await store_raw_file(
+                    session,
+                    SOURCE,
+                    ref.kind,
+                    ref.url,
+                    body,
+                    ".html",
+                    source_pk=ref.key,
+                    harvest_run_id=ingest.run_id,
+                )
+                await ingest.commit()
+            return RawPayload(
+                ref=ref,
+                body=body,
+                status=exc.response.status_code,
+                content_type=exc.response.headers.get("content-type"),
+                etag=exc.response.headers.get("etag"),
+                last_modified=exc.response.headers.get("last-modified"),
+                fetched_at=datetime.now(UTC),
+                cf_mitigated=exc.response.headers.get("cf-mitigated", "").lower() == "challenge",
+            )
 
     return land
 
@@ -213,13 +242,24 @@ async def _upsert_deal(
     return needs_curation
 
 
-def _harvest_body(session: AsyncSession, limit: int | None):
+def _harvest_body(session: AsyncSession, limit: int | None, allow_drop: bool):
     async def body(ingest: IngestSession) -> dict[str, Any]:
         stats = {"publishers": 0, "deals_parsed": 0, "needs_curation": 0}
 
         async with OpenAccessNlClient(fetch=_landing_fetcher(ingest, session)) as client:
             snapshot: Snapshot = await client.collect(limit=limit)
         stats["publishers"] = len(snapshot.publishers)
+        if limit is None:
+            await check_drop_guard(
+                session,
+                ingest,
+                source=SOURCE,
+                entity_type="deal",
+                institution_id=None,
+                keys=DROP_GUARD_KEYS,
+                stats={"publishers": len(snapshot.publishers), "deals_parsed": len(snapshot.deals)},
+                allow_drop=allow_drop,
+            )
         for failure in snapshot.failures:
             await ingest.record_parse_failure(failure)
 
@@ -269,7 +309,7 @@ async def harvest(
         "deal",
         "all",
         {"url": OVERVIEW_URL, "limit": limit},
-        _harvest_body(session, limit),
+        _harvest_body(session, limit, allow_drop),
         session,
         drop_guard_keys=list(DROP_GUARD_KEYS),
         allow_drop=allow_drop,

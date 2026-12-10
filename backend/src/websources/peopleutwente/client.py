@@ -23,12 +23,14 @@ Error policy (web-sources plan 4.1):
 """
 
 import logging
+from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlparse
 
 import httpx
 
 from ..core import AccessBlockedError, SourceChangedError
+from .models import PersonProfile, PersonTile
 from .parse import PEOPLE_BASE_URL, parse_profile, parse_tiles, sniff_image
 
 logger = logging.getLogger(__name__)
@@ -46,9 +48,23 @@ MAX_AVATAR_BYTES = 1_000_000
 _CHALLENGE_SNIPPET = b"Just a moment"
 
 
-async def rpc_search(client: httpx.AsyncClient, query: str) -> list[dict[str, Any]]:
-    """One SearchPersons RPC call → parsed page-fact tiles; ``[]`` on a
-    transport failure or a plain non-200 answer (a soft miss the next
+def _is_blocked(resp: httpx.Response) -> bool:
+    return (
+        resp.status_code == 403
+        or resp.headers.get("cf-mitigated", "").lower() == "challenge"
+        or _CHALLENGE_SNIPPET in resp.content[:4096]
+    )
+
+
+def _allowed_photo_url(url: str) -> bool:
+    parsed = urlparse(url)
+    host = parsed.hostname or ""
+    return parsed.scheme == "https" and host.endswith(".utwente.nl")
+
+
+async def rpc_search(client: httpx.AsyncClient, query: str) -> list[PersonTile]:
+    """One SearchPersons RPC call -> parsed :class:`PersonTile` list; ``[]``
+    on a transport failure or a plain non-200 answer (a soft miss the next
     run retries), the typed errors on a wall or a shape change."""
     try:
         resp = await client.post(
@@ -63,7 +79,7 @@ async def rpc_search(client: httpx.AsyncClient, query: str) -> list[dict[str, An
     except httpx.HTTPError as exc:
         logger.warning("people-utwente: search failed for %r: %s", query, exc)
         return []
-    if resp.status_code == 403 or _CHALLENGE_SNIPPET in resp.content[:4096]:
+    if _is_blocked(resp):
         raise AccessBlockedError(f"people.utwente.nl blocked the search for {query!r}")
     if resp.status_code != 200:
         logger.warning("people-utwente: search HTTP %s for %r", resp.status_code, query)
@@ -83,48 +99,59 @@ async def rpc_search(client: httpx.AsyncClient, query: str) -> list[dict[str, An
     return parse_tiles(str(result["resultshtml"]))
 
 
-async def fetch_profile(client: httpx.AsyncClient, tile: dict[str, Any]) -> dict[str, Any] | None:
+async def fetch_profile(
+    client: httpx.AsyncClient, tile: PersonTile | Mapping[str, Any]
+) -> PersonProfile | None:
     """Scrape one candidate's profile page; ``None`` on a transport
     failure or a plain non-200 answer (the next candidate is tried). A
     wall raises :class:`AccessBlockedError`; parse drift raises
     :class:`SourceChangedError`."""
+    tile_url = tile.url if isinstance(tile, PersonTile) else str(tile["url"])
     try:
         resp = await client.get(
-            tile["url"], headers={"accept": "text/html", "user-agent": _UA}, follow_redirects=True
+            tile_url, headers={"accept": "text/html", "user-agent": _UA}, follow_redirects=True
         )
     except httpx.HTTPError as exc:
-        logger.warning("people-utwente: profile fetch failed for %s: %s", tile["url"], exc)
+        logger.warning("people-utwente: profile fetch failed for %s: %s", tile_url, exc)
         return None
-    if resp.status_code == 403 or _CHALLENGE_SNIPPET in resp.content[:4096]:
-        raise AccessBlockedError(f"people.utwente.nl blocked the profile fetch of {tile['url']}")
+    if _is_blocked(resp):
+        raise AccessBlockedError(f"people.utwente.nl blocked the profile fetch of {tile_url}")
     if resp.status_code != 200:
-        logger.warning("people-utwente: profile HTTP %s for %s", resp.status_code, tile["url"])
+        logger.warning("people-utwente: profile HTTP %s for %s", resp.status_code, tile_url)
         return None
     return parse_profile(resp.text, tile)
 
 
 async def fetch_photo(client: httpx.AsyncClient, photo_url: str) -> tuple[bytes, str] | None:
-    """Download + validate a portrait: *.utwente.nl over https only,
-    ≤1 MB, magic-sniffed PNG/JPEG/AVIF (the directory serves AVIF).
-    Every rejection is soft ``None`` — one broken portrait must not fail
-    its author's outcome."""
-    parsed = urlparse(photo_url)
-    host = parsed.hostname or ""
-    if parsed.scheme != "https" or not host.endswith(".utwente.nl"):
+    """Download + validate a portrait: *.utwente.nl over https only (checked
+    before and after redirects), ≤1 MB streamed, magic-sniffed PNG/JPEG/AVIF
+    (the directory serves AVIF). Every rejection is soft ``None``."""
+    if not _allowed_photo_url(photo_url):
         logger.warning("people-utwente: photo url rejected (%s)", photo_url)
         return None
     try:
-        resp = await client.get(photo_url, headers={"user-agent": _UA}, follow_redirects=True)
+        async with client.stream(
+            "GET", photo_url, headers={"user-agent": _UA}, follow_redirects=True
+        ) as resp:
+            if not _allowed_photo_url(str(resp.url)):
+                logger.warning("people-utwente: photo redirect rejected (%s)", resp.url)
+                return None
+            if resp.status_code != 200:
+                return None
+            buf = bytearray()
+            async for chunk in resp.aiter_bytes():
+                buf.extend(chunk)
+                if len(buf) > MAX_AVATAR_BYTES:
+                    logger.warning(
+                        "people-utwente: photo exceeds %d bytes (%s)", MAX_AVATAR_BYTES, photo_url
+                    )
+                    return None
+            content = bytes(buf)
     except httpx.HTTPError as exc:
         logger.warning("people-utwente: photo fetch failed for %s: %s", photo_url, exc)
         return None
-    if resp.status_code != 200:
-        return None
-    if len(resp.content) > MAX_AVATAR_BYTES:
-        logger.warning("people-utwente: photo exceeds %d bytes (%s)", MAX_AVATAR_BYTES, photo_url)
-        return None
-    media_type = sniff_image(resp.content)
+    media_type = sniff_image(content)
     if media_type is None:
         logger.warning("people-utwente: photo is not PNG/JPEG/AVIF (%s)", photo_url)
         return None
-    return resp.content, media_type
+    return content, media_type

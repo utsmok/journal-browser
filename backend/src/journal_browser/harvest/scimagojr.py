@@ -23,11 +23,11 @@ from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from websources.scimago import issn_candidates, metric_values, parse_export
+from websources.scimago import ScimagoRow, issn_candidates, metric_values, parse_export
 
 from ..ingest import IngestSession
 from ..models import IssnMap, Journal, ScimagojrMetric
-from .common import run_harvest
+from .common import check_drop_guard, run_harvest
 from .denorm import refresh_quartiles
 from .follow import follow_batches, journals_write_lock, latest_seq, set_watermark, watermark
 
@@ -48,18 +48,18 @@ ExportIndex = dict[str, list[tuple[int, dict[str, Any]]]]
 __all__ = ["SOURCE", "ingest_exports", "issn_candidates", "metric_values", "parse_export"]
 
 
-def build_index(exports: dict[int, list[dict[str, str]]]) -> tuple[ExportIndex, list[dict]]:
+def build_index(exports: dict[int, list[ScimagoRow]]) -> tuple[ExportIndex, list[dict]]:
     """(ISSN index, parse failures) over the parsed yearly exports."""
     index: ExportIndex = defaultdict(list)
     failures: list[dict] = []
     for year, rows in exports.items():
         for row in rows:
             try:
-                values = metric_values(row)
+                values = metric_values(row).to_dict()
             except ValueError as exc:  # per-record isolation
-                failures.append({"source_pk": row.get("Sourceid"), "reason": str(exc)[:200]})
+                failures.append({"source_pk": row.sourceid or None, "reason": str(exc)[:200]})
                 continue
-            for issn in issn_candidates(row.get("Issn", "")):
+            for issn in issn_candidates(row.issn):
                 index[issn].append((year, values))
     return index, failures
 
@@ -111,7 +111,6 @@ async def ingest_exports(
     landing_dir: Path,
     follow: bool = False,
     upto: int | None = None,
-    limit: int | None = None,
     allow_drop: bool = False,
 ) -> dict[str, Any]:
     """Load the yearly exports from the landing dir and match journals:
@@ -121,7 +120,7 @@ async def ingest_exports(
     ``allow_drop`` accepts a run whose per-year row counts fell more than
     30 percent below the last full run (the drop guard, run_harvest;
     web-sources plan 4.3)."""
-    exports: dict[int, list[dict[str, str]]] = {}
+    exports: dict[int, list[ScimagoRow]] = {}
     files: dict[int, bytes] = {}
     for year in years:
         path = landing_dir / SOURCE / f"export_{year}.csv"
@@ -131,7 +130,22 @@ async def ingest_exports(
     if not exports:
         return {"status": "missing_file", "years": years}
 
+    year_counts = {f"rows_{year}": len(rows) for year, rows in sorted(exports.items())}
+    total_rows = sum(year_counts.values())
+    guard_keys = [*year_counts, "rows"]
+    guard_stats = {**year_counts, "rows": total_rows}
+
     async def body(ingest: IngestSession) -> dict[str, Any]:
+        await check_drop_guard(
+            session,
+            ingest,
+            source=SOURCE,
+            entity_type=ENTITY_TYPE,
+            institution_id=None,
+            keys=guard_keys,
+            stats=guard_stats,
+            allow_drop=allow_drop,
+        )
         for year, data in files.items():
             await ingest.ingest_record(
                 str(year), {"filename": f"export_{year}.csv", "bytes_sha_head": data[:64].hex()}
@@ -171,10 +185,10 @@ async def ingest_exports(
         logger.info("scimagojr %s run over %s: %s", mode, sorted(exports), dict(totals))
         return {
             "mode": mode,
-            "rows": sum(len(rows) for rows in exports.values()),
+            "rows": total_rows,
             "parse_failures": len(failures),
             # Drop-guard counts (web-sources plan 4.3): the rows per loaded year.
-            **{f"rows_{year}": len(rows) for year, rows in sorted(exports.items())},
+            **year_counts,
             **totals,
         }
 
@@ -183,9 +197,9 @@ async def ingest_exports(
         SOURCE,
         ENTITY_TYPE,
         mode,
-        {"years": sorted(exports), "limit": limit},
+        {"years": sorted(exports)},
         body,
         session,
-        drop_guard_keys=[f"rows_{year}" for year in sorted(exports)],
+        drop_guard_keys=guard_keys,
         allow_drop=allow_drop,
     )

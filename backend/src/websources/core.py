@@ -32,6 +32,7 @@ class RawPayload:
     etag: str | None
     last_modified: str | None
     fetched_at: datetime
+    cf_mitigated: bool = False
 
 
 class Fetcher(Protocol):

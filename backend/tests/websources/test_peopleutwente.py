@@ -30,6 +30,8 @@ from websources.core import AccessBlockedError, SourceChangedError
 from websources.peopleutwente import (
     PEOPLE_BASE_URL,
     RPC_URL,
+    PersonProfile,
+    PersonTile,
     fetch_photo,
     fetch_profile,
     parse_profile,
@@ -55,13 +57,16 @@ def _rpc(tag: str) -> dict:
     return json.loads((FIXTURES / f"search_{tag}.json").read_text())
 
 
-def _with_match_keys(tiles: list[dict]) -> list[dict]:
+def _with_match_keys(tiles: list[PersonTile]) -> list[dict]:
     """The harvest-side match keys over the page-fact tiles (and a no-op
     rewrite where the parser already filled them)."""
+    out = []
     for tile in tiles:
-        tile["name_clean"] = tile_clean_name(tile["name"])
-        tile["common_name"] = tile_common_name(tile["name"])
-    return tiles
+        d = tile.to_dict()
+        d["name_clean"] = tile_clean_name(tile.name)
+        d["common_name"] = tile_common_name(tile.name)
+        out.append(d)
+    return out
 
 
 def _full_tiles(html: str) -> list[dict]:
@@ -101,41 +106,44 @@ def test_parse_tiles_documented_fields():
 
 
 def test_parse_profile_matches_pre_move_output():
-    assert parse_profile(_page("profile"), TILE_A) == EXPECTED["parse_profile/profile"]
-    assert (
-        parse_profile(_page("profile_holdout"), TILE_H) == EXPECTED["parse_profile/profile_holdout"]
-    )
+    p1 = parse_profile(_page("profile"), TILE_A)
+    p2 = parse_profile(_page("profile_holdout"), TILE_H)
+    assert isinstance(p1, PersonProfile)
+    assert p1.to_dict() == EXPECTED["parse_profile/profile"]
+    assert p2.to_dict() == EXPECTED["parse_profile/profile_holdout"]
 
 
 def test_parse_profile_fields():
     profile = parse_profile(_page("profile"), TILE_A)
-    assert profile["slug"] == "j.j.devries"
-    assert profile["canonical_name"] == "dr.ir. J.J. de Vries EngD (Jan)"
-    assert profile["email"] == "j.j.devries@example.utwente.nl"
+    assert profile.slug == "j.j.devries"
+    assert profile.canonical_name == "dr.ir. J.J. de Vries EngD (Jan)"
+    assert profile.email == "j.j.devries@example.utwente.nl"
     # Faculty row first, then the plain linklist order.
-    assert profile["orgs"] == [
+    assert [o.to_dict() for o in profile.orgs] == [
         {"name": "Faculty of Engineering Technology", "abbr": "ET"},
         {"name": "Mechanics of Solids, Surfaces & Systems", "abbr": "ET-MS3"},
         {"name": "Precision Engineering", "abbr": "ET-MS3-PE"},
     ]
-    assert profile["faculty_abbr"] == "ET"
-    assert profile["portal_person_url"] == (
+    assert profile.faculty_abbr == "ET"
+    assert profile.portal_person_url == (
         "https://research.utwente.nl/en/persons/4b7e1d3a-9c2f-4a68-b5d0-8e1f2a3c4d5e"
     )
-    assert profile["photo_url"] == TILE_A["photo_url"]
+    assert profile.photo_url == TILE_A["photo_url"]
 
 
 def test_parse_profile_holdout_fills_the_same_fields():
     """Holdout (kind 3): a second real profile page — no faculty row and
     no portal link on this one, both legitimate omissions."""
     profile = parse_profile(_page("profile_holdout"), TILE_H)
-    assert profile["slug"] == "c.t.jansen"
-    assert profile["canonical_name"] == "ing. C.T. Jansen (Cor)"
-    assert profile["email"] == "c.t.jansen@example.utwente.nl"
-    assert profile["faculty_abbr"] is None
-    assert profile["portal_person_url"] is None
-    assert profile["orgs"] == [{"name": "Library, ICT-Services & Archive", "abbr": "LISA"}]
-    assert profile["photo_url"] == TILE_H["photo_url"]
+    assert profile.slug == "c.t.jansen"
+    assert profile.canonical_name == "ing. C.T. Jansen (Cor)"
+    assert profile.email == "c.t.jansen@example.utwente.nl"
+    assert profile.faculty_abbr is None
+    assert profile.portal_person_url is None
+    assert [o.to_dict() for o in profile.orgs] == [
+        {"name": "Library, ICT-Services & Archive", "abbr": "LISA"}
+    ]
+    assert profile.photo_url == TILE_H["photo_url"]
 
 
 def test_portal_uuid():
@@ -196,6 +204,7 @@ async def test_rpc_search_sends_the_site_call_and_parses():
         "method": "SearchPersons",
         "params": [{"query": "jan de vries", "page": 0, "resultsperpage": 10, "langcode": "en"}],
     }
+    assert isinstance(tiles[0], PersonTile)
     assert _with_match_keys(tiles) == EXPECTED["parse_tiles/results_a"]
 
 
@@ -276,7 +285,7 @@ def test_parse_tiles_optional_tile_fields_are_not_drift():
     html = _page("results_a").replace("ut-person-tile__image", "ut-tile-rewritten")
     tiles = parse_tiles(html)
     assert len(tiles) == 10
-    assert all(tile["photo_url"] is None for tile in tiles)
+    assert all(tile.photo_url is None for tile in tiles)
 
 
 def test_module_base_url_matches_the_harvest_config():
@@ -302,7 +311,8 @@ async def test_fetch_profile_parses_the_saved_page():
         profile = await fetch_profile(client, TILE_A)
     assert seen["url"] == TILE_A["url"]
     assert seen["accept"] == "text/html"
-    assert profile == EXPECTED["parse_profile/profile"]
+    assert isinstance(profile, PersonProfile)
+    assert profile.to_dict() == EXPECTED["parse_profile/profile"]
 
 
 async def test_fetch_profile_http_error_is_soft():
@@ -356,6 +366,36 @@ async def test_fetch_photo_rejects_non_image():
     async with _http(
         lambda request: httpx.Response(200, content=b"<html>not an image</html>")
     ) as client:
+        assert await fetch_photo(client, TILE_A["photo_url"]) is None
+
+
+async def test_rpc_search_cf_mitigated_header_raises():
+    async with _http(
+        lambda request: httpx.Response(
+            200, headers={"cf-mitigated": "challenge"}, text="<html>ok</html>"
+        )
+    ) as client:
+        with pytest.raises(AccessBlockedError, match="blocked"):
+            await rpc_search(client, "jan de vries")
+
+
+async def test_fetch_profile_cf_mitigated_header_raises():
+    async with _http(
+        lambda request: httpx.Response(
+            200, headers={"cf-mitigated": "challenge"}, text="<html>ok</html>"
+        )
+    ) as client:
+        with pytest.raises(AccessBlockedError, match="blocked"):
+            await fetch_profile(client, TILE_A)
+
+
+async def test_fetch_photo_rejects_redirect_to_foreign_host():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "people.utwente.nl":
+            return httpx.Response(302, headers={"location": "https://evil.example/portrait.avif"})
+        return httpx.Response(200, content=PORTRAIT)
+
+    async with _http(handler) as client:
         assert await fetch_photo(client, TILE_A["photo_url"]) is None
 
 

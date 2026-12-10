@@ -200,4 +200,10 @@ if [[ -n "$WAVE_FAILED" ]]; then
   exit 1
 fi
 
+for src in openaccessnl oaforward peopleutwente; do
+  echo "== source_wave: verify_websources --source $src"
+  uv run --no-dev python scripts/verify_websources.py --source "$src" --limit 5 \
+    || echo "verify_websources: non-fatal report warning ($src)"
+done
+
 echo "source_wave: complete"

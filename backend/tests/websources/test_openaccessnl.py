@@ -324,3 +324,21 @@ async def test_client_deal_blocked_fails_the_run_instead_of_hammering():
     client = OpenAccessNlClient(fetch=fetch)
     with pytest.raises(AccessBlockedError, match="blocked the fetch"):
         await client.collect(limit=1)
+
+
+async def test_client_overview_cf_mitigated_flag_blocked():
+    async def fetch(ref: ResourceRef) -> RawPayload:
+        return RawPayload(
+            ref=ref,
+            body=b"<html>ok</html>",
+            status=200,
+            content_type="text/html",
+            etag=None,
+            last_modified=None,
+            fetched_at=datetime.now(UTC),
+            cf_mitigated=True,
+        )
+
+    client = OpenAccessNlClient(fetch=fetch)
+    with pytest.raises(AccessBlockedError, match="blocked the fetch"):
+        await client.collect(limit=1)

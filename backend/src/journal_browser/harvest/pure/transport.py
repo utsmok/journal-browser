@@ -141,6 +141,7 @@ async def _oai_pages(
             container = _container(root, verb)
             yield root.findall(f".//{oai_tag(item_local)}"), _token_attrs(container)
             next_token = _resumption_token(container)
-            token = (next_token.token or None) if next_token is not None else None
-            if not token:
+            next_token_str = (next_token.token or None) if next_token is not None else None
+            if not next_token_str or next_token_str == token:
                 return
+            token = next_token_str

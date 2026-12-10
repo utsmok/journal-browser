@@ -300,3 +300,90 @@ async def test_main_stores_one_deal_per_agreement_and_lands_sheets(db, tmp_path,
         "Institution Last Seen": "2026-01-01",
     }
     assert records["aaa2026test"]["institutions"][0]["ROR ID"] == "https://ror.org/02e2c7k09"
+
+
+@requires_db
+async def test_first_row_download_failure_and_bad_sheet_isolate_and_land_raw(
+    db, tmp_path, monkeypatch
+):
+    """If the first agreement returns 404 and the second has malformed sheet
+    headers, run_harvest keeps going (start_run committed before body +
+    begin_nested savepoints), the malformed sheet's raw CSV is still landed,
+    and agreement #3 stores cleanly."""
+    monkeypatch.setenv("JB_LANDING_DIR", str(tmp_path))
+    from journal_browser.config import reset_settings_cache
+
+    reset_settings_cache()
+
+    dead_url = "https://sheets.test/first404.csv"
+    bad_url = "https://sheets.test/bad-sheet.csv"
+    good_url = "https://sheets.test/good-sheet.csv"
+    index_csv = "\n".join(
+        [
+            "ESAC ID,Relationship,End Date,C/A Only,Data URL,Last Reviewed",
+            f"aaa404first,,2027-12-31,no,{dead_url},2026-05-01",
+            f"bbb2026bad,,2027-12-31,no,{bad_url},2026-05-01",
+            f"ccc2026good,,2027-12-31,no,{good_url},2026-05-01",
+            "",
+        ]
+    )
+    good_sheet = "\n".join(
+        [
+            _SHEET_HEADER,
+            _sheet_row("Good Journal", "0003-0003", "", "TU Delft", "https://ror.org/02e2c7k09"),
+            "",
+        ]
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == INDEX_URL:
+            return httpx.Response(200, text=index_csv)
+        if url == dead_url:
+            return httpx.Response(404)
+        if url == bad_url:
+            return httpx.Response(200, text="Not,A,Valid,JCT,Header\n1,2,3,4,5\n")
+        return httpx.Response(200, text=good_sheet)
+
+    def factory() -> JctClient:
+        return JctClient(
+            settings=JctSettings(max_requests_per_second=10_000, max_retries=0),
+            http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        )
+
+    monkeypatch.setattr(jct, "_build_client", factory)
+    stats = await jct.main(db)
+
+    assert stats["agreements"] == 1
+    assert stats["agreements_failed"] == 2
+    assert [d.esac_id for d in (await db.scalars(select(Deal))).all()] == ["ccc2026good"]
+    raw_pks = {
+        r.source_pk
+        for r in (await db.scalars(select(RawFile).where(RawFile.entity_type == "agreement"))).all()
+    }
+    assert {"bbb2026bad", "ccc2026good"} <= raw_pks
+
+
+async def test_download_with_retry_retries_503_and_cleans_partial(tmp_path):
+    from bibliofabric.exceptions import APIError
+
+    from journal_browser.harvest.common import download_with_retry
+
+    dest = tmp_path / "sheet.csv"
+    attempts = {"n": 0}
+
+    async def attempt():
+        attempts["n"] += 1
+        dest.write_bytes(b"partial")
+        if attempts["n"] == 1:
+            raise APIError(
+                "503",
+                response=httpx.Response(
+                    503, request=httpx.Request("GET", "https://sheets.test/a.csv")
+                ),
+            )
+        dest.write_bytes(b"complete")
+
+    await download_with_retry(attempt, dest, retries=2, backoff_s=0.0, label="test")
+    assert attempts["n"] == 2
+    assert dest.read_bytes() == b"complete"

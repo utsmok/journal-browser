@@ -139,4 +139,5 @@ def parse_agreement_json(body: bytes) -> str | None:
     rendered = pages[0].get("content", {})
     if not isinstance(rendered, dict):
         return None
-    return rendered.get("rendered") or None
+    value = rendered.get("rendered")
+    return value if isinstance(value, str) and value else None

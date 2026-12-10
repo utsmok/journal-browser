@@ -11,8 +11,15 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import httpx
 from bibliofabric import BaseApiClient, BaseApiSettings
-from bibliofabric.exceptions import NotFoundError, ValidationError
+from bibliofabric.exceptions import (
+    APIError,
+    NetworkError,
+    NotFoundError,
+    RateLimitError,
+    ValidationError,
+)
 from bibliofabric.ids import normalize_issn as _bf_normalize_issn
 from bibliofabric.openalex import OpenAlexClient, OpenAlexSettings
 from sqlalchemy import select
@@ -151,6 +158,55 @@ async def fetch_bytes(
         return response.content
 
 
+def _is_retryable_download_error(exc: Exception) -> bool:
+    if isinstance(
+        exc, (httpx.TransportError, httpx.TimeoutException, NetworkError, RateLimitError)
+    ):
+        return True
+    if isinstance(exc, APIError) and exc.response is not None:
+        return exc.response.status_code in RETRY_STATUS
+    return False
+
+
+async def download_with_retry(
+    fn: Callable[[], Awaitable[Any]],
+    dest: Path | None = None,
+    *,
+    retries: int = 3,
+    backoff_s: float = 1.0,
+    label: str = "download",
+) -> Any:
+    """Run an async download call with retries on transient transport,
+    timeout, 429, or 5xx errors, removing partial `dest` between attempts."""
+    attempts = max(1, retries)
+    for attempt in range(1, attempts + 1):
+        try:
+            return await fn()
+        except Exception as exc:
+            if attempt >= attempts or not _is_retryable_download_error(exc):
+                raise
+            if dest is not None:
+                dest.unlink(missing_ok=True)
+            wait = (
+                retry_delay(attempt, "") if backoff_s >= HTTP_RETRY_SLEEP else backoff_s * attempt
+            )
+            if isinstance(exc, RateLimitError) and exc.response is not None:
+                ra = exc.response.headers.get("Retry-After", "")
+                if ra:
+                    wait = retry_delay(attempt, ra)
+            logger.warning(
+                "%s failed (%s, attempt %d/%d); retrying in %.1fs",
+                label,
+                type(exc).__name__,
+                attempt,
+                attempts,
+                wait,
+            )
+            if wait > 0:
+                await asyncio.sleep(wait)
+    return None
+
+
 async def download_to_landing(
     session: AsyncSession,
     ingest: IngestSession,
@@ -173,7 +229,12 @@ async def download_to_landing(
     tmp = landing / f"download-{uuid4().hex}{suffix}"
     try:
         async with _download_client(retries=retries) as client:
-            await client.download(url, tmp, headers=headers)
+            await download_with_retry(
+                lambda: client.download(url, tmp, headers=headers),
+                tmp,
+                retries=retries,
+                label=f"{source}/{entity_type}",
+            )
         data = tmp.read_bytes()
     finally:
         tmp.unlink(missing_ok=True)
@@ -409,13 +470,14 @@ async def run_harvest(
     """
     ingest = IngestSession(session)
     await ingest.start_run(source, entity_type, filter_set, config, institution_id)
+    await session.commit()
     try:
         stats = await body(ingest) or {}
         if drop_guard_keys:
             if config.get("limit") is not None:
                 stats["limit"] = config["limit"]
             else:
-                await _enforce_drop_guard(
+                await check_drop_guard(
                     session,
                     ingest,
                     source=source,
@@ -430,6 +492,7 @@ async def run_harvest(
         return final
     except Exception as exc:
         logger.exception("Harvest %s/%s failed", source, entity_type)
+        await session.rollback()
         await ingest.finish_run("failed", {"error": f"{type(exc).__name__}: {exc}"[:200]})
         await session.commit()
         raise
@@ -464,7 +527,7 @@ async def _drop_guard_reference(
                 if institution_id is None
                 else HarvestRun.institution_id == institution_id
             ),
-            HarvestRun.stats["limit"].is_(None),
+            HarvestRun.stats["limit"].astext.is_(None),
         )
         .order_by(HarvestRun.finished_at.desc(), HarvestRun.id.desc())
         .limit(1)
@@ -472,14 +535,14 @@ async def _drop_guard_reference(
     return run.stats if run is not None else None
 
 
-async def _enforce_drop_guard(
+async def check_drop_guard(
     session: AsyncSession,
     ingest: IngestSession,
     *,
     source: str,
     entity_type: str,
     institution_id: int | None,
-    keys: list[str],
+    keys: list[str] | tuple[str, ...],
     stats: dict[str, Any],
     allow_drop: bool,
 ) -> None:
@@ -493,7 +556,12 @@ async def _enforce_drop_guard(
         return  # first run: nothing to compare with
     for key in keys:
         old, new = reference.get(key), stats.get(key)
-        if not isinstance(old, int) or not isinstance(new, int):
+        if (
+            not isinstance(old, int)
+            or isinstance(old, bool)
+            or not isinstance(new, int)
+            or isinstance(new, bool)
+        ):
             continue
         if old <= 0 or new >= old:
             continue

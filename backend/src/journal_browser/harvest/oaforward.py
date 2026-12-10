@@ -22,16 +22,17 @@ institution's own agreement is not the narrative of a national
 openaccess.nl deal.
 """
 
-import json
 import logging
 from datetime import UTC, date, datetime
 from typing import Any
 
+from bibliofabric.exceptions import APIError
+from bibliofabric.ror import RorClient
 from sqlalchemy import ColumnElement, exists, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from websources.core import Fetcher, RawPayload, ResourceRef
+from websources.core import AccessBlockedError, Fetcher, RawPayload, ResourceRef
 from websources.oaforward import (
     INDEX_URL,
     KIND_REST,
@@ -40,18 +41,18 @@ from websources.oaforward import (
     parse_registry,
 )
 
+from ..config import get_settings
 from ..identifiers import normalize_ror
-from ..ingest import IngestSession, apply_overrides
+from ..ingest import IngestSession, apply_overrides, store_raw_file
 from ..models import Deal, DealInstitution, DealJournal, Institution, ManualOverride, Publisher
 from .common import (
+    check_drop_guard,
     download_to_landing,
-    fetch_bytes,
     parse_csv_rows,
     run_harvest,
 )
 from .deal_publishers import CODE_ALIASES, code_of
 from .jct import split_esac_id
-from .ror import ROR_API
 
 logger = logging.getLogger(__name__)
 
@@ -88,12 +89,19 @@ async def institution_names(session: AsyncSession) -> dict[str, int]:
     institutions = (
         await session.scalars(select(Institution).where(Institution.active.is_(True)))
     ).all()
-    for inst in institutions:
-        candidates = [inst.name, inst.short_name]
-        ror = normalize_ror(inst.ror)
+    rors = [(inst, normalize_ror(inst.ror)) for inst in institutions]
+    contact = get_settings().contact_email or None
+    ror_names: dict[str, list[str]] = {}
+    if any(r for _, r in rors):
+        async with RorClient(mailto=contact) as client:
+            for _inst, ror in rors:
+                if ror and ror not in ror_names:
+                    org = await client.organizations.get(f"https://ror.org/{ror}")
+                    ror_names[ror] = [n.value for n in org.names if n.value]
+    for inst, ror in rors:
+        candidates: list[str | None] = [inst.name, inst.short_name]
         if ror:
-            record = json.loads(await fetch_bytes(f"{ROR_API}{ror}"))
-            candidates += [n.get("value") for n in record.get("names", [])]
+            candidates.extend(ror_names.get(ror, ()))
         for name in candidates:
             if name and name.strip():
                 names[name.strip().casefold()] = inst.id
@@ -201,32 +209,60 @@ async def _store_agreement(
 def _landing_fetcher(ingest: IngestSession, session: AsyncSession) -> Fetcher:
     """Adapt ``download_to_landing`` to the websources Fetcher protocol:
     save the bytes, record the file, commit, and hand the client a
-    RawPayload. download_to_landing raises on any HTTP failure after its
-    retries, so a returned payload is a 200. The REST JSON of an agreement
-    page lands under its own entity type (``agreement-json``), so parity
-    runs can tell the two routes apart (web-sources plan 6.2)."""
+    RawPayload. Status errors carrying an HTTP response are translated
+    into RawPayload so the websources client decides between
+    AccessBlockedError, SourceChangedError, and REST->HTML fallback."""
 
     async def land(ref: ResourceRef) -> RawPayload:
         is_json = ref.kind == KIND_REST
-        data, _ = await download_to_landing(
-            session,
-            ingest,
-            SOURCE,
-            ref.kind,
-            ref.url,
-            ".json" if is_json else ".html",
-            source_pk=ref.key,
-        )
-        await ingest.commit()
-        return RawPayload(
-            ref=ref,
-            body=data,
-            status=200,
-            content_type="application/json" if is_json else "text/html",
-            etag=None,
-            last_modified=None,
-            fetched_at=datetime.now(UTC),
-        )
+        suffix = ".json" if is_json else ".html"
+        content_type = "application/json" if is_json else "text/html"
+        try:
+            data, _ = await download_to_landing(
+                session,
+                ingest,
+                SOURCE,
+                ref.kind,
+                ref.url,
+                suffix,
+                source_pk=ref.key,
+            )
+            await ingest.commit()
+            return RawPayload(
+                ref=ref,
+                body=data,
+                status=200,
+                content_type=content_type,
+                etag=None,
+                last_modified=None,
+                fetched_at=datetime.now(UTC),
+            )
+        except APIError as exc:
+            if exc.response is None:
+                raise
+            body = exc.response.content
+            if body:
+                await store_raw_file(
+                    session,
+                    SOURCE,
+                    ref.kind,
+                    ref.url,
+                    body,
+                    suffix,
+                    source_pk=ref.key,
+                    harvest_run_id=ingest.run_id,
+                )
+                await ingest.commit()
+            return RawPayload(
+                ref=ref,
+                body=body,
+                status=exc.response.status_code,
+                content_type=exc.response.headers.get("content-type"),
+                etag=exc.response.headers.get("etag"),
+                last_modified=exc.response.headers.get("last-modified"),
+                fetched_at=datetime.now(UTC),
+                cf_mitigated=exc.response.headers.get("cf-mitigated", "").lower() == "challenge",
+            )
 
     return land
 
@@ -261,6 +297,7 @@ async def main(
             "with_terms": 0,
             "failed": [],
         }
+        parsed: list[tuple[dict[str, Any], int, dict[str, str | None]]] = []
         async with OaForwardClient(fetch=_landing_fetcher(ingest, session)) as client:
             for agreement, institution_id in matched:
                 esac_id = agreement["esac_id"]
@@ -272,23 +309,50 @@ async def main(
                     if agreement["page_url"]:
                         fetched = await client.fetch_agreement(esac_id, agreement["page_url"])
                         page = parse_agreement_page(fetched.html)
+                except AccessBlockedError:
+                    raise
+                except Exception as exc:
+                    stats["failed"].append({"esac_id": esac_id, "error": str(exc)[:200]})
+                    async with session.begin_nested():
+                        await ingest.record_parse_failure(
+                            {"source_pk": esac_id, "reason": str(exc)[:200]}
+                        )
+                    continue
+                parsed.append((agreement, institution_id, page))
+
+        if limit is None:
+            await check_drop_guard(
+                session,
+                ingest,
+                source=SOURCE,
+                entity_type="deal",
+                institution_id=None,
+                keys=DROP_GUARD_KEYS,
+                stats={
+                    "agreements": len(parsed),
+                    "with_terms": sum(1 for _, _, p in parsed if p["conditions_text"] is not None),
+                },
+                allow_drop=allow_drop,
+            )
+
+        for agreement, institution_id, page in parsed:
+            esac_id = agreement["esac_id"]
+            try:
+                async with session.begin_nested():
                     await ingest.ingest_record(
                         esac_id, payload={"index_row": agreement["raw"], "page": page}
                     )
                     deal = await _store_agreement(
                         session, agreement, page, institution_id, today, fetched_at
                     )
-                except Exception as exc:
-                    await session.rollback()
-                    stats["failed"].append({"esac_id": esac_id, "error": str(exc)[:200]})
-                    await ingest.record_parse_failure(
-                        {"source_pk": esac_id, "reason": str(exc)[:200]}
-                    )
-                    continue
-                stats["agreements"] += 1
-                stats["current"] += deal.status == "current"
-                stats["with_terms"] += page["conditions_text"] is not None
-                await ingest.commit()
+            except Exception as exc:
+                stats["failed"].append({"esac_id": esac_id, "error": str(exc)[:200]})
+                await ingest.record_parse_failure({"source_pk": esac_id, "reason": str(exc)[:200]})
+                continue
+            stats["agreements"] += 1
+            stats["current"] += deal.status == "current"
+            stats["with_terms"] += page["conditions_text"] is not None
+            await ingest.commit()
         return stats
 
     stats = await run_harvest(

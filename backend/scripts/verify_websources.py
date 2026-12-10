@@ -7,6 +7,7 @@ Usage (from backend/):
 
     uv run python scripts/verify_websources.py --source openaccessnl --limit 5
     uv run python scripts/verify_websources.py --source oaforward --limit 5
+    uv run python scripts/verify_websources.py --source peopleutwente --limit 5
 
 Run it after a suspected site break and at the end of the weekly source
 wave, as a report. Exit status 1 when the module raises a websources
@@ -17,6 +18,8 @@ import argparse
 import asyncio
 from datetime import UTC, datetime
 
+import httpx
+from bibliofabric.exceptions import APIError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -31,6 +34,7 @@ from websources.oaforward import (
     parse_registry,
 )
 from websources.openaccessnl import OpenAccessNlClient, Snapshot
+from websources.peopleutwente import fetch_profile, rpc_search
 
 # Per-source report config: which snapshot counts to print, and which
 # source value to look up the reference run's stats with.
@@ -60,6 +64,11 @@ _SOURCES = {
         "db_entity_type": "deal",
         "count_keys": {"agreements": "agreements", "with_terms": "with_terms"},
     },
+    "peopleutwente": {
+        "db_source": "people-utwente",
+        "db_entity_type": "persons",
+        "count_keys": {"searched": "searched", "matched": "matched"},
+    },
 }
 
 
@@ -67,7 +76,12 @@ def _sample_fetcher(http) -> Fetcher:
     """Fetch without landing: the check writes nothing anywhere."""
 
     async def fetch(ref: ResourceRef) -> RawPayload:
-        response = await http.request("GET", ref.url, retry=True)
+        try:
+            response = await http.request("GET", ref.url, retry=True)
+        except APIError as exc:
+            if exc.response is None:
+                raise
+            response = exc.response
         return RawPayload(
             ref=ref,
             body=response.content,
@@ -76,6 +90,7 @@ def _sample_fetcher(http) -> Fetcher:
             etag=response.headers.get("etag"),
             last_modified=response.headers.get("last-modified"),
             fetched_at=datetime.now(UTC),
+            cf_mitigated=response.headers.get("cf-mitigated", "").lower() == "challenge",
         )
 
     return fetch
@@ -101,6 +116,7 @@ async def _reference_stats(db_source: str, db_entity_type: str) -> dict | None:
                     HarvestRun.source == db_source,
                     HarvestRun.entity_type == db_entity_type,
                     HarvestRun.status == "completed",
+                    HarvestRun.stats["limit"].astext.is_(None),
                 )
                 .order_by(HarvestRun.finished_at.desc(), HarvestRun.id.desc())
                 .limit(1)
@@ -110,6 +126,16 @@ async def _reference_stats(db_source: str, db_entity_type: str) -> dict | None:
     except Exception as exc:
         print(f"reference: unavailable ({type(exc).__name__}: {exc})")
         return None
+
+
+async def _print_reference(spec: dict) -> None:
+    reference = await _reference_stats(spec["db_source"], spec["db_entity_type"])
+    if reference is None:
+        return
+    print(f"reference (last completed {spec['db_source']}/{spec['db_entity_type']} run):")
+    for sample_key, stats_key in spec["count_keys"].items():
+        value = reference.get(stats_key)
+        print(f"  {sample_key}: {value if value is not None else 'n/a in reference stats'}")
 
 
 async def verify_openaccessnl(limit: int, spec: dict) -> int:
@@ -140,12 +166,7 @@ async def verify_openaccessnl(limit: int, spec: dict) -> int:
     for failure in snapshot.failures:
         print(f"  failure: {failure['source_pk']}: {failure['reason']}")
 
-    reference = await _reference_stats(spec["db_source"], spec["db_entity_type"])
-    if reference is not None:
-        print(f"reference (last completed {spec['db_source']}/{spec['db_entity_type']} run):")
-        for sample_key, stats_key in spec["count_keys"].items():
-            value = reference.get(stats_key)
-            print(f"  {sample_key}: {value if value is not None else 'n/a in reference stats'}")
+    await _print_reference(spec)
     return 0
 
 
@@ -169,16 +190,40 @@ async def verify_oaforward(limit: int, spec: dict) -> int:
     for field in ("conditions_text", "article_types_text"):
         print(f"  {field}: {_fill_rate([page[field] for _, page in pages])}")
 
-    reference = await _reference_stats(spec["db_source"], spec["db_entity_type"])
-    if reference is not None:
-        print(f"reference (last completed {spec['db_source']}/{spec['db_entity_type']} run):")
-        for sample_key, stats_key in spec["count_keys"].items():
-            value = reference.get(stats_key)
-            print(f"  {sample_key}: {value if value is not None else 'n/a in reference stats'}")
+    await _print_reference(spec)
     return 0
 
 
-_VERIFIERS = {"openaccessnl": verify_openaccessnl, "oaforward": verify_oaforward}
+async def verify_peopleutwente(limit: int, spec: dict) -> int:
+    """Sample a small directory search and profile parse (read-only)."""
+    queries = ("Jong", "Vries", "Bakker")
+    tiles = []
+    profiles = []
+    async with httpx.AsyncClient(timeout=30) as client:
+        for query in queries:
+            if len(tiles) >= limit:
+                break
+            tiles.extend(await rpc_search(client, query))
+        sample = tiles[:limit]
+        for tile in sample:
+            profile = await fetch_profile(client, tile)
+            if profile is not None:
+                profiles.append(profile)
+
+    print(f"sample: {len(sample)} tiles fetched -> {len(profiles)} profiles parsed")
+    if profiles:
+        print(f"  portal_person_url: {_fill_rate([p.portal_person_url for p in profiles])}")
+        print(f"  orgs (non-empty): {_fill_rate([p.orgs or None for p in profiles])}")
+
+    await _print_reference(spec)
+    return 0
+
+
+_VERIFIERS = {
+    "openaccessnl": verify_openaccessnl,
+    "oaforward": verify_oaforward,
+    "peopleutwente": verify_peopleutwente,
+}
 
 
 async def main_async(source: str, limit: int) -> int:

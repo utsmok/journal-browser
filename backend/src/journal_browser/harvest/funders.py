@@ -26,7 +26,7 @@ from journal_browser.models import (
     WorkFunder,
 )
 
-from .common import paced_single_gets
+from .common import HarvestDataError, paced_single_gets
 from .openalex_journals import openalex_id_to_pk
 
 logger = logging.getLogger(__name__)
@@ -222,11 +222,11 @@ async def harvest_openalex_funders(session: AsyncSession) -> dict[str, int]:
 
 #: Curated OpenAIRE funder codes for the canon pull. OpenAIRE Graph has
 #: no funder enumeration endpoint (verified 2026-11-02 against v1/v2/v3 +
-#: SKG-IF api-docs), but the projects endpoint accepts funder_short_name
-#: (V3 fundingShortName) and every hit carries the funder canon in
-#: funding.funder. Codes verified live 2026-11-02 (projects numFound):
-#: NWO 48170, EC 130457, WT 21507, NSF 601434. ERC/EU returned 0 (ERC
-#: projects ride under EC streams). Extend this list only after
+#: SKG-IF api-docs), but the projects endpoint accepts funding.funder.shortname
+#: (V4; ProjectsFilters.funding_funder_shortname) and every hit carries the
+#: funder canon in funding.funder. Codes verified live 2026-11-02 (projects
+#: numFound): NWO 48170, EC 130457, WT 21507, NSF 601434. ERC/EU returned 0
+#: (ERC projects ride under EC streams). Extend this list only after
 #: live-verifying a code, never blind.
 OPENAIRE_FUNDER_CODES = ("NWO", "EC", "WT", "NSF")
 
@@ -253,12 +253,13 @@ async def harvest_openaire_funders(session: AsyncSession) -> dict[str, int]:
 
     OpenAIRE Graph exposes no funder enumeration (see
     OPENAIRE_FUNDER_CODES), so we sample one page of projects per verified
-    funder_short_name and collect the funder canon from funding.funder.
+    funding.funder.shortname and collect the funder canon from funding.funder.
     Idempotent: reruns refresh every row.
     """
     stats = {"codes": 0, "projects_seen": 0, "upserted": 0, "with_ror": 0}
     by_id: dict[str, dict[str, Any]] = {}
-    async with OpenAireClient() as client:
+    mailto = get_settings().contact_email or None
+    async with OpenAireClient(mailto=mailto) as client:
         for code in OPENAIRE_FUNDER_CODES:
             resp = await client.projects.search(
                 filters=ProjectsFilters(funding_funder_shortname=code),
@@ -301,33 +302,45 @@ async def harvest_openaire_funder_streams(session: AsyncSession) -> int:
     are deliberately not harvested (zero or missing for most funders, so
     sums would mislead). Idempotent: replaces the whole table every
     run."""
-    known = set(
-        (
+    funder_id_by_code = {
+        str(short_name): str(openaire_id)
+        for short_name, openaire_id in (
             await session.execute(
-                select(OpenaireFunder.openaire_id).where(
+                select(OpenaireFunder.short_name, OpenaireFunder.openaire_id).where(
                     OpenaireFunder.short_name.in_(OPENAIRE_FUNDER_CODES)
                 )
             )
-        ).scalars()
-    )
+        ).all()
+        if short_name and openaire_id
+    }
+    seen_keys: set[tuple[str, str]] = set()
     rows: list[dict[str, Any]] = []
-    async with OpenAireClient() as client:
+    mailto = get_settings().contact_email or None
+    async with OpenAireClient(mailto=mailto) as client:
         for code in OPENAIRE_FUNDER_CODES:
+            expected_funder_id = funder_id_by_code.get(code)
+            if not expected_funder_id:
+                continue
             facets = await client.projects.facets(
                 "funding.level0.id",
                 filters=ProjectsFilters(funding_funder_shortname=code),
                 page_size=1,
             )
             counts = facets.get("funding.level0.id", {})
-            ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:10]
+            # Filter to this funder's own streams BEFORE slicing the top 10
+            # so co-funded foreign streams never consume slots or collide on PK.
+            own_counts = [
+                (level0_id, count)
+                for level0_id, count in counts.items()
+                if level0_id.rpartition("::")[0] == expected_funder_id
+            ]
+            ranked = sorted(own_counts, key=lambda kv: (-kv[1], kv[0]))[:10]
             for level0_id, count in ranked:
-                # level-0 ids are "<funder_id>::<stream>"; drop the stream
-                # suffix to attribute the facet to its funder row, and use
-                # the suffix as the stream name (it matches the facet
-                # names the previous endpoint reported).
                 funder_id, _, name = level0_id.rpartition("::")
-                if funder_id not in known:
+                pk = (funder_id, level0_id)
+                if pk in seen_keys:
                     continue
+                seen_keys.add(pk)
                 rows.append(
                     {
                         "funder_openaire_id": funder_id,
@@ -336,6 +349,8 @@ async def harvest_openaire_funder_streams(session: AsyncSession) -> int:
                         "n_projects": int(count),
                     }
                 )
+    if not rows:
+        raise HarvestDataError("openaire funder streams: zero streams returned; refusing to wipe")
     await session.execute(text("delete from openaire_funder_streams"))
     for chunk in range(0, len(rows), UPSERT_CHUNK):
         await session.execute(

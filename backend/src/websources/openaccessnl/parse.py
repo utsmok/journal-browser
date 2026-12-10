@@ -17,7 +17,7 @@ curation flags.
 import logging
 import re
 from typing import Any
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup
 
@@ -259,7 +259,7 @@ def parse_deal_page(html: str, url: str) -> dict[str, Any]:
         if ".pdf" not in href.lower():
             continue
         absolute = urljoin(url, href)
-        host = absolute.split("/")[2].lower()
+        host = (urlparse(absolute).hostname or "").lower()
         if host in ("www.openaccess.nl", "openaccess.nl"):
             contract_url = absolute
             break

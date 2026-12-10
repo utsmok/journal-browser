@@ -105,3 +105,42 @@ async def test_local_agreement_stays_separate_from_the_national_deal(db):
     national = await db.get(Deal, national.id)
     assert national.esac_id is None
     assert await db.scalar(select(Deal.id).where(Deal.esac_id == "iop2020utwente")) == local.id
+
+
+@requires_db
+async def test_landing_fetcher_maps_cf_mitigated_to_access_blocked(db, tmp_path, monkeypatch):
+    import httpx
+    import pytest
+    from bibliofabric.exceptions import APIError
+
+    from journal_browser.config import reset_settings_cache
+    from journal_browser.harvest import oaforward
+    from journal_browser.ingest import IngestSession
+    from websources.core import AccessBlockedError, ResourceRef
+
+    monkeypatch.setenv("JB_LANDING_DIR", str(tmp_path))
+    reset_settings_cache()
+
+    async def blocked(*a, **kw):
+        raise APIError(
+            "blocked",
+            response=httpx.Response(
+                403,
+                headers={"cf-mitigated": "challenge", "content-type": "text/html"},
+                content=b"<html>challenge</html>",
+                request=httpx.Request("GET", "https://oaforward.org/x"),
+            ),
+        )
+
+    monkeypatch.setattr(oaforward, "download_to_landing", blocked)
+    ingest = IngestSession(db)
+    fetcher = oaforward._landing_fetcher(ingest, db)
+    ref = ResourceRef(kind="html", key="acm", url="https://oaforward.org/x")
+    payload = await fetcher(ref)
+    assert payload.status == 403 and payload.cf_mitigated is True
+
+    from websources.oaforward import OaForwardClient
+
+    async with OaForwardClient(fetch=fetcher) as client:
+        with pytest.raises(AccessBlockedError):
+            await client.fetch_agreement("acm", ref.url)

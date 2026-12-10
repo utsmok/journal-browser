@@ -13,6 +13,7 @@ from ..core import (
     SourceChangedError,
     WebsourceError,
 )
+from .models import ScimagoMetrics, ScimagoRow
 from .parse import (
     COLUMNS,
     QUARTILES,
@@ -24,6 +25,8 @@ from .parse import (
 __all__ = [
     "COLUMNS",
     "QUARTILES",
+    "ScimagoMetrics",
+    "ScimagoRow",
     "SourceChangedError",
     "WebsourceError",
     "issn_candidates",

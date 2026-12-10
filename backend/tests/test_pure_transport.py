@@ -274,3 +274,17 @@ async def test_request_starts_are_paced_at_the_interval(monkeypatch):
     assert len(started) == 2
     gap = started[1] - started[0]
     assert gap >= 0.24, f"unpaced starts: {started}"
+
+
+async def test_repeated_resumption_token_stops_without_looping(monkeypatch):
+    """A server returning the same resumptionToken twice must terminate
+    cleanly instead of looping forever."""
+    calls = {"n": 0}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(200, text=_page([_record(f"oai:t:{calls['n']}")], token="stuck"))
+
+    pages, _ = await _collect(monkeypatch, handler, Pacer(0.0))
+    assert calls["n"] == 2
+    assert len(pages) == 2

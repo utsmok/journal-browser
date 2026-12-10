@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from journal_browser.config import get_settings
 from journal_browser.harvest.common import HarvestDataError, resolve_institution, run_harvest
+from journal_browser.harvest.name_keys import name_key
 from journal_browser.harvest.org_edges import apply_portal_tree, curated_unit
 from journal_browser.ingest import IngestSession
 
@@ -34,12 +35,18 @@ def load_edges(path: Path) -> list:
     if not isinstance(rows, list) or not rows:
         raise HarvestDataError(f"{path}: expected a non-empty list of edges")
     units = []
+    seen_keys: set[str] = set()
     for row in rows:
         if not isinstance(row, dict) or not row.get("unit") or not row.get("parent"):
             raise HarvestDataError(f"{path}: each edge needs 'unit' and 'parent' keys: {row!r}")
+        unit_name = str(row["unit"]).strip()
+        key = name_key(unit_name)
+        if key in seen_keys:
+            raise HarvestDataError(f"{path}: duplicate unit {unit_name!r}")
+        seen_keys.add(key)
         units.append(
             curated_unit(
-                str(row["unit"]).strip(),
+                unit_name,
                 str(row["parent"]).strip(),
                 str(row["parent_uuid"]).strip() if row.get("parent_uuid") else None,
             )

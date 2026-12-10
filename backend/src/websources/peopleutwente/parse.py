@@ -23,12 +23,14 @@ the harvest adds the keys.
 """
 
 import re
+from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup, Tag
 
 from ..core import SourceChangedError
+from .models import PersonOrg, PersonProfile, PersonTile
 
 #: Root of people.utwente.nl: person pages, photos and the JSON-RPC
 #: endpoint all hang off it. Same value as journal_browser.config's
@@ -50,12 +52,12 @@ def _soup(html: str) -> BeautifulSoup:
     return BeautifulSoup(html, "html.parser")
 
 
-def parse_tiles(results_html: str) -> list[dict[str, Any]]:
+def parse_tiles(results_html: str) -> list[PersonTile]:
     """Every person tile of a SearchPersons results fragment, document
     order (≤10): name, slug, url, photo_url, org_abbrs (the tile's org
     abbreviation lines). A directory miss is the empty fragment → ``[]``."""
     soup = _soup(results_html)
-    tiles: list[dict[str, Any]] = []
+    tiles: list[PersonTile] = []
     for tile in soup.find_all("div", class_="ut-person-tile")[:10]:
         if not isinstance(tile, Tag):
             continue
@@ -70,20 +72,20 @@ def parse_tiles(results_html: str) -> list[dict[str, Any]]:
             continue
         photo_el = tile.find("img", class_="ut-person-tile__image")
         photo_src = photo_el.get("src") if isinstance(photo_el, Tag) else None
-        org_abbrs = [
+        org_abbrs = tuple(
             line.strip()
             for org_el in tile.find_all(class_="ut-person-tile__orgs")
             for line in org_el.get_text().splitlines()
             if line.strip()
-        ]
+        )
         tiles.append(
-            {
-                "name": raw_name,
-                "slug": str(slug),
-                "url": urljoin(PEOPLE_BASE_URL, str(slug)),
-                "photo_url": urljoin(PEOPLE_BASE_URL, str(photo_src)) if photo_src else None,
-                "org_abbrs": org_abbrs,
-            }
+            PersonTile(
+                name=raw_name,
+                slug=str(slug),
+                url=urljoin(PEOPLE_BASE_URL, str(slug)),
+                photo_url=urljoin(PEOPLE_BASE_URL, str(photo_src)) if photo_src else None,
+                org_abbrs=org_abbrs,
+            )
         )
     if not tiles and results_html.strip():
         raise SourceChangedError(
@@ -92,10 +94,10 @@ def parse_tiles(results_html: str) -> list[dict[str, Any]]:
     return tiles
 
 
-def parse_profile(html: str, tile: dict[str, Any]) -> dict[str, Any]:
-    """Scrape one profile page into the stored shape: canonical name
-    (h1 + common-name suffix), mailto email, org linklist (faculty row
-    first), portal person URL, photo url (tile fallback)."""
+def parse_profile(html: str, tile: PersonTile | Mapping[str, Any]) -> PersonProfile:
+    """Scrape one profile page into a typed :class:`PersonProfile`:
+    canonical name (h1 + common-name suffix), mailto email, org linklist
+    (faculty row first), portal person URL, photo url (tile fallback)."""
     soup = _soup(html)
 
     header = soup.find("h1", class_="pageheader__title")
@@ -114,7 +116,7 @@ def parse_profile(html: str, tile: dict[str, Any]) -> dict[str, Any]:
             email = str(href).removeprefix("mailto:").strip() or None
             break
 
-    orgs: list[dict[str, str | None]] = []
+    orgs: list[PersonOrg] = []
     faculty_abbr = None
     containers = soup.find_all(class_="widget-linklist--smallicons")
     if containers:
@@ -136,7 +138,7 @@ def parse_profile(html: str, tile: dict[str, Any]) -> dict[str, Any]:
                 continue
             match = re.fullmatch(r"(.*?)\s*\(([^()]+)\)", text_content)
             name, abbr = (match.group(1).strip(), match.group(2)) if match else (text_content, None)
-            entry = {"name": name, "abbr": abbr}
+            entry = PersonOrg(name=name, abbr=abbr)
             if abbr in FACULTY_ABBS:
                 faculty_abbr = abbr
                 orgs.insert(0, entry)
@@ -150,15 +152,19 @@ def parse_profile(html: str, tile: dict[str, Any]) -> dict[str, Any]:
             portal_url = href if href.startswith("http") else urljoin(RESEARCH_PORTAL_URL, href)
             break
 
-    return {
-        "slug": tile["slug"],
-        "canonical_name": canonical or tile.get("name"),
-        "email": email,
-        "orgs": orgs,
-        "faculty_abbr": faculty_abbr,
-        "portal_person_url": portal_url,
-        "photo_url": tile.get("photo_url"),
-    }
+    tile_slug = tile.slug if isinstance(tile, PersonTile) else str(tile["slug"])
+    tile_name = tile.name if isinstance(tile, PersonTile) else tile.get("name")
+    tile_photo = tile.photo_url if isinstance(tile, PersonTile) else tile.get("photo_url")
+
+    return PersonProfile(
+        slug=tile_slug,
+        canonical_name=canonical or tile_name,
+        email=email,
+        orgs=tuple(orgs),
+        faculty_abbr=faculty_abbr,
+        portal_person_url=portal_url,
+        photo_url=tile_photo,
+    )
 
 
 def portal_uuid(portal_person_url: str | None) -> str | None:

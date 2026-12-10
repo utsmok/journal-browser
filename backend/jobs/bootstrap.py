@@ -214,7 +214,7 @@ INST_DEPS: dict[str, list[str]] = {
     "openalex-works": ["stats"],
     "pure-authors": ["pure-cerif", "openalex-works"],
     "author-orcid": ["authors"],
-    "author-ids": ["openalex-works", "pure-entities", "pure-cerif", "pure-authors"],
+    "author-ids": ["openalex-works", "pure-entities", "org-edges", "pure-cerif", "pure-authors"],
     "authors": ["author-ids", "reconcile"],
     "openaire-persons": ["authors", "author-orcid"],
     # The agency split runs after the OpenAlex/Crossref rungs; preprints

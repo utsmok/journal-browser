@@ -36,6 +36,7 @@ from bibliofabric.jct import (
     JctClient,
     JctSettings,
     iter_index_rows,
+    iter_sheet_rows,
 )
 from sqlalchemy import case, func, select, text
 from sqlalchemy import delete as sa_delete
@@ -46,6 +47,7 @@ from ..config import get_settings
 from ..ingest import IngestSession, apply_overrides, store_raw_file
 from ..models import Deal, DealInstitution, DealJournal, Institution, ManualOverride, Publisher
 from .common import (
+    download_with_retry,
     normalize_issn,
     require_headers,
     run_harvest,
@@ -460,7 +462,12 @@ async def main(session: AsyncSession, limit: int | None = None) -> dict[str, Any
             downloads.mkdir(parents=True, exist_ok=True)
             tmp = downloads / f"download-{uuid4().hex}.csv"
             try:
-                await client.agreements.download(tmp)
+                await download_with_retry(
+                    lambda: client.agreements.download(tmp),
+                    tmp,
+                    retries=5,
+                    label="jct/index",
+                )
                 index_data = tmp.read_bytes()
             finally:
                 tmp.unlink(missing_ok=True)
@@ -490,43 +497,53 @@ async def main(session: AsyncSession, limit: int | None = None) -> dict[str, Any
                 "sheets_withheld": [],
             }
             for agreement in agreements:
+                sheet_tmp = downloads / f"sheet-{uuid4().hex}.csv"
                 try:
-                    sheet = await client.sheets.fetch(agreement["data_url"])
+                    await download_with_retry(
+                        lambda u=agreement["data_url"], p=sheet_tmp: client.sheets.download(u, p),
+                        sheet_tmp,
+                        retries=5,
+                        label=f"jct/{agreement['esac_id']}",
+                    )
+                    sheet_bytes = sheet_tmp.read_bytes()
                 except Exception as exc:
-                    await session.rollback()
                     stats["agreements_failed"] += 1
                     stats["failed_downloads"].append(
                         _download_failure(agreement["esac_id"], agreement["data_url"], exc)
                     )
-                    await ingest.record_parse_failure(
-                        {"source_pk": agreement["esac_id"], "reason": "download failed"}
-                    )
+                    async with session.begin_nested():
+                        await ingest.record_parse_failure(
+                            {"source_pk": agreement["esac_id"], "reason": "download failed"}
+                        )
                     continue
+                finally:
+                    sheet_tmp.unlink(missing_ok=True)
                 await store_raw_file(
                     session,
                     "jct",
                     "agreement",
                     agreement["data_url"],
-                    sheet.content,
+                    sheet_bytes,
                     ".csv",
                     source_pk=agreement["esac_id"],
                     harvest_run_id=ingest.run_id,
                 )
                 try:
-                    journals, institutions, skipped = parse_agreement(_sheet_row_dicts(sheet.rows))
-                    await ingest.ingest_record(
-                        agreement["esac_id"],
-                        payload={
-                            "index_row": agreement["raw"],
-                            "journals": journals,
-                            "institutions": institutions,
-                        },
-                    )
-                    withheld_reason = await _store_agreement(
-                        session, agreement, journals, institutions, fetched_at, sheets
-                    )
+                    rows = list(iter_sheet_rows(sheet_bytes, AgreementSheetRow))
+                    journals, institutions, skipped = parse_agreement(_sheet_row_dicts(rows))
+                    async with session.begin_nested():
+                        await ingest.ingest_record(
+                            agreement["esac_id"],
+                            payload={
+                                "index_row": agreement["raw"],
+                                "journals": journals,
+                                "institutions": institutions,
+                            },
+                        )
+                        withheld_reason = await _store_agreement(
+                            session, agreement, journals, institutions, fetched_at, sheets
+                        )
                 except Exception as exc:
-                    await session.rollback()
                     stats["agreements_failed"] += 1
                     stats["parse_failures"].append(
                         {
@@ -535,9 +552,10 @@ async def main(session: AsyncSession, limit: int | None = None) -> dict[str, Any
                             "error": str(exc)[:200],
                         }
                     )
-                    await ingest.record_parse_failure(
-                        {"source_pk": agreement["esac_id"], "reason": "parse/store failed"}
-                    )
+                    async with session.begin_nested():
+                        await ingest.record_parse_failure(
+                            {"source_pk": agreement["esac_id"], "reason": "parse/store failed"}
+                        )
                     continue
                 stats["agreements"] += 1
                 if withheld_reason is not None:

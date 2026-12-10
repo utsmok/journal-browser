@@ -22,7 +22,7 @@ bot wall onto ``AccessBlockedError``, which fails the run.
 """
 
 import logging
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 from ..core import AccessBlockedError, Fetcher, RawPayload, ResourceRef, SourceChangedError
 from .models import AgreementPage
@@ -50,7 +50,8 @@ _CHALLENGE_SNIPPET = b"Just a moment"
 
 def slug_of(page_url: str) -> str:
     """The WordPress slug: an agreement page URL's last path segment."""
-    return page_url.strip().rstrip("/").rsplit("/", 1)[-1]
+    path = urlparse(page_url.strip()).path.rstrip("/")
+    return path.rsplit("/", 1)[-1]
 
 
 def rest_url(slug: str) -> str:
@@ -59,11 +60,8 @@ def rest_url(slug: str) -> str:
 
 
 def _require_ok(payload: RawPayload) -> None:
-    """Map a non-200 answer onto the module errors (web-sources plan 4.1).
-
-    A fetcher that raises on HTTP failures after its retries (the landing
-    fetcher) never gets here; fetchers that hand back statuses do."""
-    if payload.status == 403 or _CHALLENGE_SNIPPET in payload.body[:4096]:
+    """Map a non-200 answer onto the module errors (web-sources plan 4.1)."""
+    if payload.status == 403 or payload.cf_mitigated or _CHALLENGE_SNIPPET in payload.body[:4096]:
         raise AccessBlockedError(f"oaforward.org blocked the fetch of {payload.ref.url}")
     if payload.status != 200:
         raise SourceChangedError(
@@ -76,7 +74,7 @@ def _rest_html(payload: RawPayload) -> str | None:
     the route answered with an error or a body without rendered content,
     which sends the caller to the HTML page (web-sources plan 6.2). A
     blocked route is not a missing route: it raises."""
-    if payload.status == 403 or _CHALLENGE_SNIPPET in payload.body[:4096]:
+    if payload.status == 403 or payload.cf_mitigated or _CHALLENGE_SNIPPET in payload.body[:4096]:
         raise AccessBlockedError(f"oaforward.org blocked the fetch of {payload.ref.url}")
     if payload.status != 200:
         return None

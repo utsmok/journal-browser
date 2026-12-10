@@ -15,11 +15,12 @@ instead of mislabelling a year of metrics.
 import csv
 import io
 import re
-from typing import Any
+from collections.abc import Mapping
 
 from bibliofabric.ids import normalize_issn as _bf_normalize_issn
 
 from ..core import SourceChangedError
+from .models import ScimagoMetrics, ScimagoRow
 
 QUARTILES = frozenset({"Q1", "Q2", "Q3", "Q4"})
 
@@ -59,15 +60,15 @@ def _issn_checksum_ok(issn: str | None) -> bool:
     return core[7] == ("X" if check == 10 else str(check))
 
 
-def parse_export(data: bytes, year: int) -> list[dict[str, str]]:
-    """Parse a scimagojr yearly export into row dicts (verbatim strings).
+def parse_export(data: bytes, year: int) -> list[ScimagoRow]:
+    """Parse a scimagojr yearly export into typed :class:`ScimagoRow` items.
 
     ``year`` is the year in the file name: the header must carry the
     ``Total Docs. (<year>)`` column, or the file was named for the wrong
     year and the load fails."""
     text = data.decode("latin-1", errors="replace")
     reader = csv.reader(io.StringIO(text), delimiter=";", quotechar='"')
-    rows = []
+    raw_rows: list[dict[str, str]] = []
     header = None
     for values in reader:
         if not values or not any(v.strip() for v in values):
@@ -80,8 +81,8 @@ def parse_export(data: bytes, year: int) -> list[dict[str, str]]:
         values = [v.strip() for v in values]
         if len(values) < len(header):
             values += [""] * (len(header) - len(values))
-        rows.append(dict(zip(header, values, strict=False)))
-    if header is None or not rows:
+        raw_rows.append(dict(zip(header, values, strict=False)))
+    if header is None or not raw_rows:
         raise SourceChangedError("scimagojr export: payload has no rows")
     missing = set(COLUMNS) - set(header)
     if missing:
@@ -92,7 +93,20 @@ def parse_export(data: bytes, year: int) -> list[dict[str, str]]:
             f"scimagojr export: header has no {year_column!r} column; "
             "the file is not the export for the year in its name"
         )
-    return rows
+    return [
+        ScimagoRow(
+            rank=r.get("Rank", ""),
+            sourceid=r.get("Sourceid", ""),
+            title=r.get("Title", ""),
+            issn=r.get("Issn", ""),
+            sjr=r.get("SJR", ""),
+            quartile=r.get("SJR Best Quartile", ""),
+            h_index=r.get("H index", ""),
+            extras={k: v for k, v in r.items() if k not in COLUMNS},
+            raw=r,
+        )
+        for r in raw_rows
+    ]
 
 
 def issn_candidates(raw: str) -> list[str]:
@@ -105,15 +119,22 @@ def issn_candidates(raw: str) -> list[str]:
     ]
 
 
-def metric_values(row: dict[str, str]) -> dict[str, Any]:
+def metric_values(row: ScimagoRow | Mapping[str, str]) -> ScimagoMetrics:
     """scimagojr_metrics columns of one export row; raises on a bad number."""
-    sjr = float(row.get("SJR", "").replace(",", ".")) if row.get("SJR") else None
-    h_index = int(row["H index"]) if row.get("H index", "").isdigit() else None
+    if isinstance(row, ScimagoRow):
+        sjr_raw, h_raw, q_raw, extras = row.sjr, row.h_index, row.quartile, row.extras
+    else:
+        sjr_raw = row.get("SJR", "")
+        h_raw = row.get("H index", "")
+        q_raw = row.get("SJR Best Quartile", "")
+        extras = {k: v for k, v in row.items() if k not in COLUMNS}
+    sjr = float(sjr_raw.replace(",", ".")) if sjr_raw else None
+    h_index = int(h_raw) if h_raw.isdigit() else None
     # Scimago writes "-" for a listed title without a quartile.
-    quartile = row.get("SJR Best Quartile") or None
-    return {
-        "sjr": sjr,
-        "best_quartile": quartile if quartile in QUARTILES else None,
-        "h_index": h_index,
-        "extras": {k: v for k, v in row.items() if k not in COLUMNS},
-    }
+    quartile = q_raw or None
+    return ScimagoMetrics(
+        sjr=sjr,
+        best_quartile=quartile if quartile in QUARTILES else None,
+        h_index=h_index,
+        extras=extras,
+    )

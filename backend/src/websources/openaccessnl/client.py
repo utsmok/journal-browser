@@ -52,11 +52,8 @@ def _decode(payload: RawPayload) -> str:
 
 
 def _require_ok(payload: RawPayload) -> None:
-    """Map a non-200 answer onto the module errors (web-sources plan 4.1).
-
-    A fetcher that raises on HTTP failures after its retries (the landing
-    fetcher) never gets here; fetchers that hand back statuses do."""
-    if payload.status == 403 or _CHALLENGE_SNIPPET in payload.body[:4096]:
+    """Map a non-200 answer onto the module errors (web-sources plan 4.1)."""
+    if payload.status == 403 or payload.cf_mitigated or _CHALLENGE_SNIPPET in payload.body[:4096]:
         raise AccessBlockedError(f"openaccess.nl blocked the fetch of {payload.ref.url}")
     if payload.status != 200:
         raise SourceChangedError(

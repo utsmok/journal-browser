@@ -90,16 +90,16 @@ def test_tracked_export_matches_pre_move_output(year):
     """The moved parser returns the exact rows the pre-move parser returned
     on the same bytes, and the counts match the reference run."""
     rows = parse_export(_export(year), year)
-    assert rows == _parse_export_old(_export(year))
+    assert [r.raw for r in rows] == _parse_export_old(_export(year))
     assert len(rows) == EXPECTED[str(year)]["rows"]
 
 
 @pytest.mark.parametrize("year", YEARS)
 def test_tracked_export_header_and_first_row(year):
     rows = parse_export(_export(year), year)
-    assert sorted(rows[0]) == EXPECTED[str(year)]["header"]
-    assert f"Total Docs. ({year})" in rows[0]
-    assert rows[0] == EXPECTED[str(year)]["first_row"]
+    assert sorted(rows[0].raw) == EXPECTED[str(year)]["header"]
+    assert f"Total Docs. ({year})" in rows[0].raw
+    assert rows[0].raw == EXPECTED[str(year)]["first_row"]
 
 
 # ── wrong-year and malformed files are rejected ──
@@ -125,7 +125,7 @@ def test_preamble_lines_are_skipped():
     header = "Rank;Sourceid;Title;Issn;SJR;SJR Best Quartile;H index;Total Docs. (2024)\n"
     row = "1;100;A Journal;0000-0001;0.1;Q1;10;50\n"
     rows = parse_export(("notice\n\n" + header + row).encode("latin-1"), 2024)
-    assert len(rows) == 1 and rows[0]["Title"] == "A Journal"
+    assert len(rows) == 1 and rows[0].title == "A Journal"
 
 
 # ── value parsing ──
@@ -143,10 +143,10 @@ def test_metric_values_handles_decimal_comma_dash_and_extras():
         "Total Docs. (2024)": "50",
     }
     values = metric_values(row)
-    assert values["sjr"] == 1.234
-    assert values["best_quartile"] is None
-    assert values["h_index"] == 42
-    assert values["extras"] == {"Total Docs. (2024)": "50"}
+    assert values.sjr == 1.234
+    assert values.best_quartile is None
+    assert values.h_index == 42
+    assert values.extras == {"Total Docs. (2024)": "50"}
 
 
 def test_metric_values_rejects_a_bad_number():
@@ -190,12 +190,25 @@ async def test_drop_guard_fires_on_a_shrinking_year(db, tmp_path):
 
 
 @requires_db
-async def test_limit_run_skips_the_guard(db, tmp_path):
+async def test_drop_guard_rolls_back_before_mutating_metrics(db, tmp_path):
+    """Pre-mutation drop guard rejects shrinking export without touching
+    existing ScimagojrMetric rows for that year."""
+    from sqlalchemy import func, select
+
+    from journal_browser.harvest.common import HarvestDataError
     from journal_browser.harvest.scimagojr import ingest_exports
+    from journal_browser.models import ScimagojrMetric
 
     (tmp_path / "scimagojr").mkdir()
     (tmp_path / "scimagojr" / "export_2098.csv").write_bytes(_mini_export(2098, 10))
     await ingest_exports(db, [2098], tmp_path)
+    before = await db.scalar(
+        select(func.count()).select_from(ScimagojrMetric).where(ScimagojrMetric.year == 2098)
+    )
     (tmp_path / "scimagojr" / "export_2098.csv").write_bytes(_mini_export(2098, 2))
-    final = await ingest_exports(db, [2098], tmp_path, limit=2)
-    assert final["rows_2098"] == 2 and final["limit"] == 2
+    with pytest.raises(HarvestDataError, match=r"rows_2098 fell from 10 to 2"):
+        await ingest_exports(db, [2098], tmp_path)
+    after = await db.scalar(
+        select(func.count()).select_from(ScimagojrMetric).where(ScimagojrMetric.year == 2098)
+    )
+    assert after == before

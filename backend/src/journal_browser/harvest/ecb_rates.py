@@ -12,12 +12,17 @@ changed version lands beside it as a new content-addressed copy.
 """
 
 import logging
+from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
+from currency_converter import CurrencyConverter
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..config import get_settings
 from ..currency import ECB_ENTITY, ECB_SOURCE
-from .common import download_to_landing, run_harvest
+from ..ingest import store_raw_file
+from .common import HarvestDataError, _download_client, download_with_retry, run_harvest
 
 logger = logging.getLogger(__name__)
 
@@ -26,11 +31,40 @@ SUFFIX = ".zip"
 
 
 async def fetch_ecb_rates(session: AsyncSession) -> dict[str, Any]:
-    """Land the ECB history zip; the download is the whole harvest."""
+    """Download, validate, and land the ECB history zip."""
 
     async def body(ingest) -> dict[str, Any]:  # type: ignore[no-untyped-def]
-        data, is_new = await download_to_landing(
-            session, ingest, ECB_SOURCE, ECB_ENTITY, URL, SUFFIX, source_pk=URL
+        landing = Path(get_settings().landing_dir) / "downloads"
+        landing.mkdir(parents=True, exist_ok=True)
+        tmp = landing / f"ecb-{uuid4().hex}{SUFFIX}"
+        try:
+            async with _download_client(retries=3) as client:
+                await download_with_retry(
+                    lambda: client.download(URL, tmp),
+                    tmp,
+                    retries=3,
+                    label=f"{ECB_SOURCE}/{ECB_ENTITY}",
+                )
+            try:
+                CurrencyConverter(
+                    currency_file=str(tmp),
+                    fallback_on_missing_rate=True,
+                    fallback_on_wrong_date=True,
+                )
+            except Exception as exc:
+                raise HarvestDataError(f"ecb-rates: invalid zip payload ({exc})") from exc
+            data = tmp.read_bytes()
+        finally:
+            tmp.unlink(missing_ok=True)
+        _, _, is_new = await store_raw_file(
+            session,
+            ECB_SOURCE,
+            ECB_ENTITY,
+            URL,
+            data,
+            SUFFIX,
+            source_pk=URL,
+            harvest_run_id=ingest.run_id,
         )
         await ingest.commit()
         return {"bytes": len(data), "new_version": is_new}

@@ -3,7 +3,8 @@
 Public surface: the fetchers :func:`rpc_search`, :func:`fetch_profile`,
 :func:`fetch_photo`, the parsers :func:`parse_tiles`,
 :func:`parse_profile`, :func:`portal_uuid`, :func:`sniff_image`, and the
-URL constants. All fetch/parse functions return the plain dicts with the
+URL constants. Search and profile helpers return frozen dataclasses
+(:class:`PersonTile`, :class:`PersonProfile`, :class:`PersonOrg`) with the
 stored field vocabulary; matching people to authors, org resolution and
 storage stay in ``journal_browser.harvest.people_utwente``.
 
@@ -16,6 +17,7 @@ from ..core import (
     WebsourceError,
 )
 from .client import MAX_AVATAR_BYTES, RPC_URL, fetch_photo, fetch_profile, rpc_search
+from .models import PersonOrg, PersonProfile, PersonTile
 from .parse import (
     FACULTY_ABBS,
     PEOPLE_BASE_URL,
@@ -33,6 +35,9 @@ __all__ = [
     "RESEARCH_PORTAL_URL",
     "RPC_URL",
     "AccessBlockedError",
+    "PersonOrg",
+    "PersonProfile",
+    "PersonTile",
     "SourceChangedError",
     "WebsourceError",
     "fetch_photo",

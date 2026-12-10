@@ -51,18 +51,24 @@ def _rate_table(year: int) -> CurrencyConverter | None:
         return _converter
     if _init_failed:
         return None
-    try:
-        landed = _landed_zip()
-        if landed is not None:
+    landed = _landed_zip()
+    if landed is not None:
+        try:
             _converter = CurrencyConverter(
                 currency_file=str(landed),
                 fallback_on_missing_rate=True,
                 fallback_on_wrong_date=True,
             )
-        else:
-            _converter = CurrencyConverter(
-                fallback_on_missing_rate=True, fallback_on_wrong_date=True
+            _converter_year = year
+            return _converter
+        except Exception:
+            logger.warning(
+                "landed ECB rate table %s failed to load; falling back to bundled table",
+                landed,
+                exc_info=True,
             )
+    try:
+        _converter = CurrencyConverter(fallback_on_missing_rate=True, fallback_on_wrong_date=True)
         _converter_year = year
     except Exception:
         _init_failed = True

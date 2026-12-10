@@ -6,13 +6,15 @@ Collect-only: raw files land before any normalization, and every
 normalization pass re-reads the landed copy, never in-memory fetch bytes.
 """
 
+import csv
+import itertools
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable, Iterator
 from pathlib import Path
 from statistics import fmean
 from typing import Any
 
-from bibliofabric.openapc import OpenapcClient, ReleaseArchive
+from bibliofabric.openapc import OpenapcClient, OpenapcSettings, ReleaseArchive
 from sqlalchemy import delete, insert, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,6 +24,8 @@ from ..harvest.denorm import refresh_apcs
 from ..ingest import IngestSession, store_raw_file
 from ..models import ApcEvidence, JournalApcAggregate, SourceRecord
 from .common import (
+    HarvestDataError,
+    download_with_retry,
     ensure_home_institution,
     issn_checksum_ok,
     lookup_issn_l,
@@ -93,7 +97,7 @@ def _to_bool(value: str | None) -> bool | None:
 
 
 async def build_aggregates(
-    rows: list[dict[str, str]], resolve: Resolver
+    rows: Iterable[dict[str, str]], resolve: Resolver
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
     """Group apc_de + TA rows by (issn_l, period) -> insert-ready aggregate dicts.
 
@@ -102,8 +106,9 @@ async def build_aggregates(
     Rows with no ISSN-L or no parseable period are skipped and counted.
     """
     groups: dict[tuple[str, int], list[float | None]] = {}
-    counters = {"rows": len(rows), "unresolved_issn": 0, "invalid_issn": 0, "skipped": 0}
+    counters = {"rows": 0, "unresolved_issn": 0, "invalid_issn": 0, "skipped": 0}
     for row in rows:
+        counters["rows"] += 1
         try:
             issn_l = normalize_issn(_clean(row.get("issn_l")))
             if issn_l is None:
@@ -211,13 +216,21 @@ async def _land_release(
     release facts for the run stats).
     """
     settings = get_settings()
-    async with OpenapcClient(mailto=settings.contact_email or None) as client:
+    async with OpenapcClient(
+        settings=OpenapcSettings(timeout=120.0),
+        mailto=settings.contact_email or None,
+    ) as client:
         release = await client.releases.resolve(version=RELEASE_PIN)
         landing = Path(settings.landing_dir) / "downloads"
         landing.mkdir(parents=True, exist_ok=True)
         tmp = landing / f"openapc-{release.record_id}.zip"
         try:
-            await client.files.download_archive(release, tmp)
+            await download_with_retry(
+                lambda: client.files.download_archive(release, tmp),
+                tmp,
+                retries=3,
+                label="openapc/archive",
+            )
             record_url = f"https://zenodo.org/records/{release.record_id}"
             paths: dict[str, Path] = {}
             facts: dict[str, Any] = {
@@ -268,11 +281,24 @@ async def _body(ingest: IngestSession, limit: int | None) -> dict[str, Any]:
         "contracts": {"group_id", "contract_name"},
     }
 
-    def rows_for(entity_type: str) -> list[dict[str, str]]:
-        rows = parse_csv_rows(paths[entity_type].read_bytes())
-        if entity_type in _REQUIRED_HEADERS:
-            require_headers(rows, _REQUIRED_HEADERS[entity_type], f"openapc {entity_type}")
-        return rows[:limit] if limit else rows
+    def iter_rows(entity_type: str) -> Iterator[dict[str, str]]:
+        required = _REQUIRED_HEADERS[entity_type]
+        with paths[entity_type].open("r", encoding="utf-8-sig", errors="replace", newline="") as fh:
+            reader = csv.DictReader(fh)
+            fields = set(reader.fieldnames or ())
+            first = next(reader, None)
+            if first is None:
+                raise HarvestDataError(f"openapc {entity_type}: payload has no rows")
+            missing = required - fields
+            if missing:
+                raise HarvestDataError(f"openapc {entity_type}: missing columns {sorted(missing)}")
+            yield first
+            yielded = 1
+            for row in reader:
+                if limit and yielded >= limit:
+                    break
+                yield row
+                yielded += 1
 
     # In-memory caches: the TA file alone holds tens of thousands of ISSNs.
     # Strict (issn_map only) per coordinator: never key on a passthrough ISSN.
@@ -285,6 +311,7 @@ async def _body(ingest: IngestSession, limit: int | None) -> dict[str, Any]:
 
     # 2. contracts.csv -> group_id -> contract_name (live-verified columns).
     contract_rows = parse_csv_rows(paths["contracts"].read_bytes())
+    require_headers(contract_rows, _REQUIRED_HEADERS["contracts"], "openapc contracts")
     stats["contracts_rows"] = len(contract_rows)
     contracts_map = {
         gid: name
@@ -297,8 +324,10 @@ async def _body(ingest: IngestSession, limit: int | None) -> dict[str, Any]:
         len(contracts_map),
     )
 
-    # 3. Journal aggregates over apc_de + TA (full replace).
-    aggregates, agg_counters = await build_aggregates(rows_for("apc") + rows_for("ta"), resolve)
+    # 3. Journal aggregates over apc_de + TA (full replace, streamed from disk).
+    aggregates, agg_counters = await build_aggregates(
+        itertools.chain(iter_rows("apc"), iter_rows("ta")), resolve
+    )
     stats.update({f"aggregate_{k}": v for k, v in agg_counters.items()})
     stats["aggregate_rows"] = len(aggregates)
     await session.execute(delete(JournalApcAggregate).where(JournalApcAggregate.source == SOURCE))
@@ -309,7 +338,9 @@ async def _body(ingest: IngestSession, limit: int | None) -> dict[str, Any]:
     # 4. Per-article evidence for the home institution (full replace).
     home = await ensure_home_institution(session)
     inst_name = home.name
-    evidence, filled = await build_evidence(rows_for("ta"), inst_name, resolve, contracts_map)
+    evidence, filled = await build_evidence(
+        list(iter_rows("ta")), inst_name, resolve, contracts_map
+    )
     stats["twente_rows"] = len(evidence)
     stats["contracts_agreement_fills"] = filled
     stats["evidence_unresolved_issn"] = sum(1 for e in evidence if e["fields"]["issn_l"] is None)

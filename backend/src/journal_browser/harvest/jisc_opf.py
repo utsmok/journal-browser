@@ -47,7 +47,11 @@ class _SweepIngest(Protocol):
 def _opf_client(api_key: str) -> OpenPolicyFinderClient:
     """The bibliofabric Open Policy Finder client. Tests swap this factory
     to inject a client with a mocked transport."""
-    return OpenPolicyFinderClient(api_key=api_key, settings=OpenPolicyFinderSettings(timeout=60.0))
+    return OpenPolicyFinderClient(
+        api_key=api_key,
+        settings=OpenPolicyFinderSettings(timeout=60.0),
+        mailto=get_settings().contact_email or None,
+    )
 
 
 async def retrieve_page(

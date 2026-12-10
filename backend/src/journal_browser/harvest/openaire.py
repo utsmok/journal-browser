@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import get_settings
 from ..ingest import IngestSession
 from ..models import WORK_IDENTITY_UQ, Work, WorkIdentity
-from .common import record_validation_failures
+from .common import record_validation_failures, run_harvest
 
 logger = logging.getLogger(__name__)
 
@@ -107,9 +107,7 @@ async def harvest_openaire_products(
     if org_id is None:
         return {"skipped": f"institution {institution.code!r} has no openaire_org_id"}
     filter_set = f"affiliations.organization_id={org_id}"
-    ingest = IngestSession(session)
-    config = {"filter_set": filter_set, "page_size": PAGE_SIZE}
-    await ingest.start_run(SOURCE, "work", filter_set, config, institution_id=institution.id)
+    config = {"filter_set": filter_set, "page_size": PAGE_SIZE, "limit": limit}
 
     doi_to_work = dict(
         (
@@ -123,34 +121,41 @@ async def harvest_openaire_products(
         ).all()
     )
 
-    stats: dict[str, Any] = {"matched_doi": 0, "no_doi": 0}
-    async with OpenAireClient() as client:
-        failures: list[ValidationError] = []
-        async for item in client.research_products.iterate(
-            filters=ResearchProductsFilters(organizations_id=org_id),
-            page_size=PAGE_SIZE,
-            on_error="skip",
-            failures=failures,
-        ):
-            payload = product_payload(item)
-            _kind, _ = await ingest.ingest_record(item.id, payload)
-            doi = _extract_doi(item)
-            if doi and (uuid := doi_to_work.get(doi)):
-                await confirm(
-                    session,
-                    institution_id=institution.id,
-                    source_pk=item.id,
-                    work_id=uuid,
-                )
-                stats["matched_doi"] += 1
-            elif not doi:
-                stats["no_doi"] += 1
-            if limit is not None and ingest.records_seen >= limit:
-                break
-        await record_validation_failures(ingest, failures)
-    final = await ingest.finish_run("completed", stats)
-    await ingest.commit()
-    return final
+    async def body(ingest: IngestSession) -> dict[str, Any]:
+        stats: dict[str, Any] = {"matched_doi": 0, "no_doi": 0}
+        mailto = get_settings().contact_email or None
+        async with OpenAireClient(mailto=mailto) as client:
+            failures: list[ValidationError] = []
+            async for item in client.research_products.iterate(
+                filters=ResearchProductsFilters(organizations_id=org_id),
+                page_size=PAGE_SIZE,
+                on_error="skip",
+                failures=failures,
+            ):
+                payload = product_payload(item)
+                _kind, _ = await ingest.ingest_record(item.id, payload)
+                doi = _extract_doi(item)
+                if doi and (uuid := doi_to_work.get(doi)):
+                    await confirm(
+                        session,
+                        institution_id=institution.id,
+                        source_pk=item.id,
+                        work_id=uuid,
+                    )
+                    stats["matched_doi"] += 1
+                elif not doi:
+                    stats["no_doi"] += 1
+                if ingest.records_seen % 500 == 0:
+                    await ingest.commit()
+                if limit is not None and ingest.records_seen >= limit:
+                    break
+            await record_validation_failures(ingest, failures)
+        await ingest.commit()
+        return stats
+
+    return await run_harvest(
+        SOURCE, "work", filter_set, config, body, session, institution_id=institution.id
+    )
 
 
 async def confirm(

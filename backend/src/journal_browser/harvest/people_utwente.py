@@ -43,8 +43,15 @@ import httpx
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from websources.core import SourceChangedError
-from websources.peopleutwente import fetch_photo, fetch_profile, portal_uuid, rpc_search
+from websources.core import AccessBlockedError, SourceChangedError
+from websources.peopleutwente import (
+    PersonProfile,
+    PersonTile,
+    fetch_photo,
+    fetch_profile,
+    portal_uuid,
+    rpc_search,
+)
 
 from ..ingest import IngestSession
 from ..models import (
@@ -250,60 +257,75 @@ async def harvest_people_utwente(
             async with semaphore:
                 try:
                     return author, await _resolve_author(client, author)
+                except (AccessBlockedError, SourceChangedError):
+                    raise
                 except Exception as exc:
                     stats["errors"] += 1
                     logger.exception("people-utwente: author %s failed: %s", author.pure_uuid, exc)
                     return author, None
 
         stored = 0
-        for coro in asyncio.as_completed([_worker(author) for author in pool]):
-            author, outcome = await coro
-            stats["searched"] += 1
-            if outcome is None:
-                continue
-            if not dry_run:
-                try:
-                    await _store_outcome(
-                        session,
-                        institution,
-                        author,
-                        outcome,
-                        existing.get(author.pure_uuid),
-                        refresh=refresh,
-                        stats=stats,
-                        org_candidates=org_candidates,
-                        org_candidates_bare=org_candidates_bare,
-                        org_aliases=org_aliases,
-                        ingest=ingest,
-                    )
-                except Exception:
-                    # One bad outcome must not kill the run: roll the
-                    # session back (losing at most the current uncommitted
-                    # batch — those authors stay unattempted and re-run
-                    # next time) and carry on.
-                    await session.rollback()
-                    stats["errors"] += 1
-                    logger.exception("people-utwente: storing %s failed", author.pure_uuid)
+        tasks = [asyncio.create_task(_worker(author)) for author in pool]
+        try:
+            for coro in asyncio.as_completed(tasks):
+                author, outcome = await coro
+                stats["searched"] += 1
+                if outcome is None:
                     continue
-                stored += 1
-                # Batched commit every 50 stored outcomes: a crash loses
-                # at most the last 50, and the run never holds an
-                # hours-long open transaction on the live db.
-                if stored % 50 == 0:
-                    await ingest.commit()
-                    logger.info(
-                        "people-utwente: %d/%d (matched=%d candidate=%d missed=%d errors=%d)",
-                        stored,
-                        len(pool),
-                        stats["matched"],
-                        stats["candidate"],
-                        stats["missed"],
-                        stats["errors"],
-                    )
-            else:
-                stats[outcome["status"]] += 1
+                if not dry_run:
+                    try:
+                        async with session.begin_nested():
+                            await _store_outcome(
+                                session,
+                                institution,
+                                author,
+                                outcome,
+                                existing.get(author.pure_uuid),
+                                refresh=refresh,
+                                stats=stats,
+                                org_candidates=org_candidates,
+                                org_candidates_bare=org_candidates_bare,
+                                org_aliases=org_aliases,
+                                ingest=ingest,
+                            )
+                    except Exception:
+                        # One bad outcome must not kill the run: the savepoint
+                        # rolled back only that author's writes, so carry on.
+                        stats["errors"] += 1
+                        logger.exception("people-utwente: storing %s failed", author.pure_uuid)
+                        continue
+                    stored += 1
+                    # Batched commit every 50 stored outcomes: a crash loses
+                    # at most the last 50, and the run never holds an
+                    # hours-long open transaction on the live db.
+                    if stored % 50 == 0:
+                        await ingest.commit()
+                        logger.info(
+                            "people-utwente: %d/%d (matched=%d candidate=%d missed=%d errors=%d)",
+                            stored,
+                            len(pool),
+                            stats["matched"],
+                            stats["candidate"],
+                            stats["missed"],
+                            stats["errors"],
+                        )
+                else:
+                    stats[outcome["status"]] += 1
+        finally:
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     return stats
+
+
+def _tile_dict(tile: PersonTile) -> dict[str, Any]:
+    return {
+        **tile.to_dict(),
+        "name_clean": tile_clean_name(tile.name),
+        "common_name": tile_common_name(tile.name),
+    }
 
 
 async def _resolve_author(client: httpx.AsyncClient, author: Author) -> dict[str, Any]:
@@ -311,20 +333,10 @@ async def _resolve_author(client: httpx.AsyncClient, author: Author) -> dict[str
     (matched/candidate/missed), profile (when a page was scraped),
     tier (2 exact / 1 initials), reason (misses), candidates_seen."""
     author_key, author_reversed = person_name_keys(author.name)
-    # A search whose shape drifted is soft at this boundary: the author
-    # lands as a 'missed' row that --retry-missed re-attempts, exactly as
-    # the pre-move client treated it. A bot wall (AccessBlockedError)
-    # propagates to the worker and counts as an error.
-    try:
-        tiles = await rpc_search(client, author.name)
-    except SourceChangedError as exc:
-        logger.warning("people-utwente: search failed for %r: %s", author.name, exc)
-        tiles = []
+    raw_tiles = await rpc_search(client, author.name)
     # Match keys are harvest-side (websources.peopleutwente returns page
     # facts only).
-    for tile in tiles:
-        tile["name_clean"] = tile_clean_name(tile["name"])
-        tile["common_name"] = tile_common_name(tile["name"])
+    tiles = [_tile_dict(tile) for tile in raw_tiles]
     if not tiles:
         return {"status": "missed", "profile": None, "tier": 0, "reason": "no_candidates"}
 
@@ -340,9 +352,10 @@ async def _resolve_author(client: httpx.AsyncClient, author: Author) -> dict[str
     best_unverified: tuple[int, dict[str, Any], dict[str, Any]] | None = None
     mismatch_seen = False
     for tile in ranked[:MAX_DETAIL_FETCHES]:
-        profile = await fetch_profile(client, tile)
-        if profile is None:
+        parsed_profile: PersonProfile | None = await fetch_profile(client, tile)
+        if parsed_profile is None:
             continue
+        profile = parsed_profile.to_dict()
         uuid = portal_uuid(profile["portal_person_url"])
         if uuid is None:
             if (

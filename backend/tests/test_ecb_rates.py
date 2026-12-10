@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import requires_db
 from journal_browser import currency
 from journal_browser.config import get_settings, reset_settings_cache
 
@@ -94,3 +95,32 @@ def test_without_a_landed_zip_the_bundled_table_stands_in():
     # Neither table quotes a non-ECB currency: conversion stays off.
     assert currency.year_rate("XXX") is None
     assert currency.to_eur(120000, "XXX") == ("XXX", 120000)
+
+
+def test_corrupt_landed_zip_falls_back_to_bundled_table(tmp_path):
+    bad = tmp_path / "bad.zip"
+    bad.write_bytes(b"not a zip at all")
+    _land("c" * 64 + ".zip", bad)
+    usd = currency.year_rate("USD")
+    assert usd is not None and 0.8 < usd < 1.3
+
+
+@requires_db
+async def test_corrupt_download_rejected_before_landing(db, monkeypatch):
+    from journal_browser.harvest import ecb_rates
+    from journal_browser.harvest.common import HarvestDataError
+
+    class FakeHttp:
+        async def download(self, url, dest):
+            Path(dest).write_bytes(b"corrupt html error page")
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(ecb_rates, "_download_client", lambda retries=3: FakeHttp())
+    with pytest.raises(HarvestDataError, match="invalid zip payload"):
+        await ecb_rates.fetch_ecb_rates(db)
+    assert not _rates_dir().exists() or not list(_rates_dir().iterdir())
