@@ -324,6 +324,25 @@ async def test_export_too_large(cited_api, client, db, monkeypatch):  # noqa: F8
 
 
 @requires_db
+async def test_export_csv_cap_and_xlsx_cached_media_type(cited_api, client, monkeypatch):  # noqa: F811
+    """CSV uses EXPORT_MAX_CSV_REFERENCES while Excel keeps EXPORT_MAX_REFERENCES,
+    and a cached Excel download keeps the spreadsheetml Content-Type."""
+    from journal_browser.services.cited import references
+
+    monkeypatch.setattr(references, "EXPORT_MAX_CSV_REFERENCES", 5)
+    csv_resp = await client.get("/api/v1/ut/cited/references.csv?cy=2021-2022")
+    assert csv_resp.status_code == 413
+    assert csv_resp.json()["detail"]["limit"] == 5
+
+    r1 = await client.get("/api/v1/ut/cited/references.xlsx?cy=2021-2022")
+    assert r1.status_code == 200
+    assert "spreadsheetml" in r1.headers["content-type"]
+    r2 = await client.get("/api/v1/ut/cited/references.xlsx?cy=2021-2022")
+    assert r2.status_code == 200
+    assert "spreadsheetml" in r2.headers["content-type"]
+
+
+@requires_db
 async def test_coverage_endpoint(cited_api, client):  # noqa: F811
     resp = await client.get("/api/v1/ut/cited/coverage?cy=2021-2022")
     assert resp.status_code == 200
@@ -358,7 +377,10 @@ def test_per_doi_truncation():
     assert group.truncated is False
     group.add(row2, (None, None), (None, None))  # two 20k entries cannot share one cell
     assert group.truncated is True
-    cell = group.as_row()[11]
+    out = group.as_row()
+    assert out[9] == 2  # n_references counts truncated entries too
+    assert out[10] == 2  # n_with_journal
+    cell = out[11]
     assert len(cell) <= CELL_MAX
     assert DELIM not in cell  # whole entries only: the second never joined
 

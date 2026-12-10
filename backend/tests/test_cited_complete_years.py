@@ -131,9 +131,23 @@ async def test_oa_trend_published_axis_ends_at_the_last_complete_year(cited_api,
     FACET_CACHE.clear()
     data = await _get(client, axis="published", partial="true")
     assert THIS_YEAR not in data["years"]
-    # 6 scenario references (publications 2010, 2015 and 2018) plus the
-    # two 2010 references above; the THIS_YEAR publication drops out.
-    assert sum(p["references"] for p in data["series"]) == 8
+    assert THIS_YEAR not in [p["year"] for p in data["series"]]
+    # 5 dated scenario references (publications 2010, 2015 and 2018; C4 has
+    # publication_year=None) plus the two 2010 references above; the THIS_YEAR
+    # publication drops out of both years and series.
+    assert sum(p["references"] for p in data["series"]) == 7
+
+    # Without partial, an ahead-of-print THIS_YEAR publication cited in THIS_YEAR - 1
+    # still stays out of both years and series.
+    await _refs_for_work(
+        db, ut, "wp_ahead", THIS_YEAR - 1, 1, oa_status="closed", pub_year=THIS_YEAR
+    )
+    await db.commit()
+    FACET_CACHE.clear()
+    data_default = await _get(client, axis="published")
+    assert THIS_YEAR not in data_default["years"]
+    assert THIS_YEAR not in [p["year"] for p in data_default["series"]]
+    assert sum(p["references"] for p in data_default["series"]) == 7
 
 
 @requires_db

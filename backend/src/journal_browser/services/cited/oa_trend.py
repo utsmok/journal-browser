@@ -59,7 +59,13 @@ OaTrendAxis = Literal["citing", "published"]
 OaTrendRows = Literal["faculty", "group", "institute", "publisher", "agreement"]
 
 
-def _facts_year_counts(institution: Institution, filters: CitedFilters, axis: OaTrendAxis) -> Any:
+def _facts_year_counts(
+    institution: Institution,
+    filters: CitedFilters,
+    axis: OaTrendAxis,
+    *,
+    max_pub_year: int | None = None,
+) -> Any:
     """(year, references, known, OA split..., needs_read, needs_uncovered)
     grouped by the axis year over the facts."""
     year_col = _F.publication_year if axis == "published" else _F.citing_year
@@ -73,6 +79,8 @@ def _facts_year_counts(institution: Institution, filters: CitedFilters, axis: Oa
     ).where(*conditions(institution, filters))
     if axis == "published":
         stmt = stmt.where(_F.publication_year >= PUBLISHED_FROM)
+        if max_pub_year is not None:
+            stmt = stmt.where(_F.publication_year <= max_pub_year)
     return stmt.group_by(year_col)
 
 
@@ -109,7 +117,12 @@ def _series_from_rows(rows: Any) -> dict[int, dict[str, Any]]:
 
 
 def _rows_stmt(
-    institution: Institution, filters: CitedFilters, rows: OaTrendRows, axis: OaTrendAxis
+    institution: Institution,
+    filters: CitedFilters,
+    rows: OaTrendRows,
+    axis: OaTrendAxis,
+    *,
+    max_pub_year: int | None = None,
 ) -> Any:
     """Per (row key, name, year): references, known, needs_read,
     needs_uncovered. One CitedWorkUnit join at one level keeps every
@@ -146,6 +159,8 @@ def _rows_stmt(
     ).where(*conditions(institution, filters))
     if axis == "published":
         stmt = stmt.where(_F.publication_year >= PUBLISHED_FROM)
+        if max_pub_year is not None:
+            stmt = stmt.where(_F.publication_year <= max_pub_year)
     return stmt.group_by(*group_by, year_col)
 
 
@@ -282,17 +297,19 @@ async def oa_trend(
     """Per-year open-access split of the filtered references, with one
     rows table per unit level, publisher or read agreement."""
     epoch = await cache_epoch(session)
-    key = ("cited_oa_trend", institution.id, filters, axis, rows, rows_limit, epoch)
+    complete = last_complete_citing_year()
+    key = ("cited_oa_trend", institution.id, filters, axis, rows, rows_limit, complete, epoch)
 
     async def _build() -> CitedOaTrendResponse:
         rollup = axis == "citing" and can_use_rollup(filters, "references")
         rows_rollup = rollup and rows in ("publisher", "agreement")
+        max_pub_year = complete if axis == "published" else None
 
         async def _series(own: AsyncSession) -> dict[int, dict[str, Any]]:
             stmt = (
                 _rollup_year_counts(institution, filters)
                 if rollup
-                else _facts_year_counts(institution, filters, axis)
+                else _facts_year_counts(institution, filters, axis, max_pub_year=max_pub_year)
             )
             return _series_from_rows(list(await own.execute(stmt)))
 
@@ -305,14 +322,13 @@ async def oa_trend(
             return int((await own.execute(stmt)).scalar() or 0)
 
         series, earlier = await together(session, [_series, _earlier])
-        complete = last_complete_citing_year()
         years = sorted(y for y in series if axis == "citing" or y <= complete)
 
         async def _rows(own: AsyncSession) -> list[CitedOaTrendRow]:
             stmt = (
                 _rollup_rows_stmt(institution, filters, rows)
                 if rows_rollup
-                else _rows_stmt(institution, filters, rows, axis)
+                else _rows_stmt(institution, filters, rows, axis, max_pub_year=max_pub_year)
             )
             return _rows_from_pairs(
                 list(await own.execute(stmt)), years, rows_limit, complete=complete
@@ -323,13 +339,13 @@ async def oa_trend(
         point_series = [
             CitedOaTrendPoint(
                 year=year,
-                references=counts["references"],
-                known=counts["known"],
-                oa=CitedOaSplit(**counts["oa"]),
-                needs_read=counts["needs_read"],
-                needs_uncovered=counts["needs_uncovered"],
+                references=series[year]["references"],
+                known=series[year]["known"],
+                oa=CitedOaSplit(**series[year]["oa"]),
+                needs_read=series[year]["needs_read"],
+                needs_uncovered=series[year]["needs_uncovered"],
             )
-            for year, counts in sorted(series.items())
+            for year in years
         ]
         return CitedOaTrendResponse(
             axis=axis,

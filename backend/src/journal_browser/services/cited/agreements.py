@@ -35,7 +35,7 @@ from ...schemas import (
 from ..cache import FACET_CACHE, SNAPSHOT_TTL, cache_build
 from ..concurrency import together
 from ..export_cache import export_keep
-from .common import _F, _as_float, _export, _ratio, _raw_csv
+from .common import _F, _as_float, _export, _join_authors, _ratio, _raw_csv
 from .filters import (
     CitedFilters,
     can_use_rollup,
@@ -97,17 +97,21 @@ def _served_cond(filters: CitedFilters) -> Any:
 def _agg_stmt(institution: Institution, filters: CitedFilters, unit: str) -> Any:
     """Per read deal: references, needs-access served and distinct citing
     works. Columns: 0 deal_id, 1 refs, 2 served, 3 citing_works."""
-    return (
+    join_authors = unit == "authors"
+    stmt = (
         select(
             _F.read_deal_id,
-            unit_count(unit),
-            unit_count(unit, _served_cond(filters)),
+            unit_count(unit, author_joined=join_authors),
+            unit_count(unit, _served_cond(filters), author_joined=join_authors),
             func.count(distinct(_F.pure_uuid)),
         )
         .where(*conditions(institution, filters), _F.read_deal_id.is_not(None))
         .group_by(_F.read_deal_id)
         .offset(0)
     )
+    if join_authors:
+        stmt = _join_authors(stmt, institution, filters, outer=True)
+    return stmt
 
 
 def _breadth_stmt(institution: Institution, filters: CitedFilters) -> Any:
@@ -144,11 +148,12 @@ def _breadth_stmt(institution: Institution, filters: CitedFilters) -> Any:
 
 def _trend_stmt(institution: Institution, filters: CitedFilters, unit: str) -> Any:
     """Needs-access served per (read deal, citing year)."""
-    return (
+    join_authors = unit == "authors"
+    stmt = (
         select(
             _F.read_deal_id,
             _F.citing_year,
-            unit_count(unit, _served_cond(filters)),
+            unit_count(unit, _served_cond(filters), author_joined=join_authors),
         )
         .where(
             *conditions(institution, filters),
@@ -157,6 +162,9 @@ def _trend_stmt(institution: Institution, filters: CitedFilters, unit: str) -> A
         .group_by(_F.read_deal_id, _F.citing_year)
         .offset(0)
     )
+    if join_authors:
+        stmt = _join_authors(stmt, institution, filters, outer=True)
+    return stmt
 
 
 def _median_stmt(institution: Institution, filters: CitedFilters) -> Any:
@@ -176,13 +184,18 @@ def _median_stmt(institution: Institution, filters: CitedFilters) -> Any:
 
 
 def _publisher_stmt(institution: Institution, filters: CitedFilters):
-    """Per (read deal, top publisher): served references, so a row can
-    open the drawer of its biggest served publisher."""
+    """Per (read deal, top publisher): references under the deal (preferring
+    needs-access rows, with all rows as fallback so open-only filters like
+    oa=gold still resolve a publisher drawer)."""
     return (
-        select(_F.read_deal_id, _F.top_publisher_id, func.count())
+        select(
+            _F.read_deal_id,
+            _F.top_publisher_id,
+            func.count().filter(need_condition(filters)),
+            func.count(),
+        )
         .where(
             *conditions(institution, filters),
-            need_condition(filters),
             _F.read_deal_id.is_not(None),
             _F.top_publisher_id.is_not(None),
         )
@@ -191,16 +204,17 @@ def _publisher_stmt(institution: Institution, filters: CitedFilters):
 
 
 def _publisher_by_deal(rows: list[Any]) -> dict[int, str | None]:
-    """Top publisher per deal by served references; the no-publisher
-    sentinel reads as None (unknown publisher has no drawer)."""
-    best: dict[int, tuple[int, str]] = {}
-    for deal_id, pid, n in rows:
+    """Top publisher per deal by served references (falling back to total
+    references when served is zero); the no-publisher sentinel reads as None."""
+    best: dict[int, tuple[tuple[int, int], str]] = {}
+    for deal_id, pid, served_n, total_n in rows:
         key = None if pid == NO_PUBLISHER_ID else str(pid)
         if key is None:
             continue
+        score = (int(served_n or 0), int(total_n or 0))
         cur = best.get(int(deal_id))
-        if cur is None or int(n) > cur[0]:
-            best[int(deal_id)] = (int(n), key)
+        if cur is None or score > cur[0]:
+            best[int(deal_id)] = (score, key)
     return {deal_id: pid for deal_id, (_, pid) in best.items()}
 
 
@@ -211,17 +225,42 @@ def _publisher_open_facts_stmt(
     in the selection and its open part. Not restricted to served rows:
     the OA columns answer "how much does this publisher offer without the
     agreement". Columns: 0 pid, 1 year, 2 refs, 3 open."""
-    return (
+    join_authors = unit == "authors"
+    stmt = (
         select(
             _F.top_publisher_id,
             _F.citing_year,
-            unit_count(unit),
-            unit_count(unit, open_oa_condition(filters)),
+            unit_count(unit, author_joined=join_authors),
+            unit_count(unit, open_oa_condition(filters), author_joined=join_authors),
         )
         .where(*conditions(institution, filters), _F.top_publisher_id.in_(pids))
         .group_by(_F.top_publisher_id, _F.citing_year)
         .offset(0)
     )
+    if join_authors:
+        stmt = _join_authors(stmt, institution, filters, outer=True)
+    return stmt
+
+
+def _publisher_open_totals_stmt(
+    institution: Institution, filters: CitedFilters, unit: str, pids: list[str]
+) -> Any:
+    """Whole-window totals per top publisher for non-additive units
+    (cited, citing, authors), avoiding cross-year double-counting."""
+    join_authors = unit == "authors"
+    stmt = (
+        select(
+            _F.top_publisher_id,
+            unit_count(unit, author_joined=join_authors),
+            unit_count(unit, open_oa_condition(filters), author_joined=join_authors),
+        )
+        .where(*conditions(institution, filters), _F.top_publisher_id.in_(pids))
+        .group_by(_F.top_publisher_id)
+        .offset(0)
+    )
+    if join_authors:
+        stmt = _join_authors(stmt, institution, filters, outer=True)
+    return stmt
 
 
 def _publisher_open_rollup_stmt(
@@ -341,7 +380,15 @@ async def agreements(
                 for row in await own.execute(stmt)
             }
 
-        pub_open = (await together(session, [_q_pub_open]))[0]
+        async def _q_pub_totals(own: AsyncSession) -> dict[str, tuple[int, int]]:
+            if not pids or unit == "references":
+                return {}
+            stmt = _publisher_open_totals_stmt(institution, filters, unit, pids)
+            return {
+                str(row[0]): (int(row[1] or 0), int(row[2] or 0)) for row in await own.execute(stmt)
+            }
+
+        pub_open, pub_totals = await together(session, [_q_pub_open, _q_pub_totals])
         per_pid: dict[str, dict[int, tuple[int, int]]] = {}
         for (pid, year), counts in pub_open.items():
             per_pid.setdefault(pid, {})[year] = counts
@@ -362,8 +409,11 @@ async def agreements(
             pid = top_pubs.get(deal_id)
             per_year = per_pid.get(pid, {}) if pid is not None else {}
             pub_years = sorted(per_year)
-            pub_refs = sum(r for r, _ in per_year.values())
-            open_refs = sum(o for _, o in per_year.values())
+            if pid is not None and unit != "references":
+                pub_refs, open_refs = pub_totals.get(pid, (0, 0))
+            else:
+                pub_refs = sum(r for r, _ in per_year.values())
+                open_refs = sum(o for _, o in per_year.values())
             open_trend = (
                 CitedTrend(
                     years=pub_years,

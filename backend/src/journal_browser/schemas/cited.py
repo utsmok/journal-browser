@@ -466,7 +466,7 @@ class CitedAgreementRow(BaseModel):
     #: Open share of `publisher_references`; null with no references.
     open_share: float | None = None
     #: Open share per citing year present in the selection; a year stays
-    #: null below the 30-known-references floor.
+    #: null below the 30-references floor.
     open_trend: CitedTrend | None = None
 
 

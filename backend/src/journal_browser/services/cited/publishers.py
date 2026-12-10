@@ -594,7 +594,7 @@ async def _publishers_bundle(
     """The full enriched publisher list, cached once for non-pageable sorts
     and CSV export."""
     epoch = await cache_epoch(session)
-    key = ("cited_publishers", institution.id, filters, unit, epoch)
+    key = ("cited_publishers", institution.id, filters, unit, last_complete_citing_year(), epoch)
 
     async def _build() -> CitedPublishersResponse:
         agg_rows, total = await _publisher_agg_and_total(session, institution, filters, unit)
@@ -618,7 +618,14 @@ async def _top_rows(
     """Cached rows of the `TOP_ENRICHED` publishers with the most
     references; a page inside them needs no query of its own."""
     epoch = await cache_epoch(session)
-    key = ("cited_publishers_top", institution.id, filters, unit, epoch)
+    key = (
+        "cited_publishers_top",
+        institution.id,
+        filters,
+        unit,
+        last_complete_citing_year(),
+        epoch,
+    )
 
     async def _build() -> list[CitedPublisherRow]:
         top = sorted(agg_rows, key=lambda r: int(r[2] or 0), reverse=True)[:TOP_ENRICHED]
@@ -821,14 +828,17 @@ async def _excluded_kinds(
             .group_by(CitedReferenceRollup.kind)
         )
     else:
+        join_authors = unit == "authors"
         stmt = (
             select(
                 func.coalesce(_F.kind, "unknown"),
-                unit_count(unit, uncovered_need_condition(filters)),
+                unit_count(unit, uncovered_need_condition(filters), author_joined=join_authors),
             )
             .where(*conditions(institution, filters))
             .group_by(_F.kind)
         )
+        if join_authors:
+            stmt = _join_authors(stmt, institution, filters, outer=True)
     counts = {str(row[0] or "unknown"): int(row[1] or 0) for row in await session.execute(stmt)}
     return {kind: counts.get(kind, 0) for kind in KIND_ORDER}
 

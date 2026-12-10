@@ -92,7 +92,7 @@ async def export_key(session: AsyncSession, *parts: Any) -> tuple:
     return ("export", cache.digest(parts), await cache_epoch(session))
 
 
-async def export_hit(key: tuple, filename: str) -> Response | None:
+async def export_hit(key: tuple, filename: str, *, media_type: str = "text/csv") -> Response | None:
     """The document kept for `key`, ready to send. None when the caller
     must build it: nothing is kept, it is older than the snapshot TTL, or
     it is another build's and this is the background re-run that rebuilds
@@ -111,7 +111,7 @@ async def export_hit(key: tuple, filename: str) -> Response | None:
     else:
         cache.mark_stale(key)
     return _KeptFile(
-        path, media_type="text/csv", filename=filename, content_disposition_type="attachment"
+        path, media_type=media_type, filename=filename, content_disposition_type="attachment"
     )
 
 

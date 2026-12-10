@@ -276,3 +276,60 @@ async def test_oa_trend_unit_rows_not_multiplied(cited_api, client, db):  # noqa
     assert rows["Science"]["references"] == 4
     assert rows["Second Fac"]["references"] == 2
     assert sum(p["references"] for p in data["series"]) == 6
+
+
+@requires_db
+async def test_agreements_unit_cited_authors_and_oa_only(cited_api, client, db):  # noqa: F811
+    """Agreements with unit=cited never double-counts a cited work across
+    years; unit=authors succeeds on agreements and scenario; oa=gold keeps
+    the agreement's publisher OA stats."""
+    ut = cited_api
+    rd = ReadDeal(
+        institution_id=ut.id,
+        key="p1-deal",
+        name="P1 Deal",
+        kind="read_only",
+        evidence="budget_list",
+    )
+    db.add(rd)
+    await db.flush()
+    await db.execute(
+        text(
+            "UPDATE cited_reference_facts SET read_deal_id = :rd "
+            "WHERE top_publisher_id = 'P1111111111'"
+        ),
+        {"rd": rd.id},
+    )
+    await _rebuild_rollup(db, ut.id)
+    await db.commit()
+    FACET_CACHE.clear()
+
+    # C1 (gold) is cited in both 2021 (w1) and 2022 (w2); C3 (green) in 2022.
+    # Unique cited works for P1 across 2021-2022 is 2 (not 3).
+    agr = (await client.get("/api/v1/ut/cited/agreements?cy=2021-2022&unit=cited")).json()
+    row = next(r for r in agr["rows"] if r["name"] == "P1 Deal")
+    assert row["publisher_references"] == 2
+    assert row["open_references"] == 2
+
+    # unit=authors succeeds on both /agreements and /scenario.
+    agr_auth = await client.get("/api/v1/ut/cited/agreements?cy=2021-2022&unit=authors")
+    assert agr_auth.status_code == 200
+    scen_auth = await client.get("/api/v1/ut/cited/scenario?cy=2021-2022&unit=authors")
+    assert scen_auth.status_code == 200
+
+    # With oa=gold (0 closed/needs-access references), publisher_id and OA
+    # counts still resolve.
+    agr_gold = (await client.get("/api/v1/ut/cited/agreements?cy=2021-2022&oa=gold")).json()
+    gold_row = next(r for r in agr_gold["rows"] if r["name"] == "P1 Deal")
+    assert gold_row["publisher_id"] == "P1111111111"
+    assert gold_row["open_references"] >= 1
+
+
+@requires_db
+async def test_none_sentinel_filters_return_null_rows(cited_api, client):  # noqa: F811
+    """pub=none and src=none match rows with NULL top_publisher_id / source_id."""
+    FACET_CACHE.clear()
+    by_pub = (await client.get("/api/v1/ut/cited?pub=none")).json()
+    assert by_pub["totals"]["count"] == 1  # C4 has top_publisher_id=None
+    by_src = (await client.get("/api/v1/ut/cited?src=none")).json()
+    assert by_src["totals"]["count"] == 1  # C4 has source_id=None

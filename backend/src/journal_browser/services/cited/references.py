@@ -54,22 +54,24 @@ DELIM = " ¦ "
 #: the only one that can approach it.
 CELL_MAX = 32767
 
-#: Most references one export holds, as a workbook or as CSV; the download
-#: copy names this number. The citing years 2022 to 2025 came to 715,000
-#: rows, 133 MB as a workbook and roughly 360 MB as CSV, so the cap keeps
-#: the workbook under about 150 MB. The unfiltered selection comes to 2.3
-#: million rows, more than the 1,048,576 one sheet can store, and exhausted
-#: the backend before the cap.
+#: Most references one Excel workbook holds. The citing years 2022 to
+#: 2025 came to 715,000 rows (~133 MB as a workbook), so the cap keeps
+#: the workbook under about 150 MB.
 EXPORT_MAX_REFERENCES = 750_000
+
+#: Most references one uncompressed CSV export holds (~511 B/row with
+#: citing-journal columns, so 250,000 rows stays around ~122 MiB, inside
+#: the 100-150 MB ceiling).
+EXPORT_MAX_CSV_REFERENCES = 250_000
 
 
 class ExportTooLarge(Exception):
     """The selection holds more reference rows than one export may hold."""
 
-    def __init__(self, count: int) -> None:
-        super().__init__(f"{count} references, one export holds {EXPORT_MAX_REFERENCES}")
+    def __init__(self, count: int, limit: int = EXPORT_MAX_REFERENCES) -> None:
+        super().__init__(f"{count} references, one export holds {limit}")
         self.count = count
-        self.limit = EXPORT_MAX_REFERENCES
+        self.limit = limit
 
 
 XLSX_MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -180,6 +182,8 @@ def _cell_xml(value: Any, col: str, row_no: int, shared: Callable[[str], int]) -
             return ""
         return _CELL_SHARED % (col, row_no, shared(_xml_text(value)))
     if isinstance(value, str):
+        if not value:
+            return ""
         return _CELL_STR % (col, row_no, _xml_text(value))
     if value is None:
         return ""
@@ -373,7 +377,8 @@ class _XlsxWriter:
             + "</Relationships>",
         )
         self._zf.writestr("xl/styles.xml", _STYLES_XML)
-        self._write_shared_strings()
+        if self._strings:
+            self._write_shared_strings()
         self._zf.close()
 
     def abort(self) -> None:
@@ -404,19 +409,26 @@ def _reference_conditions(
 
 
 async def _refuse_oversized(
-    session: AsyncSession, institution: Institution, filters: CitedFilters, dois: list[str] | None
+    session: AsyncSession,
+    institution: Institution,
+    filters: CitedFilters,
+    dois: list[str] | None,
+    *,
+    limit: int | None = None,
 ) -> None:
     """Count the selection's reference rows and raise ExportTooLarge past
-    EXPORT_MAX_REFERENCES. It runs before the export cache is read, so a
-    file kept for a larger selection is never sent."""
+    `limit` (defaulting to EXPORT_MAX_REFERENCES). It runs before the
+    export cache is read, so a file kept for a larger selection is never
+    sent."""
+    cap = EXPORT_MAX_REFERENCES if limit is None else limit
     stmt = (
         select(func.count())
         .select_from(_F)
         .where(*_reference_conditions(institution, filters, dois))
     )
     count = int(await session.scalar(stmt) or 0)
-    if count > EXPORT_MAX_REFERENCES:
-        raise ExportTooLarge(count)
+    if count > cap:
+        raise ExportTooLarge(count, cap)
 
 
 def _references_stmt(
@@ -525,6 +537,7 @@ class _PerDoiGroup:
         "groups",
         "issn_l",
         "journal_title",
+        "n_references",
         "n_with_journal",
         "pure",
         "title",
@@ -544,6 +557,7 @@ class _PerDoiGroup:
         self.faculties: str | None = None
         self.groups: str | None = None
         self.entries: list[str] = []
+        self.n_references = 0
         self.n_with_journal = 0
         self.truncated = False
 
@@ -560,6 +574,7 @@ class _PerDoiGroup:
         self.type = row[4]
         self.journal_title, self.issn_l = journal
         self.faculties, self.groups = faculties
+        self.n_references += 1
         entry = _journal_entry(row[9], row[10], row[7], row[6], row[5])
         if row[9]:
             self.n_with_journal += 1
@@ -583,32 +598,62 @@ class _PerDoiGroup:
             self.issn_l,
             self.faculties,
             self.groups,
-            len(self.entries),
+            self.n_references,
             self.n_with_journal,
             _Unique(DELIM.join(self.entries)),
             self.truncated,
         ]
 
 
+def _fmt_bound_range(label: str, bounds: tuple[int, int]) -> str:
+    lo, hi = bounds
+    if lo <= -(10**5) and hi >= 10**5:
+        return f"{label} any"
+    if lo <= -(10**5):
+        return f"{label} up to {hi}"
+    if hi >= 10**5:
+        return f"{label} {lo} onward"
+    return f"{label} {lo}" if lo == hi else f"{label} {lo} to {hi}"
+
+
 def _about_rows(
     institution: Institution, filters: CitedFilters, dois: list[str] | None
 ) -> list[list[str]]:
-    lo, hi = filters.year_range
-    filter_bits = [f"citing years {lo} to {hi}"]
+    filter_bits = [_fmt_bound_range("citing years", filters.year_range)]
     if filters.units:
         filter_bits.append(f"units at {filters.level} level: {'|'.join(filters.units)}")
+    if filters.kinds:
+        filter_bits.append(f"kinds {'|'.join(filters.kinds)}")
     if filters.ctypes:
         filter_bits.append(f"citing types {'|'.join(filters.ctypes)}")
     if filters.wtypes:
         filter_bits.append(f"cited types {'|'.join(filters.wtypes)}")
+    if filters.stypes:
+        filter_bits.append(f"source types {'|'.join(filters.stypes)}")
+    if filters.pub_years:
+        filter_bits.append(_fmt_bound_range("publication years", filters.pub_years))
+    if filters.ages:
+        filter_bits.append(_fmt_bound_range("reference age", filters.ages))
     if filters.oa:
         filter_bits.append(f"OA {'|'.join(filters.oa)}")
     if filters.pubs:
-        filter_bits.append(f"publishers {'|'.join(p for p in filters.pubs if p)}")
+        filter_bits.append(f"publishers {'|'.join(p or 'unknown' for p in filters.pubs)}")
+    if filters.imprints:
+        filter_bits.append(f"imprints {'|'.join(i or 'unknown' for i in filters.imprints)}")
     if filters.sources:
-        filter_bits.append(f"sources {'|'.join(s for s in filters.sources if s)}")
+        filter_bits.append(f"sources {'|'.join(s or 'unknown' for s in filters.sources)}")
+    if filters.lics:
+        filter_bits.append(f"licenses {'|'.join(lic or 'none' for lic in filters.lics)}")
+    if filters.fields:
+        filter_bits.append(f"fields {'|'.join(filters.fields)}")
+    if filters.langs:
+        filter_bits.append(f"languages {'|'.join(filters.langs)}")
     if filters.deal:
         filter_bits.append(f"deal {filters.deal}")
+    if filters.read:
+        filter_bits.append(f"read access {filters.read}")
+    if filters.need != ("closed",):
+        filter_bits.append(f"access needed {'|'.join(filters.need)}")
     if dois is not None:
         filter_bits.append("restricted to a supplied DOI list")
     return [
@@ -686,8 +731,8 @@ def _about_rows(
         ],
         [
             "size limit",
-            f"The workbook and the CSV each hold at most {EXPORT_MAX_REFERENCES:,} references, "
-            "about four citing years for the whole university. A larger selection is not "
+            f"The Excel workbook holds at most {EXPORT_MAX_REFERENCES:,} references and the CSV "
+            f"holds at most {EXPORT_MAX_CSV_REFERENCES:,} references. A larger selection is not "
             "exported: narrow the citing years or the units.",
         ],
     ]
@@ -724,7 +769,13 @@ async def references_csv(
 ) -> Response:
     """The references sheet as streamed CSV, kept as a file after the
     first download (export_cache.py)."""
-    await _refuse_oversized(session, institution, filters, dois)
+    await _refuse_oversized(
+        session,
+        institution,
+        filters,
+        dois,
+        limit=min(EXPORT_MAX_CSV_REFERENCES, EXPORT_MAX_REFERENCES),
+    )
     key = await export_key(session, "cited-references", institution.id, filters, dois)
     kept = await export_hit(key, csv_filename(institution, "cited-references"))
     if kept is not None:
@@ -872,7 +923,7 @@ async def references_xlsx(
     await _refuse_oversized(session, institution, filters, dois)
     key = await export_key(session, "cited-references-xlsx", institution.id, filters, dois)
     filename = f"{safe_filename(institution.code or 'cited')}-references.xlsx"
-    kept = await export_hit(key, filename)
+    kept = await export_hit(key, filename, media_type=XLSX_MEDIA)
     if kept is not None:
         return kept
     path = await _build_xlsx(session, institution, filters, dois)

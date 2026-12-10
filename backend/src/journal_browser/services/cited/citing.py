@@ -213,6 +213,7 @@ async def _coverage_rows(
             .where(
                 CitedWorkUnit.institution_id == institution.id,
                 CitedWorkUnit.level == filters.level,
+                *([CitedWorkUnit.unit.in_(list(filters.units))] if filters.units else []),
             )
             .distinct()
             .subquery()
@@ -469,7 +470,9 @@ def _citing_journals_stmt(
         .select_from(pairs)
         .join(
             Work,
-            (Work.institution_id == institution.id) & (Work.pure_uuid == pairs.c.pure_uuid),
+            (Work.institution_id == institution.id)
+            & (Work.pure_uuid == pairs.c.pure_uuid)
+            & Work.retired_at.is_(None),
         )
         .outerjoin(Journal, Journal.issn_l == Work.journal_issn_l)
         .outerjoin(venue_sq, venue_sq.c.pure_uuid == Work.pure_uuid)
