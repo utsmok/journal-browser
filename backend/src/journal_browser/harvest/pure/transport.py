@@ -1,4 +1,4 @@
-"""Pure OAI-PMH transport on bibliofabric (0.15).
+"""Pure OAI-PMH transport on bibliofabric (0.16).
 
 The HTTP client is `bibliofabric.BaseApiClient`: it retries GETs on
 429/500/502/503/504 and on network errors (``MAX_HTTP_ATTEMPTS`` attempts in
@@ -6,21 +6,26 @@ total; a server-sent Retry-After is honored exactly, the exponential backoff
 is capped at ``MAX_RETRY_WAIT``), maps error statuses to typed exceptions,
 and its Limiter spaces measured request starts — every attempt, retries
 included — at ``1 / pacer.min_interval`` requests per second, so the >=1 s
-pacing of ``settings.pure_oai_min_spacing`` holds. The OAI-PMH envelope
-helpers (the ``<error>`` element and the resumption token) come from
-``bibliofabric.oai``; the records themselves stay raw ``<record>`` elements,
-which ``xmlrecords`` parses downstream.
+pacing of ``settings.pure_oai_min_spacing`` holds. The resumption walk runs
+on ``bibliofabric.OaiPmhResource.iterate_pages``; its pages carry the
+serialized ``<record>`` elements, which this module re-parses into elements
+so ``xmlrecords`` keeps parsing raw records downstream.
 """
 
 import logging
 import xml.etree.ElementTree as ET
 from collections.abc import AsyncIterator
 
-from bibliofabric import BaseApiClient, BaseApiSettings, decode_xml
-
-# Private helpers: bibliofabric has no public page iteration with raw
-# records yet (utsmok/bibliofabric#22); the <0.16 pin keeps them stable.
-from bibliofabric.oai import _container, _error, _resumption_token
+from bibliofabric import (
+    BaseApiClient,
+    BaseApiSettings,
+    ConfigurationError,
+    NotFoundError,
+    OaiPmhResource,
+    OaiRequestError,
+    decode_xml,
+)
+from bibliofabric.oai import OaiResumptionToken
 
 from ..common import _polite_user_agent
 
@@ -88,13 +93,12 @@ def _oai_client(min_interval: float) -> BaseApiClient:
     )
 
 
-def _token_attrs(container: ET.Element) -> dict[str, str]:
+def _token_attrs(token: OaiResumptionToken | None) -> dict[str, str]:
     """resumptionToken @cursor/@completeListSize progress attributes, if any.
 
     Values stay strings (the consumer probes `.isdigit()`); non-numeric
     attributes are dropped, like the old raw read plus the consumer's probe.
     """
-    token = _resumption_token(container)
     if token is None:
         return {}
     attrs: dict[str, str] = {}
@@ -119,29 +123,49 @@ async def _oai_pages(
     decides whether to restart (badResumptionToken). Transport failures
     surface as bibliofabric exceptions after the client's retries are spent.
     """
+    if verb != "ListRecords" or item_local != "record":
+        # iterate_pages serializes <record> elements only; ListIdentifiers and
+        # ListSets pages come back as typed models without raw XML (if the
+        # harvest ever walks them, that is a bibliofabric follow-up). The
+        # harvest only walks ListRecords, so there is no private fallback.
+        raise ValueError(f"no raw elements for {verb}/{item_local}")
+    unknown = base_params.keys() - {"metadataPrefix", "set", "from", "until"}
+    if unknown:
+        # Unknown keys used to travel verbatim; now they would be dropped
+        # silently, which widens the harvest without anyone noticing.
+        raise ValueError(f"unsupported OAI parameters: {sorted(unknown)}")
     async with _oai_client(pacer.min_interval) as client:
-        token: str | None = None
-        while True:
-            params: dict[str, str] = (
-                {"verb": verb, "resumptionToken": token} if token else {"verb": verb, **base_params}
-            )
-            root = decode_xml(
-                await client.request(
-                    "GET",
-                    base_url,
-                    params=params,
-                    headers={"Accept": "application/xml, text/xml;q=0.9, */*;q=0.1"},
+        resource = OaiPmhResource(client, endpoint=base_url)
+        try:
+            async for page in resource.iterate_pages(
+                verb,
+                metadata_prefix=base_params.get("metadataPrefix", ""),
+                from_=base_params.get("from"),
+                until=base_params.get("until"),
+                oai_set=base_params.get("set"),
+                include_raw=True,
+            ):
+                if page.error is not None:
+                    if page.error.code == "noRecordsMatch":
+                        return
+                    raise PureOaiError(page.error.code, page.error.message)
+                yield (
+                    [ET.fromstring(raw) for raw in page.raw_records],
+                    _token_attrs(page.resumption_token),
                 )
-            )
-            error = _error(root)
-            if error is not None:
-                if error.code == "noRecordsMatch":
-                    return
-                raise PureOaiError(error.code or "unknown", error.message)
-            container = _container(root, verb)
-            yield root.findall(f".//{oai_tag(item_local)}"), _token_attrs(container)
-            next_token = _resumption_token(container)
-            next_token_str = (next_token.token or None) if next_token is not None else None
-            if not next_token_str or next_token_str == token:
-                return
-            token = next_token_str
+        except OaiRequestError as exc:
+            # badResumptionToken (the restartable code) and every code without
+            # a dedicated mapping carry the OAI error code and message.
+            raise PureOaiError(exc.code or "unknown", exc.oai_message) from exc
+        except (ConfigurationError, NotFoundError) as exc:
+            # badArgument/badVerb/cannotDisseminateFormat and idDoesNotExist
+            # reach typed exceptions that fold the OAI code into the message;
+            # recover it from the failed answer. Caller mistakes (no failed
+            # call behind them) re-raise unchanged.
+            if exc.response is None:
+                raise
+            error_el = decode_xml(exc.response).find(oai_tag("error"))
+            raise PureOaiError(
+                (error_el.get("code") if error_el is not None else None) or "unknown",
+                (error_el.text or "").strip() if error_el is not None else "",
+            ) from exc
