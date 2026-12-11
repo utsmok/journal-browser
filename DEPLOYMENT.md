@@ -274,7 +274,7 @@ wave" below) repeats a subset of these stages.
 
 | Job | Source | Produces |
 |---|---|---|
-| `fetch_ecb_rates` | ECB euro foreign-exchange reference rates (`eurofxref-hist.zip`, free) | The daily history zip that `journal_browser.currency` reads (through `CurrencyConverter(currency_file=...)`) when it converts APC prices to EUR. Without a landed copy — a fresh install, or a failed download — the module falls back to the table bundled in the `currencyconverter` wheel, which ends at its 2026-10-30 release. Weekly via `source_wave.sh` (stage `ecb-rates`, first); at bootstrap it runs before the journal steps for the same reason |
+| `fetch_ecb_rates` | ECB euro foreign-exchange reference rates (`eurofxref-hist.zip`, free) | The daily history zip that `journal_browser.currency` reads (through `CurrencyConverter(currency_file=...)`) when it converts APC prices to EUR. Without a landed copy (a fresh install, or a failed download), the module falls back to the table bundled in the `currencyconverter` wheel, which ends at its 2026-10-30 release. Weekly via `source_wave.sh` (stage `ecb-rates`, first); at bootstrap it runs before the journal steps for the same reason |
 | `harvest_journals` | OpenAlex | The journal universe (~186k rows), ISSNs, topics, OA status. Default route is credit-free (deal seed + singleton delta for missing journals; singleton GETs bill $0); `--refresh` re-fetches every stored journal via $0 singleton GETs to pick up upstream corrections (counts fields). `--refresh-stale` (used by the weekly source wave) re-fetches stored journals whose latest payload is older than 30 days, capped at 25,000 per run. `--sweep-all` lists every source (credit-priced, $0.0001 per 100-source page, about $0.19 in all; needs an API key). The first boot runs it, every page commits with its cursor, and a rerun after a stop continues from that cursor |
 | `harvest_publishers` | OpenAlex | Publisher lineage: `journals.publisher_canonical` groups sub-brands (e.g. IEEE Communications Society) under their root publisher. Ids absent from a response cache as NULL-lineage rows and are retried after a week. Credit-priced only on a fresh install |
 | `scrape_openaccess_nl` | openaccess.nl | Deal pages: narrative, conditions, participation text. Fetching and parsing live in `websources.openaccessnl` (see "The websources package and the drop guard" below); the run fails when the publisher or deal counts drop more than 30 percent below the last full run unless it is started with `--allow-drop` |
@@ -289,6 +289,7 @@ wave" below) repeats a subset of these stages.
 | `backfill_flags` | register + stats | Curation flags, browse visibility |
 | `harvest_oa_colors` | locally stored OpenAlex works | Observed OA status on journals. Fills NULLs only; it never refreshes a color already set, so rerunning is safe but never corrects old values |
 | `harvest_doaj` | DOAJ bulk CSV | DOAJ canon: `doaj_in_doaj`, APC flags per journal, plus the record's license list, preservation services, languages, subjects, OA start year, BOAI flag, and review process (`doaj_*` columns) |
+| `fuse_venues` | locally stored DOAJ columns + OpenAlex source payloads | bibliocanon's fused venue facts on journals: `fused_has_apc` (the DOAJ charge answer through the library's authority rules, so an OpenAlex list price no longer overrides a DOAJ no-fee declaration), `fused_oa_model` (the library's `diamond`/`gold`/`open` model), and `fused_provenance` (per-field source values, shown on the journal detail page). No API calls. Incremental: only journals whose DOAJ or OpenAlex input changed since the last fusion stamp. Weekly via `source_wave.sh` (stage `venue-fusion`, right after `doaj`) and a bootstrap step with the same name |
 | `harvest_wikidata_journals` | Wikidata SPARQL (free) | Gap fill for `journals.homepage_url` and `journals.language`: batched SPARQL by ISSN (P236) over journals where either is NULL, with `homepage_url_source` / `language_source` set to `wikidata`. Never overwrites OpenAlex, DOAJ, or manually set values. One run asks about 15,000 journals (about 25 minutes) and stamps `journals.wikidata_checked_at`; never-asked journals go first, so the weekly runs cycle through the whole list in about twelve weeks |
 | `harvest_crossref_journals` | Crossref journals API (free, polite pool) | `journals.crossref_dois_by_year`, `crossref_coverage`, and `crossref_harvested_at` for the bounded deal-covered plus recommended pool. Crossref returns 404 for DOAJ-only journals; those keep their previous values or stay NULL, and the detail card hides when no record exists |
 | `harvest_ltwa_abbrevs` | ISSN LTWA table (free) | `journals.short_title`: ISO 4 abbreviations built from the LTWA word list, recomputed over all journals each run; only changed rows are written |
@@ -342,16 +343,16 @@ search apply the same two filters by default; users can switch each off
 read by parsing pages built for people. One subpackage per site, all
 four implemented:
 
-- `openaccessnl` — the openaccess.nl deal pages
+- `openaccessnl`: the openaccess.nl deal pages
   (`scrape_openaccess_nl`).
-- `oaforward` — the OA Forward agreement pages (`ingest_oaforward`).
+- `oaforward`: the OA Forward agreement pages (`ingest_oaforward`).
   The client asks the site's WordPress REST route
   (`/wp-json/wp/v2/pages?slug=...`) for the page object first and falls
   back to the rendered HTML page when the route answers with an error;
   both land apart, and the same parser reads either.
-- `peopleutwente` — the people.utwente.nl profile search, profiles and
+- `peopleutwente`: the people.utwente.nl profile search, profiles and
   photos behind `harvest_people_utwente`.
-- `scimago` — the SCImago Journal and Country Rank export parser behind
+- `scimago`: the SCImago Journal and Country Rank export parser behind
   `ingest_scimagojr`.
 
 The contract for every module:
@@ -437,7 +438,11 @@ paid. Both are recomputed by `harvest.denorm.refresh_apcs`, which runs after
   entry. Without one, the DOAJ maximum APC is used. `_year` is the year that
   source was last harvested, because neither source dates its price. `_euro`
   is the amount in euros at the 1 January ECB rate of the year of the
-  refresh, or NULL when the currency has no rate.
+  refresh, or NULL when the currency has no rate. This display price is
+  independent of the OA classification: since the bibliocanon venue fusion
+  (`fuse_venues`, 2026-12-11) a DOAJ declaration that the journal is free
+  makes the journal diamond even when OpenAlex still lists a price, and the
+  detail page shows both sources' values in the fused field provenance.
 - `journals.latest_apc_euro` and `latest_apc_period` hold the mean amount
   paid in the newest OpenAPC period with an article paid above €0. OpenAPC
   records an article that an agreement paid for as €0, and some rows carry
@@ -944,7 +949,8 @@ the full list when the name is unknown. The stages, in order:
    journal against the tracked Scopus exports), `reconcile`
    (re-deriving publisher-pattern coverage), `backfill_issn_l`, and
    `deals-issn-portal`. The block finishes with `ingest_openapc`,
-   `harvest_doaj`, `wikidata-journals` (filling only NULL homepages and
+   `harvest_doaj`, `venue-fusion` (the bibliocanon restamp of the fused
+   OA-model columns), `wikidata-journals` (filling only NULL homepages and
    languages), `crossref-journals`, `ltwa-abbrevs`, `harvest_jisc`,
    `normalize_jisc`, and `work-fulltext` (the Europe PMC free-copy sweep,
    limited to 10,000 DOIs per run).

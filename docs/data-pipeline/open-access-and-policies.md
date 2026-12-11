@@ -6,14 +6,14 @@ Open Journal Browser combines directory declarations, observed payments, recent 
 
 Each journal receives one open access type calculated from six rules evaluated in order, where the first matching rule wins:
 
-1. **Gold**: The journal has open access evidence (listed in DOAJ or marked open access in OpenAlex) and any fee evidence (DOAJ declares an APC, OpenAPC records paid fees, or OpenAlex lists APC prices). Observed OpenAPC payments override a DOAJ no-APC claim.
-2. **Diamond**: The journal is listed in DOAJ with an explicit declaration of no APC, or it has open access evidence and OpenAIRE marks at least one of its publications as published in a diamond journal. The OpenAIRE flag alone is not enough, because OpenAIRE files a publication under the journal of its own record, and a publication that also appeared in another journal inherits that journal's flag.
-3. **Observed status**: When neither DOAJ nor fee data resolves the model, the browser checks the most common non-green open access status across the journal's 20 most recent works in OpenAlex, applying `gold`, `diamond`, or `hybrid` when present. Observations of `bronze`, `closed`, or `green` fall through.
+1. **Gold**: The journal has open access evidence (listed in DOAJ or marked open access in OpenAlex) and any fee evidence (the fused venue model declares an APC, OpenAPC records paid fees, or OpenAlex lists APC prices when DOAJ has not declared the journal free). Observed OpenAPC payments override a DOAJ no-APC claim; an OpenAlex list price does not.
+2. **Diamond**: The fused venue model returns diamond (DOAJ declares the journal free of charges), or the journal has open access evidence and OpenAIRE marks at least one of its publications as published in a diamond journal. The OpenAIRE flag alone is not enough, because OpenAIRE files a publication under the journal of its own record, and a publication that also appeared in another journal inherits that journal's flag.
+3. **Observed status**: When neither the fused model nor fee data resolves the model, the browser takes the modal non-green open access status over all stored works linked to the journal (the OpenAlex sweep's per-journal work set), applying `gold`, `diamond`, or `hybrid` when the mode is one of those. Observations of `bronze`, `closed`, or `green` fall through.
 4. **Hybrid**: The journal is covered by an active open access publishing deal for the institution.
 5. **OA status unknown**: The journal carries open access evidence in OpenAlex with no confirmed charge or fee-free model.
 6. **Subscription**: All remaining journals.
 
-DOAJ serves as the canonical source for gold versus diamond status because its full directory export explicitly records whether a journal charges publication fees. OpenAlex open access flags supplement DOAJ when a fully open journal is missing DOAJ metadata in OpenAlex.
+The gold-versus-diamond split comes from bibliocanon's venue fusion: the app feeds the stored DOAJ record and the stored OpenAlex source payload through the library offline and stores the fused charge answer (`has_apc`) and model (`diamond`/`gold`/`open`) on the journal row. DOAJ is the charge canon, so an OpenAlex list price no longer overrides a DOAJ declaration that the journal is free; such a journal reads diamond, and the journal detail page lists both sources' values under the fused field provenance. What stays local: the works-observed color, the deal-based hybrid rule, the OpenAIRE diamond flag, and the OpenAPC paid-evidence override, none of which bibliocanon models. Until the fusion job stamps a journal (a fresh install before the first run), the raw DOAJ columns decide with the previous rules.
 
 ## Work-level open access statuses
 
@@ -66,4 +66,4 @@ Funders whose policies are available only as free text receive no automated comp
 - **Verbatim license terms**: Jisc route conditions and licenses appear verbatim under Creative Commons Attribution-NonCommercial-NoDerivatives (`CC BY-NC-ND`) terms and are never paraphrased.
 - **Empty embargo fields**: Jisc records embargo length in months only when stated in structured fields. An empty embargo field never guarantees zero embargo, because some policies state embargo periods only in free-text notes.
 - **Mixed fee routes**: A manuscript version can list several deposit paths, some free and some paid. A route becomes fee-only only when every fee-stated entry requires payment.
-- **Observed status snapshots**: Journals classified only through the 20-work OpenAlex sample reflect conditions when sampled and may not reflect later journal model changes.
+- **Observed status snapshots**: Journals classified only through the stored OpenAlex works reflect conditions when those works were harvested and may not reflect later journal model changes.

@@ -34479,6 +34479,14 @@
           "openalex_only": {
             "$ref": "#/components/schemas/OpenalexOnly"
           },
+          "venue_provenance": {
+            "items": {
+              "$ref": "#/components/schemas/VenueFieldProvenance"
+            },
+            "type": "array",
+            "title": "Venue Provenance",
+            "default": []
+          },
           "attribution": {
             "additionalProperties": {
               "$ref": "#/components/schemas/Attribution"
@@ -38890,6 +38898,52 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "VenueFieldProvenance": {
+        "properties": {
+          "field": {
+            "type": "string",
+            "title": "Field"
+          },
+          "strategy": {
+            "type": "string",
+            "title": "Strategy"
+          },
+          "chosen": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Chosen",
+            "default": []
+          },
+          "values": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Values",
+            "default": {}
+          },
+          "conflict": {
+            "type": "string",
+            "title": "Conflict",
+            "default": "none"
+          },
+          "dissent": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Dissent",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "field",
+          "strategy"
+        ],
+        "title": "VenueFieldProvenance",
+        "description": "One fused OA-model field's per-source values (bibliocanon venue\nfusion, harvest/venue_fusion.py): which source chose the value, what\neach contributing source said, and the conflict level when sources\ndisagree."
       },
       "WorkIdentityAdminOut": {
         "properties": {

@@ -18,7 +18,7 @@ the `websources` package (docs/plans/web-sources-apis.md, section 6.5).
 
 ## What the module does
 
-`parse.py` is parsing and format checks only — no client, no models, no
+`parse.py` is parsing and format checks only, with no client, no models, and no
 I/O:
 
 - `parse_export` decodes latin-1, skips preamble lines, and fails with
@@ -39,6 +39,6 @@ The storage side (the ISSN index, journal matching, upserts) stays in
 - Scimago renames or drops a column: `SourceChangedError`, the run fails.
 - A file named for the wrong year: rejected by the year-column check.
 - A year that silently loads far fewer rows than last time (a truncated
-  download): the harvest's drop guard (web-sources plan 4.3) — one
+  download): the harvest's drop guard (web-sources plan 4.3), with one
   `rows_<year>` key per loaded export; rerun with `--allow-drop` to
   accept.

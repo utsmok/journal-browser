@@ -95,6 +95,9 @@ GLOBAL_STEPS: list[tuple[str, list[str]]] = [
     ("flags", ["jobs/backfill_flags.py", "--follow"]),
     # DOAJ canon: OA-model truth; stamps doaj_* on journals
     ("doaj", ["jobs/harvest_doaj.py", "--follow"]),
+    # bibliocanon venue fusion over the stored DOAJ + OpenAlex records
+    # (harvest/venue_fusion.py): stamps fused_has_apc / fused_oa_model.
+    ("venue-fusion", ["jobs/fuse_venues.py"]),
     # ISO 4 short titles from the LTWA table
     ("ltwa-abbrevs", ["jobs/harvest_ltwa_abbrevs.py", "--follow"]),
     # Title + topics now; the works-stats titles join in embeddings-refresh.
@@ -127,6 +130,7 @@ GLOBAL_DEPS: dict[str, list[str]] = {
     # The sweep's APC refresh converts prices, so it starts on a loaded
     # rate table; the download costs seconds against the sweep's minutes.
     "journals": ["ecb-rates"],
+    "venue-fusion": ["doaj", "journals"],
     "deals-openaccess-nl": [],
     "deals-jct": [],
     "deals-oaforward": [],

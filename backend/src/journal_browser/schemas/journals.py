@@ -461,6 +461,20 @@ class GreenOaPolicy(BaseModel):
     harvested_at: datetime | None = None
 
 
+class VenueFieldProvenance(BaseModel):
+    """One fused OA-model field's per-source values (bibliocanon venue
+    fusion, harvest/venue_fusion.py): which source chose the value, what
+    each contributing source said, and the conflict level when sources
+    disagree."""
+
+    field: str
+    strategy: str
+    chosen: list[str] = []
+    values: dict[str, Any] = {}
+    conflict: str = "none"
+    dissent: list[str] = []
+
+
 class JournalDetailResponse(BaseModel):
     journal: JournalListItem
     issns: list[str] = []
@@ -515,4 +529,5 @@ class JournalDetailResponse(BaseModel):
     ut_authorship: UTAuthorship
     # Store works in this journal missing from the Pure population.
     openalex_only: OpenalexOnly
+    venue_provenance: list[VenueFieldProvenance] = []
     attribution: dict[str, Attribution] = {}

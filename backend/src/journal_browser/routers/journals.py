@@ -54,6 +54,7 @@ from ..schemas import (
     SimilarJournalsBundle,
     StatsYear,
     UTAuthorship,
+    VenueFieldProvenance,
     WorksPage,
 )
 from ..services import authorship, detail_enrichment, exports, recommend, repo_links
@@ -158,7 +159,7 @@ ATTRIBUTION = {
         caveat_codes=["openalex-metrics"],
     ),
     "oa_status": Attribution(
-        source="doaj (canon) + openalex",
+        source="bibliocanon fusion (doaj canon + openalex)",
         url="https://doaj.org",
         caveat_codes=["doaj-canon", "openalex-oa-status", "openalex-coverage"],
     ),
@@ -878,15 +879,15 @@ async def _build_journal_detail(
     oa_type_val = search_service.oa_type_value(
         journal.is_in_doaj,
         journal.is_oa,
-        bool(aggregates)
-        or journal.latest_apc_euro is not None
-        or bool(journal.apc_prices)
-        or journal.doaj_has_apc is True,
+        bool(aggregates) or journal.latest_apc_euro is not None,
+        bool(journal.apc_prices),
         bool(deals),
         journal.oa_status_observed,
         doaj_in_doaj=journal.doaj_in_doaj,
         doaj_has_apc=journal.doaj_has_apc,
         openaire_diamond=openaire_diamond,
+        fused_oa_model=journal.fused_oa_model,
+        fused_has_apc=journal.fused_has_apc,
     )
     funder_policy = await _funder_policy(session, funder)
     funder_fit = None
@@ -1022,6 +1023,9 @@ async def _build_journal_detail(
             for a in aggregates
         ],
         apc_evidence=[ApcEvidenceOut.model_validate(e) for e in evidence],
+        venue_provenance=[
+            VenueFieldProvenance.model_validate(entry) for entry in journal.fused_provenance or []
+        ],
         openalex=OpenalexInfo(**openalex_info) if openalex_info else None,
         openaire=OpenaireInfo(**openaire_dict),
         green_oa=green_oa,

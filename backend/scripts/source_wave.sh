@@ -102,6 +102,10 @@ STAGES=(
   "deals-issn-portal||harvest_issn_portal.py||deals-issn-l"
   "openapc||ingest_openapc.py"
   "doaj||harvest_doaj.py"
+  # bibliocanon venue fusion over the fresh DOAJ + OpenAlex records
+  # (harvest/venue_fusion.py): restamps the fused_has_apc / fused_oa_model
+  # columns the OA classification reads.
+  "venue-fusion||fuse_venues.py||doaj"
   "wikidata-journals||harvest_wikidata_journals.py"
   "crossref-journals||harvest_crossref_journals.py"
   "ltwa-abbrevs||harvest_ltwa_abbrevs.py"

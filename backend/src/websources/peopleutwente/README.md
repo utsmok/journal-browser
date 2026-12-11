@@ -18,7 +18,7 @@ of the `websources` package (docs/plans/web-sources-apis.md, section
   link slug in `data-link`, portrait in `img.ut-person-tile__image`,
   org abbreviation lines in `.ut-person-tile__orgs`). There is no cookie
   wall. A query no person answers returns `totalcount 0` and an empty
-  `resultshtml` — that is a miss, not a break.
+  `resultshtml`, which is a miss, not a break.
 - A profile page (`people.utwente.nl/<slug>`) carries the canonical
   name in `h1.pageheader__title` (title and common-name suffix as
   separate spans), a `mailto:` link, the org linklist
@@ -49,7 +49,7 @@ harvest stays unscheduled until the privacy review ends.
   reshaped RPC answer and a profile page without its `h1` raise
   `SourceChangedError`. Drift must not look like a directory miss.
 - The harvest adds the match keys (`name_clean`, `common_name`) with
-  `journal_browser.harvest.name_keys` — matching is journal-browser
+  `journal_browser.harvest.name_keys`; matching is journal-browser
   logic, so this package imports nothing from it.
 - The harvest's drop guard compares the `matched` count with the last
   full run (web-sources plan 4.3); the job has to name the key when it

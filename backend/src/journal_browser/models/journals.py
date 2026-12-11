@@ -132,6 +132,20 @@ class Journal(Base):
     doaj_oa_start: Mapped[int | None] = mapped_column(Integer, nullable=True)
     doaj_boai: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     doaj_review_process: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Fused venue facts (harvest/venue_fusion.py): bibliocanon's venue
+    # fusion over the stored DOAJ record and the stored OpenAlex source
+    # payload. fused_has_apc carries the DOAJ charge declaration through
+    # the library's authority rules, so an OpenAlex list price no longer
+    # overrides a DOAJ no-fee answer; fused_oa_model is the library's
+    # diamond/gold/open model (services/search/classify.py reads both).
+    # fused_provenance keeps the per-field source values for the OA-model
+    # fields (journal detail endpoint); NULL before the first fusion run.
+    fused_has_apc: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    fused_oa_model: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    fused_provenance: Mapped[list[Any] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
+    fused_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     # ISO 4 title abbreviation computed from the ISSN LTWA word table
     # (harvest/ltwa_abbrevs.py + journal_browser.ltwa). Approximate by
     # design; the UI shows it as secondary text only.

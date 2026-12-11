@@ -39,7 +39,7 @@ the acceptance check for any parser change (web-sources plan 4.2 kind 4).
 - A registry sheet that lost a required column raises
   `SourceChangedError` and fails the run.
 - An agreement page whose table is gone parses to `conditions_text:
-  None` without an error — terms disappear while the page still parses.
+  None` without an error, so terms disappear while the page still parses.
   The nightly guard against this is the harvest's drop guard (web-sources
   plan 4.3), not the parser.
 - A REST route that is switched off or broken costs one failed request

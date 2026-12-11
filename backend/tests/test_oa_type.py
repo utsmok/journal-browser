@@ -24,6 +24,54 @@ FLAGGED = [
     ({"is_oa": True, "doaj_in_doaj": False}, {}, "diamond"),
     # Charge evidence still wins.
     ({"is_oa": True, "doaj_in_doaj": False, "apc_prices": PRICE}, {}, "gold"),
+    # bibliocanon venue fusion (adopted 2026-12-11): DOAJ's no-fee declaration
+    # beats the OpenAlex list price, so the venue reads diamond.
+    (
+        {
+            "is_oa": True,
+            "doaj_in_doaj": False,
+            "apc_prices": PRICE,
+            "fused_has_apc": False,
+            "fused_oa_model": "diamond",
+        },
+        {},
+        "diamond",
+    ),
+    # The fused model decides gold on its own (DOAJ declares charges).
+    ({"is_oa": True, "fused_has_apc": True, "fused_oa_model": "gold"}, {}, "gold"),
+    # Pre-fusion fallback: the raw DOAJ columns still classify a listed
+    # no-fee venue as diamond.
+    ({"doaj_in_doaj": True, "doaj_has_apc": False}, {}, "diamond"),
+    # Pre-fusion, an OpenAlex price beside an un-fused DOAJ no-fee row
+    # still reads gold: the fused answer only exists once the job ran.
+    (
+        {"is_oa": True, "doaj_in_doaj": True, "doaj_has_apc": False, "apc_prices": PRICE},
+        {},
+        "gold",
+    ),
+    (
+        {
+            "fused_has_apc": True,
+            "fused_oa_model": "gold",
+        },
+        {},
+        "gold",
+    ),
+    # OpenAPC payments stay local (bibliocanon has no OpenAPC channel) and
+    # still override a DOAJ no-fee claim (owner decision, the APC docs).
+    (
+        {
+            "is_oa": True,
+            "doaj_in_doaj": True,
+            "doaj_has_apc": False,
+            "apc_prices": PRICE,
+            "fused_has_apc": False,
+            "fused_oa_model": "diamond",
+            "latest_apc_euro": 850,
+        },
+        {},
+        "gold",
+    ),
 ]
 
 
@@ -36,11 +84,15 @@ def test_openaire_diamond_flag_needs_oa_evidence(journal, flags, expected):
         oa_type_value(
             is_in_doaj=False,
             is_oa=journal.get("is_oa", False),
-            has_charges=bool(journal.get("apc_prices")),
+            openapc_charges=bool(journal.get("latest_apc_euro")),
+            has_openalex_price=bool(journal.get("apc_prices")),
             deal_covered=flags.get("deal_covered", False),
             observed=journal.get("oa_status_observed"),
             doaj_in_doaj=journal.get("doaj_in_doaj"),
+            doaj_has_apc=journal.get("doaj_has_apc"),
             openaire_diamond=True,
+            fused_oa_model=journal.get("fused_oa_model"),
+            fused_has_apc=journal.get("fused_has_apc"),
         )
         == expected
     )

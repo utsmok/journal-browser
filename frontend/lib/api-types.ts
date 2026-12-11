@@ -5912,6 +5912,11 @@ export interface components {
             ut_authorship: components["schemas"]["UTAuthorship"];
             openalex_only: components["schemas"]["OpenalexOnly"];
             /**
+             * Venue Provenance
+             * @default []
+             */
+            venue_provenance: components["schemas"]["VenueFieldProvenance"][];
+            /**
              * Attribution
              * @default {}
              */
@@ -7453,6 +7458,41 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /**
+         * VenueFieldProvenance
+         * @description One fused OA-model field's per-source values (bibliocanon venue
+         *     fusion, harvest/venue_fusion.py): which source chose the value, what
+         *     each contributing source said, and the conflict level when sources
+         *     disagree.
+         */
+        VenueFieldProvenance: {
+            /** Field */
+            field: string;
+            /** Strategy */
+            strategy: string;
+            /**
+             * Chosen
+             * @default []
+             */
+            chosen: string[];
+            /**
+             * Values
+             * @default {}
+             */
+            values: {
+                [key: string]: unknown;
+            };
+            /**
+             * Conflict
+             * @default none
+             */
+            conflict: string;
+            /**
+             * Dissent
+             * @default []
+             */
+            dissent: string[];
         };
         /**
          * WorkIdentityAdminOut
