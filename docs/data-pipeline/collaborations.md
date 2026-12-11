@@ -44,7 +44,7 @@ Two sources supply funding credits on shared works:
 - **OpenAlex grants**: Funders and award identifiers listed on a work in OpenAlex. OpenAlex records a grant only when it knows the funder or award identifier, so a funded work can still show no funder.
 - **OpenAIRE projects**: Projects from the OpenAIRE Graph linked to a work, including project code, acronym, and funder name.
 
-Because OpenAIRE names project funders in free text without an identifier while OpenAlex assigns funder identifiers, the pipeline resolves OpenAIRE funder names to OpenAlex funders using two rules. First, it matches exact display names ignoring case. Second, when no name matches, it checks grant numbers credited by both sources on the same work and links the OpenAlex funder with the most shared grants when it accounts for at least three shared grants and at least half of that name's matches.
+Because OpenAIRE names project funders in free text without an identifier while OpenAlex assigns funder identifiers, the pipeline resolves OpenAIRE funder names to OpenAlex funders using two rules. First, it matches exact display names ignoring case. Second, when no name matches, it checks grant numbers credited by both sources on the same work and links the OpenAlex funder that shares the most grant numbers when it accounts for at least three shared works and at least half of that name's shared works.
 
 A resolved funder appears as one combined entry showing the OpenAlex name, both sources, and deduplicated work counts. Unresolved OpenAIRE names remain separate entries marked as OpenAIRE, and projects stay one entry per source. Funder and project filters narrow shared works to those carrying the selected credit.
 

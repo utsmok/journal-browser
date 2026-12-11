@@ -2,7 +2,7 @@
 
 Status: approved by the owner on 2026-12-04 after the frontend review in the gitignored `.audit/2026-12-04-cited-frontend-review/REPORT.md`. The plan replaces the eight dimension tabs with views that each answer one question, adds two data fixes, and keeps every existing endpoint that a view still uses.
 
-Implementation state on 2026-12-09: the views, data changes and API changes of the main plan shipped in `7ddf8ec` and `08083e9`. The open access addendum shipped in `a4dadc9`, and the citing-journal addendum in `0c08618`. The last addendum (complete citing years, open access per publisher, age mix and explainers) is not implemented. `docs/plans/implementation-2026-12.md` schedules it together with `docs/plans/web-sources-apis.md`.
+Implementation state on 2026-12-11: the views, data changes and API changes of the main plan shipped in `7ddf8ec` and `08083e9`. The open access addendum shipped in `a4dadc9`, and the citing-journal addendum in `0c08618`. The last addendum (complete citing years, open access per publisher, age mix and explainers) shipped in `0d55eee`, `d4420fb`, `5074372` and `e58f1f8`. `docs/plans/implementation-2026-12.md` scheduled it together with `docs/plans/web-sources-apis.md`.
 
 ## Readers and questions
 

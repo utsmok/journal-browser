@@ -164,8 +164,8 @@ build ends with one `Built` line per image and exits with code 0.
 
 The first boot fills an empty database in two phases. The core phase
 harvests what the site needs to open, including the journal universe, the
-deal register, OpenAPC, Scimago and Jisc policies, and the institution's
-works with their statistics. The enrichment phase adds the author roster,
+deal register, OpenAPC, Scimago, DOAJ and Jisc policies, and the
+institution's works with their statistics. The enrichment phase adds the author roster,
 funders, citation and retraction signals, the collaboration partners, and
 journal gap fills while the site already runs. (The `cited-works` step
 inside `enrich` runs a 50,000-work seed only when
@@ -453,7 +453,7 @@ Curation decisions. A fresh install flags about 60 deals for curation
 the deal page in the admin panel; the decisions are stored as overrides
 and survive every wave.
 
-Observed OA colours. Live carries an observed OA colour on 35,590 journals
+Observed OA colours. Live carries an observed OA colour on 35,609 journals
 (23,909 diamond) from an OpenAlex works-sampling run of 7 November that
 commit `52c12a9` replaced. A fresh install only colours journals that have
 institution works (about 1,000 on the trial), so its "OA type" facet shows

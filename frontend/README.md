@@ -1,6 +1,6 @@
 # journal-browser frontend
 
-Next.js 15 app. `lib/api-types.ts` is generated from the committed OpenAPI
+Next.js 16 app. `lib/api-types.ts` is generated from the committed OpenAPI
 schema (`../openapi.json`). After any backend API change:
 
 ```bash

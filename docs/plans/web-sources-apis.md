@@ -1,6 +1,6 @@
 # Plan for web sources as separate API modules
 
-Status: revised twice on 2026-12-09 after your decisions, reviewed the same day against `main` at `22b1b26`, and ready for implementation. Line numbers were checked at `0c08618`; when one is off, search for the symbol. Nothing in it is implemented, apart from the repair of the two org edges: with your approval, the insert of section 1 ran on live on 2026-12-09, followed by the cited projection. `docs/plans/implementation-2026-12.md` schedules this plan together with the cited addendum and the bibliofabric backlog. The scan behind it was read-only. Section 11 lists what was verified and how.
+Status: revised twice on 2026-12-09 after your decisions, reviewed the same day against `main` at `22b1b26`, and ready for implementation. Line numbers were checked at `0c08618`; when one is off, search for the symbol. As of 2026-12-11 the stages have shipped on `main`: the `websources` package (`f0270aa`, `00cf5e8`, `42c7202`, `e7d781e`), the drop guard and `verify_websources.py`, and the library-client swaps through bibliofabric 0.17. LTWA stayed on the HTML walk (decision 5). `docs/plans/implementation-2026-12.md` scheduled this plan together with the cited addendum and the bibliofabric backlog. The scan behind it was read-only. Section 11 lists what was verified and how.
 
 ## Summary of decisions
 

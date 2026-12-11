@@ -148,8 +148,6 @@ components:
 
 ## Overview
 
-**Creative North Star: "The Open Signal"**
-
 Open Journal Browser looks like public infrastructure, not a startup page.
 The palette comes from openaccess.nl: one saturated signal orange for actions
 and highlights, a contract navy for authority panels and the footer, and calm
@@ -314,7 +312,7 @@ color, focus is a 2px orange ring with offset.
   mist hover), `link` (ember text, underline on hover). Sizes: 40px default,
   32px sm, 48px lg, 40px square icon. All variants get a 2px orange
   focus-visible ring with 2px offset and dim to 50% opacity when disabled.
-  Component philosophy: **tactile and confident** — hover and pressed states
+  Component philosophy: **tactile and confident**. Hover and pressed states
   should feel physical and immediate; evolve hovers toward clearer state
   feedback rather than decoration.
 - **Card**: card-white surface, hairline border, base radius, one

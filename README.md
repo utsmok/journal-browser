@@ -87,6 +87,7 @@ one harvest run, described under "Adding a second institution" in
 | Backend | Python 3.12, FastAPI, SQLAlchemy 2 (async), `uv` |
 | Database | PostgreSQL 17 + `pgvector` |
 | OpenAlex, OpenAIRE, Crossref | [`bibliofabric`](https://github.com/utsmok/bibliofabric) (`bibliofabric.openalex`, `bibliofabric.openaire`, `bibliofabric.crossref`) |
+| Venue facts fusion (DOAJ × OpenAlex) | [`bibliocanon`](https://github.com/utsmok/bibliocanon): `bibliocanon.fusion.fuse()` over the stored records, stamped by `jobs/fuse_venues.py` |
 | Frontend | Next.js (App Router), TypeScript |
 | Deployment | Docker Compose |
 
@@ -123,10 +124,11 @@ cd frontend && npm install && npm run test && npm run build
 ```
 
 The bootstrap pipeline (`backend/jobs/bootstrap.py`) runs the harvest jobs as
-a two-layer dependency DAG. Shared global steps (journals, deal register,
-APC evidence, quartiles, embeddings) run once, and per-institution steps
-(repository harvest, enrichment, OpenAIRE, statistics, participation) run
-for every hosted university. `--from <step>` is the serial repair path;
+a two-layer dependency DAG. Shared global steps (journals, the deal register,
+APC evidence, quartiles, embeddings, and the DOAJ and OpenAlex venue fusion)
+run once, and per-institution steps
+(repository harvest, enrichment, OpenAIRE, statistics, participation, author
+identities) run for every hosted university. `--from <step>` is the serial repair path;
 `--institution <code>` reruns one university's layer. Every job is
 idempotent; a failure names the step. See [DEPLOYMENT.md](DEPLOYMENT.md)
 for what each job builds and how the deal register is reconciled.

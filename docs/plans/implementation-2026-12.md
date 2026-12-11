@@ -1,6 +1,6 @@
 # Implementation plan for December 2026: cited addendum and web sources
 
-Status: written on 2026-12-09 against `main` at `22b1b26`, and updated the same day with the owner's answers (section 9). Nothing in it is implemented, apart from the org-edge repair of web §1, which ran on 2026-12-09. It schedules three bodies of work in one agent session:
+Status: written on 2026-12-09 against `main` at `22b1b26`, and updated the same day with the owner's answers (section 9). As of 2026-12-11 the work has shipped on `main`: the web stages, the cited slices, and the bibliofabric backlog, with bibliofabric released to 0.17 (the commits from `61e4352` on; LTWA stayed on the HTML walk as decided). What remains is the wave 4 docs pass. It schedules three bodies of work in one agent session:
 
 - `docs/plans/cited-works-v2.md`, the addendum of 2026-12-09 "complete citing years, open access per publisher, age mix and explainers". Its sections are cited below as "cited §N". Its section 8 defines slices 0 to 8.
 - `docs/plans/web-sources-apis.md`, cited as "web §N". Its section 9 defines stages 0 to 7.

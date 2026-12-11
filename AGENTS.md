@@ -1,4 +1,4 @@
-# AGENTS.md — Open Journal Browser
+# AGENTS.md: Open Journal Browser
 
 Agent-facing guide. Human-facing docs: README.md (quick start),
 INSTALL.md (tested step-by-step install on an Ubuntu VM; rerun it after
@@ -7,14 +7,14 @@ harvest internals, operations).
 
 ## Layout
 
-- `backend/` — FastAPI + SQLAlchemy 2 (async), Python 3.12, managed with
+- `backend/`: FastAPI + SQLAlchemy 2 (async), Python 3.12, managed with
   `uv`. Source: `src/journal_browser`; harvest jobs: `jobs/`; tests:
   `tests/`; offline schema dump: `scripts/dump_openapi.py`.
-  `backend/src/websources/` holds the fetch and parse modules for sites
-  read by parsing pages built for people (`openaccessnl`, `oaforward`,
-  `peopleutwente`, `scimago`). Only harvest code imports it; `services`
+  `backend/src/websources/` holds the fetch and parse modules for the
+  sites that serve HTML pages instead of an API (`openaccessnl`,
+  `oaforward`, `peopleutwente`, `scimago`). Only harvest code imports it; `services`
   and `routers` never do, and `websources` never imports
-  `journal_browser` — the contracts live in `[tool.importlinter]` in
+  `journal_browser`. The contracts live in `[tool.importlinter]` in
   `backend/pyproject.toml` and are checked by `uv run lint-imports`.
   `backend/data/` holds tracked seeds that ship with the repo:
   `org_edges/` (owner-approved parent edges for orgunits the Pure OAI
@@ -23,11 +23,11 @@ harvest internals, operations).
   agreement register per institution, loaded by `seed_read_deals`), and
   `scimagojr/` (gzipped SCImago export CSVs that first boot materializes
   into the landing store; updates follow the procedure in DEPLOYMENT.md).
-- `frontend/` — Next.js (App Router) + TypeScript, managed with npm.
-  `lib/api-types.ts` is generated from `openapi.json` — never hand-edit.
-- `openapi.json` — committed API schema (repo root); CI verifies it has not
+- `frontend/`: Next.js (App Router) + TypeScript, managed with npm.
+  `lib/api-types.ts` is generated from `openapi.json`; never hand-edit.
+- `openapi.json`: committed API schema (repo root); CI verifies it has not
   drifted from the routes.
-- `docs/` — Markdown documentation. The docs page at `/{inst}/docs` serves
+- `docs/`: Markdown documentation. The docs page at `/{inst}/docs` serves
   the six curated user-facing guides under `docs/data-pipeline/` (read-only
   mount at `/app/docs` in compose; database edits persist independently):
   `docs/data-pipeline/OVERVIEW.md` (introduction and source overview),
@@ -37,14 +37,14 @@ harvest internals, operations).
   `docs/data-pipeline/collaborations.md` (partners, ROR, funders, map), and
   `docs/data-pipeline/cited-works.md` (cited literature and deal coverage).
   Also tracked in git (not served): `docs/multi-institute.md` (multi-institution design),
-  `docs/plans/compare-journals.md`, `docs/plans/cited-works.md`, and
-  `docs/plans/cited-works-dashboard.md`. Internal developer notes live in
+  and the design plans in `docs/plans/` (`compare-journals`, the cited-works
+  series, `implementation-2026-12`, `web-sources-apis`). Internal developer notes live in
   gitignored `docs/dev/`. The harvest architecture is documented in
   DEPLOYMENT.md ("What the harvests build").
-- `db/` — the pgvector Postgres image (`db/Dockerfile`) that compose and
+- `db/`: the pgvector Postgres image (`db/Dockerfile`) that compose and
   the `jb-test-pg` test container both build from.
-- `dev/` — pre-commit hook scripts (`dev/hooks/`).
-- `deploy.sh` — deploy wrapper for the live host: rebuilds and restarts
+- `dev/`: pre-commit hook scripts (`dev/hooks/`).
+- `deploy.sh` is the deploy wrapper for the live host: rebuilds and restarts
   only the app services (bootstrap first, for migrations), leaves the db
   container alone unless `--with-db` is passed, then a Docker build-cache
   prune (the image build repopulates it every time).
@@ -106,11 +106,11 @@ fails if the committed file drifted.
 
 ## Conventions
 
-- Commits: conventional commits with scope — `fix(backend): ...`,
+- Commits: conventional commits with scope, as in `fix(backend): ...`,
   `feat(frontend): ...`, `test(backend): ...`, `chore(deploy): ...`.
 - Backend lint: ruff, line length 100, rules E,W,F,I,UP,B,SIM,C4,RET,RUF.
   En dashes/arrows are intentional typography (allowed-confusables).
-  `alembic/versions/` is never reformatted — migrations are historical
+  `alembic/versions/` is never reformatted, because migrations are historical
   record.
 - Backend types: ty (alpha). Framework-idiom false positives are demoted to
   warnings in `[tool.ty.rules]` (backend/pyproject.toml); structural rules
@@ -118,7 +118,7 @@ fails if the committed file drifted.
   Fix real findings in code rather than widening the demotions, and promote
   rules as ty matures.
 - Frontend: Biome formats (2-space, double quotes, semicolons), ESLint
-  lints (`next/core-web-vitals`). One formatter, one linter — no more.
+  lints (`next/core-web-vitals`). One formatter, one linter, nothing more.
 - Explainers use `<Hint>`, `<InfoTip>` or the `hint` prop of `TableHead`
   and `SortHead`. A native `title` names an icon-only control, a chart
   element or a truncated value.
@@ -128,10 +128,10 @@ fails if the committed file drifted.
   and the admin's `settings.yaml` overlay; scaffolds stay OFF until the
   integration ships.
 - Harvest jobs are idempotent and fail by naming their step. Shared query/
-  facet/cache logic lives in `backend/src/journal_browser/services/` — do
+  facet/cache logic lives in `backend/src/journal_browser/services/`; do
   not copy it between routers.
 - External APIs for academic metadata (OpenAlex, OpenAIRE, Zenodo, Crossref,
-  DataCITE, Europe PMC, Semantic Scholar, ... — the full client list is in
+  DataCITE, Europe PMC, Semantic Scholar, and more; the full client list is in
   `bibliofabric`) are only ever called through `bibliofabric` (the
   `OpenAlexClient` in `backend/src/journal_browser/` wraps it). Use the
   client's purpose-built method for the job: `batch_get` for many ids at
@@ -151,15 +151,15 @@ fails if the committed file drifted.
 - Read before edit; keep the suite green; run the verify commands before
   reporting done.
 - Audit reports live in the gitignored `.audit/` folder
-  (`.audit/2026-11-19-sweep/FINAL.md` is the latest audit).
+  (the newest is `.audit/2026-12-09-websources/`).
 - The live deployment runs on this host, the media VM `192.168.2.153`
   (Proxmox LXC 101 "media", hostname `media`), since 2026-11-06. Since
   2026-11-09 the agent also runs on that same host, so reach the stack
-  directly with local `docker`/`docker compose` — never via SSH or
+  directly with local `docker`/`docker compose`, never via SSH or
   tailscale (the old `ssh dockeruser@100.120.223.117` route from the
   workstation is obsolete). Ports: frontend published on **3001**, backend
-  on `127.0.0.1:8001`, db on `127.0.0.1:5434` (see `compose.override.yml`
-  — 3000/8000 are taken by linkwarden/portainer on this host). Query the
+  on `127.0.0.1:8001`, db on `127.0.0.1:5434` (see `compose.override.yml`;
+  3000/8000 are taken by linkwarden/portainer on this host). Query the
   live db as `docker exec journal-browser-db-1 psql -U journal -d
   journalbrowser`. Agents may redeploy the live stack after committing:
   `./deploy.sh` from the repo root (rebuilds and restarts only `backend`,

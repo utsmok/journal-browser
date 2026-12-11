@@ -55,21 +55,27 @@ data window, and display fields all come from columns, not env vars.
 
 Env vars (`JB_INSTITUTION_NAME`, `JB_PURE_OAI_BASE_URL`,
 `JB_OPENAIRE_ORG_ID`, and friends) seed the home institution's row once,
-during migration 0019. After that the table is authoritative: changing an
-env var never updates an existing row. The home institution resolves by
+on the first bootstrap run (`ensure_home_institution` in
+`backend/jobs/bootstrap.py`). After that the table is authoritative:
+changing an env var never updates an existing row. The home institution resolves by
 ROR match against `JB_INSTITUTION_ROR`, not by a flag column.
 
 ## Harvest layers
 
 `backend/jobs/bootstrap.py` runs a two-layer DAG:
 
-- **Global layer**, once per deployment: journals sweep, openaccess.nl
-  scrape, JCT ingest, deal reconcile, ISSN-L backfill, OpenAPC, Scimago,
-  OA colors, DOAJ, journal flags.
+- **Global layer**, once per deployment: ECB exchange rates, the journals
+  sweep, openaccess.nl scrape, JCT and OA Forward ingests, Jisc, OpenAPC,
+  Scimago, DOAJ, the DOAJ and OpenAlex venue fusion, LTWA abbreviations,
+  embeddings, publishers and their ROR links, deal reconcile, ISSN-L
+  backfill and ISSN Portal pass, observed OA colors, journal flags, and
+  Jisc normalization.
 - **Per-institution layer**, run for every hosted code: Pure OAI sweep and
-  CERIF entities, works enrichment, OpenAIRE and derived facts, statistics,
-  participation reconcile, the OpenAlex works store, Pure author backfill,
-  author identity resolution, author ingest.
+  CERIF entities, the tracked org edges, works enrichment, OpenAIRE and
+  derived facts, statistics, participation reconcile, the OpenAlex works
+  store, Pure author backfill, author identity resolution and ORCID
+  evidence, the author roster, OpenAIRE persons, DataCite and preprint
+  backfills, and research outputs (datasets, software).
 - Embeddings are institution-neutral and run once, after the stats layers.
 
 `--institution <code>` runs only that institution's layer, which is why
@@ -84,10 +90,11 @@ the remaining cleanup candidates:
   profile site (hardcoded URLs) into the `people_utwente_persons` and
   `people_utwente_orgs` tables.
 - `jobs/harvest_portal_persons.py`
-  scrapes the research.utwente.nl Pure portal to fill person listings
+    scrapes the research.utwente.nl Pure portal to fill person listings
   (the missing org-tree edges now come from the tracked
-  `backend/data/org_edges/ut.yaml`, applied weekly by
-  `jobs/apply_org_edges.py`).
+  `backend/data/org_edges/ut.yaml`, re-applied after each
+  `pure-entities` rebuild by `jobs/apply_org_edges.py`, weekly in the
+  source wave).
 - The ut-metadata accelerator: `external_works_dsn` is a generic column,
   but only UT has such a database. `jobs/import_utmetadata_works.py` and
   `jobs/import_utmetadata_raw.py` are one-shot imports from it.

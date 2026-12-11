@@ -1,16 +1,16 @@
-# Cited Literature Dashboard Overhaul — Implementation Plan
+# Cited Literature Dashboard Overhaul: Implementation Plan
 
-Status: Approved anchor plan (2026-12-03), superseding ad-hoc fixes against [cited-works-dashboard.md](cited-works-dashboard.md).
-Based on the live audit of `https://journalbrowser.samuelmok.cc/ut/cited` (`1,173,782` reference facts across `21,978` UT works 2020–2026, `760,232` cited works, backfill 100% complete).
+Status: Approved anchor plan (2026-12-03), superseding ad-hoc fixes against [cited-works-dashboard.md](cited-works-dashboard.md). The database and performance items shipped (migration `0025`, the rollup, SSR seeding); cited-works-v2.md (2026-12-04) later replaced the dimension-tab layout with per-question views.
+Based on the live audit of `https://journalbrowser.samuelmok.cc/ut/cited` (`1,173,782` reference facts across `21,978` UT works 2020 to 2026, `760,232` cited works, backfill 100% complete).
 
 ## Goals & Scope
 
 Implement all 14 recommendations from the live review across four areas:
 
-1. **P0 — Fix live bugs & wrong numbers:** `unit=authors` external-author inflation, non-additive unit corruption, Scenario arithmetic & false copy, active-filter chip bugs (`clean=false`, `need`, `level`), flat spreadsheet-usable CSVs, and `Unknown publisher` visibility + publisher count consistency.
-2. **P1 — Answer the core question & clarify terminology:** surface the true **Uncovered gap** (`closed` & not in a current deal) in KPIs, tables, and default sort; anchor the citing → references → cited mental model; fix Top Nav Year Filter behavior on `/cited`; reorganize and format the filter sidebar into Citing vs. Cited groups with OA color swatches.
-3. **P2 — Upgrade visualizations, tables & workflows:** shared `OaLegend`, streamlined 8-column Publishers table + direct Publisher Drawer rendering `trend` and `faculties`, honest **Journals & sources** tab with source-type pills, cleaner Trend tab (Top 5 default, non-OA palette, interactive legend, in-tab publisher picker, max 3-year smoothing), Age tab (top overall cards, instant client-side threshold slider, `<0` bucket, 5-year heatmap ticks, sortable publisher table), Works tab (title/DOI search, `In deal` badge, `cited_by` sort, unit-independent), and Scenario tab (exact uncovered math, top-15 quick-picks, actual picked marker on Pareto).
-4. **P3 — Hit <500 ms uncached performance:** add `cited_reference_rollup` table (Alembic `0025`, auto-backfilled in `upgrade()` and rebuilt in `harvest/cited_works.py:project`), page-first enrichment for `journals` and `publishers`, parallelized `trend.py`, split threshold cache in `age.py`, compact `/cited/scenario` endpoint, and SSR seeding in `app/[inst]/cited/page.tsx`.
+1. **P0, fix live bugs and wrong numbers:** `unit=authors` external-author inflation, non-additive unit corruption, Scenario arithmetic & false copy, active-filter chip bugs (`clean=false`, `need`, `level`), flat spreadsheet-usable CSVs, and `Unknown publisher` visibility + publisher count consistency.
+2. **P1, answer the core question and clarify terminology:** surface the true **Uncovered gap** (`closed` & not in a current deal) in KPIs, tables, and default sort; anchor the citing → references → cited mental model; fix Top Nav Year Filter behavior on `/cited`; reorganize and format the filter sidebar into Citing vs. Cited groups with OA color swatches.
+3. **P2, upgrade visualizations, tables and workflows:** shared `OaLegend`, streamlined 8-column Publishers table + direct Publisher Drawer rendering `trend` and `faculties`, honest **Journals & sources** tab with source-type pills, cleaner Trend tab (Top 5 default, non-OA palette, interactive legend, in-tab publisher picker, max 3-year smoothing), Age tab (top overall cards, instant client-side threshold slider, `<0` bucket, 5-year heatmap ticks, sortable publisher table), Works tab (title/DOI search, `In deal` badge, `cited_by` sort, unit-independent), and Scenario tab (exact uncovered math, top-15 quick-picks, actual picked marker on Pareto).
+4. **P3, hit <500 ms uncached performance:** add `cited_reference_rollup` table (Alembic `0025`, auto-backfilled in `upgrade()` and rebuilt in `harvest/cited_works.py:project`), page-first enrichment for `journals` and `publishers`, parallelized `trend.py`, split threshold cache in `age.py`, compact `/cited/scenario` endpoint, and SSR seeding in `app/[inst]/cited/page.tsx`.
 
 ---
 
@@ -19,7 +19,7 @@ Implement all 14 recommendations from the live review across four areas:
 ### 1.1 Table `cited_reference_rollup`
 
 Measured live cardinality on UT's `1,173,782` facts:
-- Full rollup including `source_id` + `age_bucket` = `887,227` rows (only 1.3x reduction — rejected).
+- Full rollup including `source_id` + `age_bucket` = `887,227` rows (only 1.3x reduction, rejected).
 - Publisher/facet-level rollup without `source_id` / `publication_year` / `age_years` = **`242,640` rows (~5x compression)**, narrow row width, no `pure_uuid` or `cited_w_id`.
 
 Create model `CitedReferenceRollup` in `backend/src/journal_browser/models/cited.py` (exported from `models/__init__.py`):
@@ -115,22 +115,22 @@ and commit `openapi.json` + `frontend/lib/api-types.ts`.
 
 ### 2.2 New & Updated Response Fields (`schemas/cited.py` & `schemas/__init__.py`)
 
-1. **`CitedTotals`** — add exact deal-vs-need breakdown:
+1. **`CitedTotals`**, add exact deal-vs-need breakdown:
    - `needs_access_covered: int = 0` (`need_condition AND deal_id IS NOT NULL`)
    - `needs_access_uncovered: int = 0` (`need_condition AND deal_id IS NULL`)
    - `needs_access_uncovered_share: float = 0.0` (`needs_access_uncovered / count`)
    - `citing_works: int = 0` (distinct `pure_uuid` matching filters, for the 1-line explainer `N UT works -> M references -> K cited works`)
-2. **`CitedPublisherRow`** — add:
+2. **`CitedPublisherRow`**, add:
    - `needs_access_uncovered: int = 0`
    - `needs_access_uncovered_share: float = 0.0` (`needs_access_uncovered / references`)
    - `imprint_count: int = 0` (total imprints before `LIST_IMPRINT_CAP = 5` slicing)
-3. **`CitedPublisherDetail`** — add:
+3. **`CitedPublisherDetail`**, add:
    - `needs_access_uncovered: int = 0`
    - `needs_access_uncovered_share: float = 0.0`
-4. **`CitedJournalRow`** — add:
+4. **`CitedJournalRow`**, add:
    - `needs_access_uncovered: int = 0`
    - `needs_access_uncovered_share: float = 0.0`
-5. **`CitedWorkRow`** — add:
+5. **`CitedWorkRow`**, add:
    - `in_deal: bool = False` (`bool_or(deal_id IS NOT NULL)`)
    - `cited_by_count: int | None = None` (global OpenAlex citation count, already fetched in `_work_page_stmt`)
 6. **New Scenario Endpoint** (`GET /api/v1/{inst}/cited/scenario`):
@@ -158,7 +158,7 @@ and commit `openapi.json` + `frontend/lib/api-types.ts`.
      - Return `needs_access_uncovered` and `needs_access_uncovered_share`.
      - Use rollup for `header`, `share`, `trend` when eligible.
 3. **`GET /cited/scenario` (`publishers.py` or `scenario.py`):**
-   - Single query over `cited_reference_rollup` (when eligible, else `cited_reference_facts`) grouped by `(top_publisher_id, top_publisher_name)` computing `references`, `needs_access`, `needs_access_uncovered`, `in_deal`, joined with `OpenalexPublisher` and `_deals_with_pids` (which can also run over rollup's `deal_id` — wait: rollup HAS `deal_id` directly! Joining `Deal` + `Publisher` on `rollup.deal_id` avoids touching `deal_journals` completely and runs in <30 ms!).
+   - Single query over `cited_reference_rollup` (when eligible, else `cited_reference_facts`) grouped by `(top_publisher_id, top_publisher_name)` computing `references`, `needs_access`, `needs_access_uncovered`, `in_deal`, joined with `OpenalexPublisher` and `_deals_with_pids` (rollup already carries `deal_id`, so joining `Deal` + `Publisher` on `rollup.deal_id` avoids touching `deal_journals` completely and runs in <30 ms!).
    - Cached in `FACET_CACHE`.
 4. **`GET /cited/trend` (`trend.py`):**
    - Use `cited_reference_rollup` when `can_use_rollup(filters, unit)` for `_top_publisher_ids`, `_year_totals`, `_oa_share`, `_series_counts`, `_other_counts`, `_split_parts`.
@@ -175,7 +175,7 @@ and commit `openapi.json` + `frontend/lib/api-types.ts`.
    - Accept `sort: Literal["uncovered", "needs", "references", "share", "deal", "breadth", "age", "name"] = "uncovered"`.
    - Fix `deal` sort to sort by `in_deal_share`.
    - **Page-first enrichment (eliminates 15.5 s cold load and >30 s timeout!):**
-     - Run a lean SQL aggregation over `cited_reference_facts` grouped by `source_id` (computing `refs`, `needs`, `uncovered`, `in_deal`, `oa0..6`, `min(source_type)`, `min(top_publisher_id)`, `min(top_publisher_name)`, `min(journal_issn_l)` — no joins to the 709 MB `journals` or 320 MB `cited_works` tables during the full scan!).
+     - Run a lean SQL aggregation over `cited_reference_facts` grouped by `source_id` (computing `refs`, `needs`, `uncovered`, `in_deal`, `oa0..6`, `min(source_type)`, `min(top_publisher_id)`, `min(top_publisher_name)`, `min(journal_issn_l)`, with no joins to the 709 MB `journals` or 320 MB `cited_works` tables during the full scan!).
      - For aggregate sorts (`uncovered`, `needs`, `references`, `share`, `deal`), sort & slice the **50 page `source_id`s FIRST** (and get `total` count), then enrich **ONLY those 50 `source_id`s** with `Journal.title`/`issn_l`, `CitedWork.source_name`, `OpenalexPublisher.display_name`, `citing_authors`, `citing_works`, `median_age`, `trend` sparklines, and `deals`!
      - Only compute full-set enrichment for `journals.csv` or `sort in ("breadth", "age", "name")` (and for `name`/`breadth`/`age`, keep fast two-level SQL queries with `Author.pure_uuid` fixed).
 7. **`GET /cited/works` (`works.py`):**
@@ -223,7 +223,7 @@ Detailed changes:
      - Show a clear inline citing-year scope badge in the header/above tabs (e.g. `UT publication years (citing): 2020–2026` or the active range), and if the user's global range predates `summary.coverage.from_year`, show a non-blocking warning note (`"Cited data starts in 2020; earlier years have no records."`).
 3. **Fix Active Filter Chips (`page-client.tsx`):**
    - `clean === false`: chip label uses `t("filters.cleanIncludedChip")` (`"Including retracted works and paratext"`), NOT `"Leave out retracted works and paratext"`.
-   - `need`: **exclude `need` from `ActiveFiltersBar` chips** (and from `activeFilterCount`), because `NeedSwitch` is a persistent metric definition control, not a corpus filter — and `Clear all filters` preserves `params.filters.need`!
+   - `need`: **exclude `need` from `ActiveFiltersBar` chips** (and from `activeFilterCount`), because `NeedSwitch` is a persistent metric definition control, not a corpus filter, and `Clear all filters` preserves `params.filters.need`!
    - `level`: only emit a `level` chip (and count it in `activeFilterCount`) when `(f.units?.length ?? 0) > 0`!
    - Keep `pick` intact when switching between `scenario` and `trend` (only drop unrelated tab-local params), OR let `trend` have its own publisher picker without dead `Picked` UI.
 4. **Header & KPI Strip (`summary-header.tsx`):**
@@ -231,13 +231,13 @@ Detailed changes:
      `{citingWorks} {inst} publications ({cyRange}) → {references} references → {citedWorks} cited works across {publishers} publishers`
    - Update the 5 headline KPI cards to answer the core question directly:
      1. **`References`** (or `Distinct cited works` when `unit === "cited"`): `formatInt(totals.count)`
-     2. **`Distinct cited works`** (or `Publishers` when `unit === "cited"` so cards don't duplicate!): wait — keep card 1 = active unit count (`References` / `Cited works`), card 2 = `Publishers` (`formatInt(totals.publishers)`), card 3 = `Needs access` (`formatInt(totals.needs_access) (pct)`), card 4 = `Covered by deals` (`formatInt(totals.needs_access_covered)` + `% of needs access`, tooltip clarifying publishing deals vs library subscriptions), card 5 = **`Uncovered gap`** (`formatInt(totals.needs_access_uncovered) (pct of total)` highlighted subtly!).
+     2. **`Distinct cited works`** (or `Publishers` when `unit === "cited"` so cards don't duplicate!). Keep card 1 = active unit count (`References` / `Cited works`), card 2 = `Publishers` (`formatInt(totals.publishers)`), card 3 = `Needs access` (`formatInt(totals.needs_access) (pct)`), card 4 = `Covered by deals` (`formatInt(totals.needs_access_covered)` + `% of needs access`, tooltip clarifying publishing deals vs library subscriptions), card 5 = **`Uncovered gap`** (`formatInt(totals.needs_access_uncovered) (pct of total)` highlighted subtly!).
    - Add a 1-line caveat under the KPI strip: *"Deal coverage reflects agreements in the publishing deals register; separate library subscriptions are not included."*
    - Restrict the `Counting unit` switcher to the two additive units: **`References`** (`references`) and **`Cited works`** (`cited`), with a concise 1-line hint explaining the difference (`"References count every citation edge; cited works count each referenced work once."`).
 5. **Filter Sidebar Overhaul (`filters.tsx`):**
    - Visually split into two clearly titled groups:
-     - **Group 1 — UT publications (citing side):** `Faculty / group / institute` (default open), `Citing work type`.
-     - **Group 2 — Cited literature (cited side):** `Open access status` (default open, **with color swatches** via `citedOaColor(f.value)`!), `Deal coverage` (default open), `Source type` (default open), `Publisher` (default open), `Imprint`, `Journal or source`, `Type of cited work`, `Topic field`, `Cited works published`, `Citation age (years)`, `Licence`, `Language`, `Corpus`.
+     - **Group 1 (UT publications, citing side):** `Faculty / group / institute` (default open), `Citing work type`.
+     - **Group 2 (Cited literature, cited side):** `Open access status` (default open, **with color swatches** via `citedOaColor(f.value)`!), `Deal coverage` (default open), `Source type` (default open), `Publisher` (default open), `Imprint`, `Journal or source`, `Type of cited work`, `Topic field`, `Cited works published`, `Citation age (years)`, `Licence`, `Language`, `Corpus`.
    - Format all raw facet labels cleanly:
      - `none` in `src`, `lic`, `lang`, `field`, `wtype`, `ctype`, `stype` → `t("filters.notRecorded")` (`"Not recorded"`).
      - `wtype` & `ctype` → use `workTypeLabel(tc, value)` (falling back to title-cased hyphen-to-space string for slugs like `conferenceobject` → `"Conference object"`, `bookpart` → `"Book part"`).
@@ -340,7 +340,7 @@ Detailed changes:
      5. `In deal` (% + deal name/end year, sorts by `in_deal_share`)
      6. `OA split` (`<OaBar />`)
      7. `Breadth` (`5,153 authors · 5 fac.` with tooltip showing citing works too, sorts by `breadth`)
-     8. `Age / Trend` or separate compact `Median age` + `Growth` (`fmtGrowthPp` with explanatory tooltip) + `Trend` sparkline (keep readable without horizontal overflow — 9 compact columns total if Growth+Sparkline stay separate, merging Count+Share and CitingWorks into Breadth!).
+     8. `Age / Trend` or separate compact `Median age` + `Growth` (`fmtGrowthPp` with explanatory tooltip) + `Trend` sparkline (keep readable without horizontal overflow; 9 compact columns total if Growth+Sparkline stay separate, merging Count+Share and CitingWorks into Breadth!).
    - Imprint expand row: show `"Showing top {shown} of {row.imprint_count} imprints"` when `row.imprint_count > row.imprints.length`.
    - `PublisherDrawer`:
      - Works at both **publisher scope** (clicking publisher name) and **imprint scope** (clicking an imprint), with a clear scope note (`drawer.scopeImprint`) when opened from an imprint.
@@ -349,7 +349,7 @@ Detailed changes:
      - Include `<OaLegend />` in the drawer.
 3. **Yearly Trend Tab (`trend-tab.tsx`):**
    - Default `series` to `"top:5"` (options: `Top 5`, `Top 10`, `Top 20`, plus custom picked publishers via an inline publisher search input right on the Trend tab!).
-   - Distinct **non-OA categorical palette** (`SERIES_COLORS` using high-contrast chart colors distinct from `--oa-*`, e.g., `#2563eb`, `#dc2626`, `#7c3aed`, `#0891b2`, `#ea580c`, `#4f46e5`, `#be185d`, `#0d9488`, `#b45309`, `#6d28d9`, `#0284c7`, `#e11d48`, `#4338ca`, `#059669`, `#9333ea`, `#c2410c`, `#1d4ed8`, `#a21caf`, `#0f766e`, `#b91c1c` — 20 distinct colors!).
+   - Distinct **non-OA categorical palette** (`SERIES_COLORS` using high-contrast chart colors distinct from `--oa-*`, e.g., `#2563eb`, `#dc2626`, `#7c3aed`, `#0891b2`, `#ea580c`, `#4f46e5`, `#be185d`, `#0d9488`, `#b45309`, `#6d28d9`, `#0284c7`, `#e11d48`, `#4338ca`, `#059669`, `#9333ea`, `#c2410c`, `#1d4ed8`, `#a21caf`, `#0f766e`, `#b91c1c`, 20 distinct colors in total!).
    - Interactive legend: clicking a publisher toggles/solos it (`hiddenIds` / `highlightId` passed to `LineChart`).
    - Smoothing options: `None` (`0`) and `Three-year mean` (`1`) only (remove 5-year and 7-year options).
    - Measure labels reflect the active unit (`unitLabels[params.unit]`) instead of hardcoding `"References"`.

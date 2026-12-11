@@ -54,10 +54,12 @@ institution-locked journal finders cannot truthfully copy either claim.
 
 ## Capabilities and Constraints
 
-- Surfaces: institution chooser (`/`), search + journal browse
-  (`/{inst}`), journal pages, author, org unit, publisher, funder pages,
+- Surfaces: institution chooser (`/`), journal search and guided finder
+  (`/{inst}`, `/{inst}/guide`), journal pages, shortlist
+  (`/{inst}/shortlist`), author, org unit, publisher, funder pages,
   collaboration partners (`/{inst}/collaborations`: map, partner list,
-  partner pages), deals overview, docs, about, admin panel.
+  partner pages), deals overview, cited literature (`/{inst}/cited`,
+  behind `JB_ENABLE_CITED_WORKS`), docs, about, admin panel.
 - No accounts and no cookies; only a localStorage session id that rotates
   after 30 idle minutes.
 - Raw IPs are nulled after a retention window; countries and events stay.

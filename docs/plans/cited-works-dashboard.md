@@ -1,6 +1,6 @@
 # Design plan for the cited works dashboard
 
-Status: implemented on 2026-12-02 (the `feat(cited-works)` commits on `main`, from `ceedf26`); this document is the approved plan. It was written on 2026-12-02 against `main` at `0738210`. The data it reads is planned in [cited-works.md](cited-works.md). Numbers marked as measured come from the live database or from the OpenAlex probes described there. The page also carries a provenance section and a CSV download per tab, which the library asked for during the build.
+Status: implemented on 2026-12-02 (the `feat(cited-works)` commits on `main`, from `ceedf26`); this document is the approved plan. The tab layout later became the per-question views of [cited-works-v2.md](cited-works-v2.md). It was written on 2026-12-02 against `main` at `0738210`. The data it reads is planned in [cited-works.md](cited-works.md). Numbers marked as measured come from the live database or from the OpenAlex probes described there. The page also carries a provenance section and a CSV download per tab, which the library asked for during the build.
 
 What changed during the build:
 
