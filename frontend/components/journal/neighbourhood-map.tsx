@@ -37,6 +37,28 @@ function clusterFields(map: MapData): string[] {
     .slice(0, CLUSTER_COLORS.length);
 }
 
+/** Labels that fit: biggest journals first, skipping any label whose box
+ * would overlap one already placed. Unlabelled nodes keep their tooltip. */
+function placedLabels(
+  map: MapData,
+  radius: (works: number) => number,
+  labelOf: (node: NeighbourNode) => string,
+): Set<string> {
+  const boxes: [number, number, number, number][] = [];
+  const placed = new Set<string>();
+  for (const node of [map.focus, ...[...map.nodes].sort((a, b) => b.works - a.works)]) {
+    const w = labelOf(node).length * 6;
+    const y = node.y + radius(node.works) + 12;
+    const box: [number, number, number, number] = [node.x - w / 2, y - 10, node.x + w / 2, y + 2];
+    if (boxes.some((b) => box[0] < b[2] && b[0] < box[2] && box[1] < b[3] && b[1] < box[3])) {
+      continue;
+    }
+    boxes.push(box);
+    placed.add(node.issn_l);
+  }
+  return placed;
+}
+
 /** VOSviewer-style neighbourhood network for one journal. The backend
  * precomputes the PCA layout; this draws it as plain SVG — no graph
  * library. Nodes are native SVG links, so keyboard and assistive tech
@@ -70,6 +92,7 @@ export function NeighbourhoodMapCard({ map }: { map: MapData }) {
     }
     return parts.join("; ");
   };
+  const labelled = placedLabels(map, radius, labelOf);
 
   return (
     <div className="space-y-2">
@@ -145,15 +168,17 @@ export function NeighbourhoodMapCard({ map }: { map: MapData }) {
             >
               <title>{detailOf(node)}</title>
             </circle>
-            <text
-              x={node.x}
-              y={node.y + radius(node.works) + 12}
-              textAnchor="middle"
-              fontSize={11}
-              fill="var(--muted-foreground)"
-            >
-              {labelOf(node)}
-            </text>
+            {labelled.has(node.issn_l) && (
+              <text
+                x={node.x}
+                y={node.y + radius(node.works) + 12}
+                textAnchor="middle"
+                fontSize={11}
+                fill="var(--muted-foreground)"
+              >
+                {labelOf(node)}
+              </text>
+            )}
           </Link>
         ))}
       </svg>
