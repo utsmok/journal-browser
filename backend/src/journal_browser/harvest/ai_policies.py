@@ -47,6 +47,7 @@ logger = logging.getLogger(__name__)
 SOURCE = "aipolicy"
 ENTITY_TYPE = "probe"
 FILTER_SET = "weekly"
+PROBE_COMMIT_CHUNK = 200
 
 _TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 
@@ -261,31 +262,39 @@ async def probe_ai_policies(
         if limit is not None:
             due = due[:limit]
 
-        probes = await _probe_all(due, concurrency=concurrency, host_delay=host_delay)
-        written = cleared = 0
-        for probe in sorted(probes, key=lambda p: p.host):
-            if probe.has_facts or probe.error:
-                values = _probe_values(probe)
-                stmt = (
-                    pg_insert(AiPolicy)
-                    .values(**values)
-                    .on_conflict_do_update(index_elements=[AiPolicy.host], set_=values)
-                )
-                await session.execute(stmt)
-                written += 1
-            else:
-                # Nothing answered at all: an old row's answer is gone,
-                # so drop it instead of serving stale facts forever.
-                await session.execute(sa_delete(AiPolicy).where(AiPolicy.host == probe.host))
-                cleared += 1
-        await ingest.commit()
+        # Probe and commit per chunk: a full run takes hours, and a restart
+        # (deploy, wave) must keep the hosts already probed.
+        written = cleared = errors = 0
+        for start in range(0, len(due), PROBE_COMMIT_CHUNK):
+            probes = await _probe_all(
+                due[start : start + PROBE_COMMIT_CHUNK],
+                concurrency=concurrency,
+                host_delay=host_delay,
+            )
+            errors += sum(1 for p in probes if p.error)
+            for probe in sorted(probes, key=lambda p: p.host):
+                if probe.has_facts or probe.error:
+                    values = _probe_values(probe)
+                    stmt = (
+                        pg_insert(AiPolicy)
+                        .values(**values)
+                        .on_conflict_do_update(index_elements=[AiPolicy.host], set_=values)
+                    )
+                    await session.execute(stmt)
+                    written += 1
+                else:
+                    # Nothing answered at all: an old row's answer is gone,
+                    # so drop it instead of serving stale facts forever.
+                    await session.execute(sa_delete(AiPolicy).where(AiPolicy.host == probe.host))
+                    cleared += 1
+            await ingest.commit()
         return {
             "hosts_total": len(hosts),
             "publishers_stamped": stamped,
             "hosts_due": len(due),
             "rows_written": written,
             "rows_cleared": cleared,
-            "probe_errors": sum(1 for p in probes if p.error),
+            "probe_errors": errors,
         }
 
     return await run_harvest(
