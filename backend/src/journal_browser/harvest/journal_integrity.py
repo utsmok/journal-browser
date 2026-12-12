@@ -276,7 +276,8 @@ async def build_integrity(session: AsyncSession, only: list[str] | None = None) 
     withdrawal_by_issn: dict[str, dict[str, Any]] = {}
     for row in (await session.execute(DoajWithdrawal.__table__.select())).mappings():
         current = withdrawal_by_issn.get(row["issn"])
-        if current is None or row["withdrawn_on"] > current["withdrawn_on"]:
+        # ISO date strings sort chronologically.
+        if current is None or row["withdrawn_on"].isoformat() > current["withdrawn_on"]:
             withdrawal_by_issn[row["issn"]] = {
                 "withdrawn_on": row["withdrawn_on"].isoformat(),
                 "reason": row["reason"],

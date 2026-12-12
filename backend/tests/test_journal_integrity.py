@@ -213,6 +213,14 @@ async def test_build_integrity_computes_the_signals(db, institution_factory):
             reason="Website URL no longer works",
         )
     )
+    db.add(
+        DoajWithdrawal(
+            issn="1111-1112",
+            title="Target Journal of Signals",
+            withdrawn_on=date(2019, 3, 1),
+            reason="Older withdrawal",
+        )
+    )
     await db.flush()
 
     stats = await build_integrity(db)
