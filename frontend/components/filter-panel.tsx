@@ -60,6 +60,8 @@ type FilterSelection = {
   languages: string[];
   /** DOAJ license names ("CC BY"); multi-select, values OR together. */
   licenses: string[];
+  /** Zero-shot scope labels ("medical journal"); multi-select, OR together. */
+  scopeTags: string[];
   /** "true" | "false" | null: only journals with a preservation service. */
   preserved: string | null;
 };
@@ -177,6 +179,7 @@ const GROUP_HINT_KEYS: Record<string, string> = {
   oa_type: "facets.hintOaType",
   doaj: "facets.hintDoaj",
   license: "facets.hintLicense",
+  scope_tag: "facets.hintScopeTags",
   preserved: "facets.hintPreserved",
   quartile: "facets.hintQuartile",
   has_apc: "facets.hintApc",
@@ -677,6 +680,16 @@ export function FilterPanel({
       searchable: true,
       values: topValues(facets?.license, selection.licenses, 30),
       activeValues: selection.licenses,
+    },
+    {
+      // Model-derived scope labels (journal_scope_tags); the backend omits
+      // the group until the tagging job has run.
+      key: "scope_tag",
+      label: t("facets.groupScopeTags"),
+      defaultOpen: false,
+      searchable: true,
+      values: topValues(facets?.scope_tag, selection.scopeTags, 30),
+      activeValues: selection.scopeTags,
     },
     {
       key: "preserved",

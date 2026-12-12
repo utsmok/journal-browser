@@ -8,6 +8,7 @@ dist/
 build/
 
 *.xlsx
+!backend/tests/fixtures/**/*.xlsx
 
 # docs/ = internal dev, pitch, and research docs stay ignored; public data-pipeline docs track normally
 /docs/*

@@ -15,7 +15,9 @@ from sqlalchemy import Integer, bindparam, case, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import normalize_work_type
+from ..identifiers import registrable_host
 from ..models import (
+    AiPolicy,
     Author,
     Institution,
     OpenaireWorkFacts,
@@ -28,6 +30,7 @@ from ..models import (
     WorkRetraction,
 )
 from ..queries import oa_openness_desc, work_type_not_excluded
+from ..schemas import AiPolicyOut
 from . import ut_metadata
 from .works_query import work_year_window
 
@@ -530,3 +533,47 @@ async def openaire_info(
         "top_fos": list(row.top_fos),
         "top_funders": list(row.top_funders),
     }
+
+
+async def ai_policy_for_host(session: AsyncSession, host: str | None) -> AiPolicyOut | None:
+    """The probed AI/TDM policy row of one host, as the API serves it;
+    None when no probe row exists."""
+    if not host:
+        return None
+    row = await session.scalar(select(AiPolicy).where(AiPolicy.host == host))
+    if row is None:
+        return None
+    return AiPolicyOut(
+        host=row.host,
+        gptbot=row.gptbot,
+        ccbot=row.ccbot,
+        google_extended=row.google_extended,
+        claudebot=row.claudebot,
+        star=row.star,
+        content_usage=row.content_usage or [],
+        rsl_license_url=row.rsl_license_url,
+        tdm_reservation=row.tdm_reservation,
+        tdm_policy_url=row.tdm_policy_url,
+        ai_txt_present=row.ai_txt_present,
+        ai_txt_summary=row.ai_txt_summary,
+        fetched_at=row.fetched_at,
+        robots_txt_url=f"https://{row.host}/robots.txt",
+        tdmrep_url=f"https://{row.host}/.well-known/tdmrep.json",
+        ai_txt_url=f"https://{row.host}/ai.txt",
+    )
+
+
+async def ai_policy_for_journal(
+    session: AsyncSession,
+    journal: Any,
+    platform_host: str | None,
+) -> AiPolicyOut | None:
+    """The journal's host policy, falling back to the publisher
+    platform's. The DOAJ homepage decides the journal's host (the same
+    precedence the served homepage uses); a journal on its own platform
+    shows its own probe."""
+    own_host = registrable_host(journal.doaj_homepage_url or journal.homepage_url)
+    row = await ai_policy_for_host(session, own_host)
+    if row is None and platform_host != own_host:
+        row = await ai_policy_for_host(session, platform_host)
+    return row

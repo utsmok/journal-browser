@@ -621,6 +621,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/{institution_code}/journals/{issn_l}/neighbours": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Journal Neighbours
+         * @description VOSviewer-style neighbourhood: the journal plus its nearest
+         *     neighbours by embedding similarity and by co-citation in UT citing
+         *     works, with a precomputed PCA layout. 404 (the section stays hidden)
+         *     when the journal has neither signal.
+         */
+        get: operations["journal_neighbours_api_v1__institution_code__journals__issn_l__neighbours_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/{institution_code}/journals/{issn_l}/works": {
         parameters: {
             query?: never;
@@ -687,6 +710,23 @@ export interface paths {
         };
         /** Journal Detail */
         get: operations["journal_detail_api_v1__institution_code__journals__issn_l__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{institution_code}/bibliodiversity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Institution Bibliodiversity */
+        get: operations["institution_bibliodiversity_api_v1__institution_code__bibliodiversity_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1765,6 +1805,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/{institution_code}/deals/contract-text-index": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Contract Text Index
+         * @description Stored contract text as plain markdown, one row per deal that has it.
+         *     The deals page fetches this lazily once the reader searches, so the
+         *     register list stays small.
+         */
+        get: operations["contract_text_index_api_v1__institution_code__deals_contract_text_index_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/{institution_code}/deals/{deal_id}": {
         parameters: {
             query?: never;
@@ -1774,6 +1836,28 @@ export interface paths {
         };
         /** Deal Detail */
         get: operations["deal_detail_api_v1__institution_code__deals__deal_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/{institution_code}/deals/{deal_id}/contract-text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Deal Contract Text
+         * @description The deal's contract PDF as markdown, parsed into the docs renderer's
+         *     blocks. The stored text is the offline Docling conversion
+         *     (jobs/extract_contract_text.py); 404 while none is stored.
+         */
+        get: operations["deal_contract_text_api_v1__institution_code__deals__deal_id__contract_text_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2090,6 +2174,57 @@ export interface components {
             /** Work Identity Missing */
             work_identity_missing: number;
             last_run: components["schemas"]["AdminLastRunOut"] | null;
+        };
+        /**
+         * AiPolicyOut
+         * @description What the journal's (or publisher's) platform host discloses about
+         *     AI training and text and data mining, from the weekly probe
+         *     (ai_policies). Null when no host was probed or nothing answered.
+         *
+         *     The *_url fields are the probed source files so the page can link
+         *     each fact; verdicts are "allow"/"disallow" for the site root per
+         *     robots.txt agent group (null = robots.txt missing or the agent is
+         *     not mentioned), tdm_reservation is "reserved"/"open" (TDMRep), and
+         *     content_usage holds the aipref Content-Usage rules verbatim.
+         */
+        AiPolicyOut: {
+            /** Host */
+            host: string;
+            /** Gptbot */
+            gptbot?: string | null;
+            /** Ccbot */
+            ccbot?: string | null;
+            /** Google Extended */
+            google_extended?: string | null;
+            /** Claudebot */
+            claudebot?: string | null;
+            /** Star */
+            star?: string | null;
+            /**
+             * Content Usage
+             * @default []
+             */
+            content_usage: {
+                [key: string]: unknown;
+            }[];
+            /** Rsl License Url */
+            rsl_license_url?: string | null;
+            /** Tdm Reservation */
+            tdm_reservation?: string | null;
+            /** Tdm Policy Url */
+            tdm_policy_url?: string | null;
+            /** Ai Txt Present */
+            ai_txt_present?: boolean | null;
+            /** Ai Txt Summary */
+            ai_txt_summary?: string | null;
+            /** Fetched At */
+            fetched_at?: string | null;
+            /** Robots Txt Url */
+            robots_txt_url: string;
+            /** Tdmrep Url */
+            tdmrep_url: string;
+            /** Ai Txt Url */
+            ai_txt_url: string;
         };
         /**
          * ApcAggregateOut
@@ -2732,6 +2867,61 @@ export interface components {
             diamond: number;
         };
         /**
+         * BibliodiversityResponse
+         * @description The institution's publishing-portfolio indicators.
+         *
+         *     Every share divides by `venue_works`: the window's works that
+         *     resolved to a journal in the store with a known publisher. `works`
+         *     is the whole window population, kept visible so the share of output
+         *     the indicators could not resolve is always derivable.
+         */
+        BibliodiversityResponse: {
+            /** Window Start */
+            window_start: number;
+            /** Window End */
+            window_end: number;
+            /** Works */
+            works: number;
+            /** Venue Works */
+            venue_works: number;
+            /** Small Publisher Journals */
+            small_publisher_journals: number;
+            /** Diamond Share */
+            diamond_share: number;
+            /** Non English Share */
+            non_english_share: number;
+            /** Unknown Language Share */
+            unknown_language_share: number;
+            /** Small Publisher Share */
+            small_publisher_share: number;
+            /**
+             * Publisher Types
+             * @default []
+             */
+            publisher_types: components["schemas"]["BibliodiversityShare"][];
+            /**
+             * Publisher Countries
+             * @default []
+             */
+            publisher_countries: components["schemas"]["BibliodiversityShare"][];
+            subject_diversity?: components["schemas"]["SubjectDiversity"] | null;
+        };
+        /**
+         * BibliodiversityShare
+         * @description One work-weighted row of a publisher type or country breakdown.
+         *
+         *     Shares divide by the works resolved to a store journal with a known
+         *     publisher, so rows plus the unknown row sum to 1.
+         */
+        BibliodiversityShare: {
+            /** Value */
+            value: string;
+            /** Works */
+            works: number;
+            /** Share */
+            share: number;
+        };
+        /**
          * CanonicalOa
          * @description ut-metadata oa_status distribution over a journal's works.
          */
@@ -2790,6 +2980,28 @@ export interface components {
             as_of?: string | null;
             /** Note */
             note?: string | null;
+        };
+        /**
+         * ChannelLevelOut
+         * @description One national register's publication level for the journal.
+         *
+         *     registry is "jufo" (Finnish Publication Forum, level 0 to 3) or
+         *     "hkdir" (the Norwegian register, level 0/1/2/X); year is the level's
+         *     assessment year and url the register's record page when the register
+         *     ids the channel (harvest/channel_levels.py).
+         */
+        ChannelLevelOut: {
+            /**
+             * Registry
+             * @enum {string}
+             */
+            registry: "jufo" | "hkdir";
+            /** Level */
+            level: string;
+            /** Year */
+            year?: number | null;
+            /** Url */
+            url?: string | null;
         };
         /**
          * ChapterBook
@@ -4672,6 +4884,35 @@ export interface components {
              */
             oa_closed: number;
         };
+        /**
+         * ContractTextIndexRow
+         * @description One deal's stored contract text as plain markdown, for the deals
+         *     page's client-side search (fetched lazily, only once the reader
+         *     searches).
+         */
+        ContractTextIndexRow: {
+            /** Deal Id */
+            deal_id: number;
+            /** Text */
+            text: string;
+        };
+        /**
+         * ContractTextOut
+         * @description A deal contract PDF converted to markdown, in the docs block shape
+         *     the docs renderer consumes (routers/deals.py, jobs/extract_contract_text.py).
+         */
+        ContractTextOut: {
+            /** Deal Id */
+            deal_id: number;
+            /** Publisher Name */
+            publisher_name?: string | null;
+            /** Contract Url */
+            contract_url?: string | null;
+            /** Converted At */
+            converted_at?: string | null;
+            /** Blocks */
+            blocks: components["schemas"]["DocBlock"][];
+        };
         /** CreateFeedbackIn */
         CreateFeedbackIn: {
             /** Title */
@@ -4805,6 +5046,8 @@ export interface components {
             } | null;
             /** Contract Url */
             contract_url: string | null;
+            /** Contract Text At */
+            contract_text_at?: string | null;
             /** Openaccess Nl Url */
             openaccess_nl_url: string | null;
             /** Jct Data Url */
@@ -5664,6 +5907,91 @@ export interface components {
             require_confirmed_affiliation?: boolean | null;
         };
         /**
+         * IntegrityDoajWithdrawal
+         * @description The journal's withdrawal from DOAJ: date and published reason.
+         */
+        IntegrityDoajWithdrawal: {
+            /** Withdrawn On */
+            withdrawn_on: string;
+            /** Reason */
+            reason?: string | null;
+        };
+        /**
+         * IntegrityHijacked
+         * @description The hijacked-clone listing the journal matched (Retraction Watch
+         *     Hijacked Journal Checker).
+         */
+        IntegrityHijacked: {
+            /** Title */
+            title: string;
+            /** Url */
+            url?: string | null;
+            /** Original Title */
+            original_title?: string | null;
+        };
+        /**
+         * IntegrityHyperprolific
+         * @description Share of the journal's recent store authors whose stored OpenAlex
+         *     profile shows more than threshold_works in one year.
+         */
+        IntegrityHyperprolific: {
+            /** Authors */
+            authors: number;
+            /** Hyperprolific */
+            hyperprolific: number;
+            /** Share */
+            share: number;
+            /** Threshold Works */
+            threshold_works: number;
+            /** Window Start */
+            window_start: number;
+            /** Window End */
+            window_end: number;
+        };
+        /**
+         * IntegrityRetractionYear
+         * @description One year of the retraction window: the journal's store works and
+         *     the flagged subset, split by how OpenAlex and Crossref compare.
+         */
+        IntegrityRetractionYear: {
+            /** Year */
+            year: number;
+            /** Works */
+            works: number;
+            /** Flagged */
+            flagged: number;
+            /** Confirmed */
+            confirmed: number;
+            /** Openalex Only */
+            openalex_only: number;
+        };
+        /**
+         * IntegrityRetractions
+         * @description Retraction signals over the journal's works in the local store;
+         *     numerator and denominator cover the same rows.
+         */
+        IntegrityRetractions: {
+            /** Window Start */
+            window_start: number;
+            /** Window End */
+            window_end: number;
+            /** Rate Per 10K */
+            rate_per_10k?: number | null;
+            /** Works Total */
+            works_total: number;
+            /** Flagged Total */
+            flagged_total: number;
+            /** Confirmed Total */
+            confirmed_total: number;
+            /** Openalex Only Total */
+            openalex_only_total: number;
+            /**
+             * By Year
+             * @default []
+             */
+            by_year: components["schemas"]["IntegrityRetractionYear"][];
+        };
+        /**
          * JournalBatchDeal
          * @description A current deal that covers the journal for the requesting institution.
          */
@@ -5756,6 +6084,8 @@ export interface components {
              */
             apc_stats: components["schemas"]["ApcAggregateOut"][];
             funder_fit?: components["schemas"]["FunderFitOut"] | null;
+            /** Why */
+            why?: string | null;
             /**
              * Deals
              * @default []
@@ -5769,6 +6099,31 @@ export interface components {
             items: components["schemas"]["JournalBatchItem"][];
             /** Missing */
             missing: string[];
+        };
+        /**
+         * JournalBibliodiversity
+         * @description Per-journal bibliodiversity indicators (services/
+         *     bibliodiversity.py, framed by Ithaka S+R "Assessing collections for
+         *     bibliodiversity", November 2026). oa_model repeats the venue's
+         *     classified business model (journal.oa_type vocabulary) so the block
+         *     is self-contained.
+         */
+        JournalBibliodiversity: {
+            /** Language */
+            language?: string | null;
+            /** Language Source */
+            language_source?: string | null;
+            /** Publisher Country Code */
+            publisher_country_code?: string | null;
+            /** Publisher Country Name */
+            publisher_country_name?: string | null;
+            /** Publisher Country Source */
+            publisher_country_source?: string | null;
+            /** Publisher Type */
+            publisher_type?: string | null;
+            /** Oa Model */
+            oa_model?: string | null;
+            topic_diversity?: components["schemas"]["JournalTopicDiversity"] | null;
         };
         /** JournalDetailResponse */
         JournalDetailResponse: {
@@ -5836,6 +6191,10 @@ export interface components {
             doaj_boai?: boolean | null;
             /** Doaj Review Process */
             doaj_review_process?: string | null;
+            /** Doaj Principles */
+            doaj_principles?: {
+                [key: string]: unknown;
+            } | null;
             /** Short Title */
             short_title?: string | null;
             /**
@@ -5883,6 +6242,13 @@ export interface components {
              */
             scimagojr: components["schemas"]["ScimagojrOut"][];
             /**
+             * @default {
+             *       "archives": [],
+             *       "no_known_archive": true
+             *     }
+             */
+            preservation: components["schemas"]["Preservation"];
+            /**
              * Apc Aggregates
              * @default []
              */
@@ -5909,13 +6275,22 @@ export interface components {
             green_oa?: components["schemas"]["GreenOaPolicy"] | null;
             funder_fit?: components["schemas"]["FunderFitOut"] | null;
             institution_metrics: components["schemas"]["InstitutionMetrics"];
+            /** @default {} */
+            bibliodiversity: components["schemas"]["JournalBibliodiversity"];
             ut_authorship: components["schemas"]["UTAuthorship"];
             openalex_only: components["schemas"]["OpenalexOnly"];
+            /**
+             * Channel Levels
+             * @default []
+             */
+            channel_levels: components["schemas"]["ChannelLevelOut"][];
             /**
              * Venue Provenance
              * @default []
              */
             venue_provenance: components["schemas"]["VenueFieldProvenance"][];
+            integrity?: components["schemas"]["JournalIntegrity"] | null;
+            ai_policy?: components["schemas"]["AiPolicyOut"] | null;
             /**
              * Attribution
              * @default {}
@@ -5923,6 +6298,20 @@ export interface components {
             attribution: {
                 [key: string]: components["schemas"]["Attribution"];
             };
+        };
+        /**
+         * JournalIntegrity
+         * @description Per-journal integrity signals, precomputed by
+         *     harvest/journal_integrity.py; each signal carries its own source.
+         *     Never combined into a score: this is a signal block, not a verdict.
+         */
+        JournalIntegrity: {
+            /** Built At */
+            built_at?: string | null;
+            retractions?: components["schemas"]["IntegrityRetractions"] | null;
+            hyperprolific?: components["schemas"]["IntegrityHyperprolific"] | null;
+            hijacked?: components["schemas"]["IntegrityHijacked"] | null;
+            doaj_withdrawal?: components["schemas"]["IntegrityDoajWithdrawal"] | null;
         };
         /** JournalListItem */
         JournalListItem: {
@@ -6001,6 +6390,8 @@ export interface components {
              */
             apc_stats: components["schemas"]["ApcAggregateOut"][];
             funder_fit?: components["schemas"]["FunderFitOut"] | null;
+            /** Why */
+            why?: string | null;
         };
         /** JournalSearchResponse */
         JournalSearchResponse: {
@@ -6025,6 +6416,23 @@ export interface components {
                 };
             };
         };
+        /**
+         * JournalTopicDiversity
+         * @description Shannon (natural log) and Gini-Simpson diversity over the
+         *     journal's OpenAlex topic shares, labeled by subfield (see
+         *     topics.topic_shares). None without any topic counts.
+         */
+        JournalTopicDiversity: {
+            /** Shannon */
+            shannon?: number | null;
+            /** Simpson */
+            simpson?: number | null;
+            /**
+             * Subfields
+             * @default 0
+             */
+            subfields: number;
+        };
         /** LimitationOut */
         LimitationOut: {
             /** Code */
@@ -6044,6 +6452,82 @@ export interface components {
         LoginIn: {
             /** Password */
             password: string;
+        };
+        /**
+         * NeighbourEdge
+         * @description One map edge. kind "topic" weighs embedding cosine similarity,
+         *     "cocitation" the works-measure cosine of the cited-reference facts.
+         */
+        NeighbourEdge: {
+            /** A */
+            a: string;
+            /** B */
+            b: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "topic" | "cocitation";
+            /** Weight */
+            weight: number;
+        };
+        /**
+         * NeighbourNode
+         * @description One journal in the neighbourhood map: the focus or a neighbour.
+         *     Positions come from a 2-component PCA of the stored embeddings
+         *     (services/neighbours.py), scaled into the 720x460 view box.
+         */
+        NeighbourNode: {
+            /** Issn L */
+            issn_l: string;
+            /** Title */
+            title?: string | null;
+            /**
+             * Works
+             * @default 0
+             */
+            works: number;
+            /** Field */
+            field?: string | null;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /** Similarity */
+            similarity?: number | null;
+            /**
+             * Shared Topics
+             * @default 0
+             */
+            shared_topics: number;
+            /** Co Citing Works */
+            co_citing_works?: number | null;
+            /** Co Cosine */
+            co_cosine?: number | null;
+            /**
+             * Via
+             * @default []
+             */
+            via: string[];
+        };
+        /**
+         * NeighbourhoodMap
+         * @description The journal page's neighbourhood map: the focus journal, its nearest
+         *     neighbours by embedding similarity and by co-citation, and the edges
+         *     between them.
+         */
+        NeighbourhoodMap: {
+            focus: components["schemas"]["NeighbourNode"];
+            /**
+             * Nodes
+             * @default []
+             */
+            nodes: components["schemas"]["NeighbourNode"][];
+            /**
+             * Edges
+             * @default []
+             */
+            edges: components["schemas"]["NeighbourEdge"][];
         };
         /**
          * OaType
@@ -6655,6 +7139,45 @@ export interface components {
              */
             books: components["schemas"]["ChapterBook"][];
         };
+        /**
+         * Preservation
+         * @description Who preserves the journal's content, per the three free sources
+         *     (Portico holdings, DOAJ persistence, Crossref work archive names).
+         *     no_known_archive is the honest negative: none of the three lists one.
+         */
+        Preservation: {
+            /**
+             * Archives
+             * @default []
+             */
+            archives: components["schemas"]["PreservationSource"][];
+            /**
+             * No Known Archive
+             * @default true
+             */
+            no_known_archive: boolean;
+        };
+        /**
+         * PreservationSource
+         * @description One archive's holdings statement about the journal, as one source
+         *     recorded it (journal_archives row).
+         */
+        PreservationSource: {
+            /** Archive */
+            archive: string;
+            /** Source */
+            source: string;
+            /** Status */
+            status?: string | null;
+            /** Years */
+            years?: string | null;
+            /** First Year */
+            first_year?: number | null;
+            /** Last Year */
+            last_year?: number | null;
+            /** Url */
+            url?: string | null;
+        };
         /** PublisherApcSummary */
         PublisherApcSummary: {
             /** N Journals */
@@ -6692,6 +7215,7 @@ export interface components {
             ut_authorship: components["schemas"]["UTAuthorship"];
             openalex_only: components["schemas"]["OpenalexOnly"];
             chapter_rollup: components["schemas"]["PartsRollup"];
+            ai_policy?: components["schemas"]["AiPolicyOut"] | null;
         };
         /**
          * PublisherExternalIds
@@ -7108,6 +7632,8 @@ export interface components {
             shared_topics: number;
             /** Similarity */
             similarity?: number | null;
+            /** Why */
+            why?: string | null;
         };
         /**
          * SimilarJournalsBundle
@@ -7195,6 +7721,22 @@ export interface components {
              * Format: date-time
              */
             changed_at: string;
+        };
+        /**
+         * SubjectDiversity
+         * @description Shannon (natural log) and Gini-Simpson diversity over the
+         *     subfield distribution of the window's works.
+         */
+        SubjectDiversity: {
+            /** Shannon */
+            shannon?: number | null;
+            /** Simpson */
+            simpson?: number | null;
+            /**
+             * Subfields
+             * @default 0
+             */
+            subfields: number;
         };
         /** TopicMassRow */
         TopicMassRow: {
@@ -8791,6 +9333,8 @@ export interface operations {
                 language?: string | null;
                 /** @description Pipe-separated DOAJ license names (e.g. CC BY|CC BY-NC); OR-combined, unknown values match nothing */
                 license?: string | null;
+                /** @description Pipe-separated scope labels from the zero-shot tagger (e.g. medical journal|public health); OR-combined, unknown values match nothing */
+                scope_tag?: string | null;
                 /** @description Only journals whose DOAJ record names a digital-preservation service */
                 preserved?: boolean | null;
                 /** @description Result sort key */
@@ -8799,8 +9343,8 @@ export interface operations {
                 cursor?: string | null;
                 limit?: number;
                 include_facets?: boolean;
-                /** @description Jisc OPF funder id */
-                funder?: number | null;
+                /** @description Jisc OPF funder id, FundRef id (10.13039/… or bare), or ROR id */
+                funder?: string | null;
                 funder_fit?: ("compliant" | "check" | "no")[] | null;
                 /** @description Publication-year range start (clamped to the institution's data window; default: the full window) */
                 year_from?: number | null;
@@ -8983,6 +9527,38 @@ export interface operations {
             };
         };
     };
+    journal_neighbours_api_v1__institution_code__journals__issn_l__neighbours_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                issn_l: string;
+                institution_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NeighbourhoodMap"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     journal_works_api_v1__institution_code__journals__issn_l__works_get: {
         parameters: {
             query?: {
@@ -9100,8 +9676,8 @@ export interface operations {
     journal_detail_api_v1__institution_code__journals__issn_l__get: {
         parameters: {
             query?: {
-                /** @description Jisc OPF funder id */
-                funder?: number | null;
+                /** @description Jisc OPF funder id, FundRef id (10.13039/… or bare), or ROR id */
+                funder?: string | null;
                 /** @description Publication-year range start (clamped to the institution's data window; default: the full window) */
                 year_from?: number | null;
                 /** @description Publication-year range end (clamped to the institution's data window; default: the full window) */
@@ -9124,6 +9700,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JournalDetailResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    institution_bibliodiversity_api_v1__institution_code__bibliodiversity_get: {
+        parameters: {
+            query?: {
+                /** @description Window length in complete years, counted back from this year (which stays excluded until it is over) */
+                years?: number;
+            };
+            header?: never;
+            path: {
+                institution_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BibliodiversityResponse"];
                 };
             };
             /** @description Validation Error */
@@ -12649,6 +13259,37 @@ export interface operations {
             };
         };
     };
+    contract_text_index_api_v1__institution_code__deals_contract_text_index_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                institution_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractTextIndexRow"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     deal_detail_api_v1__institution_code__deals__deal_id__get: {
         parameters: {
             query?: never;
@@ -12668,6 +13309,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DealOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    deal_contract_text_api_v1__institution_code__deals__deal_id__contract_text_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deal_id: number;
+                institution_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractTextOut"];
                 };
             };
             /** @description Validation Error */

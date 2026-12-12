@@ -1919,6 +1919,25 @@
             "description": "Pipe-separated DOAJ license names (e.g. CC BY|CC BY-NC); OR-combined, unknown values match nothing"
           },
           {
+            "name": "scope_tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Pipe-separated scope labels from the zero-shot tagger (e.g. medical journal|public health); OR-combined, unknown values match nothing",
+              "title": "Scope Tag"
+            },
+            "description": "Pipe-separated scope labels from the zero-shot tagger (e.g. medical journal|public health); OR-combined, unknown values match nothing"
+          },
+          {
             "name": "preserved",
             "in": "query",
             "required": false,
@@ -2022,16 +2041,17 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "integer"
+                  "type": "string",
+                  "maxLength": 64
                 },
                 {
                   "type": "null"
                 }
               ],
-              "description": "Jisc OPF funder id",
+              "description": "Jisc OPF funder id, FundRef id (10.13039/\u2026 or bare), or ROR id",
               "title": "Funder"
             },
-            "description": "Jisc OPF funder id"
+            "description": "Jisc OPF funder id, FundRef id (10.13039/\u2026 or bare), or ROR id"
           },
           {
             "name": "funder_fit",
@@ -2454,6 +2474,58 @@
         }
       }
     },
+    "/api/v1/{institution_code}/journals/{issn_l}/neighbours": {
+      "get": {
+        "tags": [
+          "journals"
+        ],
+        "summary": "Journal Neighbours",
+        "description": "VOSviewer-style neighbourhood: the journal plus its nearest\nneighbours by embedding similarity and by co-citation in UT citing\nworks, with a precomputed PCA layout. 404 (the section stays hidden)\nwhen the journal has neither signal.",
+        "operationId": "journal_neighbours_api_v1__institution_code__journals__issn_l__neighbours_get",
+        "parameters": [
+          {
+            "name": "issn_l",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Issn L"
+            }
+          },
+          {
+            "name": "institution_code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Institution Code"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NeighbourhoodMap"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/{institution_code}/journals/{issn_l}/works": {
       "get": {
         "tags": [
@@ -2808,16 +2880,17 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "integer"
+                  "type": "string",
+                  "maxLength": 64
                 },
                 {
                   "type": "null"
                 }
               ],
-              "description": "Jisc OPF funder id",
+              "description": "Jisc OPF funder id, FundRef id (10.13039/\u2026 or bare), or ROR id",
               "title": "Funder"
             },
-            "description": "Jisc OPF funder id"
+            "description": "Jisc OPF funder id, FundRef id (10.13039/\u2026 or bare), or ROR id"
           },
           {
             "name": "year_from",
@@ -2877,6 +2950,62 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/JournalDetailResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{institution_code}/bibliodiversity": {
+      "get": {
+        "tags": [
+          "bibliodiversity"
+        ],
+        "summary": "Institution Bibliodiversity",
+        "operationId": "institution_bibliodiversity_api_v1__institution_code__bibliodiversity_get",
+        "parameters": [
+          {
+            "name": "institution_code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Institution Code"
+            }
+          },
+          {
+            "name": "years",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 15,
+              "minimum": 1,
+              "description": "Window length in complete years, counted back from this year (which stays excluded until it is over)",
+              "default": 5,
+              "title": "Years"
+            },
+            "description": "Window length in complete years, counted back from this year (which stays excluded until it is over)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BibliodiversityResponse"
                 }
               }
             }
@@ -22763,6 +22892,53 @@
         }
       }
     },
+    "/api/v1/{institution_code}/deals/contract-text-index": {
+      "get": {
+        "tags": [
+          "deals"
+        ],
+        "summary": "Contract Text Index",
+        "description": "Stored contract text as plain markdown, one row per deal that has it.\nThe deals page fetches this lazily once the reader searches, so the\nregister list stays small.",
+        "operationId": "contract_text_index_api_v1__institution_code__deals_contract_text_index_get",
+        "parameters": [
+          {
+            "name": "institution_code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Institution Code"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ContractTextIndexRow"
+                  },
+                  "title": "Response Contract Text Index Api V1  Institution Code  Deals Contract Text Index Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/{institution_code}/deals/{deal_id}": {
       "get": {
         "tags": [
@@ -22797,6 +22973,58 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DealOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{institution_code}/deals/{deal_id}/contract-text": {
+      "get": {
+        "tags": [
+          "deals"
+        ],
+        "summary": "Deal Contract Text",
+        "description": "The deal's contract PDF as markdown, parsed into the docs renderer's\nblocks. The stored text is the offline Docling conversion\n(jobs/extract_contract_text.py); 404 while none is stored.",
+        "operationId": "deal_contract_text_api_v1__institution_code__deals__deal_id__contract_text_get",
+        "parameters": [
+          {
+            "name": "deal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Deal Id"
+            }
+          },
+          {
+            "name": "institution_code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Institution Code"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractTextOut"
                 }
               }
             }
@@ -23955,6 +24183,166 @@
         ],
         "title": "AdminSummaryOut",
         "description": "Dashboard counters for the admin overview (GET /admin/summary)."
+      },
+      "AiPolicyOut": {
+        "properties": {
+          "host": {
+            "type": "string",
+            "title": "Host"
+          },
+          "gptbot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gptbot"
+          },
+          "ccbot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ccbot"
+          },
+          "google_extended": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Google Extended"
+          },
+          "claudebot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claudebot"
+          },
+          "star": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Star"
+          },
+          "content_usage": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Content Usage",
+            "default": []
+          },
+          "rsl_license_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rsl License Url"
+          },
+          "tdm_reservation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tdm Reservation"
+          },
+          "tdm_policy_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tdm Policy Url"
+          },
+          "ai_txt_present": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Txt Present"
+          },
+          "ai_txt_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Txt Summary"
+          },
+          "fetched_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fetched At"
+          },
+          "robots_txt_url": {
+            "type": "string",
+            "title": "Robots Txt Url"
+          },
+          "tdmrep_url": {
+            "type": "string",
+            "title": "Tdmrep Url"
+          },
+          "ai_txt_url": {
+            "type": "string",
+            "title": "Ai Txt Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "host",
+          "robots_txt_url",
+          "tdmrep_url",
+          "ai_txt_url"
+        ],
+        "title": "AiPolicyOut",
+        "description": "What the journal's (or publisher's) platform host discloses about\nAI training and text and data mining, from the weekly probe\n(ai_policies). Null when no host was probed or nothing answered.\n\nThe *_url fields are the probed source files so the page can link\neach fact; verdicts are \"allow\"/\"disallow\" for the site root per\nrobots.txt agent group (null = robots.txt missing or the agent is\nnot mentioned), tdm_reservation is \"reserved\"/\"open\" (TDMRep), and\ncontent_usage holds the aipref Content-Usage rules verbatim."
       },
       "ApcAggregateOut": {
         "properties": {
@@ -25885,6 +26273,110 @@
         ],
         "title": "AuthorYearRow"
       },
+      "BibliodiversityResponse": {
+        "properties": {
+          "window_start": {
+            "type": "integer",
+            "title": "Window Start"
+          },
+          "window_end": {
+            "type": "integer",
+            "title": "Window End"
+          },
+          "works": {
+            "type": "integer",
+            "title": "Works"
+          },
+          "venue_works": {
+            "type": "integer",
+            "title": "Venue Works"
+          },
+          "small_publisher_journals": {
+            "type": "integer",
+            "title": "Small Publisher Journals"
+          },
+          "diamond_share": {
+            "type": "number",
+            "title": "Diamond Share"
+          },
+          "non_english_share": {
+            "type": "number",
+            "title": "Non English Share"
+          },
+          "unknown_language_share": {
+            "type": "number",
+            "title": "Unknown Language Share"
+          },
+          "small_publisher_share": {
+            "type": "number",
+            "title": "Small Publisher Share"
+          },
+          "publisher_types": {
+            "items": {
+              "$ref": "#/components/schemas/BibliodiversityShare"
+            },
+            "type": "array",
+            "title": "Publisher Types",
+            "default": []
+          },
+          "publisher_countries": {
+            "items": {
+              "$ref": "#/components/schemas/BibliodiversityShare"
+            },
+            "type": "array",
+            "title": "Publisher Countries",
+            "default": []
+          },
+          "subject_diversity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SubjectDiversity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "window_start",
+          "window_end",
+          "works",
+          "venue_works",
+          "small_publisher_journals",
+          "diamond_share",
+          "non_english_share",
+          "unknown_language_share",
+          "small_publisher_share"
+        ],
+        "title": "BibliodiversityResponse",
+        "description": "The institution's publishing-portfolio indicators.\n\nEvery share divides by `venue_works`: the window's works that\nresolved to a journal in the store with a known publisher. `works`\nis the whole window population, kept visible so the share of output\nthe indicators could not resolve is always derivable."
+      },
+      "BibliodiversityShare": {
+        "properties": {
+          "value": {
+            "type": "string",
+            "title": "Value"
+          },
+          "works": {
+            "type": "integer",
+            "title": "Works"
+          },
+          "share": {
+            "type": "number",
+            "title": "Share"
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "works",
+          "share"
+        ],
+        "title": "BibliodiversityShare",
+        "description": "One work-weighted row of a publisher type or country breakdown.\n\nShares divide by the works resolved to a store journal with a known\npublisher, so rows plus the unknown row sum to 1."
+      },
       "CanonicalOa": {
         "properties": {
           "gold": {
@@ -25993,6 +26485,51 @@
         ],
         "title": "CapUsageEntry",
         "description": "One contract year's publisher-reported APC cap usage (admin-entered\nfrom library email updates; the harvest never rewrites it)."
+      },
+      "ChannelLevelOut": {
+        "properties": {
+          "registry": {
+            "type": "string",
+            "enum": [
+              "jufo",
+              "hkdir"
+            ],
+            "title": "Registry"
+          },
+          "level": {
+            "type": "string",
+            "title": "Level"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "registry",
+          "level"
+        ],
+        "title": "ChannelLevelOut",
+        "description": "One national register's publication level for the journal.\n\nregistry is \"jufo\" (Finnish Publication Forum, level 0 to 3) or\n\"hkdir\" (the Norwegian register, level 0/1/2/X); year is the level's\nassessment year and url the register's record page when the register\nids the channel (harvest/channel_levels.py)."
       },
       "ChapterBook": {
         "properties": {
@@ -30815,6 +31352,81 @@
         ],
         "title": "CollaborationYearCount"
       },
+      "ContractTextIndexRow": {
+        "properties": {
+          "deal_id": {
+            "type": "integer",
+            "title": "Deal Id"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "deal_id",
+          "text"
+        ],
+        "title": "ContractTextIndexRow",
+        "description": "One deal's stored contract text as plain markdown, for the deals\npage's client-side search (fetched lazily, only once the reader\nsearches)."
+      },
+      "ContractTextOut": {
+        "properties": {
+          "deal_id": {
+            "type": "integer",
+            "title": "Deal Id"
+          },
+          "publisher_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publisher Name"
+          },
+          "contract_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contract Url"
+          },
+          "converted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Converted At"
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/DocBlock"
+            },
+            "type": "array",
+            "title": "Blocks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "deal_id",
+          "blocks"
+        ],
+        "title": "ContractTextOut",
+        "description": "A deal contract PDF converted to markdown, in the docs block shape\nthe docs renderer consumes (routers/deals.py, jobs/extract_contract_text.py)."
+      },
       "CreateFeedbackIn": {
         "properties": {
           "title": {
@@ -31265,6 +31877,18 @@
               }
             ],
             "title": "Contract Url"
+          },
+          "contract_text_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contract Text At"
           },
           "openaccess_nl_url": {
             "anyOf": [
@@ -33756,6 +34380,198 @@
         "title": "InstitutionUpdate",
         "description": "PATCH-shaped PUT body: absent fields are untouched, explicit null\nclears nullable columns, and the three non-nullable fields reject null."
       },
+      "IntegrityDoajWithdrawal": {
+        "properties": {
+          "withdrawn_on": {
+            "type": "string",
+            "title": "Withdrawn On"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "withdrawn_on"
+        ],
+        "title": "IntegrityDoajWithdrawal",
+        "description": "The journal's withdrawal from DOAJ: date and published reason."
+      },
+      "IntegrityHijacked": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "original_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Title"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "title": "IntegrityHijacked",
+        "description": "The hijacked-clone listing the journal matched (Retraction Watch\nHijacked Journal Checker)."
+      },
+      "IntegrityHyperprolific": {
+        "properties": {
+          "authors": {
+            "type": "integer",
+            "title": "Authors"
+          },
+          "hyperprolific": {
+            "type": "integer",
+            "title": "Hyperprolific"
+          },
+          "share": {
+            "type": "number",
+            "title": "Share"
+          },
+          "threshold_works": {
+            "type": "integer",
+            "title": "Threshold Works"
+          },
+          "window_start": {
+            "type": "integer",
+            "title": "Window Start"
+          },
+          "window_end": {
+            "type": "integer",
+            "title": "Window End"
+          }
+        },
+        "type": "object",
+        "required": [
+          "authors",
+          "hyperprolific",
+          "share",
+          "threshold_works",
+          "window_start",
+          "window_end"
+        ],
+        "title": "IntegrityHyperprolific",
+        "description": "Share of the journal's recent store authors whose stored OpenAlex\nprofile shows more than threshold_works in one year."
+      },
+      "IntegrityRetractionYear": {
+        "properties": {
+          "year": {
+            "type": "integer",
+            "title": "Year"
+          },
+          "works": {
+            "type": "integer",
+            "title": "Works"
+          },
+          "flagged": {
+            "type": "integer",
+            "title": "Flagged"
+          },
+          "confirmed": {
+            "type": "integer",
+            "title": "Confirmed"
+          },
+          "openalex_only": {
+            "type": "integer",
+            "title": "Openalex Only"
+          }
+        },
+        "type": "object",
+        "required": [
+          "year",
+          "works",
+          "flagged",
+          "confirmed",
+          "openalex_only"
+        ],
+        "title": "IntegrityRetractionYear",
+        "description": "One year of the retraction window: the journal's store works and\nthe flagged subset, split by how OpenAlex and Crossref compare."
+      },
+      "IntegrityRetractions": {
+        "properties": {
+          "window_start": {
+            "type": "integer",
+            "title": "Window Start"
+          },
+          "window_end": {
+            "type": "integer",
+            "title": "Window End"
+          },
+          "rate_per_10k": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Per 10K"
+          },
+          "works_total": {
+            "type": "integer",
+            "title": "Works Total"
+          },
+          "flagged_total": {
+            "type": "integer",
+            "title": "Flagged Total"
+          },
+          "confirmed_total": {
+            "type": "integer",
+            "title": "Confirmed Total"
+          },
+          "openalex_only_total": {
+            "type": "integer",
+            "title": "Openalex Only Total"
+          },
+          "by_year": {
+            "items": {
+              "$ref": "#/components/schemas/IntegrityRetractionYear"
+            },
+            "type": "array",
+            "title": "By Year",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "window_start",
+          "window_end",
+          "works_total",
+          "flagged_total",
+          "confirmed_total",
+          "openalex_only_total"
+        ],
+        "title": "IntegrityRetractions",
+        "description": "Retraction signals over the journal's works in the local store;\nnumerator and denominator cover the same rows."
+      },
       "JournalBatchDeal": {
         "properties": {
           "id": {
@@ -34092,6 +34908,17 @@
               }
             ]
           },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why"
+          },
           "deals": {
             "items": {
               "$ref": "#/components/schemas/JournalBatchDeal"
@@ -34145,6 +34972,100 @@
           "missing"
         ],
         "title": "JournalBatchResponse"
+      },
+      "JournalBibliodiversity": {
+        "properties": {
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "language_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language Source"
+          },
+          "publisher_country_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publisher Country Code"
+          },
+          "publisher_country_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publisher Country Name"
+          },
+          "publisher_country_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publisher Country Source"
+          },
+          "publisher_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publisher Type"
+          },
+          "oa_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oa Model"
+          },
+          "topic_diversity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JournalTopicDiversity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "JournalBibliodiversity",
+        "description": "Per-journal bibliodiversity indicators (services/\nbibliodiversity.py, framed by Ithaka S+R \"Assessing collections for\nbibliodiversity\", November 2026). oa_model repeats the venue's\nclassified business model (journal.oa_type vocabulary) so the block\nis self-contained."
       },
       "JournalDetailResponse": {
         "properties": {
@@ -34306,6 +35227,18 @@
             ],
             "title": "Doaj Review Process"
           },
+          "doaj_principles": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doaj Principles"
+          },
           "short_title": {
             "anyOf": [
               {
@@ -34411,6 +35344,13 @@
             "title": "Scimagojr",
             "default": []
           },
+          "preservation": {
+            "$ref": "#/components/schemas/Preservation",
+            "default": {
+              "archives": [],
+              "no_known_archive": true
+            }
+          },
           "apc_aggregates": {
             "items": {
               "$ref": "#/components/schemas/ApcAggregateOut"
@@ -34473,11 +35413,23 @@
           "institution_metrics": {
             "$ref": "#/components/schemas/InstitutionMetrics"
           },
+          "bibliodiversity": {
+            "$ref": "#/components/schemas/JournalBibliodiversity",
+            "default": {}
+          },
           "ut_authorship": {
             "$ref": "#/components/schemas/UTAuthorship"
           },
           "openalex_only": {
             "$ref": "#/components/schemas/OpenalexOnly"
+          },
+          "channel_levels": {
+            "items": {
+              "$ref": "#/components/schemas/ChannelLevelOut"
+            },
+            "type": "array",
+            "title": "Channel Levels",
+            "default": []
           },
           "venue_provenance": {
             "items": {
@@ -34486,6 +35438,26 @@
             "type": "array",
             "title": "Venue Provenance",
             "default": []
+          },
+          "integrity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JournalIntegrity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ai_policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiPolicyOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "attribution": {
             "additionalProperties": {
@@ -34504,6 +35476,65 @@
           "openalex_only"
         ],
         "title": "JournalDetailResponse"
+      },
+      "JournalIntegrity": {
+        "properties": {
+          "built_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Built At"
+          },
+          "retractions": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IntegrityRetractions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hyperprolific": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IntegrityHyperprolific"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hijacked": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IntegrityHijacked"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "doaj_withdrawal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IntegrityDoajWithdrawal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "JournalIntegrity",
+        "description": "Per-journal integrity signals, precomputed by\nharvest/journal_integrity.py; each signal carries its own source.\nNever combined into a score: this is a signal block, not a verdict."
       },
       "JournalListItem": {
         "properties": {
@@ -34804,6 +35835,17 @@
                 "type": "null"
               }
             ]
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why"
           }
         },
         "type": "object",
@@ -34864,6 +35906,40 @@
         ],
         "title": "JournalSearchResponse"
       },
+      "JournalTopicDiversity": {
+        "properties": {
+          "shannon": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shannon"
+          },
+          "simpson": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Simpson"
+          },
+          "subfields": {
+            "type": "integer",
+            "title": "Subfields",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "JournalTopicDiversity",
+        "description": "Shannon (natural log) and Gini-Simpson diversity over the\njournal's OpenAlex topic shares, labeled by subfield (see\ntopics.topic_shares). None without any topic counts."
+      },
       "LimitationOut": {
         "properties": {
           "code": {
@@ -34921,6 +35997,165 @@
           "password"
         ],
         "title": "LoginIn"
+      },
+      "NeighbourEdge": {
+        "properties": {
+          "a": {
+            "type": "string",
+            "title": "A"
+          },
+          "b": {
+            "type": "string",
+            "title": "B"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "topic",
+              "cocitation"
+            ],
+            "title": "Kind"
+          },
+          "weight": {
+            "type": "number",
+            "title": "Weight"
+          }
+        },
+        "type": "object",
+        "required": [
+          "a",
+          "b",
+          "kind",
+          "weight"
+        ],
+        "title": "NeighbourEdge",
+        "description": "One map edge. kind \"topic\" weighs embedding cosine similarity,\n\"cocitation\" the works-measure cosine of the cited-reference facts."
+      },
+      "NeighbourNode": {
+        "properties": {
+          "issn_l": {
+            "type": "string",
+            "title": "Issn L"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "works": {
+            "type": "integer",
+            "title": "Works",
+            "default": 0
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "x": {
+            "type": "number",
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "title": "Y"
+          },
+          "similarity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Similarity"
+          },
+          "shared_topics": {
+            "type": "integer",
+            "title": "Shared Topics",
+            "default": 0
+          },
+          "co_citing_works": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Co Citing Works"
+          },
+          "co_cosine": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Co Cosine"
+          },
+          "via": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Via",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "issn_l",
+          "x",
+          "y"
+        ],
+        "title": "NeighbourNode",
+        "description": "One journal in the neighbourhood map: the focus or a neighbour.\nPositions come from a 2-component PCA of the stored embeddings\n(services/neighbours.py), scaled into the 720x460 view box."
+      },
+      "NeighbourhoodMap": {
+        "properties": {
+          "focus": {
+            "$ref": "#/components/schemas/NeighbourNode"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/NeighbourNode"
+            },
+            "type": "array",
+            "title": "Nodes",
+            "default": []
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/NeighbourEdge"
+            },
+            "type": "array",
+            "title": "Edges",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "focus"
+        ],
+        "title": "NeighbourhoodMap",
+        "description": "The journal page's neighbourhood map: the focus journal, its nearest\nneighbours by embedding similarity and by co-citation, and the edges\nbetween them."
       },
       "OaType": {
         "type": "string",
@@ -36569,6 +37804,100 @@
         "title": "PartsRollup",
         "description": "Chapter/book rollup over the page's full openalex-only population\n(before the gap card's item cap): chapters_total counts chapter-kind\nworks (is_part with a rel=volume parent), books_total the distinct\nparents. books is the top 10 by chapter count."
       },
+      "Preservation": {
+        "properties": {
+          "archives": {
+            "items": {
+              "$ref": "#/components/schemas/PreservationSource"
+            },
+            "type": "array",
+            "title": "Archives",
+            "default": []
+          },
+          "no_known_archive": {
+            "type": "boolean",
+            "title": "No Known Archive",
+            "default": true
+          }
+        },
+        "type": "object",
+        "title": "Preservation",
+        "description": "Who preserves the journal's content, per the three free sources\n(Portico holdings, DOAJ persistence, Crossref work archive names).\nno_known_archive is the honest negative: none of the three lists one."
+      },
+      "PreservationSource": {
+        "properties": {
+          "archive": {
+            "type": "string",
+            "title": "Archive"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "years": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Years"
+          },
+          "first_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Year"
+          },
+          "last_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Year"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "archive",
+          "source"
+        ],
+        "title": "PreservationSource",
+        "description": "One archive's holdings statement about the journal, as one source\nrecorded it (journal_archives row)."
+      },
       "PublisherApcSummary": {
         "properties": {
           "n_journals": {
@@ -36653,6 +37982,16 @@
           },
           "chapter_rollup": {
             "$ref": "#/components/schemas/PartsRollup"
+          },
+          "ai_policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiPolicyOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -37834,6 +39173,17 @@
               }
             ],
             "title": "Similarity"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why"
           }
         },
         "type": "object",
@@ -38094,6 +39444,40 @@
         ],
         "title": "StatusChangeOut",
         "description": "One audited admin status flip (status_changes rows)."
+      },
+      "SubjectDiversity": {
+        "properties": {
+          "shannon": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shannon"
+          },
+          "simpson": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Simpson"
+          },
+          "subfields": {
+            "type": "integer",
+            "title": "Subfields",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "SubjectDiversity",
+        "description": "Shannon (natural log) and Gini-Simpson diversity over the\nsubfield distribution of the window's works."
       },
       "TopicMassRow": {
         "properties": {

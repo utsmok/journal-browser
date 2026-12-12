@@ -23,6 +23,7 @@ from .routers import (
     admin,
     api_docs,
     authors,
+    bibliodiversity,
     citations,
     cited,
     collaborations,
@@ -69,6 +70,7 @@ api_router.include_router(api_docs.router)
 # Institution-scoped surface: /api/v1/{code}/journals|deals|meta/...
 scoped_router = APIRouter(prefix="/{institution_code}")
 scoped_router.include_router(journals.router)
+scoped_router.include_router(bibliodiversity.router)
 scoped_router.include_router(funders.router)
 scoped_router.include_router(authors.router)
 scoped_router.include_router(citations.router)

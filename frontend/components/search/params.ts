@@ -43,6 +43,7 @@ export type JournalsLandingParams = {
   pubTypes: string[];
   languages: string[];
   licenses: string[];
+  scopeTags: string[];
   preserved: string | null;
   semanticMode: boolean;
   /** The semantic request runs only in browse view with a query of 2+ chars. */
@@ -89,6 +90,7 @@ export function journalsLandingParams(
   const pubTypes = splitPipe(sp.get("pub_type"));
   const languages = splitEnum(sp.get("language"));
   const licenses = splitPipe(sp.get("license"));
+  const scopeTags = splitPipe(sp.get("scope_tag"));
   const preservedParam = sp.get("preserved");
   const semanticMode = sp.get("mode") === "semantic";
   const semantic = view === "browse" && semanticMode && q.trim().length >= 2;
@@ -114,6 +116,7 @@ export function journalsLandingParams(
     pub_type: pubTypes.join("|") || undefined,
     language: languages.join(",") || undefined,
     license: licenses.join("|") || undefined,
+    scope_tag: scopeTags.join("|") || undefined,
     preserved: preservedParam === null ? undefined : preservedParam === "true",
     year_from: lens.yearFrom ?? undefined,
     year_to: lens.yearTo ?? undefined,
@@ -149,6 +152,7 @@ export function journalsLandingParams(
     pubTypes,
     languages,
     licenses,
+    scopeTags,
     preserved: preservedParam,
     semanticMode,
     semantic,

@@ -37,6 +37,10 @@ class Publisher(Base):
     ror_country_code: Mapped[str | None] = mapped_column(Text, nullable=True)
     ror_country_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     ror_types: Mapped[list[Any] | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    # Publisher-platform host the AI-policy probe derived from the
+    # publisher's journals' homepages (most common registrable host;
+    # harvest/ai_policies). Key into ai_policies for the publisher page.
+    platform_host: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     __table_args__ = (
         CheckConstraint(

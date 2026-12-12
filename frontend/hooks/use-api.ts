@@ -8,6 +8,7 @@ import { trackSearch } from "@/lib/usage/tracker";
 import {
   apiGet,
   authorsRequest,
+  bibliodiversityRequest,
   COLLAB_MULTI_KEYS,
   dealsRequest,
   facetFilters,
@@ -37,6 +38,7 @@ import {
   fetchCitedAgreements,
   fetchCitedOaTrend,
   fetchCitedScenario,
+  contractTextIndexRequest,
   fetchCitedUnitProfile,
   fetchCitedWorks,
   freshnessRequest,
@@ -46,6 +48,7 @@ import {
   journalsRequest,
   journalWorksRequest,
   limitationsRequest,
+  neighboursRequest,
   orgUnitsRequest,
   publishersRequest,
   readDealsRequest,
@@ -57,7 +60,9 @@ import {
   type CollaborationSearchParams,
   type CitedSearchParams,
   type CitedUnit,
+  type ContractTextIndexRow,
   type CrisGapsResponse,
+  type BibliodiversityResponse,
   type DealOut,
   type FreshnessResponse,
   type FunderAwardsResponse,
@@ -68,6 +73,7 @@ import {
   type JournalSearchParams,
   type JournalSearchResponse,
   type LimitationOut,
+  type NeighbourhoodMap,
   type OrgUnitAuthorSort,
   type OrgUnitLevel,
   type OrgUnitSearchParams,
@@ -274,6 +280,35 @@ export function useSimilar(issnL: string | undefined) {
 }
 
 /**
+ * Neighbourhood map for a journal (topic + co-citation neighbours). The
+ * backend answers 404 when the journal has neither signal; callers hide
+ * the section on error, so failures are quiet and never retried.
+ */
+export function useNeighbours(issnL: string | undefined) {
+  const inst = useInstitution();
+  return useQuery({
+    queryKey: qk.neighbours(inst, issnL ?? ""),
+    queryFn: ({ signal }) =>
+      getRequest<NeighbourhoodMap>(neighboursRequest(inst, issnL ?? ""), signal),
+    enabled: Boolean(issnL),
+    retry: false,
+  });
+}
+
+/** The institution's publishing-portfolio indicators (diamond share,
+ * small publishers, subject diversity, ...). Seeded on the home page. */
+export function useBibliodiversity({ enabled = true }: { enabled?: boolean } = {}) {
+  const inst = useInstitution();
+  return useQuery({
+    queryKey: qk.bibliodiversity(inst),
+    queryFn: ({ signal }) =>
+      getRequest<BibliodiversityResponse>(bibliodiversityRequest(inst), signal),
+    enabled: enabled && inst !== "",
+    retry: false,
+  });
+}
+
+/**
  * Institution works for a journal (OpenAlex). The section renders its
  * empty state on error, so failures stay quiet. The year lens, when set,
  * scopes the list and joins the cache key.
@@ -300,6 +335,18 @@ export function useDeals(
     queryFn: ({ signal }) => getRequest<DealOut[]>(dealsRequest(inst, status), signal),
     enabled: enabled && inst !== "",
     placeholderData: keepPreviousData,
+  });
+}
+
+/** Plain markdown of every stored deal contract text, for the deals page's
+ * search box. Heavy, so it loads only once the reader actually searches. */
+export function useContractTextIndex({ enabled = true }: { enabled?: boolean } = {}) {
+  const inst = useInstitution();
+  return useQuery({
+    queryKey: qk.contractTextIndex(inst),
+    queryFn: ({ signal }) =>
+      getRequest<ContractTextIndexRow[]>(contractTextIndexRequest(inst), signal),
+    enabled: enabled && inst !== "",
   });
 }
 

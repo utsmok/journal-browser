@@ -1,0 +1,298 @@
+"""AI-policy probes per publisher-platform host (RESEARCH_FOLLOWUPS 6).
+
+Two steps per run:
+
+1. Host derivation (pure, deterministic): every journal contributes the
+   registrable host of its homepage (DOAJ's URL wins, else the OpenAlex
+   sweep's, the same precedence the page serves); a publisher's
+   platform host is the most common host across its journals (ties
+   break alphabetically), stamped into publishers.platform_host. A
+   journal whose own host differs from its publisher's platform — it
+   sits on its own platform — contributes that host directly.
+2. Probe: every host not probed in the last ``max_age_days`` gets its
+   robots.txt, TDMRep well-known file, homepage and ai.txt fetched
+   through :func:`websources.aipolicy.probe_host` (four GETs, polite
+   UA, short timeout) with a bounded worker pool, and the parsed
+   result upserted into ai_policies.
+
+Hosts are probed publisher platforms first, journal-only hosts after,
+both alphabetically, so a ``--limit`` cut always covers every
+publisher platform before it spends requests on single-journal hosts.
+No landing-store copies: the row keeps the parsed facts, the statuses
+and the error, and every file is a re-fetchable few-KB text.
+"""
+
+import asyncio
+import logging
+from collections import Counter
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Any, cast
+
+import httpx
+from sqlalchemy import bindparam, select
+from sqlalchemy import delete as sa_delete
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from websources.aipolicy import probe_host
+from websources.core import RawPayload
+
+from ..identifiers import registrable_host
+from ..models import AiPolicy, Journal, Publisher
+from .common import run_harvest
+
+logger = logging.getLogger(__name__)
+
+SOURCE = "aipolicy"
+ENTITY_TYPE = "probe"
+FILTER_SET = "weekly"
+
+_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
+
+
+def _user_agent() -> str:
+    from ..config import get_settings
+
+    contact = get_settings().contact_email
+    return f"Open Journal Browser ({contact})" if contact else "Open Journal Browser"
+
+
+@dataclass
+class HostUniverse:
+    """The derivation's answer: one platform host per publisher id, plus
+    the hosts of journals that sit outside their publisher's platform."""
+
+    publisher_hosts: dict[int, str] = field(default_factory=dict)
+    journal_hosts: set[str] = field(default_factory=set)
+
+    def all_hosts(self) -> list[str]:
+        return sorted(set(self.publisher_hosts.values()) | self.journal_hosts)
+
+
+def derive_hosts(rows) -> HostUniverse:
+    """Derive platform hosts from journal homepage rows.
+
+    ``rows`` yields (publisher_id, homepage_url, doaj_homepage_url);
+    publisher_id may be None. A host counts once per journal; the
+    publisher's platform host is the most common host, ties broken by
+    the alphabetically smallest host so a rerun cannot flip the answer.
+    """
+    universe = HostUniverse()
+    counts: dict[int, Counter[str]] = {}
+    journal_host: dict[int | None, str] = {}
+    for publisher_id, homepage_url, doaj_homepage_url in rows:
+        host = registrable_host(doaj_homepage_url or homepage_url)
+        if not host:
+            continue
+        if publisher_id is None:
+            universe.journal_hosts.add(host)
+            continue
+        counts.setdefault(publisher_id, Counter())[host] += 1
+        journal_host[publisher_id] = host
+    for publisher_id, counter in counts.items():
+        best = min(counter.items(), key=lambda kv: (-kv[1], kv[0]))[0]
+        universe.publisher_hosts[publisher_id] = best
+        own = journal_host.get(publisher_id)
+        if own is not None and own != best:
+            universe.journal_hosts.add(own)
+    return universe
+
+
+async def _stamp_publishers(session: AsyncSession, universe: HostUniverse) -> int:
+    """Write the derived platform hosts onto publishers; returns how
+    many rows changed value."""
+    if not universe.publisher_hosts:
+        return 0
+    current = dict(
+        (
+            await session.execute(
+                select(Publisher.id, Publisher.platform_host).where(
+                    Publisher.id.in_(universe.publisher_hosts)
+                )
+            )
+        ).all()
+    )
+    changed = [
+        {"id": pid, "host": host}
+        for pid, host in sorted(universe.publisher_hosts.items())
+        if current.get(pid) != host
+    ]
+    if changed:
+        await session.execute(
+            cast("Any", Publisher.__table__)
+            .update()
+            .where(Publisher.id == bindparam("b_pid"))
+            .values(platform_host=bindparam("b_host")),
+            [{"b_pid": row["id"], "b_host": row["host"]} for row in changed],
+        )
+    return len(changed)
+
+
+async def _load_universe(session: AsyncSession) -> HostUniverse:
+    rows = await session.execute(
+        select(
+            Journal.publisher_id,
+            Journal.homepage_url,
+            Journal.doaj_homepage_url,
+        ).where((Journal.homepage_url.is_not(None)) | (Journal.doaj_homepage_url.is_not(None)))
+    )
+    return derive_hosts(rows.all())
+
+
+def _http_fetcher(client: httpx.AsyncClient):
+    """Plain transport for the probe: no landing-store copies (the
+    parsed row is the record; see module docstring), but response
+    headers ride along for the TDMRep pair."""
+
+    async def fetch(ref):
+        response = await client.get(ref.url)
+        return RawPayload(
+            ref=ref,
+            body=response.content,
+            status=response.status_code,
+            content_type=response.headers.get("content-type"),
+            etag=response.headers.get("etag"),
+            last_modified=response.headers.get("last-modified"),
+            fetched_at=datetime.now(UTC),
+            headers=dict(response.headers),
+        )
+
+    return fetch
+
+
+async def _probe_all(
+    hosts: list[str],
+    *,
+    concurrency: int,
+    host_delay: float,
+) -> list[Any]:
+    """Probe hosts with a bounded worker pool; results arrive in
+    completion order, the caller re-sorts nothing (each result carries
+    its host)."""
+    queue: asyncio.Queue[str] = asyncio.Queue()
+    for host in hosts:
+        queue.put_nowait(host)
+    probes: list[Any] = []
+    lock = asyncio.Lock()
+
+    async with httpx.AsyncClient(
+        timeout=_TIMEOUT, follow_redirects=True, headers={"User-Agent": _user_agent()}
+    ) as client:
+        fetch = _http_fetcher(client)
+
+        async def worker() -> None:
+            while True:
+                try:
+                    host = queue.get_nowait()
+                except asyncio.QueueEmpty:
+                    return
+                try:
+                    probe = await probe_host(host, fetch)
+                    async with lock:
+                        probes.append(probe)
+                finally:
+                    queue.task_done()
+                await asyncio.sleep(host_delay)
+
+        await asyncio.gather(*(worker() for _ in range(max(concurrency, 1))))
+
+    return probes
+
+
+def _probe_values(probe) -> dict[str, Any]:
+    bots = probe.robots_bots
+    return {
+        "host": probe.host,
+        "gptbot": bots.get("gptbot"),
+        "ccbot": bots.get("ccbot"),
+        "google_extended": bots.get("google-extended"),
+        "claudebot": bots.get("claudebot"),
+        "star": bots.get("*"),
+        "content_usage": probe.content_usage or None,
+        "rsl_license_url": probe.rsl_license_url,
+        "tdm_reservation": probe.tdm_reservation,
+        "tdm_policy_url": probe.tdm_policy_url,
+        "tdm_source": probe.tdm_source,
+        "ai_txt_present": probe.ai_txt_present or None,
+        "ai_txt_summary": probe.ai_txt_summary,
+        "http_statuses": probe.http_statuses or None,
+        "error": probe.error,
+        "fetched_at": datetime.now(UTC),
+    }
+
+
+async def probe_ai_policies(
+    session: AsyncSession,
+    *,
+    limit: int | None = None,
+    concurrency: int = 4,
+    host_delay: float = 1.0,
+    max_age_days: int = 7,
+) -> dict[str, int]:
+    """Derive hosts, stamp publishers, probe every due host, upsert.
+
+    Idempotent: a host probed within ``max_age_days`` is skipped, and a
+    reprobe overwrites the row wholesale, so an answer that disappeared
+    clears the columns instead of lingering.
+    """
+
+    async def body(ingest) -> dict[str, int]:
+        universe = await _load_universe(session)
+        stamped = await _stamp_publishers(session, universe)
+
+        hosts = universe.all_hosts()
+        fetched: dict[str, datetime] = {}
+        for start in range(0, len(hosts), 1000):
+            chunk = hosts[start : start + 1000]
+            fetched.update(
+                dict(
+                    (
+                        await session.execute(
+                            select(AiPolicy.host, AiPolicy.fetched_at).where(
+                                AiPolicy.host.in_(chunk)
+                            )
+                        )
+                    ).all()
+                )
+            )
+        cutoff = datetime.now(UTC) - timedelta(days=max_age_days)
+        due = [host for host in hosts if fetched.get(host) is None or fetched[host] < cutoff]
+        if limit is not None:
+            due = due[:limit]
+
+        probes = await _probe_all(due, concurrency=concurrency, host_delay=host_delay)
+        written = cleared = 0
+        for probe in sorted(probes, key=lambda p: p.host):
+            if probe.has_facts or probe.error:
+                values = _probe_values(probe)
+                stmt = (
+                    pg_insert(AiPolicy)
+                    .values(**values)
+                    .on_conflict_do_update(index_elements=[AiPolicy.host], set_=values)
+                )
+                await session.execute(stmt)
+                written += 1
+            else:
+                # Nothing answered at all: an old row's answer is gone,
+                # so drop it instead of serving stale facts forever.
+                await session.execute(sa_delete(AiPolicy).where(AiPolicy.host == probe.host))
+                cleared += 1
+        await ingest.commit()
+        return {
+            "hosts_total": len(hosts),
+            "publishers_stamped": stamped,
+            "hosts_due": len(due),
+            "rows_written": written,
+            "rows_cleared": cleared,
+            "probe_errors": sum(1 for p in probes if p.error),
+        }
+
+    return await run_harvest(
+        SOURCE,
+        ENTITY_TYPE,
+        FILTER_SET,
+        {"limit": limit, "max_age_days": max_age_days},
+        body,
+        session,
+    )

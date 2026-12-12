@@ -38,6 +38,22 @@ dev = [
     "ruff>=0.17.1",
     "ty>=1.0.0",
 ]
+# Offline deal-contract PDF conversion (jobs/extract_contract_text.py).
+# Heavy: torch plus layout models, ~2 GB installed. Never part of the
+# default `uv sync` (a custom group is not installed unless named), so it
+# stays out of the backend and scheduler images; sync it with
+# `uv sync --group docling` on a machine with RAM to spare.
+docling = [
+    "docling>=2.9",
+]
+# GLiClass zero-shot scope tagging (jobs/tag_journal_scope.py), the
+# <0.2 cap pins the ZeroShotClassificationPipeline API the job calls.
+# Heavy: torch + transformers, never part of the default `uv sync` or
+# images; sync it with `uv sync --group scope-tags` on the GPU/CPU
+# workstation and run the job there against the live database.
+scope-tags = [
+    "gliclass>=0.1.22,<0.2",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -73,6 +89,10 @@ allowed-confusables = ["–", "—", "×", "→"]
 [tool.ty.src]
 include = ["src", "jobs", "tests", "scripts"]
 
+# Offline-only uv groups (docling, scope-tags); CI and images do not install them.
+[tool.ty.analysis]
+allowed-unresolved-imports = ["docling.**", "torch", "gliclass", "transformers"]
+
 # `uv run lint-imports` (CI + pre-commit). harvest writes data and services
 # read it; shared helpers live below both (identifiers, queries, topics).
 # websources is the second root package: the page-scrape modules. It may be
@@ -106,6 +126,7 @@ modules = [
     "websources.oaforward",
     "websources.peopleutwente",
     "websources.scimago",
+    "websources.aipolicy",
 ]
 
 [[tool.importlinter.contracts]]

@@ -368,6 +368,17 @@ class DocDetailOut(BaseModel):
     blocks: list[DocBlock]
 
 
+class ContractTextOut(BaseModel):
+    """A deal contract PDF converted to markdown, in the docs block shape
+    the docs renderer consumes (routers/deals.py, jobs/extract_contract_text.py)."""
+
+    deal_id: int
+    publisher_name: str | None = None
+    contract_url: str | None = None
+    converted_at: datetime | None = None
+    blocks: list[DocBlock]
+
+
 class UsageDayCount(BaseModel):
     """Per-day usage-event counts, one entry per calendar day."""
 

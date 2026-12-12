@@ -7,7 +7,7 @@ from sqlalchemy import exc as sa_exc
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...models import Journal
+from ...models import Journal, JournalScopeTag
 from ...queries import cache_epoch
 from ...vocab import GreenOa
 from .. import funder_fit as funder_fit_mod
@@ -54,6 +54,7 @@ def _filtered_sig(p: dict[str, Any]) -> tuple:
                 ("pub_type", _norm_seq(p.get("pub_type"))),
                 ("languages", tuple(sorted(p["languages"])) if p.get("languages") else None),
                 ("license", _norm_seq(p.get("license"))),
+                ("scope_tag", _norm_seq(p.get("scope_tag"))),
                 ("preserved", p.get("preserved")),
                 (
                     "funder_struct",
@@ -140,6 +141,7 @@ async def facet_counts(
     pub_type: str | Sequence[str] | None = None,
     languages: list[str] | None = None,
     license: str | Sequence[str] | None = None,
+    scope_tag: str | Sequence[str] | None = None,
     preserved: bool | None = None,
     funder_struct: dict[str, Any] | None = None,
     funder_fit_value: str | Sequence[str] | None = None,
@@ -188,6 +190,7 @@ async def facet_counts(
         "pub_type": pub_type,
         "languages": languages,
         "license": license,
+        "scope_tag": scope_tag,
         "preserved": preserved,
         # Funder-fit tier column only for a structured funder (text-only
         # funders get no facet: every journal is untiered).
@@ -273,6 +276,22 @@ async def facet_counts(
             topics = (await own.execute(select(_topic_counts(sub)))).scalar_one()
         return {k: int(n) for k, n in (topics or [])}
 
+    async def _scope_tag_facet(own: AsyncSession, sub: Any) -> dict[str, int]:
+        """GLiClass scope-label histogram (top 15): a plain join over the
+        small journal_scope_tags table, so it shares the license facet's
+        own-statement split."""
+        counts = (
+            await own.execute(
+                select(JournalScopeTag.label.label("k"), func.count().label("n"))
+                .select_from(sub, JournalScopeTag)
+                .where(JournalScopeTag.issn_l == sub.c.issn_l)
+                .group_by(text("1"))
+                .order_by(text("2 DESC"))
+                .limit(15)
+            )
+        ).all()
+        return {row.k: int(row.n) for row in counts}
+
     base = base_sub()
     # One pass over the join: window counts turn the histograms into plain
     # aggregates, so the base is evaluated exactly once with no multi-reference
@@ -332,6 +351,12 @@ async def facet_counts(
             "license",
             lambda own: _license_facet(
                 own, variant_sub("license") if as_filter_list(license) else base
+            ),
+        ),
+        (
+            "scope_tag",
+            lambda own: _scope_tag_facet(
+                own, variant_sub("scope_tag") if as_filter_list(scope_tag) else base
             ),
         ),
     ]
@@ -558,6 +583,9 @@ async def facet_counts(
         "apc": results.get("apc", {"true": apc_true, "false": apc_false}),
         "works": results.get("works", {"true": works_true, "false": works_false}),
         "license": results.get("license", {}),
+        # Model-derived scope labels (top 15 by count); an empty table
+        # (job not yet run) yields an empty group, which the panel hides.
+        "scope_tag": results.get("scope_tag", {}),
         "preserved": results.get(
             "preserved", {"true": preserved_true, "false": total - preserved_true}
         ),

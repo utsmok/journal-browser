@@ -92,9 +92,15 @@
     "oaPerYear": "OA articles per year (JCT output)",
     "yearCount": "{year}: {count, number}",
     "coveredJournals": "Covered journals (search)",
+    "contractText": "Contract text",
     "openaccessNl": "openaccess.nl",
     "contract": "Contract",
     "jctData": "JCT data"
+  },
+  "contract": {
+    "back": "All deals",
+    "originalPdf": "Original contract PDF",
+    "converted": "Converted from the PDF on {date}."
   },
   "read": {
     "intro": "Read agreements describe what researchers at {institution} can read. They come from the library budget list and the EZproxy platform list, and they feed only the cited literature page.",

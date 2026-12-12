@@ -82,6 +82,9 @@ class DealOut(BaseModel):
     cap_text: str | None
     cap_numbers: dict[str, Any] | None
     contract_url: str | None
+    # Contract PDF conversion stamp (jobs/extract_contract_text.py). Set on
+    # success only, so a non-null value means a contract text view exists.
+    contract_text_at: datetime | None = None
     openaccess_nl_url: str | None
     jct_data_url: str | None
     per_year_oa_counts: dict[str, Any] | None
@@ -102,6 +105,15 @@ class DealOut(BaseModel):
     # orgunit APC aggregation).
     apc_euro_total: float = 0.0
     apc_n: int = 0
+
+
+class ContractTextIndexRow(BaseModel):
+    """One deal's stored contract text as plain markdown, for the deals
+    page's client-side search (fetched lazily, only once the reader
+    searches)."""
+
+    deal_id: int
+    text: str
 
 
 class UTBucket(BaseModel):

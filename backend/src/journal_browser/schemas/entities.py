@@ -17,7 +17,7 @@ from .common import (
     UTAuthorship,
     WorkParent,
 )
-from .journals import JournalListItem
+from .journals import AiPolicyOut, JournalListItem
 
 
 class FunderListItem(BaseModel):
@@ -476,6 +476,9 @@ class PublisherDetailResponse(BaseModel):
     # Chapter/book rollup over the same gap population (before the list
     # cap): chapter-kind works and their volume parents.
     chapter_rollup: PartsRollup
+    # AI-training / TDM policy of the publisher's platform host
+    # (publishers.platform_host); null when no probe answered.
+    ai_policy: AiPolicyOut | None = None
 
 
 # ── Org-unit browsing (faculties + research groups) ────────────────────────

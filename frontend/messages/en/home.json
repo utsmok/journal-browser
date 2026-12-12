@@ -113,5 +113,32 @@
   "footer": {
     "showing": "Showing {start} to {end} of {total}",
     "sources": "OpenAlex · DOAJ · Scimago · JCT · openaccess.nl"
+  },
+  "biblio": {
+    "title": "Publishing portfolio",
+    "window": "Works {from}–{to}: {resolved} in known journals of {total} total",
+    "diamond": {
+      "label": "Diamond open access",
+      "hint": "Share of works published in venues with no author-side charges (DOAJ no-fee declaration, fused venue model, or OpenAIRE diamond flag). Libraries read this as how much of the output already avoids the APC market."
+    },
+    "nonEnglish": {
+      "label": "Non-English venues",
+      "hint": "Share of works in journals whose modal article language is not English. OpenAlex language metadata is thin outside gold and diamond journals, so {unknown} of works could not be resolved to a language."
+    },
+    "smallPublisher": {
+      "label": "Small publishers",
+      "hint": "Share of works in journals whose publisher carries fewer than {threshold} journals in this site's journal store: the long tail of society, university, and regional publishers, as opposed to the large commercial houses."
+    },
+    "diversity": {
+      "label": "Subject spread",
+      "hint": "Shannon (natural log) and Gini-Simpson diversity over the OpenAlex subfields of the window's works. exp(Shannon) is the effective number of equally sized subfields; Simpson is the probability that two random works fall in different subfields.",
+      "value": "Shannon {shannon} · Simpson {simpson} ({count} subfields)"
+    },
+    "publisherTypes": "Publisher types",
+    "publisherTypesHint": "Work share by publisher role, mapped from the publisher's ROR record: education becomes university press, company becomes commercial, nonprofit, facility, or other becomes society or nonprofit. Records without a mapped ROR type stay unknown.",
+    "publisherCountries": "Publisher countries",
+    "publisherCountriesHint": "Work share by the publisher's country: the ROR record of the canonical publisher where present, else the journal's own OpenAlex country. Top entries plus other.",
+    "framing": "Indicators framed after",
+    "framingSource": "Ithaka S+R, “Assessing collections for bibliodiversity” (November 2026)"
   }
 }

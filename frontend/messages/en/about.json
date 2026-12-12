@@ -73,6 +73,8 @@
       "ecb-rates": "European Central Bank daily euro foreign-exchange reference rates used to convert APC prices.",
       "wikidata": "Fallback journal homepages and publication languages queried by ISSN.",
       "crossref-journals": "Per-year Crossref DOI deposit counts and metadata completeness fractions.",
+      "ai-policies": "How each publisher platform answers AI crawlers and text-and-data-mining: robots.txt agent rules and Content-Usage lines, TDMRep reservations, RSL licence links, and ai.txt.",
+      "preservation": "Which archives hold each journal's content: the Portico holdings file, the journal's DOAJ preservation entry, and the archives publishers declare on their Crossref deposits.",
       "issn-ltwa": "ISSN List of Title Word Abbreviations used to compute short journal titles."
     },
     "statsWindow": "Publication statistics cover works published in {window} or later. The search lists journals with more than 3 publications in that window.",

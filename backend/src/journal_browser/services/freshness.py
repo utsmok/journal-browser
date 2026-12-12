@@ -307,6 +307,15 @@ SOURCES: tuple[Source, ...] = (
     Source("oaforward", FreshnessSchedule.WEEKLY, harvest="oaforward", entities=("deal",)),
     Source("openapc", FreshnessSchedule.WEEKLY, harvest="openapc", entities=("apc_row",)),
     Source("doaj", FreshnessSchedule.WEEKLY, harvest="doaj", entities=("journal",)),
+    # source_wave.sh: preservation rebuilds journal_archives from the
+    # Portico holdings file, the stored DOAJ persistence values and the
+    # Crossref work archive names.
+    Source(
+        "preservation",
+        FreshnessSchedule.WEEKLY,
+        harvest="preservation",
+        entities=("journal_archive",),
+    ),
     # source_wave.sh: ecb-rates lands the ECB history zip that currency.py
     # converts APC prices with (the bundled wheel table is the fallback).
     Source("ecb-rates", FreshnessSchedule.WEEKLY, harvest="ecb", entities=("rates",)),
@@ -325,6 +334,16 @@ SOURCES: tuple[Source, ...] = (
         FreshnessSchedule.WEEKLY,
         harvest="crossref_journals",
         entities=("journal",),
+    ),
+    # source_wave.sh: ai-policies probes the publisher platforms' AI
+    # and text-and-data-mining disclosures (robots.txt, TDMRep,
+    # ai.txt); the freshness row follows the probe run, not the many
+    # hosts it skipped because a 7-day-old answer stands.
+    Source(
+        "ai-policies",
+        FreshnessSchedule.WEEKLY,
+        harvest="aipolicy",
+        entities=("probe",),
     ),
     # source_wave.sh: issn-ltwa is a weekly recompute of the
     # short_title column over all journals.

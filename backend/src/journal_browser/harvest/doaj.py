@@ -74,6 +74,22 @@ _C = {
     "review": "Review process",
 }
 
+#: Principles of Transparency fields (COPE/DOAJ/OASPA/WAME v5.0) the CSV
+#: carries; stored as one dict in journals.doaj_principles. The v5.0 AI
+#: policy has no CSV column (checked against the live CSV header on
+#: 2026-12-12); waiver policy, editorial board, plagiarism screening,
+#: deposit policy and aims & scope do.
+_PRINCIPLES_C = {
+    "waiver_policy": "Journal waiver policy (for developing country authors etc)",
+    "waiver_policy_url": "Waiver policy information URL",
+    "editorial_board_url": "URL for the Editorial Board page",
+    "plagiarism_policy": "Journal plagiarism screening policy",
+    "deposit_policy": "Deposit policy directory",
+    "deposit_policy_url": "URL for deposit policy",
+    "aims_scope_url": "URL for journal's aims & scope",
+    "record_url": "URL in DOAJ",
+}
+
 #: The DOAJ CSV joins the values of a multi-value cell with ", " (licenses,
 #: languages, preservation services, keywords) or with " | " (subjects,
 #: whose labels contain commas, e.g. "Geography. Anthropology. Recreation:
@@ -120,6 +136,11 @@ def journal_fields(row: dict[str, str]) -> dict[str, Any] | None:
     boai_raw = (row.get(_C["boai"]) or "").strip().lower()
     boai = True if boai_raw == "yes" else False if boai_raw == "no" else None
     review = "; ".join(_split_cell(row.get(_C["review"]), _PIPE_LIST)) or None
+    principles = {
+        key: value.strip()
+        for key, col in _PRINCIPLES_C.items()
+        if (value := (row.get(col) or "").strip())
+    }
     return {
         "homepage_url": (row.get(_C["homepage_url"]) or "").strip() or None,
         "has_apc": has_apc,
@@ -135,6 +156,7 @@ def journal_fields(row: dict[str, str]) -> dict[str, Any] | None:
         "oa_start": oa_start,
         "boai": boai,
         "review_process": review,
+        "principles": principles or None,
     }
 
 
@@ -179,6 +201,7 @@ async def _apply_batch(
             "b_oa_start": f["oa_start"],
             "b_boai": f["boai"],
             "b_review": f["review_process"],
+            "b_principles": f["principles"],
             "b_now": now,
         }
         for issn_l, f in sorted(matched.items())
@@ -202,6 +225,7 @@ async def _apply_batch(
                 doaj_oa_start=bindparam("b_oa_start"),
                 doaj_boai=bindparam("b_boai"),
                 doaj_review_process=bindparam("b_review"),
+                doaj_principles=bindparam("b_principles"),
                 doaj_harvested_at=bindparam("b_now"),
             ),
             params,

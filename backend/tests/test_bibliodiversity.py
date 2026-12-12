@@ -1,0 +1,224 @@
+"""Bibliodiversity indicators: the diversity math, the publisher-type
+mapping, and the portfolio endpoint as served."""
+
+import math
+from datetime import date
+
+import pytest
+
+from conftest import journal_factory, requires_db
+from journal_browser.models import JournalFlags, OpenalexWork, Publisher
+from journal_browser.services import bibliodiversity as bib
+
+DIA = "1111-1111"
+GOLD = "2222-2222"
+SUB = "3333-3333"
+ORPHAN = "9999-999X"
+TOPICS = [
+    {"display_name": "A", "count": 3, "subfield": "Physics"},
+    {"display_name": "B", "count": 1, "subfield": None},
+]
+SHANNON_DIA = 0.5623351446188083  # -(0.75 ln 0.75 + 0.25 ln 0.25)
+
+
+# ── Publisher-type mapping ──────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "types,expected",
+    [
+        (["education"], "university_press"),
+        (["Education", "funder"], "university_press"),
+        (["company"], "commercial"),
+        (["nonprofit"], "society_nonprofit"),
+        (["facility"], "society_nonprofit"),
+        (["other"], "society_nonprofit"),
+        # What an organisation is outranks how it trades.
+        (["nonprofit", "company"], "commercial"),
+        # Report categories do not cover these; unknown stays unknown.
+        (["healthcare"], None),
+        (["government"], None),
+        (["funder"], None),
+        ([], None),
+        (None, None),
+    ],
+)
+def test_publisher_type_mapping(types, expected):
+    assert bib.publisher_type(types) == expected
+
+
+# ── Diversity math ──────────────────────────────────────────────────────────
+
+
+def test_diversity_known_values():
+    # Two equal groups: ln 2 and 0.5.
+    shannon, simpson = bib.diversity({"a": 0.5, "b": 0.5})
+    assert shannon == pytest.approx(math.log(2))
+    assert simpson == pytest.approx(0.5)
+    # One group: zero diversity.
+    assert bib.diversity({"a": 1.0}) == (0.0, 0.0)
+    # 3:1 split.
+    shannon, simpson = bib.diversity({"a": 3, "b": 1})
+    assert shannon == pytest.approx(math.log(4) - 0.75 * math.log(3))
+    assert simpson == pytest.approx(1 - (0.75**2 + 0.25**2))
+
+
+def test_diversity_unknown_when_empty():
+    assert bib.diversity(None) == (None, None)
+    assert bib.diversity({}) == (None, None)
+
+
+def test_topic_shares_labels_and_fallback():
+    shares = bib.topic_shares(TOPICS)
+    assert shares == {"Physics": 0.75, "B": 0.25}
+    # Raw source payloads keep the subfield object; the label still wins.
+    raw = bib.topic_shares([{"display_name": "A", "count": 1, "subfield": {"display_name": "S"}}])
+    assert raw == {"S": 1.0}
+    # No counts: everything on the primary topic.
+    assert bib.topic_shares([{"display_name": "A", "count": None}]) == {"A": 1.0}
+    assert bib.topic_shares(None) is None
+
+
+def test_topic_diversity_of_a_journal():
+    shannon, simpson, n = bib.topic_diversity(TOPICS)
+    assert (shannon, n) == pytest.approx((SHANNON_DIA, 2))
+    assert simpson == pytest.approx(0.375)
+    assert bib.topic_diversity(None) == (None, None, 0)
+
+
+# ── Portfolio endpoint as served ────────────────────────────────────────────
+
+
+def _work(inst_id, w_id, year, issn=None):
+    return OpenalexWork(
+        institution_id=inst_id,
+        w_id=w_id,
+        title=f"W {w_id}",
+        year=year,
+        venue_issn_l=issn,
+    )
+
+
+@pytest.fixture
+async def biblio_api(client, db, institution_factory, monkeypatch):
+    """ut: a diamond journal at a small society publisher, a gold journal
+    at a two-journal commercial publisher (threshold monkeypatched to 2),
+    a deal-covered subscription journal without a publisher or language,
+    plus works outside the window and one venue outside the store."""
+    monkeypatch.setattr(bib, "SMALL_PUBLISHER_JOURNALS", 2)
+    inst = await institution_factory(code="ut")
+    last = date.today().year - 1
+
+    society = Publisher(name="Society P", ror_types=["nonprofit"], ror_country_code="NL")
+    big = Publisher(name="Big P", ror_types=["company"])
+    db.add_all([society, big])
+    await db.flush()
+
+    db.add_all(
+        [
+            journal_factory(
+                DIA,
+                fused_oa_model="diamond",
+                language="nl",
+                country_code=None,
+                topics=TOPICS,
+                publisher_id=society.id,
+                publisher_name="Society P",
+            ),
+            journal_factory(
+                GOLD,
+                fused_oa_model="gold",
+                language="en",
+                country_code="US",
+                publisher_id=big.id,
+                publisher_name="Big P",
+            ),
+            journal_factory(SUB),
+            # Second Big P journal: makes that publisher big at the
+            # monkeypatched threshold of 2.
+            journal_factory("4444-4444", publisher_id=big.id, publisher_name="Big P"),
+        ]
+    )
+    db.add(JournalFlags(institution_id=inst.id, issn_l=SUB, deal_covered=True, works_count=4))
+    db.add_all(
+        [
+            # Diamond journal: 4 works, one of this year (excluded).
+            *(_work(inst.id, f"WD{i}", last, DIA) for i in range(4)),
+            _work(inst.id, "WD-now", date.today().year, DIA),
+            # Gold journal: 2 in-window works plus one far outside.
+            *(_work(inst.id, f"WG{i}", last, GOLD) for i in range(2)),
+            _work(inst.id, "WG-old", last - 10, GOLD),
+            # Subscription journal without a publisher or language.
+            *(_work(inst.id, f"WS{i}", last, SUB) for i in range(4)),
+            # A venue that is not a store journal, and a null venue.
+            _work(inst.id, "WO", last, ORPHAN),
+            _work(inst.id, "WN", last),
+        ]
+    )
+    await db.commit()
+    return client
+
+
+@requires_db
+async def test_portfolio_shares_served(biblio_api):
+    r = await biblio_api.get("/api/v1/ut/bibliodiversity")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["small_publisher_journals"] == 2
+    # 12 works in the window; 10 of them sit on a store journal, and the
+    # publisher-less subscription journal's 4 leave 6 resolved works.
+    assert body["works"] == 12
+    assert body["venue_works"] == 6
+    assert body["diamond_share"] == pytest.approx(4 / 6)
+    assert body["non_english_share"] == pytest.approx(4 / 6)
+    assert body["unknown_language_share"] == pytest.approx(4 / 6)
+    assert body["small_publisher_share"] == pytest.approx(4 / 6)
+    types = {row["value"]: row["share"] for row in body["publisher_types"]}
+    assert types == {
+        "society_nonprofit": pytest.approx(4 / 6),
+        "unknown": pytest.approx(4 / 6),
+        "commercial": pytest.approx(2 / 6),
+    }
+    countries = {row["value"]: row["share"] for row in body["publisher_countries"]}
+    assert countries["NL"] == pytest.approx(4 / 6)
+    assert countries["US"] == pytest.approx(2 / 6)
+    assert countries["unknown"] == pytest.approx(4 / 6)
+    div = body["subject_diversity"]
+    assert div["subfields"] == 2
+    assert div["shannon"] == pytest.approx(SHANNON_DIA)
+    assert div["simpson"] == pytest.approx(0.375)
+
+
+@requires_db
+async def test_portfolio_window_param(biblio_api):
+    r = await biblio_api.get("/api/v1/ut/bibliodiversity", params={"years": 1})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["window_end"] == date.today().year - 1
+    assert body["window_start"] == max(date.today().year - 1, 2020)
+    # Out-of-range values are rejected by validation.
+    assert (
+        await biblio_api.get("/api/v1/ut/bibliodiversity", params={"years": 0})
+    ).status_code == 422
+
+
+@requires_db
+async def test_detail_bibliodiversity_block(biblio_api):
+    """The per-journal indicators ride the detail response."""
+    r = await biblio_api.get(f"/api/v1/ut/journals/{DIA}")
+    assert r.status_code == 200
+    block = r.json()["bibliodiversity"]
+    assert block == {
+        "language": "nl",
+        "language_source": None,
+        "publisher_country_code": "NL",
+        "publisher_country_name": None,
+        "publisher_country_source": "publisher",
+        "publisher_type": "society_nonprofit",
+        "oa_model": "diamond",
+        "topic_diversity": {
+            "shannon": SHANNON_DIA,
+            "simpson": 0.375,
+            "subfields": 2,
+        },
+    }

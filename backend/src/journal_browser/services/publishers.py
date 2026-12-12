@@ -65,6 +65,7 @@ from .cache import (
 )
 from .concurrency import together
 from .deal_coverage import deal_institution_join, dj_scope
+from .detail_enrichment import ai_policy_for_host
 from .facets import (
     PublisherRow,
     passes,
@@ -653,7 +654,8 @@ async def _build_publisher_bundle(
 
     # External registry refs for the detail header. One Publishers-row
     # lookup serves the Open Access NL slug and the ROR link the
-    # publisher_ror harvest wrote; a missing row leaves them None.
+    # publisher_ror harvest wrote; a missing row leaves them None. The
+    # platform host keys the AI-policy probe row.
     registry = (
         await session.execute(
             select(
@@ -664,6 +666,7 @@ async def _build_publisher_bundle(
                 Publisher.ror_country_code,
                 Publisher.ror_country_name,
                 Publisher.ror_types,
+                Publisher.platform_host,
             ).where(Publisher.name == name)
         )
     ).first()
@@ -683,6 +686,13 @@ async def _build_publisher_bundle(
         .limit(1)
     )
     ror = registry.ror_id if registry and registry.ror_id else jisc_ror
+    # The platform host's probed AI/TDM policy; a dict (not a model)
+    # because the bundle is cached.
+    platform_host = registry.platform_host if registry else None
+    ai_policy = None
+    if platform_host:
+        fetched = await ai_policy_for_host(session, platform_host)
+        ai_policy = fetched.model_dump(mode="json") if fetched else None
 
     # Same page assembly as search_journals (no facets, no cursor), scoped
     # to the canonical key so sub-brand publisher_names join the group.
@@ -904,6 +914,7 @@ async def _build_publisher_bundle(
         "ut_authorship": ut_authorship,
         "openalex_only": openalex_only,
         "chapter_rollup": chapters,
+        "ai_policy": ai_policy,
     }
 
 

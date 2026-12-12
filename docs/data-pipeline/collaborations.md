@@ -48,6 +48,8 @@ Because OpenAIRE names project funders in free text without an identifier while 
 
 A resolved funder appears as one combined entry showing the OpenAlex name, both sources, and deduplicated work counts. Unresolved OpenAIRE names remain separate entries marked as OpenAIRE, and projects stay one entry per source. Funder and project filters narrow shared works to those carrying the selected credit.
 
+Jisc funder policies match OpenAlex funders through funder identifiers. Jisc publishes FundRef ids, so the nightly `funder-ror-map` job reads the ROR organisation dump, maps each FundRef id to the ROR id that lists it, and writes that ROR id onto the Jisc funder when none is stored. Matching prefers ROR, then falls back to FundRef as an alias. On the journal page a funder can therefore be selected by its Jisc Open Policy Finder id, its FundRef id (with or without the `10.13039/` prefix), or its ROR id.
+
 ## Years, collaboration size, and entity roll-up
 
 The Partners page follows the global year selector in the top bar without a separate default cutoff.

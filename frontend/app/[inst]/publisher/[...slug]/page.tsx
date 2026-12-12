@@ -13,6 +13,7 @@ import { CollapsibleCard } from "@/components/collapsible-card";
 import { CrisGapsSection } from "@/components/cris-gaps-section";
 import { ACCESS_TEXT, ApcGlyph, DataIcon, DealGlyph, WorksGlyph } from "@/components/data-icons";
 import { DetailSummaryPanel } from "@/components/detail-summary";
+import { AiPolicyCard } from "@/components/journal/ai-policy-card";
 import { SectionNav } from "@/components/journal/section-nav";
 import { MoreToggle } from "@/components/journal/shared";
 import { LoadingBar } from "@/components/loading-bar";
@@ -618,6 +619,8 @@ export default function PublisherPage() {
           )}
 
           <UtAuthorshipCard authorship={data.ut_authorship} inst={inst} />
+
+          {data.ai_policy && <AiPolicyCard policy={data.ai_policy} />}
 
           <CrisGapsSection
             target={{ kind: "publisher", name }}

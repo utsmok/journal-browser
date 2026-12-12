@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
 import { Hint } from "@/components/ui/hint";
@@ -9,6 +10,7 @@ import { CollapsibleCard } from "@/components/collapsible-card";
 import { DealCapUsage } from "@/components/deal-cap-usage";
 import { External } from "@/components/journal/shared";
 import { SourceNote } from "@/components/source-note";
+import { useInstitution } from "@/hooks/use-institution";
 import { useSiteMeta } from "@/hooks/use-site-meta";
 import { capReached, latestYearUsage } from "@/lib/deal-caps";
 import { dealLinkLabel, displayPublisherName, orderedDealLinks } from "@/lib/deal-links";
@@ -27,6 +29,7 @@ export function DealPanel({
   const t = useTranslations("journals");
   const tc = useTranslations("common");
   const site = useSiteMeta();
+  const inst = useInstitution();
   const capNumbers = Object.entries(deal.cap_numbers ?? {}).sort(
     (a, b) => (parseInt(a[0], 10) || 0) - (parseInt(b[0], 10) || 0),
   );
@@ -130,6 +133,14 @@ export function DealPanel({
         </div>
       )}
       <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-[var(--border)] pt-3">
+        {deal.contract_text_at && (
+          <Link
+            href={`/${inst}/deals/${deal.id}/contract`}
+            className="inline-flex items-center gap-1 text-[var(--primary-text)] hover:underline"
+          >
+            {t("deal.contractTextLink")}
+          </Link>
+        )}
         {deal.links?.length ? (
           orderedDealLinks(deal.links)
             .filter((link): link is DealLink & { url: string } => !!link.url)

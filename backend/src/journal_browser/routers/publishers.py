@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..db import get_session
 from ..deps import InstitutionDep
 from ..schemas import (
+    AiPolicyOut,
     CrisGapsResponse,
     DealDiscrepancyRow,
     DealOut,
@@ -258,4 +259,5 @@ async def publisher_detail(
         ut_authorship=UTAuthorship(**detail["ut_authorship"]),
         openalex_only=OpenalexOnly(**detail["openalex_only"]),
         chapter_rollup=PartsRollup(**detail["chapter_rollup"]),
+        ai_policy=AiPolicyOut(**detail["ai_policy"]) if detail["ai_policy"] else None,
     )

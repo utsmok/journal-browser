@@ -41,6 +41,7 @@ export const qk = {
     ["journal-batch", i, issnLs, years.year_from ?? null, years.year_to ?? null] as const,
   journalGaps: (i: string, issnL: string) => ["journal-gaps", i, issnL] as const,
   similar: (i: string, issnL: string) => ["similar", i, issnL] as const,
+  neighbours: (i: string, issnL: string) => ["neighbours", i, issnL] as const,
   works: (
     i: string,
     issnL: string,
@@ -50,7 +51,9 @@ export const qk = {
   ) => ["works", i, issnL, page, yearFrom, yearTo] as const,
   deals: (i: string, status: "current" | "archive" | "all") => ["deals", i, status] as const,
   readDeals: (i: string) => ["read-deals", i] as const,
+  contractTextIndex: (i: string) => ["contract-text-index", i] as const,
   limitations: (i: string) => ["limitations", i] as const,
+  bibliodiversity: (i: string) => ["bibliodiversity", i] as const,
   freshness: (i: string) => ["freshness", i] as const,
   institutions: () => ["institutions"] as const,
   publishers: (i: string, params: PublisherSearchParams) => ["publishers", i, params] as const,

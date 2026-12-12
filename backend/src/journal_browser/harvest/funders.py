@@ -6,7 +6,6 @@ ROR id ("04ad7pn51"), fundref the bare FundRef number ("100009795").
 
 import json
 import logging
-import re
 from typing import Any
 
 from bibliofabric.openaire import OpenAireClient, ProjectsFilters
@@ -16,7 +15,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from journal_browser.config import get_settings
-from journal_browser.identifiers import normalize_ror
+from journal_browser.identifiers import normalize_fundref, normalize_ror
 from journal_browser.models import (
     FunderLink,
     JiscFunder,
@@ -33,21 +32,6 @@ logger = logging.getLogger(__name__)
 
 OPENAIRE_PAGE_SIZE = 100  # OpenAIRE graph v3 pageSize maximum
 UPSERT_CHUNK = 2_000  # asyncpg caps statements at 32,767 binds
-
-_FUNDREF_RE = re.compile(r"10\.13039/(\d{6,})", re.IGNORECASE)
-_BARE_FUNDREF_RE = re.compile(r"^\d{6,}$")
-
-
-def normalize_fundref(*values: Any) -> str | None:
-    """Bare FundRef number ("100009795") from a DOI-prefixed or bare
-    numeric string, else None."""
-    for v in values:
-        s = str(v).strip() if v else ""
-        if _BARE_FUNDREF_RE.fullmatch(s):
-            return s
-        if m := _FUNDREF_RE.search(s):
-            return m.group(1)
-    return None
 
 
 async def _upsert(session: AsyncSession, model: Any, pk: str, rows: list[dict[str, Any]]) -> int:

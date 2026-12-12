@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import get_settings
 from ..db import get_session
 from ..deps import InstitutionDep
-from ..identifiers import normalize_issn_l
+from ..identifiers import normalize_fundref, normalize_issn_l, normalize_ror
 from ..models import (
     ApcEvidence,
     Deal,
@@ -23,15 +23,19 @@ from ..models import (
     JiscFunder,
     Journal,
     JournalApcAggregate,
+    JournalArchive,
     JournalFlags,
+    JournalIntegrity,
     Publisher,
     ScimagojrMetric,
 )
 from ..queries import cache_epoch
 from ..schemas import (
+    AiPolicyOut,
     ApcAggregateOut,
     ApcEvidenceOut,
     Attribution,
+    ChannelLevelOut,
     CrisGapsResponse,
     DealOut,
     FunderFitOut,
@@ -40,13 +44,17 @@ from ..schemas import (
     InstitutionMetrics,
     JournalBatchItem,
     JournalBatchResponse,
+    JournalBibliodiversity,
     JournalDetailResponse,
     JournalListItem,
     JournalSearchResponse,
+    NeighbourhoodMap,
     OpenaireInfo,
     OpenalexInfo,
     OpenalexOnly,
     PartsRollup,
+    Preservation,
+    PreservationSource,
     RecommendRequest,
     RecommendResponse,
     ScimagojrOut,
@@ -57,7 +65,18 @@ from ..schemas import (
     VenueFieldProvenance,
     WorksPage,
 )
-from ..services import authorship, detail_enrichment, exports, recommend, repo_links
+from ..schemas import (
+    JournalIntegrity as JournalIntegrityOut,
+)
+from ..services import (
+    authorship,
+    bibliodiversity,
+    detail_enrichment,
+    exports,
+    neighbours,
+    recommend,
+    repo_links,
+)
 from ..services import search as search_service
 from ..services.cache import SWR_CACHE, digest, swr_fetch, swr_put, swr_schedule
 from ..services.concurrency import together
@@ -137,14 +156,34 @@ def _batch_issn_ls(raw: str) -> list[str]:
     return requested
 
 
-async def _funder_policy(session: AsyncSession, funder_id: int | None) -> dict | None:
-    """Selected funder's verbatim publications_policy; 404 on a bad id,
-    None when no funder is selected."""
-    if funder_id is None:
+#: Record-page URL templates of the two registers (channel_levels harvest
+#: stores the ids; the portals serve one page per channel).
+JUFO_RECORD_URL = "https://jfp.csc.fi/jufoportal?Jufo_ID={id}"
+HKDIR_RECORD_URL = "https://kanalregister.hkdir.no/tidsskrift?id={id}"
+
+
+async def _funder_policy(session: AsyncSession, funder: str | None) -> dict | None:
+    """Selected funder's verbatim publications_policy; 404 on an unknown
+    funder, None when no funder is selected. Accepts the Jisc OPF funder id
+    the existing URLs carry, a FundRef id ("100009795" or its 10.13039/…
+    DOI), or a ROR id; fundref resolves through funder_ror_map into the
+    canonical ROR key first (harvest/funder_ror_map.py)."""
+    if funder is None:
         return None
-    row = await session.get(JiscFunder, funder_id)
+    raw = funder.strip()
+    if not raw:
+        return None
+    row = await session.get(JiscFunder, int(raw)) if raw.isdigit() else None
+    if row is None and (fundref := normalize_fundref(raw)) is not None:
+        row = (
+            await session.execute(select(JiscFunder).where(JiscFunder.fundref == fundref))
+        ).scalar_one_or_none()
+    if row is None and (ror := normalize_ror(raw)) is not None:
+        row = (
+            await session.execute(select(JiscFunder).where(JiscFunder.ror == ror))
+        ).scalar_one_or_none()
     if row is None:
-        raise HTTPException(status_code=404, detail=f"funder {funder_id} not found")
+        raise HTTPException(status_code=404, detail=f"funder {raw} not found")
     return row.publications_policy
 
 
@@ -201,10 +240,14 @@ ATTRIBUTION = {
         url="https://doaj.org",
         caveat_codes=["doaj-journal-fields"],
     ),
+    "integrity": Attribution(
+        source="openalex + crossref + doaj + retraction watch",
+        url="https://retractionwatch.com/the-retraction-watch-hijacked-journal-checker",
+    ),
     "preservation": Attribution(
-        source="doaj",
-        url="https://doaj.org",
-        caveat_codes=["doaj-journal-fields"],
+        source="portico + doaj + crossref deposits",
+        url="https://portico.org/coverage/titles",
+        caveat_codes=["doaj-canon", "crossref-enrichment"],
     ),
     "ltwa": Attribution(
         source="issn ltwa",
@@ -215,6 +258,10 @@ ATTRIBUTION = {
         source="crossref",
         url="https://www.crossref.org",
         caveat_codes=["crossref-journal-scope"],
+    ),
+    "channel_levels": Attribution(
+        source="jufo (Finnish Publication Forum) + hkdir (Norwegian register)",
+        url="https://kanalregister.hkdir.no",
     ),
 }
 
@@ -266,6 +313,14 @@ async def search_journals(
             "OR-combined, unknown values match nothing",
         ),
     ] = None,
+    scope_tag: Annotated[
+        str | None,
+        Query(
+            max_length=300,
+            description="Pipe-separated scope labels from the zero-shot tagger "
+            "(e.g. medical journal|public health); OR-combined, unknown values match nothing",
+        ),
+    ] = None,
     preserved: Annotated[
         bool | None,
         Query(description="Only journals whose DOAJ record names a digital-preservation service"),
@@ -275,7 +330,13 @@ async def search_journals(
     cursor: Annotated[str | None, Query(max_length=512, pattern=r"^[A-Za-z0-9_-]*={0,2}$")] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     include_facets: bool = True,
-    funder: Annotated[int | None, Query(description="Jisc OPF funder id")] = None,
+    funder: Annotated[
+        str | None,
+        Query(
+            description="Jisc OPF funder id, FundRef id (10.13039/… or bare), or ROR id",
+            max_length=64,
+        ),
+    ] = None,
     funder_fit: FunderFitFilter = None,
     year_from: Annotated[
         int | None,
@@ -330,6 +391,7 @@ async def search_journals(
         pub_type=_split_pipe(pub_type),
         languages=_split_csv(language),
         license=_split_pipe(license),
+        scope_tag=_split_pipe(scope_tag),
         preserved=preserved,
         sort=sort,
         dir=dir,
@@ -373,7 +435,14 @@ async def semantic_search_journals(
 ) -> JournalSearchResponse:
     """Free-text "journals like this description" search over embeddings."""
     result = await search_service.semantic_search(
-        session, q, institution.id, limit, cursor, active=active, vouched=vouched
+        session,
+        q,
+        institution.id,
+        limit,
+        cursor,
+        active=active,
+        vouched=vouched,
+        inst_label=institution.short_name or institution.name,
     )
     return JournalSearchResponse(
         items=[_to_list_item(item) for item in result["items"]],
@@ -447,12 +516,30 @@ async def similar_journals(
 ) -> SimilarJournalsBundle:
     if _is_ignored(issn_l):
         raise HTTPException(status_code=404, detail="journal not found")
-    similar = await search_service.similar_journals(session, issn_l, institution.id)
+    similar = await search_service.similar_journals(
+        session, issn_l, institution.id, inst_label=institution.short_name or institution.name
+    )
     if similar is None:
         raise HTTPException(status_code=404, detail="journal not found")
     return SimilarJournalsBundle(
         **{key: [SimilarJournalItem(**item) for item in items] for key, items in similar.items()}
     )
+
+
+@router.get("/{issn_l}/neighbours", response_model=NeighbourhoodMap)
+async def journal_neighbours(
+    issn_l: str, session: SessionDep, institution: InstitutionDep
+) -> NeighbourhoodMap:
+    """VOSviewer-style neighbourhood: the journal plus its nearest
+    neighbours by embedding similarity and by co-citation in UT citing
+    works, with a precomputed PCA layout. 404 (the section stays hidden)
+    when the journal has neither signal."""
+    if _is_ignored(issn_l):
+        raise HTTPException(status_code=404, detail="journal not found")
+    payload = await neighbours.journal_neighbourhood(session, institution, issn_l)
+    if payload is None:
+        raise HTTPException(status_code=404, detail="no neighbourhood data")
+    return NeighbourhoodMap.model_validate(payload)
 
 
 @router.get("/{issn_l}/works", response_model=WorksPage)
@@ -624,7 +711,13 @@ async def journal_detail(
     issn_l: str,
     session: SessionDep,
     institution: InstitutionDep,
-    funder: Annotated[int | None, Query(description="Jisc OPF funder id")] = None,
+    funder: Annotated[
+        str | None,
+        Query(
+            description="Jisc OPF funder id, FundRef id (10.13039/… or bare), or ROR id",
+            max_length=64,
+        ),
+    ] = None,
     year_from: Annotated[
         int | None,
         Query(
@@ -688,7 +781,7 @@ async def journal_detail(
 def _journal_detail_factory(
     iid: int,
     issn_key: str,
-    funder: int | None,
+    funder: str | None,
     year_range: tuple[int, int] | None,
     include_gaps: bool,
 ):
@@ -711,12 +804,20 @@ def _journal_detail_factory(
     return _factory
 
 
+async def _ai_policy_for_journal(
+    session: AsyncSession,
+    journal: Journal,
+    platform_host: str | None,
+) -> AiPolicyOut | None:
+    return await detail_enrichment.ai_policy_for_journal(session, journal, platform_host)
+
+
 async def _build_journal_detail(
     session: AsyncSession,
     institution: Institution,
     issn_key: str,
     *,
-    funder: int | None,
+    funder: str | None,
     year_range: tuple[int, int] | None,
     include_gaps: bool,
 ) -> tuple[Any, JournalDetailResponse | None]:
@@ -725,14 +826,18 @@ async def _build_journal_detail(
         return await cache_epoch(session), None
 
     # Publisher registry links (Open Access NL deals profile), keyed by the
-    # same canonical grouping the publisher directory uses.
+    # same canonical grouping the publisher directory uses. The whole row:
+    # the bibliodiversity block also reads the ROR country and types, and
+    # the AI-policy block falls back to the probe's derived platform host.
     canonical_pub = journal.publisher_canonical or journal.publisher_name
-    oa_nl_slug = (
-        await session.scalar(
-            select(Publisher.openaccess_nl_slug).where(Publisher.name == canonical_pub)
-        )
+    publisher_row = (
+        (await session.scalar(select(Publisher).where(Publisher.name == canonical_pub)))
         if canonical_pub
         else None
+    )
+    oa_nl_slug = publisher_row.openaccess_nl_slug if publisher_row else None
+    ai_policy = await _ai_policy_for_journal(
+        session, journal, publisher_row.platform_host if publisher_row else None
     )
 
     # Effective coverage: a shared deal_journals row applies unless the
@@ -803,6 +908,19 @@ async def _build_journal_detail(
                 select(ScimagojrMetric)
                 .where(ScimagojrMetric.issn_l == journal.issn_l)
                 .order_by(ScimagojrMetric.year)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    # Archive holdings (Portico / DOAJ / Crossref deposits, rebuilt by
+    # jobs/harvest_preservation.py). Empty list = no source names one.
+    archive_rows = list(
+        (
+            await session.execute(
+                select(JournalArchive)
+                .where(JournalArchive.issn_l == journal.issn_l)
+                .order_by(JournalArchive.archive, JournalArchive.source)
             )
         )
         .scalars()
@@ -931,10 +1049,26 @@ async def _build_journal_detail(
             own, institution, issn_l=journal.issn_l, year_range=year_range
         )
 
-    openalex_info, openaire_dict, inst_metrics_dict, ut_auth_dict, gaps_dict = await together(
+    async def _q_integrity(own: AsyncSession):
+        return await own.scalar(
+            select(JournalIntegrity).where(JournalIntegrity.issn_l == journal.issn_l)
+        )
+
+    (
+        openalex_info,
+        openaire_dict,
+        inst_metrics_dict,
+        ut_auth_dict,
+        gaps_dict,
+        integrity_row,
+    ) = await together(
         session,
-        [_q_oa_info, _q_openaire, _q_inst_metrics, _q_ut_authorship, _q_gaps],
+        [_q_oa_info, _q_openaire, _q_inst_metrics, _q_ut_authorship, _q_gaps, _q_integrity],
     )
+
+    integrity = None
+    if integrity_row is not None:
+        integrity = JournalIntegrityOut.model_validate(integrity_row, from_attributes=True)
 
     # Same APC fields as a search row: the shown price from the journal's
     # denormalized columns, the paid block from the aggregates above.
@@ -950,6 +1084,27 @@ async def _build_journal_detail(
         }
     )
     apc.update(search_service.paid_block(paid_aggregates))
+    # National register publication levels (harvest/channel_levels.py);
+    # the record-page link rides on the register id the harvest stored.
+    channel_levels = []
+    if journal.jufo_level is not None:
+        channel_levels.append(
+            ChannelLevelOut(
+                registry="jufo",
+                level=str(journal.jufo_level),
+                year=journal.jufo_level_year,
+                url=JUFO_RECORD_URL.format(id=journal.jufo_id) if journal.jufo_id else None,
+            )
+        )
+    if journal.hkdir_level:
+        channel_levels.append(
+            ChannelLevelOut(
+                registry="hkdir",
+                level=journal.hkdir_level,
+                year=journal.hkdir_level_year,
+                url=HKDIR_RECORD_URL.format(id=journal.hkdir_id) if journal.hkdir_id else None,
+            )
+        )
     return await cache_epoch(session), JournalDetailResponse(
         journal=JournalListItem(
             issn_l=journal.issn_l,
@@ -986,10 +1141,26 @@ async def _build_journal_detail(
         doaj_oa_start=journal.doaj_oa_start,
         doaj_boai=journal.doaj_boai,
         doaj_review_process=journal.doaj_review_process,
+        doaj_principles=journal.doaj_principles,
         short_title=journal.short_title,
         crossref_dois_by_year=journal.crossref_dois_by_year or {},
         crossref_coverage=journal.crossref_coverage or {},
         crossref_harvested_at=journal.crossref_harvested_at,
+        preservation=Preservation(
+            archives=[
+                PreservationSource(
+                    archive=row.archive,
+                    source=row.source,
+                    status=row.status,
+                    years=row.years_text,
+                    first_year=row.first_year,
+                    last_year=row.last_year,
+                    url=row.source_url,
+                )
+                for row in archive_rows
+            ],
+            no_known_archive=not archive_rows,
+        ),
         openaccess_nl_slug=oa_nl_slug,
         type=journal.type,
         harvested_at=journal.harvested_at,
@@ -1026,13 +1197,19 @@ async def _build_journal_detail(
         venue_provenance=[
             VenueFieldProvenance.model_validate(entry) for entry in journal.fused_provenance or []
         ],
+        channel_levels=channel_levels,
         openalex=OpenalexInfo(**openalex_info) if openalex_info else None,
         openaire=OpenaireInfo(**openaire_dict),
+        ai_policy=ai_policy,
         green_oa=green_oa,
         funder_fit=funder_fit,
         institution_metrics=InstitutionMetrics(**inst_metrics_dict),
+        bibliodiversity=JournalBibliodiversity(
+            **bibliodiversity.journal_indicators(journal, publisher_row, oa_type_val)
+        ),
         ut_authorship=UTAuthorship(**ut_auth_dict),
         openalex_only=OpenalexOnly(**gaps_dict),
+        integrity=integrity,
         attribution={
             **ATTRIBUTION,
             "stats": ATTRIBUTION["stats"].model_copy(

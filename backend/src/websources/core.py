@@ -32,6 +32,10 @@ class RawPayload:
     etag: str | None
     last_modified: str | None
     fetched_at: datetime
+    # Response headers the parser may need beyond etag/last-modified
+    # (aipolicy reads the tdm-reservation / tdm-policy pair); None when
+    # the transport did not keep them.
+    headers: dict[str, str] | None = None
     cf_mitigated: bool = False
 
 

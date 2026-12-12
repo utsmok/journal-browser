@@ -19,7 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Hint } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
-import { useDeals, useReadDeals } from "@/hooks/use-api";
+import { useDeals, useContractTextIndex, useReadDeals } from "@/hooks/use-api";
 import { useInstitution } from "@/hooks/use-institution";
 import { useSearchShortcut } from "@/hooks/use-search-shortcut";
 import { useSiteMeta } from "@/hooks/use-site-meta";
@@ -251,6 +251,14 @@ function DealCard({ deal, archived }: { deal: DealOut; archived?: boolean }) {
             {t("card.coveredJournals")}
           </Link>
         )}
+        {deal.contract_text_at && (
+          <Link
+            href={`/${inst}/deals/${deal.id}/contract`}
+            className="inline-flex items-center gap-1 text-[var(--primary-text)] hover:underline"
+          >
+            {t("card.contractText")}
+          </Link>
+        )}
         {deal.links?.length ? (
           orderedDealLinks(deal.links)
             .filter((link): link is DealLink & { url: string } => !!link.url)
@@ -338,6 +346,7 @@ function matchesDealFacets(
   deal: DealOut,
   state: DealFacetState,
   skip?: keyof DealFacetState,
+  contractText?: Map<number, string>,
 ): boolean {
   const needle = state.query.trim().toLowerCase();
   if (needle) {
@@ -347,6 +356,7 @@ function matchesDealFacets(
       deal.summary ?? "",
       deal.conditions_text ?? "",
       deal.cap_text ?? "",
+      contractText?.get(deal.id) ?? "",
     ]
       .join(" ")
       .toLowerCase();
@@ -402,9 +412,14 @@ export default function DealsPageClient({ initialTab = "current" }: { initialTab
   const activeList = tab === "current" ? currentList : archiveList;
   const isArchivedTab = tab === "archive";
 
+  // Contract texts are large; load them only once the reader searches, and
+  // keep them out of the register list responses.
+  const contractTexts = useContractTextIndex({ enabled: query.trim().length >= 2 });
+  const contractIndex = new Map((contractTexts.data ?? []).map((row) => [row.deal_id, row.text]));
+
   const facetState: DealFacetState = { query, eligibility, caps, cost, curation };
   const filtered = activeList
-    .filter((d) => matchesDealFacets(d, facetState))
+    .filter((d) => matchesDealFacets(d, facetState, undefined, contractIndex))
     .slice()
     .sort((a, b) => {
       if (sort === "title_asc") {
@@ -424,7 +439,8 @@ export default function DealsPageClient({ initialTab = "current" }: { initialTab
     });
 
   const countIn = (skip: keyof DealFacetState, pred: (d: DealOut) => boolean) =>
-    activeList.filter((d) => matchesDealFacets(d, facetState, skip) && pred(d)).length;
+    activeList.filter((d) => matchesDealFacets(d, facetState, skip, contractIndex) && pred(d))
+      .length;
 
   const groups: FacetGroupDef[] = [
     {

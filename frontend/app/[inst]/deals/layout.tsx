@@ -13,5 +13,9 @@ export async function generateMetadata({ params }: InstRoute): Promise<Metadata>
 }
 
 export default function DealsLayout({ children }: { children: React.ReactNode }) {
-  return <SectionMessages namespaces={["deals", "journals", "search"]}>{children}</SectionMessages>;
+  return (
+    <SectionMessages namespaces={["deals", "docs", "journals", "search"]}>
+      {children}
+    </SectionMessages>
+  );
 }

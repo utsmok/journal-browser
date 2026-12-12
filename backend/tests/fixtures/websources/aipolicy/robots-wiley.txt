@@ -1,0 +1,65 @@
+# For all robots
+User-agent: *
+Allow: /
+
+# Allow search crawlers to discover the sitemap
+Sitemap: https://www.wiley.com/sitemap.xml
+
+# Block access to specific groups of pages
+Disallow: /*/cart/
+Disallow: /*/checkout/
+Disallow: /*/my-account/
+Disallow: /*/school/
+
+# Block common duplicate/low-value parameterised URLs
+Disallow: /*?sessionid=
+Disallow: /*?ref=
+Disallow: /*?utm_
+
+# Block unwanted crawlers
+User-agent: CazoodleBot
+Disallow: /
+
+User-agent: MJ12bot
+Disallow: /
+
+User-agent: dotbot
+Disallow: /
+
+User-agent: Gigabot
+Disallow: /
+
+User-agent: trendkite-akashic-crawler
+Disallow: /
+
+User-agent: AhrefsBot
+Disallow: /
+
+User-agent: MauiBot
+Disallow: /
+
+User-agent: Barkrowler
+Disallow: /
+
+User-agent: QualifiedBot
+Allow: /
+
+# Account Pages
+Disallow: /login
+Disallow: /register
+Disallow: /wishlist
+Disallow: /order-confirmation
+
+# Search Pages
+Disallow: /search
+Disallow: /*?q=
+Disallow: /*?query=
+
+# URL Parameters
+Disallow: /*?sort=
+Disallow: /*?view=
+Disallow: /*?pageSize=
+
+# Administrative and API Paths
+Disallow: /admin/
+Disallow: /api/

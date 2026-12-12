@@ -59,7 +59,8 @@ function usedNamespaces(entryFiles: string[]): { used: Set<string>; dynamic: str
     if (!file || seen.has(file) || SKIPPED.test(file)) continue;
     seen.add(file);
     const source = fs.readFileSync(file, "utf8");
-    for (const match of source.matchAll(LITERAL_USE_RE)) used.add(match[2]);
+    // "journals.aiPolicy" is a key path inside the "journals" message file.
+    for (const match of source.matchAll(LITERAL_USE_RE)) used.add(match[2].split(".")[0]);
     for (const match of source.matchAll(DYNAMIC_USE_RE)) {
       dynamic.push(`${path.relative(ROOT, file)}: ${match[1]}`);
     }

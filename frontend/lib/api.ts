@@ -11,12 +11,18 @@ export type DealLink = Schemas["DealLinkOut"];
 
 export type DealOut = Schemas["DealOut"];
 
+/** A deal contract PDF converted to markdown blocks (docs renderer shape). */
+export type ContractTextOut = Schemas["ContractTextOut"];
+
+export type ContractTextIndexRow = Schemas["ContractTextIndexRow"];
+
 /** One read agreement of the institution, with its match rules and the
  * cited-reference stats of the last three complete citing years. */
 export type ReadDealOut = Schemas["ReadDealOut"];
 export type ReadDealRuleOut = Schemas["ReadDealRuleOut"];
 
 export type JournalDetailResponse = Schemas["JournalDetailResponse"];
+export type JournalIntegrity = Schemas["JournalIntegrity"];
 
 export type JournalSearchResponse = Schemas["JournalSearchResponse"];
 
@@ -27,6 +33,10 @@ export type JournalBatchResponse = Schemas["JournalBatchResponse"];
 
 /** Three similar-journal cuts: institution-publishing venues, deal-covered venues, and the general list. */
 export type SimilarJournalsBundle = Schemas["SimilarJournalsBundle"];
+
+/** The journal page's neighbourhood map: focus, neighbours, edges. */
+export type NeighbourhoodMap = Schemas["NeighbourhoodMap"];
+export type NeighbourNode = Schemas["NeighbourNode"];
 
 export type OpenalexTopic = Schemas["OpenalexTopicOut"];
 
@@ -42,6 +52,8 @@ export type OpenaireInfo = Schemas["OpenaireInfo"];
 
 export type LimitationOut = Schemas["LimitationOut"];
 export type FreshnessResponse = Schemas["FreshnessResponse"];
+export type BibliodiversityResponse = Schemas["BibliodiversityResponse"];
+export type BibliodiversityShare = Schemas["BibliodiversityShare"];
 export type StatsYear = Schemas["StatsYear"];
 export type OpenalexOnly = Schemas["OpenalexOnly"];
 export type PartsRollup = Schemas["PartsRollup"];
@@ -386,6 +398,8 @@ export type JournalSearchParams = {
   language?: string;
   /** Pipe-separated DOAJ license names ("CC BY"), OR-combined server-side. */
   license?: string;
+  /** Pipe-separated zero-shot scope labels, OR-combined server-side. */
+  scope_tag?: string;
   /** Only journals whose DOAJ record names a digital-preservation service. */
   preserved?: boolean;
   /** Self-archiving route per Jisc: "submitted" | "accepted" | "published" | "none". */
@@ -567,6 +581,10 @@ export function similarRequest(inst: string, issnL: string): ApiRequest {
   return { path: `/${inst}/journals/${encodeURIComponent(issnL)}/similar` };
 }
 
+export function neighboursRequest(inst: string, issnL: string): ApiRequest {
+  return { path: `/${inst}/journals/${encodeURIComponent(issnL)}/neighbours` };
+}
+
 export function dealsRequest(inst: string, status: "current" | "archive" | "all"): ApiRequest {
   return { path: `/${inst}/deals`, query: { status } };
 }
@@ -575,8 +593,20 @@ export function readDealsRequest(inst: string): ApiRequest {
   return { path: `/${inst}/deals/read` };
 }
 
+export function contractTextRequest(inst: string, dealId: number): ApiRequest {
+  return { path: `/${inst}/deals/${dealId}/contract-text` };
+}
+
+export function contractTextIndexRequest(inst: string): ApiRequest {
+  return { path: `/${inst}/deals/contract-text-index` };
+}
+
 export function limitationsRequest(inst: string): ApiRequest {
   return { path: `/${inst}/meta/limitations` };
+}
+
+export function bibliodiversityRequest(inst: string): ApiRequest {
+  return { path: `/${inst}/bibliodiversity` };
 }
 
 export function freshnessRequest(inst: string): ApiRequest {

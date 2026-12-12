@@ -14,7 +14,7 @@ export type DetailStatItem = {
   label: string;
   value: React.ReactNode;
   icon?: React.ReactNode;
-  hint?: string;
+  hint?: React.ReactNode;
   sub?: React.ReactNode;
 };
 

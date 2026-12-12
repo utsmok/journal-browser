@@ -22,8 +22,12 @@ import { DetailSummaryPanel, type DetailStatItem } from "@/components/detail-sum
 import { DealPanel } from "@/components/journal/deal-panel";
 import { FunderFitCard } from "@/components/journal/funder-fit-card";
 import { CrossrefCard } from "@/components/journal/crossref-card";
+import { AiPolicyCard } from "@/components/journal/ai-policy-card";
 import { DoajProfileCard } from "@/components/journal/doaj-profile-card";
+import { IntegrityPanel } from "@/components/journal/integrity-panel";
+import { PreservationCard } from "@/components/journal/preservation-card";
 import { GreenOaPanel } from "@/components/journal/green-oa-panel";
+import { NeighbourhoodMapCard } from "@/components/journal/neighbourhood-map";
 import {
   CopyButton,
   External,
@@ -52,7 +56,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useJournal, useJournalWorks, useSimilar } from "@/hooks/use-api";
+import { useJournal, useJournalWorks, useNeighbours, useSimilar } from "@/hooks/use-api";
 import { useInstitution } from "@/hooks/use-institution";
 import { useSiteMeta } from "@/hooks/use-site-meta";
 import { useYearRange } from "@/hooks/use-year-filter";
@@ -88,6 +92,8 @@ function JournalPageInner() {
   );
   const similarQuery = useSimilar(issnL);
   const similar = similarQuery.data;
+  const neighboursQuery = useNeighbours(issnL);
+  const neighbourMap = neighboursQuery.data;
   const searchParams = useSearchParams();
   const pParam = parseInt(searchParams.get("page") ?? "", 10);
   const requestedWorksPage = Number.isFinite(pParam) && pParam > 0 ? pParam : 1;
@@ -112,6 +118,15 @@ function JournalPageInner() {
   const openalex = data.openalex ?? null;
   const openaire = data.openaire ?? null;
   const metrics = data.institution_metrics ?? null;
+  // Any integrity signal to show (mirrors IntegrityPanel's empty check).
+  const integritySignals =
+    data.integrity?.retractions != null ||
+    data.integrity?.hyperprolific != null ||
+    data.integrity?.hijacked != null ||
+    data.integrity?.doaj_withdrawal != null ||
+    data.doaj_principles != null ||
+    data.crossref_coverage != null ||
+    (metrics?.retracted ?? 0) > 0;
 
   const ss = (summary_stats ?? {}) as Record<string, unknown>;
   const num = (key: string) => (typeof ss[key] === "number" ? (ss[key] as number) : null);
@@ -242,6 +257,23 @@ function JournalPageInner() {
           ? t("header.kpiCitations", { count: openalex.cited_by_count.toLocaleString("en") })
           : undefined,
     },
+    // National register publication levels, one tile per register that
+    // lists the journal; the hint names the register and links its record.
+    ...(data.channel_levels ?? []).map((cl) => ({
+      label: cl.registry === "jufo" ? t("header.kpiJufo") : t("header.kpiHkdir"),
+      value: cl.level,
+      hint: (
+        <>
+          {cl.registry === "jufo" ? t("header.kpiJufoHint") : t("header.kpiHkdirHint")}{" "}
+          {cl.url && (
+            <External href={cl.url}>
+              {cl.registry === "jufo" ? t("header.kpiJufoRecord") : t("header.kpiHkdirRecord")}
+            </External>
+          )}
+        </>
+      ),
+      sub: cl.year != null ? String(cl.year) : undefined,
+    })),
   ];
 
   const trendSubtitle =
@@ -269,7 +301,9 @@ function JournalPageInner() {
     ...(greenOa ? [{ id: "green-oa", label: t("greenOa.title") }] : []),
     ...(hasApc ? [{ id: "apc", label: t("apc.title"), hint: t("apc.hint") }] : []),
     ...(!similarEmpty ? [{ id: "similar", label: t("similar.title") }] : []),
+    ...(neighbourMap ? [{ id: "map", label: t("map.title") }] : []),
     { id: "metrics", label: t("metrics.title") },
+    ...(integritySignals ? [{ id: "integrity", label: t("integrity.title") }] : []),
     { id: "ut-authorship", label: t("utAuthorship.title") },
     { id: "publications", label: t("publications.navLabel") },
     ...(openaire && openaire.matched_works > 0
@@ -318,6 +352,67 @@ function JournalPageInner() {
           name: topic.replace(/^\d+\s+/, ""),
           title: topic,
         }));
+
+  // Bibliodiversity indicators (services/bibliodiversity.py), shown
+  // compactly beside the publisher. The business model rides the OA
+  // badge in the header, so only the four facts without a tile appear.
+  const bib = data.bibliodiversity;
+  const biblioFacts: React.ReactNode[] = [];
+  const langName =
+    bib?.language != null
+      ? // Intl language names keep the page off the search namespace's
+        // 180-entry language table.
+        (new Intl.DisplayNames(["en"], { type: "language" }).of(bib.language) ?? bib.language)
+      : null;
+  if (langName) {
+    biblioFacts.push(
+      <Hint key="lang" content={t("biblio.languageHint")}>
+        <span>{langName}</span>
+      </Hint>,
+    );
+  }
+  const countryLabel = bib?.publisher_country_name ?? bib?.publisher_country_code ?? null;
+  if (countryLabel) {
+    biblioFacts.push(
+      <Hint
+        key="country"
+        content={
+          bib?.publisher_country_source === "publisher"
+            ? t("biblio.countryHintPublisher")
+            : t("biblio.countryHintJournal")
+        }
+      >
+        <span>{countryLabel}</span>
+      </Hint>,
+    );
+  }
+  const pubTypeLabel =
+    bib?.publisher_type === "university_press"
+      ? t("biblio.pubTypeUniversityPress")
+      : bib?.publisher_type === "commercial"
+        ? t("biblio.pubTypeCommercial")
+        : bib?.publisher_type === "society_nonprofit"
+          ? t("biblio.pubTypeSocietyNonprofit")
+          : null;
+  if (pubTypeLabel) {
+    biblioFacts.push(
+      <Hint key="pub-type" content={t("biblio.pubTypeHint")}>
+        <span>{pubTypeLabel}</span>
+      </Hint>,
+    );
+  }
+  if (bib?.topic_diversity?.shannon != null) {
+    biblioFacts.push(
+      <Hint key="topic-diversity" content={t("biblio.diversityHint")}>
+        <span className="tabular-nums">
+          {t("biblio.diversityValue", {
+            shannon: bib.topic_diversity.shannon.toFixed(2),
+            simpson: bib.topic_diversity.simpson?.toFixed(2) ?? "—",
+          })}
+        </span>
+      </Hint>,
+    );
+  }
 
   return (
     <>
@@ -424,6 +519,11 @@ function JournalPageInner() {
                 )}
               {data.type ? ` · ${data.type.charAt(0).toUpperCase()}${data.type.slice(1)}` : ""}
             </span>
+            {biblioFacts.length > 0 && (
+              <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+                {biblioFacts}
+              </span>
+            )}
             {data.homepage_url && (
               <External href={data.homepage_url}>{t("header.homepage")}</External>
             )}
@@ -648,6 +748,13 @@ function JournalPageInner() {
 
           <DoajProfileCard profile={data} attribution={attribution.license ?? {}} />
 
+          {data.ai_policy && <AiPolicyCard policy={data.ai_policy} />}
+
+          <PreservationCard
+            preservation={data.preservation}
+            attribution={attribution.preservation ?? {}}
+          />
+
           {data.crossref_harvested_at && (
             <CrossrefCard record={data} attribution={attribution.crossref ?? {}} />
           )}
@@ -867,6 +974,11 @@ function JournalPageInner() {
                                   </Hint>
                                 </span>
                               </span>
+                              {s.why && (
+                                <p className="w-full text-xs text-[var(--muted-foreground)]">
+                                  {s.why}
+                                </p>
+                              )}
                             </li>
                           ))}
                         </ul>
@@ -893,6 +1005,12 @@ function JournalPageInner() {
                   howBuilt={tc("sourceNote.explain.similar")}
                 />
               </div>
+            </CollapsibleCard>
+          )}
+
+          {neighbourMap && (
+            <CollapsibleCard id="map" title={t("map.title")} compact>
+              <NeighbourhoodMapCard map={neighbourMap} />
             </CollapsibleCard>
           )}
 
@@ -990,24 +1108,6 @@ function JournalPageInner() {
                       </div>
                     </div>
                   )}
-                  {metrics && metrics.retracted > 0 && (
-                    <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--muted)]/35 px-3 py-2">
-                      <dt className="truncate text-[11px] font-medium text-[var(--muted-foreground)]">
-                        <Hint content={t("metrics.retractedHint", { short: site.short })}>
-                          {t("metrics.retractedLabel", { short: site.short })}
-                        </Hint>
-                      </dt>
-                      <dd className="mt-0.5 text-lg font-bold leading-tight tabular-nums text-[var(--foreground)]">
-                        {metrics.retracted.toLocaleString("en")}
-                        {metrics.retracted_crossref != null && metrics.retracted_crossref > 0 && (
-                          <span className="ml-1 text-xs font-normal text-[var(--muted-foreground)]">
-                            ({t("metrics.retractedCrossref", { count: metrics.retracted_crossref })}
-                            )
-                          </span>
-                        )}
-                      </dd>
-                    </div>
-                  )}
                   {openaire && (
                     <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--muted)]/35 px-3 py-2">
                       <dt className="truncate text-[11px] font-medium text-[var(--muted-foreground)]">
@@ -1084,6 +1184,16 @@ function JournalPageInner() {
               </InsetPanel>
             )}
           </CollapsibleCard>
+
+          <IntegrityPanel
+            integrity={data.integrity}
+            principles={data.doaj_principles}
+            coverage={data.crossref_coverage}
+            retracted={metrics?.retracted}
+            retractedCrossref={metrics?.retracted_crossref}
+            attribution={attribution.integrity ?? {}}
+            short={site.short}
+          />
 
           <UtAuthorshipCard authorship={data.ut_authorship} inst={inst} />
 

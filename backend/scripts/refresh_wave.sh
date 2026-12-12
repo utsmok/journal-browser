@@ -91,6 +91,10 @@ STAGES=(
   # refreshes every partner from the monthly Zenodo dump first, skipping
   # releases it already stored (free, no key).
   "harvest_ror||harvest_ror.py --dump-latest||derive_work_partners"
+  # FundRef -> ROR funder map from that dump, then the canonical ror
+  # backfill on jisc_funders/openalex_funders and a funder_links rebuild
+  # through ROR (fundref stays a lookup alias; free, local).
+  "funder-ror-map||harvest_funder_ror_map.py||harvest_ror"
   # Scholexplorer dataset/software links for institutional work DOIs.
   # Nightly backlog: the host paces itself to about one request per
   # second and the job stamps each checked work, so the run is resumable.
@@ -102,6 +106,10 @@ STAGES=(
   # misses, then Crossref retraction checks for the flagged works.
   harvest_work_citations
   harvest_work_retractions
+  # Per-journal integrity signals from stored data + the weekly watchlist
+  # loads (retraction rate/trend, hyperprolific share, hijacked and DOAJ
+  # withdrawal matches); no API calls, one grouped query per signal.
+  "build-journal-integrity||build_journal_integrity.py||harvest_work_retractions"
   # Credit-priced only on a fresh install (empty publisher cache).
   harvest_publishers
   # ROR registry links for publishers without one; makes no calls at all

@@ -1,0 +1,9 @@
+# NOTICE: all crawlers and bots are strictly prohibited from using this 
+# content for AI training without complying with the terms of the RSL 
+# standard royalty AI license. Any use of this content for AI training 
+# without a license is a violation of our intellectual property rights.
+
+License: https://rslstandard.org/license.xml
+
+User-agent: *
+Disallow: 

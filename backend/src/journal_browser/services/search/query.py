@@ -8,6 +8,7 @@ from sqlalchemy import (
     and_,
     case,
     cast,
+    exists,
     func,
     or_,
     select,
@@ -23,7 +24,9 @@ from ...models import (
     IssnMap,
     Journal,
     JournalApcAggregate,
+    JournalArchive,
     JournalFlags,
+    JournalScopeTag,
 )
 from ...vocab import ApcSource, GreenOa
 from ..deal_coverage import dj_scope
@@ -57,11 +60,13 @@ FUZZY_THRESHOLD = 0.3
 #: 2026-10-28).
 APC_SHOWN = or_(Journal.list_price_source.is_not(None), Journal.latest_apc_euro.is_not(None))
 
-#: The journal's DOAJ record names at least one digital-preservation
-#: service (Preservation Services or a national library). NULL array =
-#: never swept, so absence is not evidence of absence.
-PRESERVED = (
-    func.jsonb_array_length(func.coalesce(Journal.doaj_persistence, text("'[]'::jsonb"))) > 0
+#: Some source lists a digital-preservation archive for the journal: the
+#: DOAJ record names a service, or the journal_archives rebuild (Portico
+#: holdings, Crossref work deposits) holds a row. NULL DOAJ array =
+#: never swept, so DOAJ absence alone is not evidence of absence.
+PRESERVED = or_(
+    func.jsonb_array_length(func.coalesce(Journal.doaj_persistence, text("'[]'::jsonb"))) > 0,
+    exists(select(1).select_from(JournalArchive).where(JournalArchive.issn_l == Journal.issn_l)),
 )
 #: Sort and filter price in EUR, the same choice shown_price labels: the
 #: list price, else the mean amount actually paid. NULL when the list
@@ -168,6 +173,7 @@ class BaseQueryFilters(TypedDict):
     pub_type: NotRequired[str | Sequence[str] | None]
     languages: NotRequired[list[str] | None]
     license: NotRequired[str | Sequence[str] | None]
+    scope_tag: NotRequired[str | Sequence[str] | None]
     preserved: NotRequired[bool | None]
     year_from: NotRequired[int | None]
     year_to: NotRequired[int | None]
@@ -197,6 +203,7 @@ def base_query(
     pub_type: str | Sequence[str] | None = None,
     languages: list[str] | None = None,
     license: str | Sequence[str] | None = None,
+    scope_tag: str | Sequence[str] | None = None,
     preserved: bool | None = None,
     year_from: int | None = None,
     year_to: int | None = None,
@@ -476,6 +483,15 @@ def base_query(
         # OR over the license list: a journal publishing under several
         # Creative Commons variants matches any selected chip.
         query = query.where(or_(*[J.doaj_licenses.contains([lic]) for lic in licenses]))
+    scope_tags = as_filter_list(scope_tag)
+    if scope_tags:
+        # OR over the shipped scope labels (journal_scope_tags, model
+        # output): a journal tagged with any selected label matches.
+        query = query.where(
+            J.issn_l.in_(
+                select(JournalScopeTag.issn_l).where(JournalScopeTag.label.in_(scope_tags))
+            )
+        )
     if preserved is not None:
         query = query.where(PRESERVED if preserved else ~PRESERVED)
     if has_apc is not None:

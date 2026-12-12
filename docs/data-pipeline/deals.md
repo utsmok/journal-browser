@@ -45,6 +45,12 @@ Each read agreement names its evidence. `budget_list` agreements come from the l
 
 The agreements live in a reviewed file, `backend/data/read_deals/ut.yaml`, which the `seed_read_deals` job loads. Library holdings in KBART format can later replace the platform-wide rules with title lists.
 
+## Contract text
+
+Several deals publish their contract as a PDF on openaccess.nl. The browser converts those PDFs to text so the terms are readable and searchable without downloading the file. Each deal card and journal deal panel shows a "Contract text" link when a conversion is stored; the text page renders the contract as formatted text, with a link to the original PDF and the conversion date. The search box on the deals page also matches words inside the stored contract texts.
+
+The conversion runs offline with Docling, an open-source PDF parser. The job downloads each contract PDF, converts it, and stores the text with a hash of the PDF it came from, so a renewed contract is converted again on the next run while unchanged ones are skipped. Scanned contracts without a text layer go through OCR. The conversion is a batch job, not a live fetch: newly published contracts appear after the next conversion run. When structured fields from a contract are needed (parties, amounts, dates), GROBID is the better tool; Docling provides the readable prose.
+
 ## Human curation and caveats
 
 Library administrators can edit deal periods, status, caps, summaries, participating institutions, and covered journals directly. Manual edits, removed titles, and institutional exclusions survive automated refreshes so upstream updates never erase local decisions.

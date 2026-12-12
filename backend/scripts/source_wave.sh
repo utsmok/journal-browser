@@ -102,12 +102,26 @@ STAGES=(
   "deals-issn-portal||harvest_issn_portal.py||deals-issn-l"
   "openapc||ingest_openapc.py"
   "doaj||harvest_doaj.py"
+  # Watchlist loads for the integrity panel (websources/hijacked,
+  # websources/doaj_changelog): two Google-Sheet downloads, full-replace
+  # table loads, no API calls.
+  "hijacked-journals||load_hijacked_journals.py"
+  "doaj-withdrawals||load_doaj_withdrawals.py"
   # bibliocanon venue fusion over the fresh DOAJ + OpenAlex records
   # (harvest/venue_fusion.py): restamps the fused_has_apc / fused_oa_model
   # columns the OA classification reads.
   "venue-fusion||fuse_venues.py||doaj"
+  # AI-training / TDM policy probes per publisher-platform host; reads
+  # the journals' homepages refreshed above, probes due hosts itself.
+  "ai-policies||probe_ai_policies.py||journals,doaj"
+  # per-journal archive holdings (Portico file + stored DOAJ persistence +
+  # Crossref work archive names); reads the DOAJ stage's journals stamps.
+  "preservation||harvest_preservation.py||doaj"
   "wikidata-journals||harvest_wikidata_journals.py"
   "crossref-journals||harvest_crossref_journals.py"
+  # National publication levels (JUFO massa dump + HK-dir table 851) onto
+  # journals, keyed through issn_map; both registers re-download per run.
+  "channel-levels||harvest_channel_levels.py"
   "ltwa-abbrevs||harvest_ltwa_abbrevs.py"
   "jisc||harvest_jisc.py"
   "jisc-normalize||normalize_jisc.py||jisc"

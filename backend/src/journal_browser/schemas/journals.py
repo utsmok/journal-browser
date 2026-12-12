@@ -70,6 +70,9 @@ class JournalListItem(BaseModel):
     apc_stats: list["ApcAggregateOut"] = []
     # Present only when the list query selects a funder.
     funder_fit: FunderFitOut | None = None
+    # One-line ranking explanation; filled by semantic search only
+    # (services/search/explain.py). Browse rows rank by relevance score.
+    why: str | None = None
 
 
 class JournalSearchResponse(BaseModel):
@@ -221,6 +224,8 @@ class SimilarJournalItem(BaseModel):
     shared_topics: int
     # Embedding-cosine similarity (0-1); null on the shared-topic fallback.
     similarity: float | None = None
+    # One-line ranking explanation (services/search/explain.py).
+    why: str | None = None
 
 
 class SimilarJournalsBundle(BaseModel):
@@ -230,6 +235,47 @@ class SimilarJournalsBundle(BaseModel):
     institution: list[SimilarJournalItem]
     deals: list[SimilarJournalItem]
     all: list[SimilarJournalItem]
+
+
+class NeighbourNode(BaseModel):
+    """One journal in the neighbourhood map: the focus or a neighbour.
+    Positions come from a 2-component PCA of the stored embeddings
+    (services/neighbours.py), scaled into the 720x460 view box."""
+
+    issn_l: str
+    title: str | None = None
+    works: int = 0
+    # Primary topic's OpenAlex subfield; the cluster color key.
+    field: str | None = None
+    x: float
+    y: float
+    # Focus-to-node signals; both sides null on the focus itself.
+    similarity: float | None = None
+    shared_topics: int = 0
+    co_citing_works: int | None = None
+    co_cosine: float | None = None
+    # Which signals placed this node: "topic" and/or "cocitation".
+    via: list[str] = []
+
+
+class NeighbourEdge(BaseModel):
+    """One map edge. kind "topic" weighs embedding cosine similarity,
+    "cocitation" the works-measure cosine of the cited-reference facts."""
+
+    a: str
+    b: str
+    kind: Literal["topic", "cocitation"]
+    weight: float
+
+
+class NeighbourhoodMap(BaseModel):
+    """The journal page's neighbourhood map: the focus journal, its nearest
+    neighbours by embedding similarity and by co-citation, and the edges
+    between them."""
+
+    focus: NeighbourNode
+    nodes: list[NeighbourNode] = []
+    edges: list[NeighbourEdge] = []
 
 
 class ApcAggregateOut(BaseModel):
@@ -264,6 +310,31 @@ class ScimagojrOut(BaseModel):
     sjr: float | None
     best_quartile: str | None
     h_index: int | None
+
+
+class PreservationSource(BaseModel):
+    """One archive's holdings statement about the journal, as one source
+    recorded it (journal_archives row)."""
+
+    archive: str
+    # portico | doaj | crossref.
+    source: str
+    # The source's own status word where it has one (Portico: preserved /
+    # queued); None where the source only names the archive.
+    status: str | None = None
+    years: str | None = None
+    first_year: int | None = None
+    last_year: int | None = None
+    url: str | None = None
+
+
+class Preservation(BaseModel):
+    """Who preserves the journal's content, per the three free sources
+    (Portico holdings, DOAJ persistence, Crossref work archive names).
+    no_known_archive is the honest negative: none of the three lists one."""
+
+    archives: list[PreservationSource] = []
+    no_known_archive: bool = True
 
 
 class OpenalexTopicOut(BaseModel):
@@ -475,6 +546,148 @@ class VenueFieldProvenance(BaseModel):
     dissent: list[str] = []
 
 
+class IntegrityRetractionYear(BaseModel):
+    """One year of the retraction window: the journal's store works and
+    the flagged subset, split by how OpenAlex and Crossref compare."""
+
+    year: int
+    works: int
+    flagged: int
+    confirmed: int
+    openalex_only: int
+
+
+class IntegrityRetractions(BaseModel):
+    """Retraction signals over the journal's works in the local store;
+    numerator and denominator cover the same rows."""
+
+    window_start: int
+    window_end: int
+    rate_per_10k: float | None = None
+    works_total: int
+    flagged_total: int
+    confirmed_total: int
+    openalex_only_total: int
+    by_year: list[IntegrityRetractionYear] = []
+
+
+class IntegrityHyperprolific(BaseModel):
+    """Share of the journal's recent store authors whose stored OpenAlex
+    profile shows more than threshold_works in one year."""
+
+    authors: int
+    hyperprolific: int
+    share: float
+    threshold_works: int
+    window_start: int
+    window_end: int
+
+
+class IntegrityHijacked(BaseModel):
+    """The hijacked-clone listing the journal matched (Retraction Watch
+    Hijacked Journal Checker)."""
+
+    title: str
+    url: str | None = None
+    original_title: str | None = None
+
+
+class IntegrityDoajWithdrawal(BaseModel):
+    """The journal's withdrawal from DOAJ: date and published reason."""
+
+    withdrawn_on: str
+    reason: str | None = None
+
+
+class JournalIntegrity(BaseModel):
+    """Per-journal integrity signals, precomputed by
+    harvest/journal_integrity.py; each signal carries its own source.
+    Never combined into a score: this is a signal block, not a verdict."""
+
+    built_at: datetime | None = None
+    retractions: IntegrityRetractions | None = None
+    hyperprolific: IntegrityHyperprolific | None = None
+    hijacked: IntegrityHijacked | None = None
+    doaj_withdrawal: IntegrityDoajWithdrawal | None = None
+
+
+class ChannelLevelOut(BaseModel):
+    """One national register's publication level for the journal.
+
+    registry is "jufo" (Finnish Publication Forum, level 0 to 3) or
+    "hkdir" (the Norwegian register, level 0/1/2/X); year is the level's
+    assessment year and url the register's record page when the register
+    ids the channel (harvest/channel_levels.py)."""
+
+    registry: Literal["jufo", "hkdir"]
+    level: str
+    year: int | None = None
+    url: str | None = None
+
+
+class JournalTopicDiversity(BaseModel):
+    """Shannon (natural log) and Gini-Simpson diversity over the
+    journal's OpenAlex topic shares, labeled by subfield (see
+    topics.topic_shares). None without any topic counts."""
+
+    shannon: float | None = None
+    simpson: float | None = None
+    subfields: int = 0
+
+
+class JournalBibliodiversity(BaseModel):
+    """Per-journal bibliodiversity indicators (services/
+    bibliodiversity.py, framed by Ithaka S+R "Assessing collections for
+    bibliodiversity", November 2026). oa_model repeats the venue's
+    classified business model (journal.oa_type vocabulary) so the block
+    is self-contained."""
+
+    language: str | None = None
+    # "wikidata" for the SPARQL gap fill, "doaj" when the modal work
+    # language is unknown and the first DOAJ manuscript language is
+    # served, NULL for the OpenAlex sweep value.
+    language_source: str | None = None
+    publisher_country_code: str | None = None
+    publisher_country_name: str | None = None
+    # "publisher" (ROR record of the canonical publisher) or "journal"
+    # (OpenAlex source country, code only).
+    publisher_country_source: str | None = None
+    # university_press | commercial | society_nonprofit; NULL stays
+    # unknown (see PUBLISHER_TYPE_MAP).
+    publisher_type: str | None = None
+    oa_model: str | None = None
+    topic_diversity: JournalTopicDiversity | None = None
+
+
+class AiPolicyOut(BaseModel):
+    """What the journal's (or publisher's) platform host discloses about
+    AI training and text and data mining, from the weekly probe
+    (ai_policies). Null when no host was probed or nothing answered.
+
+    The *_url fields are the probed source files so the page can link
+    each fact; verdicts are "allow"/"disallow" for the site root per
+    robots.txt agent group (null = robots.txt missing or the agent is
+    not mentioned), tdm_reservation is "reserved"/"open" (TDMRep), and
+    content_usage holds the aipref Content-Usage rules verbatim."""
+
+    host: str
+    gptbot: str | None = None
+    ccbot: str | None = None
+    google_extended: str | None = None
+    claudebot: str | None = None
+    star: str | None = None
+    content_usage: list[dict[str, Any]] = []
+    rsl_license_url: str | None = None
+    tdm_reservation: str | None = None
+    tdm_policy_url: str | None = None
+    ai_txt_present: bool | None = None
+    ai_txt_summary: str | None = None
+    fetched_at: datetime | None = None
+    robots_txt_url: str
+    tdmrep_url: str
+    ai_txt_url: str
+
+
 class JournalDetailResponse(BaseModel):
     journal: JournalListItem
     issns: list[str] = []
@@ -500,6 +713,9 @@ class JournalDetailResponse(BaseModel):
     doaj_oa_start: int | None = None
     doaj_boai: bool | None = None
     doaj_review_process: str | None = None
+    # Principles-of-Transparency fields from the same DOAJ record
+    # (harvest/doaj.py -> journals.doaj_principles); None = never swept.
+    doaj_principles: dict[str, Any] | None = None
     # ISO 4 abbreviation from the ISSN LTWA table (approximate; shown as
     # secondary text only).
     short_title: str | None = None
@@ -517,6 +733,9 @@ class JournalDetailResponse(BaseModel):
     stats: list[StatsYear] = []
     stats_totals: dict[str, int] = {}
     scimagojr: list[ScimagojrOut] = []
+    # Archive holdings from Portico, DOAJ and Crossref work deposits
+    # (journal_archives, jobs/harvest_preservation.py).
+    preservation: Preservation = Preservation()
     apc_aggregates: list[ApcAggregateOut] = []
     apc_evidence: list[ApcEvidenceOut] = []
     openalex: OpenalexInfo | None = None
@@ -525,9 +744,20 @@ class JournalDetailResponse(BaseModel):
     # Present only when the detail query passes ?funder=<jisc funder id>.
     funder_fit: FunderFitOut | None = None
     institution_metrics: InstitutionMetrics
+    # Bibliodiversity indicators over stored columns (services/
+    # bibliodiversity.py).
+    bibliodiversity: JournalBibliodiversity = JournalBibliodiversity()
     # Who at this institution authors the journal's canonical works.
     ut_authorship: UTAuthorship
     # Store works in this journal missing from the Pure population.
     openalex_only: OpenalexOnly
+    # National register publication levels (JUFO, HK-dir; empty when the
+    # journal is in neither register).
+    channel_levels: list[ChannelLevelOut] = []
     venue_provenance: list[VenueFieldProvenance] = []
+    # Transparency and integrity signals (precomputed; see JournalIntegrity).
+    integrity: JournalIntegrity | None = None
+    # AI-training / TDM policy of the journal's host, falling back to the
+    # publisher platform host (routers.journals._ai_policy_for_journal).
+    ai_policy: AiPolicyOut | None = None
     attribution: dict[str, Attribution] = {}

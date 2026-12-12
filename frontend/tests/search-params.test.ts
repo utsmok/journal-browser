@@ -15,6 +15,7 @@ describe("journalsLandingParams multi-select filters", () => {
       funder_fit: "compliant|check",
       oa_type: "diamond,gold",
       language: "en,de",
+      scope_tag: "medical journal|public health",
     });
 
     const parsed = journalsLandingParams(sp, "browse");
@@ -27,6 +28,7 @@ describe("journalsLandingParams multi-select filters", () => {
     expect(parsed.funderFits).toEqual(["compliant", "check"]);
     expect(parsed.oaTypes).toEqual(["diamond", "gold"]);
     expect(parsed.languages).toEqual(["en", "de"]);
+    expect(parsed.scopeTags).toEqual(["medical journal", "public health"]);
 
     expect(parsed.query.quartile).toBe("Q1|Q2");
     expect(parsed.query.topic).toBe("Artificial Intelligence, Robotics|Computational Mechanics");
@@ -36,6 +38,7 @@ describe("journalsLandingParams multi-select filters", () => {
     expect(parsed.query.funder_fit).toBe("compliant|check");
     expect(parsed.query.oa_type).toBe("diamond,gold");
     expect(parsed.query.language).toBe("en,de");
+    expect(parsed.query.scope_tag).toBe("medical journal|public health");
   });
 
   it("also accepts legacy comma-separated enum values", () => {

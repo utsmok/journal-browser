@@ -132,6 +132,15 @@ class Journal(Base):
     doaj_oa_start: Mapped[int | None] = mapped_column(Integer, nullable=True)
     doaj_boai: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     doaj_review_process: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Principles of Transparency fields from the same DOAJ CSV sweep
+    # (harvest/doaj.py): waiver policy (+ URL), editorial board URL,
+    # plagiarism screening policy, deposit policy directory (+ URL),
+    # aims & scope URL, and the journal's record URL at DOAJ. One dict
+    # keyed by field name; keys absent when the CSV cell was empty. NULL
+    # = never swept; the sweep overwrites on every run.
+    doaj_principles: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
     # Fused venue facts (harvest/venue_fusion.py): bibliocanon's venue
     # fusion over the stored DOAJ record and the stored OpenAlex source
     # payload. fused_has_apc carries the DOAJ charge declaration through
@@ -191,6 +200,18 @@ class Journal(Base):
     jisc_harvested_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP(timezone=True), nullable=True
     )
+    # National publication-level registers (harvest/channel_levels.py), full
+    # replace per run: jufo_* from the Finnish Publication Forum (level 0-3,
+    # id -> the JUFO portal record), hkdir_* from the Norwegian register
+    # (level 0/1/2/X, id -> the kanalregister record). Level year is the
+    # latest assessment year the register reports for the level. NULL =
+    # not listed (or never swept).
+    jufo_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    jufo_level: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    jufo_level_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    hkdir_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    hkdir_level: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    hkdir_level_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
     openaire_meta: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     harvested_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     search_text: Mapped[str | None] = mapped_column(Text, nullable=True)

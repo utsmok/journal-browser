@@ -13,7 +13,7 @@ from sqlalchemy import (
     Text,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base, _tstamp
@@ -38,6 +38,16 @@ class Deal(Base):
     cap_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     cap_numbers: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     contract_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Offline Docling conversion of contract_url (jobs/extract_contract_text.py):
+    # markdown of the PDF, sha256 of the PDF bytes it came from, when it was
+    # converted, and the last failure. contract_text_at is set on success only,
+    # so a non-null value means text is shown.
+    contract_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    contract_text_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    contract_text_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
+    )
+    contract_text_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     openaccess_nl_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     jct_data_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     per_year_oa_counts: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)

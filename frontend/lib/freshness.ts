@@ -115,6 +115,7 @@ export const SOURCE_INFO: Record<string, SourceInfo> = {
   },
   "issn-ltwa": { name: "ISSN LTWA", harvest: "issn_ltwa", url: "https://www.issn.org" },
   "issn-portal": { name: "ISSN Portal", harvest: "issn_portal", url: "https://portal.issn.org" },
+  "ai-policies": { name: "AI and TDM policies", harvest: "aipolicy", url: "" },
 };
 
 /** Name and link for a freshness row. A source this frontend does not know

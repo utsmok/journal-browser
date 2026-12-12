@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...models import Journal
 from . import semantic_index
+from .explain import explain_row
 from .query import attach_apc_display, base_query
 
 #: Similar-journal list sizes: the Twente/deal-cut lists are teasers, the
@@ -30,7 +31,7 @@ SEMANTIC_MAX_OFFSET = 10_000
 
 
 async def similar_journals(
-    session: AsyncSession, issn_l: str, institution_id: int
+    session: AsyncSession, issn_l: str, institution_id: int, *, inst_label: str | None = None
 ) -> dict[str, Any] | None:
     """Three cutoff-passing similar-journal lists, nearest first in embedding
     space (cosine; jobs/embed_journals.py backfills the vectors):
@@ -85,7 +86,7 @@ async def similar_journals(
             if cond is not None:
                 outer = outer.where(cond(subq))
             rows = (await session.execute(outer.limit(limit))).all()
-            out[key] = [_similar_item(row, embedding=True) for row in rows]
+            out[key] = [_similar_item(row, embedding=True, inst_label=inst_label) for row in rows]
         return out
 
     names = [t["display_name"] for t in (self_row.topics or []) if t.get("display_name")]
@@ -114,11 +115,11 @@ async def similar_journals(
         if cond is not None:
             outer = outer.where(cond(subq))
         rows = (await session.execute(outer.limit(limit))).all()
-        out[key] = [_similar_item(row, embedding=False) for row in rows]
+        out[key] = [_similar_item(row, embedding=False, inst_label=inst_label) for row in rows]
     return out
 
 
-def _similar_item(row: Any, *, embedding: bool) -> dict[str, Any]:
+def _similar_item(row: Any, *, embedding: bool, inst_label: str | None = None) -> dict[str, Any]:
     item = dict(row._mapping)
     item["twoyr_mean_citedness"] = (
         float(item.pop("twoyr")) if item.get("twoyr") is not None else None
@@ -127,6 +128,12 @@ def _similar_item(row: Any, *, embedding: bool) -> dict[str, Any]:
     if embedding:
         item["similarity"] = round(1.0 - item.pop("dist"), 4)
         item["shared_topics"] = 0
+    item["why"] = explain_row(
+        item,
+        similarity=item.get("similarity"),
+        shared_topics=int(item.get("shared_topics") or 0),
+        inst_label=inst_label,
+    )
     return item
 
 
@@ -138,6 +145,7 @@ async def semantic_search(
     cursor: str | None = None,
     active: bool = True,
     vouched: bool = True,
+    inst_label: str | None = None,
 ) -> dict[str, Any]:
     """Free-text "find journals like this description": encode the query with
     the embedding model (fastembed ONNX, CPU) and rank the institution's
@@ -182,7 +190,7 @@ async def semantic_search(
             select(subq).where(subq.c.issn_l.in_([issn_l for issn_l, _ in paged]))
         )
         by_issn = {row.issn_l: dict(row._mapping) for row in rows}
-        for issn_l, _dist in paged:
+        for issn_l, dist in paged:
             item = by_issn.get(issn_l)
             if item is None:
                 # Left the corpus since it was built (a harvest in flight).
@@ -191,6 +199,12 @@ async def semantic_search(
                 float(item.pop("twoyr")) if item.get("twoyr") is not None else None
             )
             item.pop("rank", None)
+            item["why"] = explain_row(
+                item,
+                similarity=round(1.0 - dist, 4),
+                query=q,
+                inst_label=inst_label,
+            )
             items.append(item)
     if items:
         await attach_apc_display(session, items)

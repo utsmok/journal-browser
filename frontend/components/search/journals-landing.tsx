@@ -8,6 +8,7 @@ import { notFound, usePathname, useRouter, useSearchParams } from "next/navigati
 import * as React from "react";
 
 import { ActiveFiltersBar, type ActiveFilterChip } from "@/components/active-filters-bar";
+import { BibliodiversityCard } from "@/components/bibliodiversity-card";
 import { DealBadge, FunderFitBadge, OaTypeBadge, QuartileBadge } from "@/components/badges";
 import { FilterLayout } from "@/components/filter-layout";
 import { FilterPanel, QualityToggles } from "@/components/filter-panel";
@@ -99,6 +100,7 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
     pubTypes,
     languages,
     licenses,
+    scopeTags,
     preserved,
     semanticMode,
     semantic,
@@ -219,6 +221,7 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
     pubTypes,
     languages,
     licenses,
+    scopeTags,
     preserved,
   };
 
@@ -233,6 +236,7 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
     oa_type: { values: oaTypes, sep: "," },
     language: { values: languages, sep: "," },
     license: { values: licenses, sep: "|" },
+    scope_tag: { values: scopeTags, sep: "|" },
     quartile: { values: quartiles, sep: "|" },
     topic: { values: topics, sep: "|" },
     publisher: { values: publishers, sep: "|" },
@@ -309,6 +313,11 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
                 <span className="ml-2 cursor-help align-middle text-[10px] font-medium uppercase tracking-wide text-[var(--muted-foreground)]">
                   <Hint content={t("table.licenseTooltip")}>{info.row.original.license}</Hint>
                 </span>
+              )}
+              {info.row.original.why && (
+                <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">
+                  {info.row.original.why}
+                </p>
               )}
             </div>
           </div>
@@ -493,6 +502,7 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
       pubTypes.length > 0 ||
       languages.length > 0 ||
       licenses.length > 0 ||
+      scopeTags.length > 0 ||
       preserved !== null ||
       !active ||
       !vouched,
@@ -636,6 +646,11 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
       id: `license:${v}`,
       label: `${tc("facets.groupLicense")}: ${v}`,
       onRemove: () => toggleMulti("license", v),
+    })),
+    ...scopeTags.map((v) => ({
+      id: `scope_tag:${v}`,
+      label: `${tc("facets.groupScopeTags")}: ${v}`,
+      onRemove: () => toggleMulti("scope_tag", v),
     })),
     ...(preserved !== null
       ? [
@@ -871,6 +886,12 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
             }}
             onDismiss={onboarding.dismiss}
           />
+        </div>
+      )}
+
+      {view === "browse" && !hasFilters && !semanticMode && (
+        <div className="mb-6">
+          <BibliodiversityCard />
         </div>
       )}
 
@@ -1133,6 +1154,11 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
                                 </>
                               )}
                             </div>
+                            {row.why && (
+                              <p className="mt-1 text-xs text-[var(--muted-foreground)]">
+                                {row.why}
+                              </p>
+                            )}
                           </li>
                         );
                       })}

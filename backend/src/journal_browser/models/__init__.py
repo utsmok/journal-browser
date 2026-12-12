@@ -6,6 +6,7 @@ Landing store (ut-metadata pattern): payload versions in `source_records`
 store; `manual_overrides` survives every re-ingestion.
 """
 
+from .ai_policy import AiPolicy
 from .app_data import (
     CacheEpoch,
     CacheStore,
@@ -16,6 +17,7 @@ from .app_data import (
     StatusChangeLog,
     UsageEvent,
 )
+from .archives import ARCHIVE_SOURCES, JournalArchive
 from .authors import Author, AuthorWork
 from .base import Base, _tstamp
 from .cited import (
@@ -30,6 +32,7 @@ from .cited import (
 from .collaborations import FunderAlias, PartnerInstitution, WorkPartner
 from .deals import Deal, DealInstitution, DealJournal
 from .evidence import ApcEvidence, InstitutionTrend, InstitutionWorksStats, JournalApcAggregate
+from .funder_ror import FunderRorMap
 from .harvest import HarvestRun, HarvestState, RawFile, SourceRecord
 from .jisc import (
     FunderLink,
@@ -40,6 +43,7 @@ from .jisc import (
     JiscPublisher,
     JiscRepository,
 )
+from .journal_integrity import DoajWithdrawal, HijackedJournalEntry, JournalIntegrity
 from .journals import Journal, JournalFlags, ScimagojrMetric
 from .openaire import OpenaireFunder, OpenaireFunderStream, OpenairePerson
 from .openalex import (
@@ -67,6 +71,7 @@ from .research_outputs import (
     ResearchOutputAuthor,
     WorkResearchLink,
 )
+from .scope_tags import JournalScopeTag
 from .work_signals import (
     WorkCitationCount,
     WorkCitationFormat,
@@ -76,6 +81,7 @@ from .work_signals import (
 from .works import WORK_IDENTITY_UQ, OpenaireWorkFacts, Work, WorkFunder, WorkIdentity
 
 __all__ = [
+    "ARCHIVE_SOURCES",
     "NO_PUBLISHER_ID",
     "OUTPUT_SOURCES",
     "OUTPUT_TYPES",
@@ -83,6 +89,7 @@ __all__ = [
     "READ_DEAL_KINDS",
     "READ_RULE_TYPES",
     "WORK_IDENTITY_UQ",
+    "AiPolicy",
     "ApcEvidence",
     "Author",
     "AuthorIdentity",
@@ -102,13 +109,16 @@ __all__ = [
     "Deal",
     "DealInstitution",
     "DealJournal",
+    "DoajWithdrawal",
     "DocEdit",
     "Feedback",
     "FunderAlias",
     "FunderAward",
     "FunderLink",
+    "FunderRorMap",
     "HarvestRun",
     "HarvestState",
+    "HijackedJournalEntry",
     "Institution",
     "InstitutionTrend",
     "InstitutionWorksStats",
@@ -121,7 +131,10 @@ __all__ = [
     "JiscRepository",
     "Journal",
     "JournalApcAggregate",
+    "JournalArchive",
     "JournalFlags",
+    "JournalIntegrity",
+    "JournalScopeTag",
     "Limitation",
     "ManualOverride",
     "OpenaireFunder",

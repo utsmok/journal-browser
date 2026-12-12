@@ -1,0 +1,7 @@
+# ai.txt for example.com
+# Free-form text; Spawning's format (https://spawning.ai/ai-txt). No large
+# publisher ships an ai.txt today (this file is a format example, not a
+# live capture).
+
+This site's textual content may be used to train AI models under the
+site's published terms. Machine contact: tdm@example.com
