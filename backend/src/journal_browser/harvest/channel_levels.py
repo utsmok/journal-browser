@@ -18,7 +18,8 @@ from typing import Any, cast
 from bibliofabric.hkdir import HkdirClient, iter_table_csv
 from bibliofabric.hkdir import Journal as HkdirJournal
 from bibliofabric.jufo import JufoClient, iter_dump_records
-from sqlalchemy import bindparam, select, update
+from sqlalchemy import TEXT, any_, bindparam, select, update
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
@@ -83,9 +84,14 @@ async def apply_channel_levels(
     links, and journals neither register lists are cleared."""
     if not jufo and not hkdir:
         raise HarvestDataError("channel_levels: both registers parsed empty; refusing to clear")
+    # One array parameter: an IN list of every register ISSN (~120k) exceeds
+    # asyncpg's 32767 bind-parameter limit.
     variants = (
         await session.execute(
-            select(IssnMap.issn, IssnMap.issn_l).where(IssnMap.issn.in_([*jufo, *hkdir]))
+            select(IssnMap.issn, IssnMap.issn_l).where(
+                IssnMap.issn == any_(bindparam("issns", type_=ARRAY(TEXT)))
+            ),
+            {"issns": [*jufo, *hkdir]},
         )
     ).all()
     resolved: dict[str, list[str]] = {}
