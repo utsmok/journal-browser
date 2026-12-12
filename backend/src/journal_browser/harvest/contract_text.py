@@ -64,7 +64,7 @@ def convert_pdf(data: bytes) -> str:
     """PDF bytes to Markdown with Docling on CPU. OCR stays off unless the
     first pass found no text layer. Loads Docling inside the call: the
     default install (backend image, tests) has no docling."""
-    from docling.datamodel.base_models import InputFormat
+    from docling.datamodel.base_models import DocumentStream, InputFormat
     from docling.datamodel.pipeline_options import PdfPipelineOptions
     from docling.document_converter import DocumentConverter, PdfFormatOption
 
@@ -76,10 +76,13 @@ def convert_pdf(data: bytes) -> str:
             format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=opts)},
         )
 
-    result = _converter(ocr=False).convert(io.BytesIO(data))
+    def _pdf() -> DocumentStream:
+        return DocumentStream(name="contract.pdf", stream=io.BytesIO(data))
+
+    result = _converter(ocr=False).convert(_pdf())
     markdown = result.document.export_to_markdown()
     if _visible_chars(markdown) < _MIN_TEXT_LAYER_CHARS:
-        result = _converter(ocr=True).convert(io.BytesIO(data))
+        result = _converter(ocr=True).convert(_pdf())
         markdown = result.document.export_to_markdown()
     return markdown
 
