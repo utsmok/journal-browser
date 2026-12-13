@@ -173,5 +173,40 @@
     "bookChaptersIntro": "{chapters, plural, one {# chapter} other {# chapters}} across {books, plural, one {# book} other {# books}}.",
     "chapterCount": "{count, plural, one {# chapter} other {# chapters}}",
     "bookChaptersMore": "Showing the {count} books with the most chapters."
+  },
+  "biblio": {
+    "title": "Publishing portfolio",
+    "window": "Pure works {from} to {to}: {resolved} of {total} in journals with a known publisher",
+    "diamond": {
+      "label": "Diamond open access",
+      "hint": "Share of works in journals that charge authors nothing, according to DOAJ, this browser's open access type for the journal, or OpenAIRE's diamond flag. These works needed no APC."
+    },
+    "nonEnglish": {
+      "label": "Non-English journals",
+      "hint": "Share of works in journals whose most common article language is not English. OpenAlex often lacks the language outside gold and diamond journals, so the language of {unknown} of works is unknown."
+    },
+    "smallPublisher": {
+      "label": "Small publishers",
+      "hint": "Share of works in journals whose publisher has fewer than {threshold} journals in this catalogue. These are mostly society, university, and regional publishers."
+    },
+    "diversity": {
+      "label": "Subject spread",
+      "hint": "Shannon (natural log) and Gini-Simpson diversity over the OpenAlex subfields of these works. exp(Shannon) is the number of equally large subfields that would give the same spread. Simpson is the chance that two random works fall in different subfields.",
+      "value": "Shannon {shannon} · Simpson {simpson} ({count} subfields)"
+    },
+    "publisherTypes": "Publisher types",
+    "publisherTypesHint": "Share of works by publisher type. The type comes from the journal's publisher in Jisc Open Policy Finder, or else from the publisher's ROR record. Journals in neither source show as unknown.",
+    "publisherCountries": "Publisher countries",
+    "publisherCountriesHint": "Share of works by the publisher's country, from the publisher's ROR record or else the journal's OpenAlex country. Shows the largest countries plus other.",
+    "framing": "Indicators based on",
+    "framingSource": "Ithaka S+R, “Assessing collections for bibliodiversity” (November 2026)",
+    "typeUnknown": "Unknown",
+    "typeCommercial": "Commercial",
+    "typeSocietyNonprofit": "Society or nonprofit",
+    "typeUniversityPress": "University press",
+    "typeIndependent": "Independent journal",
+    "typeGovernment": "Government",
+    "countryUnknown": "Unknown",
+    "countryOther": "Other"
   }
 }

@@ -8,7 +8,6 @@ import { notFound, usePathname, useRouter, useSearchParams } from "next/navigati
 import * as React from "react";
 
 import { ActiveFiltersBar, type ActiveFilterChip } from "@/components/active-filters-bar";
-import { BibliodiversityCard } from "@/components/bibliodiversity-card";
 import { DealBadge, FunderFitBadge, OaTypeBadge, QuartileBadge } from "@/components/badges";
 import { FilterLayout } from "@/components/filter-layout";
 import { FilterPanel, QualityToggles } from "@/components/filter-panel";
@@ -886,12 +885,6 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
             }}
             onDismiss={onboarding.dismiss}
           />
-        </div>
-      )}
-
-      {view === "browse" && !hasFilters && !semanticMode && (
-        <div className="mb-6">
-          <BibliodiversityCard />
         </div>
       )}
 

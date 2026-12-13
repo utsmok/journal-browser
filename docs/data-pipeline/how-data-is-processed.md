@@ -86,16 +86,16 @@ A journal with neither kind of neighbour has no map. The positions come from a t
 
 ## Bibliodiversity indicators
 
-The institution home page and each journal page show bibliodiversity indicators, based on Ithaka S+R's report "Assessing collections for bibliodiversity" (November 2026). The browser doesn't combine them into one score. Each indicator is a plain share, and the share the browser couldn't determine is shown, not dropped. The indicators are computed from stored data each time a page loads, so they follow every refresh.
+The publisher directory and each journal page show bibliodiversity indicators, based on Ithaka S+R's report "Assessing collections for bibliodiversity" (November 2026). The browser doesn't combine them into one score. Each indicator is a plain share, and the share the browser couldn't determine is shown, not dropped. The indicators are computed from stored data each time a page loads, so they follow every refresh.
 
 On a journal page, the header shows the publication language, the publisher's country, the publisher type, and two diversity indexes over the journal's subfields:
 
 - The language is the most common article language in OpenAlex. When OpenAlex has none, the first manuscript language in DOAJ is used.
 - The country comes from the publisher's ROR record, or else from the journal's OpenAlex record.
-- The publisher type comes from the publisher's ROR types. Education becomes a university press, company becomes a commercial publisher, and nonprofit, facility, or other become a society or nonprofit publisher. When a record has several types, the type that says what the organisation is beats the one that says how it earns money, so education wins over company. Other types, such as healthcare or government, show as unknown.
+- The publisher type comes from Jisc Open Policy Finder first: the first publisher of the journal whose role is commercial, society, university, independent journal, or governmental decides it. Jisc records cover most journals. For the rest, the publisher's ROR types are used. Education becomes a university press, company becomes a commercial publisher, and nonprofit, facility, or other become a society or nonprofit publisher. When a ROR record has several types, the type that says what the organisation is beats the one that says how it earns money, so education wins over company. Journals in neither source show as unknown.
 - The two indexes summarise how the journal's works spread over OpenAlex subfields. exp(Shannon) is the number of equally large subfields that would give the same spread. The Gini-Simpson index is the chance that two of the journal's works fall in different subfields.
 
-The **Publishing portfolio** card on the home page covers the institution's OpenAlex works from the last five complete years. A work counts when OpenAlex links it to a journal in the catalogue. The card shows three shares:
+The **Publishing portfolio** card at the top of the unfiltered publisher directory covers the institution's Pure works from the last five complete years: the works that aren't retired and aren't of an excluded type such as a preprint or book. A work counts when Pure matching links it to a journal in the catalogue with a known publisher. The card shows three shares:
 
 - Output in diamond journals, which charge authors nothing, according to DOAJ and OpenAlex or OpenAIRE's diamond flag.
 - Output in journals that don't publish in English.

@@ -395,7 +395,11 @@ function JournalPageInner() {
         ? t("biblio.pubTypeCommercial")
         : bib?.publisher_type === "society_nonprofit"
           ? t("biblio.pubTypeSocietyNonprofit")
-          : null;
+          : bib?.publisher_type === "independent"
+            ? t("biblio.pubTypeIndependent")
+            : bib?.publisher_type === "government"
+              ? t("biblio.pubTypeGovernment")
+              : null;
   if (pubTypeLabel) {
     biblioFacts.push(
       <Hint key="pub-type" content={t("biblio.pubTypeHint")}>

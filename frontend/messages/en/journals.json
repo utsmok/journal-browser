@@ -345,10 +345,12 @@
     "pubTypeUniversityPress": "University press",
     "pubTypeCommercial": "Commercial publisher",
     "pubTypeSocietyNonprofit": "Society or nonprofit publisher",
+    "pubTypeIndependent": "Independent journal",
+    "pubTypeGovernment": "Government publisher",
     "languageHint": "Most common language of this journal's articles in OpenAlex, or else the first manuscript language in DOAJ. OpenAlex often lacks the language outside open access journals.",
     "countryHintPublisher": "Country of the publisher's ROR record. The journal's own OpenAlex country is used when the publisher has none.",
     "countryHintJournal": "Country that OpenAlex gives the journal. The publisher has no country in ROR.",
-    "pubTypeHint": "Publisher type, taken from the publisher's ROR record. Education becomes university press, company becomes commercial, and nonprofit, facility, or other become society or nonprofit. Other ROR types show as unknown.",
+    "pubTypeHint": "Publisher type, from the journal's publisher in Jisc Open Policy Finder, or else from the publisher's ROR record.",
     "diversityHint": "Shannon (natural log) and Gini-Simpson diversity over this journal's OpenAlex subfields. exp(Shannon) is the number of equally large subfields that would give the same spread. Simpson is the chance that two of the journal's works fall in different subfields.",
     "diversityValue": "Shannon {shannon} · Simpson {simpson}"
   },

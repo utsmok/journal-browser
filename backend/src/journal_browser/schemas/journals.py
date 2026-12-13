@@ -653,8 +653,9 @@ class JournalBibliodiversity(BaseModel):
     # "publisher" (ROR record of the canonical publisher) or "journal"
     # (OpenAlex source country, code only).
     publisher_country_source: str | None = None
-    # university_press | commercial | society_nonprofit; NULL stays
-    # unknown (see PUBLISHER_TYPE_MAP).
+    # university_press | commercial | society_nonprofit | independent |
+    # government; Jisc publisher relationship first, ROR types second
+    # (JISC_TYPE_MAP, PUBLISHER_TYPE_MAP). NULL stays unknown.
     publisher_type: str | None = None
     oa_model: str | None = None
     topic_diversity: JournalTopicDiversity | None = None

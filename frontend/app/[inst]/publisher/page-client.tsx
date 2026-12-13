@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import * as React from "react";
 
+import { BibliodiversityCard } from "@/components/bibliodiversity-card";
 import { ActiveFiltersBar, type ActiveFilterChip } from "@/components/active-filters-bar";
 import { DirectoryPager } from "@/components/directory-pager";
 import { FilterLayout } from "@/components/filter-layout";
@@ -482,6 +483,8 @@ function PublishersView() {
           <Button type="submit">{t("search.searchButton")}</Button>
         </form>
       </header>
+
+      {!anyFilter && !q && <BibliodiversityCard />}
 
       <FilterLayout
         filters={

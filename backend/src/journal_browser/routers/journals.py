@@ -1205,7 +1205,14 @@ async def _build_journal_detail(
         funder_fit=funder_fit,
         institution_metrics=InstitutionMetrics(**inst_metrics_dict),
         bibliodiversity=JournalBibliodiversity(
-            **bibliodiversity.journal_indicators(journal, publisher_row, oa_type_val)
+            **bibliodiversity.journal_indicators(
+                journal,
+                publisher_row,
+                oa_type_val,
+                (await bibliodiversity.jisc_publisher_types(session, [journal.issn_l])).get(
+                    journal.issn_l
+                ),
+            )
         ),
         ut_authorship=UTAuthorship(**ut_auth_dict),
         openalex_only=OpenalexOnly(**gaps_dict),

@@ -2,18 +2,24 @@
 mapping, and the portfolio endpoint as served."""
 
 import math
-from datetime import date
+from datetime import UTC, date, datetime
 
 import pytest
 
 from conftest import journal_factory, requires_db
-from journal_browser.models import JournalFlags, OpenalexWork, Publisher
+from journal_browser.models import (
+    HarvestRun,
+    JiscPublication,
+    JournalFlags,
+    Publisher,
+    SourceRecord,
+    Work,
+)
 from journal_browser.services import bibliodiversity as bib
 
 DIA = "1111-1111"
 GOLD = "2222-2222"
 SUB = "3333-3333"
-ORPHAN = "9999-999X"
 TOPICS = [
     {"display_name": "A", "count": 3, "subfield": "Physics"},
     {"display_name": "B", "count": 1, "subfield": None},
@@ -89,13 +95,18 @@ def test_topic_diversity_of_a_journal():
 # ── Portfolio endpoint as served ────────────────────────────────────────────
 
 
-def _work(inst_id, w_id, year, issn=None):
-    return OpenalexWork(
+def _work(inst_id, run_id, uuid, year, issn=None, work_type="article", retired=False):
+    return Work(
         institution_id=inst_id,
-        w_id=w_id,
-        title=f"W {w_id}",
+        pure_uuid=uuid,
+        title=f"W {uuid}",
+        norm_title=f"w {uuid}",
         year=year,
-        venue_issn_l=issn,
+        work_type=work_type,
+        journal_issn_l=issn,
+        first_seen_run=run_id,
+        last_seen_run=run_id,
+        retired_at=datetime.now(UTC) if retired else None,
     )
 
 
@@ -103,15 +114,23 @@ def _work(inst_id, w_id, year, issn=None):
 async def biblio_api(client, db, institution_factory, monkeypatch):
     """ut: a diamond journal at a small society publisher, a gold journal
     at a two-journal commercial publisher (threshold monkeypatched to 2),
-    a deal-covered subscription journal without a publisher or language,
-    plus works outside the window and one venue outside the store."""
+    a deal-covered subscription journal without a publisher or language
+    but with a Jisc record, plus out-of-window, retired, non-journal and
+    unmatched Pure works."""
     monkeypatch.setattr(bib, "SMALL_PUBLISHER_JOURNALS", 2)
     inst = await institution_factory(code="ut")
     last = date.today().year - 1
 
     society = Publisher(name="Society P", ror_types=["nonprofit"], ror_country_code="NL")
     big = Publisher(name="Big P", ror_types=["company"])
-    db.add_all([society, big])
+    run = HarvestRun(
+        source="pure",
+        entity_type="works",
+        status="completed",
+        institution_id=inst.id,
+        config_fingerprint="t",
+    )
+    db.add_all([society, big, run])
     await db.flush()
 
     db.add_all(
@@ -140,19 +159,42 @@ async def biblio_api(client, db, institution_factory, monkeypatch):
         ]
     )
     db.add(JournalFlags(institution_id=inst.id, issn_l=SUB, deal_covered=True, works_count=4))
+    # Jisc types the publisher-less journal; the first relationship that
+    # maps wins (an imprint entry names no kind of publisher).
+    db.add(JiscPublication(id=77, issn_l=SUB))
+    db.add(
+        SourceRecord(
+            source="jisc_opf",
+            entity_type="publication",
+            source_pk="77",
+            payload={
+                "publishers": [
+                    {"relationship_type": "imprint"},
+                    {"relationship_type": "independent_journal"},
+                ]
+            },
+            content_hash="h",
+            harvest_run_id=run.id,
+        )
+    )
+    await db.flush()
+    r = run.id
     db.add_all(
         [
             # Diamond journal: 4 works, one of this year (excluded).
-            *(_work(inst.id, f"WD{i}", last, DIA) for i in range(4)),
-            _work(inst.id, "WD-now", date.today().year, DIA),
-            # Gold journal: 2 in-window works plus one far outside.
-            *(_work(inst.id, f"WG{i}", last, GOLD) for i in range(2)),
-            _work(inst.id, "WG-old", last - 10, GOLD),
+            *(_work(inst.id, r, f"WD{i}", last, DIA) for i in range(4)),
+            _work(inst.id, r, "WD-now", date.today().year, DIA),
+            # Gold journal: 2 in-window works plus one far outside, one
+            # retired and one preprint (both excluded).
+            *(_work(inst.id, r, f"WG{i}", last, GOLD) for i in range(2)),
+            _work(inst.id, r, "WG-old", last - 10, GOLD),
+            _work(inst.id, r, "WG-retired", last, GOLD, retired=True),
+            _work(inst.id, r, "WG-pre", last, GOLD, work_type="preprint"),
             # Subscription journal without a publisher or language.
-            *(_work(inst.id, f"WS{i}", last, SUB) for i in range(4)),
-            # A venue that is not a store journal, and a null venue.
-            _work(inst.id, "WO", last, ORPHAN),
-            _work(inst.id, "WN", last),
+            *(_work(inst.id, r, f"WS{i}", last, SUB) for i in range(4)),
+            # Two works without a matched journal.
+            _work(inst.id, r, "WO", last),
+            _work(inst.id, r, "WN", last),
         ]
     )
     await db.commit()
@@ -176,7 +218,7 @@ async def test_portfolio_shares_served(biblio_api):
     types = {row["value"]: row["share"] for row in body["publisher_types"]}
     assert types == {
         "society_nonprofit": pytest.approx(4 / 6),
-        "unknown": pytest.approx(4 / 6),
+        "independent": pytest.approx(4 / 6),
         "commercial": pytest.approx(2 / 6),
     }
     countries = {row["value"]: row["share"] for row in body["publisher_countries"]}

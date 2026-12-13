@@ -9,13 +9,15 @@ import { errorMessage } from "@/lib/api";
 import { countryName } from "@/lib/format";
 import type { BibliodiversityShare } from "@/lib/api";
 
-/** Publisher-role slugs (ROR types mapped server-side) to message keys;
- * unknown slugs fall back to the raw value. */
+/** Publisher-type slugs (Jisc relationship or ROR types, mapped
+ * server-side) to message keys; unknown slugs fall back to the raw value. */
 const TYPE_KEYS: Record<string, string> = {
   unknown: "typeUnknown",
   commercial: "typeCommercial",
   society_nonprofit: "typeSocietyNonprofit",
   university_press: "typeUniversityPress",
+  independent: "typeIndependent",
+  government: "typeGovernment",
 };
 
 /** Shares round to whole percents, smaller ones keep one decimal. */
@@ -71,11 +73,12 @@ function ShareRow({ label, hint, value }: { label: string; hint: string; value: 
  * The institution's publishing-portfolio indicators (diamond OA, non-
  * English venues, small publishers, publisher types and countries,
  * subject diversity), framed by Ithaka S+R "Assessing collections for
- * bibliodiversity" (November 2026). Seeded on the home page; renders
- * nothing while the endpoint has no answer.
+ * bibliodiversity" (November 2026). Shown on the unfiltered publisher
+ * directory, which seeds it; renders nothing while the endpoint has no
+ * answer.
  */
 export function BibliodiversityCard() {
-  const t = useTranslations("home");
+  const t = useTranslations("publishers");
   const tc = useTranslations("common");
   const { data, isPending, isError, error } = useBibliodiversity();
 
