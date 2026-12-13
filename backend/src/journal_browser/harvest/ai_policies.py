@@ -227,9 +227,13 @@ async def probe_ai_policies(
     session: AsyncSession,
     *,
     limit: int | None = None,
-    concurrency: int = 4,
+    # Each worker probes one host at a time, so more workers add no load on
+    # any one host. 4 workers took about 20 hours for 23k hosts (2026-12-13).
+    concurrency: int = 16,
     host_delay: float = 1.0,
-    max_age_days: int = 7,
+    # Policies change slowly: a 28-day cycle re-probes about a quarter of the
+    # hosts per weekly wave instead of all of them.
+    max_age_days: int = 28,
 ) -> dict[str, int]:
     """Derive hosts, stamp publishers, probe every due host, upsert.
 

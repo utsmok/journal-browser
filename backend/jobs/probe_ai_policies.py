@@ -8,7 +8,7 @@ stamps publishers.platform_host), then probes the hosts whose last
 probe is older than --max-age-days: robots.txt (agent groups, aipref
 Content-Usage, RSL License), /.well-known/tdmrep.json, the homepage's
 TDMRep headers/meta tags, and /ai.txt. Idempotent; the weekly wave
-runs it without flags (4 workers, 1 s between hosts, 7-day freshness).
+runs it without flags (16 workers, 1 s between hosts, 28-day freshness).
 """
 
 import asyncio
