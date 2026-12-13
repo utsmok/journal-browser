@@ -148,6 +148,7 @@ in citation links on journal pages. Set it in `.env` before the first
 | `JB_BACKUP_CRON` | Cron schedule (UTC) for the nightly database backup | `0 4 * * *` |
 | `JB_BACKUP_KEEP` | Nightly dump archives kept in `./backups` | `7` |
 | `JB_WAVE_POLL_SECONDS` | Seconds between lock checks while a wave or `enrich` waits for another running wave | `60` |
+| `JB_WAVE_CONCURRENCY` | Wave stages that run at the same time at most. See [How the waves run stages](#how-the-waves-run-stages) | `3` |
 | `JB_ALERT_WEBHOOK_URL` | Incoming webhook (Slack or Mattermost) that receives one JSON message when a wave or the backup fails, or when a killed wave is found. See [Nightly scheduler](#nightly-scheduler) | unset |
 | `JB_ALERT_HOST` | Name of this deployment in those alerts | container hostname |
 | `JB_HEARTBEAT_URL` | Fallback URL that each wave and the backup ping once after ending well (healthchecks.io style) | unset |
@@ -707,7 +708,9 @@ WHERE code = 'ut' AND openaire_org_id IS NULL;
 
 Harvested data goes stale, and rerunning the pipeline one job at a time is
 easy to get wrong. `backend/scripts/refresh_wave.sh` runs the repeating set
-of harvest and derivation jobs as one sequence, in the order that matters.
+of harvest and derivation jobs as one dependency graph: a stage starts once
+the stages whose output it reads have finished, and independent stages run
+side by side (see [How the waves run stages](#how-the-waves-run-stages)).
 Every job in it is idempotent, so rerunning the whole wave or any stage is
 safe. The `scheduler` service runs it nightly (see "Nightly scheduler"
 below); run it by hand right after the daily OpenAlex credit reset
@@ -742,7 +745,8 @@ the wave exits with code 1 (details follow the stage list).
 
 The first stage, `resume_paused`, continues the first-boot steps a spent
 OpenAlex budget paused (see "First boot") and does nothing when none are
-paused. The other stages, in order:
+paused. The other stages follow, grouped by what they read; `refresh_stages`
+in `backend/jobs/wave_dag.py` holds the exact dependencies:
 
 1. `harvest_stats`. It touches credit-priced OpenAlex works filters
    ($0.0001 per page), runs at the top while the budget is fresh, and
@@ -891,26 +895,27 @@ before flipping `enable_cited_works=true` in production. Note that
 `bootstrap --phase enrich` runs a 50,000-work `cited-works` seed only when
 `JB_ENABLE_CITED_WORKS=true`.
 
-A failed stage prints `<wave>: <stage> failed` (for example
-`refresh_wave: harvest_stats failed`) and does not stop the wave. The
-stages that read its output are skipped, and with them every stage that
-reads theirs (the log names each one). All other stages still run, and
-the wave exits with code 1 after printing its failed stages and the
-command that resumes it. Both waves work this way; see "Nightly
-scheduler" for the alert. `--from STAGE` starts at the named stage and
-runs it and everything after it; stage names match the `backend/jobs/`
-script names, and an unknown name exits with code 2 and prints the
-valid list:
+A failed stage prints `== <stage>: FAILED` and `<wave>: <stage> failed`
+(for example `refresh_wave: harvest_stats failed`) and does not stop the
+wave. The stages that read its output are skipped, and with them every
+stage that reads theirs (the log names each one). All other stages still
+run, and the wave exits with code 1 after printing its failed stages and
+the command that resumes it. Both waves work this way; see "Nightly
+scheduler" for the alert. `--from STAGE` runs the named stage and every
+stage listed after it in `wave_dag.py`, and treats the earlier ones as
+done. Stage names match the `backend/jobs/` script names, and an unknown
+name exits with code 2 and prints the valid list:
 
 ```bash
 bash scripts/refresh_wave.sh --from harvest_openalex_funders
 ```
 
-Each stage prints a stats summary as JSON to stdout when it finishes, and
-tracebacks go to stderr. Most stages also record a run in the
-`harvest_runs` table, which the admin panel's run history lists. The wave
-keeps no log file of its own, so pipe the output through `tee` when you
-want a record:
+Each stage prints a stats summary as JSON when it finishes. The runner
+prefixes every output line of a stage with `[<stage>]`, so the lines of
+stages that run side by side stay apart. Most stages also record a run in
+the `harvest_runs` table, which the admin panel's run history lists. The
+wave keeps no log file of its own, so pipe the output through `tee` when
+you want a record:
 
 ```bash
 bash scripts/refresh_wave.sh 2>&1 | tee wave.log
@@ -929,8 +934,8 @@ The sources that create works and coverage (Pure, the deal
 sources, the journals universe, OpenAPC, DOAJ, JISC) would otherwise run
 at bootstrap only, so a filled database freezes in steady state.
 `backend/scripts/source_wave.sh` refreshes them once a week, per active
-institution, in bootstrap DAG order. It also runs the per-author works
-sweep that the nightly wave no longer runs:
+institution, as a dependency graph like the nightly wave. It also runs the
+per-author works sweep that the nightly wave no longer runs:
 
 ```bash
 cd backend
@@ -939,10 +944,12 @@ bash scripts/source_wave.sh
 
 Every job is idempotent, so rerunning the wave or any stage is safe. A
 failing stage does not stop the wave (the nightly wave's rule, above), and
-`--from STAGE` runs that stage and every later one. STAGE is a stage name
-(`deals-reconcile`, `openapc`, `pure:rug`, `stats:rug`) or a job script name
-with or without `.py` (`reconcile`, `harvest_doaj.py`); the script prints
-the full list when the name is unknown. The stages, in order:
+`--from STAGE` runs that stage and every stage listed after it. STAGE is a
+stage name (`deals-reconcile`, `openapc`, `pure:rug`, `stats:rug`) or a job
+script name with or without `.py` (`reconcile`, `harvest_doaj.py`); the
+script prints the full list when the name is unknown. The stages, in list
+order (`source_stages` in `backend/jobs/wave_dag.py` holds the exact
+dependencies):
 
 1. Global deal and reference sources run first, each after the stages it
    reads. The wave opens with `fetch_ecb_rates`, one download of the ECB
@@ -967,16 +974,17 @@ the full list when the name is unknown. The stages, in order:
    enrichment block runs `harvest_pure` (incremental current-year sweep),
    `harvest_pure --cerif`, `harvest_pure_entities`, `apply_org_edges`, `enrich_works`,
    `harvest_enrich_datacite`, `harvest_preprints` (arXiv title gate plus
-   bioRxiv and medRxiv), and `harvest_research_outputs`. Next comes
-   `author-sweep` (`resolve_author_ids --sweep-budget 14000`), which runs
-   seven nights' budget in one run and takes about seven times as long as
-   the former nightly sweep on live Twente. The block ends with
-   `harvest_openaire`, `derive_openaire_facts`, and
-   `harvest_openaire_persons`.
+   bioRxiv and medRxiv), and `harvest_research_outputs`. The OpenAIRE block
+   runs `harvest_openaire`, `derive_openaire_facts`, and
+   `harvest_openaire_persons`. `author-sweep` (`resolve_author_ids
+   --sweep-budget 14000`) runs after the CERIF author lists, the org edges
+   and the OpenAIRE works it reads. It runs seven nights' budget in one
+   run and takes about seven times as long as the former nightly sweep on
+   live Twente.
 3. `backfill_flags` once (works_2020_plus / last_active_year recompute over
    the fresh corpus), then `harvest_stats --institution` per institution
-   (needs that institution's enrichment, OpenAIRE and facts stages, and
-   `openapc` and `flags`).
+   (needs that institution's enrichment, OpenAIRE and facts stages and
+   `flags`, and runs after its author sweep).
 4. `prune-source-records` (`prune_source_records.py --apply`) deletes the
    stored source-record versions that no table points at any more, so
    `source_records` does not grow back (see "source_records retention").
@@ -998,9 +1006,46 @@ any day.
 
 For a sense of scale: on the trial instance (Twente only, data window
 2025 to 2025, 16 CPUs) the stages from `deals-issn-l` to the end took
-3 h 20 min on 2026-12-02. Half of that was `wikidata-journals` (101
-minutes), the Pure stages took 40 minutes and `openaire:ut` 14 minutes.
-On live the author sweep alone takes about eight hours.
+3 h 20 min on 2026-12-02, one stage at a time. Half of that was
+`wikidata-journals` (101 minutes), the Pure stages took 40 minutes and
+`openaire:ut` 14 minutes. On live the author sweep alone takes about
+eight hours, and it is the longest chain of the graph.
+
+### How the waves run stages
+
+`backend/jobs/wave_dag.py` runs both waves. Each stage names the stages
+whose output it reads, in one of two ways:
+
+- `needs`: when a needed stage fails or is skipped, this stage is skipped too.
+- `after`: ordering only. The stage still runs when that stage failed, and
+  then reads the data of the previous run, as the serial waves did.
+
+Groups cap how many stages share a resource at once. Two stages share the
+OpenAlex key (`openalex`, 30 requests per second for the key; each process
+paces itself at 10). One stage at a time loads the corpus into memory
+(`heavy`), because the scheduler container has 3 GB. One stage at a time
+talks to each Pure OAI endpoint (`pure-oai:<code>`), to Crossref
+(`crossref`), and to OpenAIRE (`openaire`). `JB_WAVE_CONCURRENCY` caps
+the total (default 3). Among the stages that are ready, the one with the
+longest chain of dependents starts first, using the per-stage minutes in
+`wave_dag.py` (14-day averages from `harvest_runs`).
+
+Print a wave's graph, with each stage's longest remaining chain in
+minutes, without running it:
+
+```bash
+cd backend
+uv run python jobs/wave_dag.py source_wave --plan
+```
+
+On the 2026-12-13 averages the longest chain of the source wave takes
+about 10.5 hours against 30 hours one stage at a time, and the nightly
+wave about 45 minutes against 2.5 hours.
+
+The resume command in a failure alert names the first listed stage that
+had not finished when the alert went out, so it reruns every stage that
+was still open then. The `resume with:` line at the end of the wave log
+names the first listed stage that did not succeed.
 
 ### Data freshness
 
@@ -1097,12 +1142,12 @@ that:
   takes the body as is. The text names the host (`JB_ALERT_HOST`, else the
   container hostname), the job, the stage that failed and the command that
   resumes it. Without the URL the same line is only logged.
-- **Dead waves.** A wave writes the stage it is about to run to
-  `backend/landing/waves/<wave>.state` and removes the file when it exits.
-  A wave killed before that (SIGKILL, the OOM killer, a container recreate)
-  leaves the file, and the next scheduler start or wave start reports it
-  with the resume command, which starts from the first stage that failed,
-  or else from the stage that was running. A wave that still runs holds
+- **Dead waves.** A wave writes the stages it runs, the stages that
+  failed, and its resume stage to `backend/landing/waves/<wave>.state`,
+  and removes the file when it exits. A wave killed before that (SIGKILL,
+  the OOM killer, a container recreate) leaves the file, and the next
+  scheduler start or wave start reports it with the resume command, which
+  starts from the first listed stage that had not succeeded. A wave that still runs holds
   `waves/<wave>.lock`; a second copy of the same wave refuses to start.
   The other wave and the compose `enrich` phase wait up to
   `JB_WAVE_WAIT_SECONDS` (default 12 hours) for that lock to go, then

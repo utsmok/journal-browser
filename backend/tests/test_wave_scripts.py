@@ -12,6 +12,7 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import time
 from dataclasses import dataclass
@@ -30,18 +31,44 @@ BACKEND = Path(__file__).resolve().parent.parent
 HOST = os.environ.get("JB_ALERT_HOST") or socket.gethostname()
 
 # The waves call `uv run --no-dev python <script> <args...>`: everything
-# after `python` is the command, logged as one line. The institution query
-# (-c) lists the hosted institutions; the commands named in FAIL_JOBS exit
+# after `python` is the command, logged as one line. jobs/wave_dag.py runs
+# for real under WAVE_SHIM, which lists CODES as the hosted institutions and
+# starts every stage through STUB_JOB; the commands named in FAIL_JOBS exit
 # 1; REAPED is what the orphan reaper reports.
 STUB_UV = """\
 #!/bin/sh
 shift 3
+case "$1" in
+    jobs/wave_dag.py) exec "$REAL_PYTHON" "$WAVE_SHIM" "$@" ;;
+esac
 echo "$*" >> "$UV_LOG"
 case "$1" in
-    -c) printf '%s\\n' "$CODES" ;;
     jobs/reap_orphaned_runs.py) [ -z "${REAPED:-}" ] || echo "$REAPED" ;;
 esac
 case " $FAIL_JOBS " in *" ${*:-none} "*) exit 1 ;; esac
+"""
+
+# A wave stage: the runner calls `<python> jobs/<script> <args...>`.
+STUB_JOB = """\
+#!/bin/sh
+echo "$*" >> "$UV_LOG"
+case " $FAIL_JOBS " in *" $* "*) exit 1 ;; esac
+"""
+
+WAVE_SHIM = """\
+import os, runpy, sys, types
+
+sys.path.insert(0, os.getcwd())
+boot = types.ModuleType("jobs.bootstrap")
+
+async def hosted_codes():
+    return os.environ["CODES"].split()
+
+boot.hosted_codes = hosted_codes
+sys.modules["jobs.bootstrap"] = boot
+sys.executable = os.environ["STUB_JOB"]
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
 """
 
 # pg_dump for backup.sh: writes the archive that --file names, or fails.
@@ -130,10 +157,16 @@ class Sandbox:
 def sandbox(tmp_path):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    stubs = {"uv": STUB_UV, "pg_dump": STUB_PG_DUMP, "pg_restore": STUB_PG_RESTORE}
+    stubs = {
+        "uv": STUB_UV,
+        "job": STUB_JOB,
+        "pg_dump": STUB_PG_DUMP,
+        "pg_restore": STUB_PG_RESTORE,
+    }
     for name, body in stubs.items():
         (bin_dir / name).write_text(body)
         (bin_dir / name).chmod(0o755)
+    (tmp_path / "wave_shim.py").write_text(WAVE_SHIM)
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Receiver)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{server.server_address[1]}"
@@ -141,6 +174,9 @@ def sandbox(tmp_path):
         **os.environ,
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "UV_LOG": str(tmp_path / "uv.log"),
+        "REAL_PYTHON": sys.executable,
+        "WAVE_SHIM": str(tmp_path / "wave_shim.py"),
+        "STUB_JOB": str(bin_dir / "job"),
         "BACKUP_LOG": str(tmp_path / "backup.log"),
         "FAIL_JOBS": "",
         "CODES": "ut",
@@ -174,12 +210,15 @@ def test_failed_stage_keeps_the_wave_going_and_names_the_resume_command(sandbox)
     assert "jobs/harvest_stats.py --institution ut" not in sandbox.jobs
     assert "failed stages: deals-jct doaj" in r.stdout
     assert "resume with: bash scripts/source_wave.sh --from deals-jct" in r.stdout
-    # One alert, and --from the first failed stage reruns every later one.
-    assert sandbox.alerts() == [
+    # One alert, sent at the first failure. Its --from stage is the first
+    # listed stage not yet done then, so it reruns every stage still open.
+    [alert] = sandbox.alerts()
+    assert alert.startswith(
         f"[{HOST}] source_wave failed at stage deals-jct. The wave keeps running; "
         "stages that need its output are skipped. Resume when it ends: "
-        "bash scripts/source_wave.sh --from deals-jct"
-    ]
+        "bash scripts/source_wave.sh --from "
+    )
+    assert alert.rsplit(" ", 1)[1] in ("ecb-rates", "deals-openaccess-nl", "deals-jct")
     assert sandbox.gets == []
     assert not (sandbox.root / "landing" / "waves" / "source_wave.state").exists()
 
@@ -214,7 +253,7 @@ def test_from_runs_the_named_stage_and_every_later_one(sandbox):
     r = sandbox.run("source_wave.sh", "--from", "enrich:ut")
 
     assert r.returncode == 0, r.stderr
-    assert sandbox.jobs[0] == "jobs/enrich_works.py --institution ut"
+    assert "jobs/enrich_works.py --institution ut" in sandbox.jobs
     assert not any("harvest_pure" in job for job in sandbox.jobs)
     assert "jobs/harvest_stats.py --institution ut" in sandbox.jobs
     assert sandbox.posts == []
@@ -541,15 +580,15 @@ def test_source_wave_runs_the_new_weekly_stages(sandbox):
     ):
         assert job in jobs
     # Stage order: journals after the deal seeds it reads and before the
-    # reconcile; the sweep before the OpenAIRE match the stats read after;
-    # normalize right after the JISC landing.
+    # reconcile; the sweep after the OpenAIRE works it reads and before the
+    # stats; normalize after the JISC landing.
     journals = "jobs/harvest_journals.py --refresh-stale"
+    sweep = "jobs/resolve_author_ids.py --institution ut --sweep-budget 14000"
     assert jobs.index(journals) > jobs.index("jobs/ingest_oaforward.py")
     assert jobs.index(journals) < jobs.index("jobs/reconcile.py")
     assert jobs.index("jobs/normalize_jisc.py") > jobs.index("jobs/harvest_jisc.py")
-    assert jobs.index(
-        "jobs/resolve_author_ids.py --institution ut --sweep-budget 14000"
-    ) < jobs.index("jobs/harvest_openaire.py --institution ut")
+    assert jobs.index("jobs/harvest_openaire.py --institution ut") < jobs.index(sweep)
+    assert jobs.index(sweep) < jobs.index("jobs/harvest_stats.py --institution ut")
 
 
 def test_refresh_wave_no_longer_runs_the_cited_works_stage(sandbox):

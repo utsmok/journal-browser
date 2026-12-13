@@ -13,12 +13,13 @@
 # JB_HEARTBEAT_URL set, a job that ends well sends one GET, as a
 # healthchecks.io check expects.
 #
-# Wave record. A wave writes the stage it is about to run to
-# landing/waves/<wave>.state and removes the file when it exits. A wave
-# killed by SIGKILL or the OOM killer cannot, so the next scheduler or wave
-# start reports the leftover (report_dead_waves). While it runs, the wave
-# holds an flock on landing/waves/<wave>.lock: that tells a wave that still
-# runs elsewhere from a dead one, and stops a second copy of the same wave.
+# Wave record. A wave writes the stages it runs to landing/waves/<wave>.state
+# and removes the file when it exits. A wave killed by SIGKILL or the OOM
+# killer cannot, so the next scheduler or wave start reports the leftover
+# (report_dead_waves). The file's resume field names the --from that reruns
+# every stage not yet done. While it runs, the wave holds an flock on
+# landing/waves/<wave>.lock: that tells a wave that still runs elsewhere
+# from a dead one, and stops a second copy of the same wave.
 # wait_for_waves additionally keeps the two waves, the nightly backup and
 # the compose enrich phase from running on top of each other.
 # Compose bind-mounts the landing directory into every service that runs
@@ -139,8 +140,10 @@ report_dead_waves() {
         [ "$wave" != "${1:-}" ] || continue
         _wave_alive "$wave" && continue
         failed="$(_field "$state" failed)"
-        stage="${failed%% *}"
+        stage="$(_field "$state" resume)"
+        [ -n "$stage" ] || stage="${failed%% *}"
         [ -n "$stage" ] || stage="$(_field "$state" stage)"
+        stage="${stage%% *}"
         message="[$host] $wave was stopped before it finished and is not running."
         [ -z "$failed" ] || message="$message Failed stages: $failed."
         message="$message Last stage: $(_field "$state" stage) (since $(_field "$state" since))."
@@ -163,6 +166,7 @@ wave_begin() {
     WAVE_FAILED=""
     WAVE_SKIPPED=""
     WAVE_REPORTED=""
+    WAVE_RESUME=""
     mkdir -p "$JB_WAVE_DIR" 2> /dev/null
     case "$WAVE" in
         refresh_wave) wait_for_waves "$WAVE" source_wave backup enrich ;;
@@ -198,15 +202,17 @@ usage_error() {
 }
 
 wave_stage() {
-    # $1: the stage about to run ("" = none yet).
+    # $1: the stages now running, space-separated ("" = none yet).
     WAVE_STAGE="$1"
     WAVE_SINCE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     wave_state
 }
 
 wave_state() {
-    # Rewrite the wave's state file: what runs, since when, what failed.
-    printf 'stage=%s\nsince=%s\nfailed=%s\n' "$WAVE_STAGE" "$WAVE_SINCE" "$WAVE_FAILED" \
+    # Rewrite the wave's state file: what runs, since when, what failed,
+    # and the --from stage that resumes it.
+    printf 'stage=%s\nsince=%s\nfailed=%s\nresume=%s\n' \
+        "$WAVE_STAGE" "$WAVE_SINCE" "$WAVE_FAILED" "$WAVE_RESUME" \
         > "$JB_WAVE_DIR/$WAVE.state.tmp" \
         && mv -f "$JB_WAVE_DIR/$WAVE.state.tmp" "$JB_WAVE_DIR/$WAVE.state" \
         || echo "$WAVE: could not update $JB_WAVE_DIR/$WAVE.state" >&2
@@ -214,14 +220,13 @@ wave_state() {
 
 wave_fail() {
     # $1: a stage that exited non-zero. The wave keeps going after it; the
-    # stages that need its output are skipped (wave_failed_any). The first
-    # failure posts the alert, because --from that stage reruns every later
-    # stage as well. Later failures only log, unless that post failed too.
+    # stages that need its output are skipped. The first failure posts the
+    # alert; later failures only log, unless that post failed too.
     WAVE_FAILED="${WAVE_FAILED:+$WAVE_FAILED }$1"
     echo "$WAVE: $1 failed"
     wave_state
     if [ -z "$WAVE_REPORTED" ]; then
-        alert_post "[$host] $WAVE failed at stage $1. The wave keeps running; stages that need its output are skipped. Resume when it ends: $(job_command bash "$WAVE.sh" "$1")" &&
+        alert_post "[$host] $WAVE failed at stage $1. The wave keeps running; stages that need its output are skipped. Resume when it ends: $(job_command bash "$WAVE.sh" "${WAVE_RESUME:-$1}")" &&
             WAVE_REPORTED=1
     fi
     return 0
@@ -239,11 +244,11 @@ _wave_exit() {
         WAVE_REPORTED=1
         if [ -n "$WAVE_FAILED" ]; then
             message="[$host] $WAVE ended with exit status $status; failed stages: $WAVE_FAILED."
-            stage="${WAVE_FAILED%% *}"
         else
-            message="[$host] $WAVE stopped with exit status $status at stage ${WAVE_STAGE:-none} and is not running."
-            stage="$WAVE_STAGE"
+            message="[$host] $WAVE stopped with exit status $status while running ${WAVE_STAGE:-no stage} and is not running."
         fi
+        stage="${WAVE_RESUME:-${WAVE_FAILED%% *}}"
+        stage="${stage:-${WAVE_STAGE%% *}}"
         alert_post "$message Resume: $(job_command bash "$WAVE.sh" "$stage")" || keep_state=1
     fi
     [ -n "$keep_state" ] || rm -f "$JB_WAVE_DIR/$WAVE.state"
@@ -259,19 +264,42 @@ _wave_exit() {
 
 wave_skip() {
     # $1: a stage skipped because a stage it reads failed or was skipped.
-    # The stages that read it in turn are skipped as well.
     WAVE_SKIPPED="${WAVE_SKIPPED:+$WAVE_SKIPPED }$1"
 }
 
-wave_failed_any() {
-    # True when any of the comma-separated $1 stages failed or was skipped
-    # in this wave.
-    for req in $(printf '%s' "$1" | tr ',' ' '); do
-        for missing in $WAVE_FAILED $WAVE_SKIPPED; do
-            [ "$req" = "$missing" ] && return 0
+wave_run() {
+    # $@: extra jobs/wave_dag.py arguments (--from STAGE). Runs the wave's
+    # stage graph and records the events the runner writes to fd 3: the
+    # running stages in the state file, failures through wave_fail, skips
+    # through wave_skip, and the resume stage. Bash only: lastpipe keeps
+    # the loop, and so the variables it sets, in this shell. Returns the
+    # runner's exit status (pipefail): 0, 1 when a stage failed or was
+    # skipped, 2 for a bad command line.
+    shopt -s lastpipe
+    exec 4>&1
+    uv run --no-dev python jobs/wave_dag.py "$WAVE" "$@" 3>&1 1>&4 4>&- |
+        while read -r event name rest; do
+            case "$event" in
+                start) wave_stage "${WAVE_STAGE:+$WAVE_STAGE }$name" ;;
+                ok | fail)
+                    left=""
+                    for r in $WAVE_STAGE; do
+                        [ "$r" = "$name" ] || left="${left:+$left }$r"
+                    done
+                    WAVE_STAGE="$left"
+                    if [ "$event" = fail ]; then wave_fail "$name"; else wave_state; fi
+                    ;;
+                skip)
+                    echo "$WAVE: skipping $name (needs $rest)"
+                    wave_skip "$name"
+                    ;;
+                resume)
+                    WAVE_RESUME="$name"
+                    [ "$name" != - ] || WAVE_RESUME=""
+                    wave_state
+                    ;;
+            esac
         done
-    done
-    return 1
 }
 
 reap_orphans() {
