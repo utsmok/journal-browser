@@ -1,6 +1,131 @@
 {
-  "generatedAt": "2026-11-06",
+  "generatedAt": "2026-12-13",
   "tables": [
+    {
+      "name": "ai_policies",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "host",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "gptbot",
+          "type": "character varying",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "ccbot",
+          "type": "character varying",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "google_extended",
+          "type": "character varying",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "claudebot",
+          "type": "character varying",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "star",
+          "type": "character varying",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "content_usage",
+          "type": "jsonb",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "rsl_license_url",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "tdm_reservation",
+          "type": "character varying",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "tdm_policy_url",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "tdm_source",
+          "type": "character varying",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "ai_txt_present",
+          "type": "boolean",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "ai_txt_summary",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "http_statuses",
+          "type": "jsonb",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "error",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "fetched_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primaryKey": ["host"],
+      "uniques": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "ck_ai_policies_tdm_reservation",
+          "definition": "CHECK (((tdm_reservation)::text = ANY ((ARRAY['reserved'::character varying, 'open'::character varying])::text[])))"
+        },
+        {
+          "name": "ck_ai_policies_tdm_source",
+          "definition": "CHECK (((tdm_source)::text = ANY ((ARRAY['json'::character varying, 'headers'::character varying, 'meta'::character varying])::text[])))"
+        },
+        {
+          "name": "ck_ai_policies_verdicts",
+          "definition": "CHECK ((((gptbot)::text = ANY ((ARRAY['allow'::character varying, 'disallow'::character varying])::text[])) AND ((ccbot)::text = ANY ((ARRAY['allow'::character varying, 'disallow'::character varying])::text[])) AND ((google_extended)::text = ANY ((ARRAY['allow'::character varying, 'disallow'::character varying])::text[])) AND ((claudebot)::text = ANY ((ARRAY['allow'::character varying, 'disallow'::character varying])::text[])) AND ((star)::text = ANY ((ARRAY['allow'::character varying, 'disallow'::character varying])::text[]))))"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "ai_policies_pkey",
+          "definition": "CREATE UNIQUE INDEX ai_policies_pkey ON public.ai_policies USING btree (host)"
+        }
+      ]
+    },
     {
       "name": "apc_evidence",
       "kind": "table",
@@ -105,6 +230,10 @@
         {
           "name": "ix_apc_evidence_issn_period",
           "definition": "CREATE INDEX ix_apc_evidence_issn_period ON public.apc_evidence USING btree (issn_l, period)"
+        },
+        {
+          "name": "ix_apc_evidence_source_record_id",
+          "definition": "CREATE INDEX ix_apc_evidence_source_record_id ON public.apc_evidence USING btree (source_record_id) WHERE (source_record_id IS NOT NULL)"
         }
       ]
     },
@@ -194,7 +323,7 @@
       "checks": [
         {
           "name": "ck_author_identities_source",
-          "definition": "CHECK ((source = ANY (ARRAY['openalex'::text, 'openaire'::text])))"
+          "definition": "CHECK ((source = ANY (ARRAY['openalex'::text, 'openaire'::text, 'people'::text, 'orcid'::text])))"
         },
         {
           "name": "ck_author_identities_status",
@@ -213,6 +342,376 @@
         {
           "name": "ix_author_identities_inst_status",
           "definition": "CREATE INDEX ix_author_identities_inst_status ON public.author_identities USING btree (institution_id, status)"
+        }
+      ]
+    },
+    {
+      "name": "author_orcid_candidates",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "institution_id",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "author_pure_uuid",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "orcid",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "given_names",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "family_names",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "ror_verified",
+          "type": "boolean",
+          "nullable": false,
+          "default": "false"
+        },
+        {
+          "name": "institution_names",
+          "type": "jsonb",
+          "nullable": false,
+          "default": "'[]'::jsonb"
+        },
+        {
+          "name": "search_query",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "result_rank",
+          "type": "integer",
+          "nullable": false,
+          "default": "0"
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "nullable": false,
+          "default": "'candidate'::text"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primaryKey": ["institution_id", "author_pure_uuid", "orcid"],
+      "uniques": [],
+      "foreignKeys": [
+        {
+          "name": "author_orcid_candidates_institution_id_author_pure_uuid_fkey",
+          "columns": ["institution_id", "institution_id", "author_pure_uuid", "author_pure_uuid"],
+          "toTable": "authors",
+          "toColumns": ["institution_id", "pure_uuid", "pure_uuid", "institution_id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        },
+        {
+          "name": "author_orcid_candidates_institution_id_fkey",
+          "columns": ["institution_id"],
+          "toTable": "institutions",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "ck_author_orcid_candidates_candidate_only",
+          "definition": "CHECK ((status = 'candidate'::text))"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "author_orcid_candidates_pkey",
+          "definition": "CREATE UNIQUE INDEX author_orcid_candidates_pkey ON public.author_orcid_candidates USING btree (institution_id, author_pure_uuid, orcid)"
+        }
+      ]
+    },
+    {
+      "name": "author_orcid_employments",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "institution_id",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "author_pure_uuid",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "entry_index",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "put_code",
+          "type": "integer",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "org_name",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "org_ror",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "department_name",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "role_title",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "start_date",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "end_date",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "payload",
+          "type": "jsonb",
+          "nullable": false,
+          "default": "'{}'::jsonb"
+        }
+      ],
+      "primaryKey": ["institution_id", "author_pure_uuid", "entry_index"],
+      "uniques": [],
+      "foreignKeys": [
+        {
+          "name": "author_orcid_employments_institution_id_author_pure_uuid_fkey",
+          "columns": ["institution_id", "institution_id", "author_pure_uuid", "author_pure_uuid"],
+          "toTable": "authors",
+          "toColumns": ["institution_id", "pure_uuid", "pure_uuid", "institution_id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        },
+        {
+          "name": "author_orcid_employments_institution_id_fkey",
+          "columns": ["institution_id"],
+          "toTable": "institutions",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [],
+      "indexes": [
+        {
+          "name": "author_orcid_employments_pkey",
+          "definition": "CREATE UNIQUE INDEX author_orcid_employments_pkey ON public.author_orcid_employments USING btree (institution_id, author_pure_uuid, entry_index)"
+        }
+      ]
+    },
+    {
+      "name": "author_orcid_records",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "institution_id",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "author_pure_uuid",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "orcid",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "works_total",
+          "type": "integer",
+          "nullable": false,
+          "default": "0"
+        },
+        {
+          "name": "works_matched",
+          "type": "integer",
+          "nullable": false,
+          "default": "0"
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "nullable": false,
+          "default": "'ok'::text"
+        },
+        {
+          "name": "reason",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "fetched_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primaryKey": ["institution_id", "author_pure_uuid"],
+      "uniques": [],
+      "foreignKeys": [
+        {
+          "name": "author_orcid_records_institution_id_author_pure_uuid_fkey",
+          "columns": ["institution_id", "institution_id", "author_pure_uuid", "author_pure_uuid"],
+          "toTable": "authors",
+          "toColumns": ["institution_id", "pure_uuid", "pure_uuid", "institution_id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        },
+        {
+          "name": "author_orcid_records_institution_id_fkey",
+          "columns": ["institution_id"],
+          "toTable": "institutions",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "ck_author_orcid_records_status",
+          "definition": "CHECK ((status = ANY (ARRAY['ok'::text, 'empty'::text, 'error'::text])))"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "author_orcid_records_pkey",
+          "definition": "CREATE UNIQUE INDEX author_orcid_records_pkey ON public.author_orcid_records USING btree (institution_id, author_pure_uuid)"
+        }
+      ]
+    },
+    {
+      "name": "author_orcid_works",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "institution_id",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "author_pure_uuid",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "work_pure_uuid",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "doi_normalized",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "orcid_put_code",
+          "type": "integer",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "orcid_title",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        }
+      ],
+      "primaryKey": ["institution_id", "author_pure_uuid", "work_pure_uuid"],
+      "uniques": [],
+      "foreignKeys": [
+        {
+          "name": "author_orcid_works_institution_id_author_pure_uuid_fkey",
+          "columns": ["institution_id", "institution_id", "author_pure_uuid", "author_pure_uuid"],
+          "toTable": "authors",
+          "toColumns": ["institution_id", "pure_uuid", "institution_id", "pure_uuid"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        },
+        {
+          "name": "author_orcid_works_institution_id_fkey",
+          "columns": ["institution_id"],
+          "toTable": "institutions",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        },
+        {
+          "name": "author_orcid_works_institution_id_work_pure_uuid_fkey",
+          "columns": ["institution_id", "institution_id", "work_pure_uuid", "work_pure_uuid"],
+          "toTable": "works",
+          "toColumns": ["pure_uuid", "institution_id", "institution_id", "pure_uuid"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [],
+      "indexes": [
+        {
+          "name": "author_orcid_works_pkey",
+          "definition": "CREATE UNIQUE INDEX author_orcid_works_pkey ON public.author_orcid_works USING btree (institution_id, author_pure_uuid, work_pure_uuid)"
+        },
+        {
+          "name": "ix_author_orcid_works_work",
+          "definition": "CREATE INDEX ix_author_orcid_works_work ON public.author_orcid_works USING btree (institution_id, work_pure_uuid)"
         }
       ]
     },
@@ -272,6 +771,10 @@
         {
           "name": "author_works_pkey",
           "definition": "CREATE UNIQUE INDEX author_works_pkey ON public.author_works USING btree (institution_id, author_pure_uuid, work_pure_uuid)"
+        },
+        {
+          "name": "collab_author_works_inst_work",
+          "definition": "CREATE INDEX collab_author_works_inst_work ON public.author_works USING btree (institution_id, work_pure_uuid) INCLUDE (author_pure_uuid)"
         }
       ]
     },
@@ -399,6 +902,10 @@
         {
           "name": "authors_pkey",
           "definition": "CREATE UNIQUE INDEX authors_pkey ON public.authors USING btree (institution_id, pure_uuid)"
+        },
+        {
+          "name": "ix_authors_name_fold_trgm",
+          "definition": "CREATE INDEX ix_authors_name_fold_trgm ON public.authors USING gin (translate(lower(name), '\u00e1\u00e0\u00e2\u00e4\u00e3\u00e5\u00e9\u00e8\u00ea\u00eb\u00ed\u00ec\u00ee\u00ef\u00f3\u00f2\u00f4\u00f6\u00f5\u00fa\u00f9\u00fb\u00fc\u00fd\u00ff\u00f1\u00e7\u0161\u017e'::text, 'aaaaaaeeeeiiiiooooouuuuyyncsz'::text) gin_trgm_ops)"
         }
       ]
     },
@@ -432,6 +939,995 @@
         {
           "name": "cache_epoch_pkey",
           "definition": "CREATE UNIQUE INDEX cache_epoch_pkey ON public.cache_epoch USING btree (id)"
+        }
+      ]
+    },
+    {
+      "name": "cache_store",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "store",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "key_hash",
+          "type": "character varying",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "key_text",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "build",
+          "type": "character varying",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "fmt",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "payload",
+          "type": "bytea",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "nbytes",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "stored_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primaryKey": ["store", "key_hash"],
+      "uniques": [],
+      "foreignKeys": [],
+      "checks": [],
+      "indexes": [
+        {
+          "name": "cache_store_pkey",
+          "definition": "CREATE UNIQUE INDEX cache_store_pkey ON public.cache_store USING btree (store, key_hash)"
+        },
+        {
+          "name": "ix_cache_store_stored_at",
+          "definition": "CREATE INDEX ix_cache_store_stored_at ON public.cache_store USING btree (stored_at)"
+        }
+      ]
+    },
+    {
+      "name": "cited_reference_facts",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "institution_id",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "pure_uuid",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "cited_w_id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "citing_year",
+          "type": "smallint",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "citing_work_type",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "age_years",
+          "type": "smallint",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "cited_is_own",
+          "type": "boolean",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "deal_id",
+          "type": "integer",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "publication_year",
+          "type": "integer",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "work_type",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "language",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "source_id",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "source_type",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "journal_issn_l",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "host_org_id",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "host_org_name",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "top_publisher_id",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "top_publisher_name",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "is_oa",
+          "type": "boolean",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "oa_status",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "best_oa_host",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "best_oa_license",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "primary_topic_id",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "subfield",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "field",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "domain",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "is_retracted",
+          "type": "boolean",
+          "nullable": false,
+          "default": "false"
+        },
+        {
+          "name": "is_paratext",
+          "type": "boolean",
+          "nullable": false,
+          "default": "false"
+        },
+        {
+          "name": "resolved_w_id",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "read_deal_id",
+          "type": "integer",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        }
+      ],
+      "primaryKey": ["institution_id", "pure_uuid", "cited_w_id"],
+      "uniques": [],
+      "foreignKeys": [
+        {
+          "name": "cited_reference_facts_cited_w_id_fkey",
+          "columns": ["cited_w_id"],
+          "toTable": "cited_works",
+          "toColumns": ["w_id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "NO ACTION"
+        },
+        {
+          "name": "cited_reference_facts_deal_id_fkey",
+          "columns": ["deal_id"],
+          "toTable": "deals",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "NO ACTION"
+        },
+        {
+          "name": "cited_reference_facts_institution_id_fkey",
+          "columns": ["institution_id"],
+          "toTable": "institutions",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        },
+        {
+          "name": "cited_reference_facts_institution_id_pure_uuid_fkey",
+          "columns": ["institution_id", "institution_id", "pure_uuid", "pure_uuid"],
+          "toTable": "works",
+          "toColumns": ["pure_uuid", "institution_id", "pure_uuid", "institution_id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        },
+        {
+          "name": "fk_cited_reference_facts_read_deal",
+          "columns": ["read_deal_id"],
+          "toTable": "read_deals",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "SET NULL"
+        }
+      ],
+      "checks": [
+        {
+          "name": "ck_cited_reference_facts_kind",
+          "definition": "CHECK ((kind = ANY (ARRAY['unknown'::text, 'repository'::text, 'book'::text, 'serial'::text])))"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "cited_reference_facts_pkey",
+          "definition": "CREATE UNIQUE INDEX cited_reference_facts_pkey ON public.cited_reference_facts USING btree (institution_id, pure_uuid, cited_w_id)"
+        },
+        {
+          "name": "ix_cited_facts_inst_cited_w",
+          "definition": "CREATE INDEX ix_cited_facts_inst_cited_w ON public.cited_reference_facts USING btree (institution_id, cited_w_id) INCLUDE (pure_uuid, cited_is_own, citing_year, is_retracted, is_paratext)"
+        },
+        {
+          "name": "ix_cited_facts_inst_pub_age",
+          "definition": "CREATE INDEX ix_cited_facts_inst_pub_age ON public.cited_reference_facts USING btree (institution_id, top_publisher_id, age_years) WHERE (age_years IS NOT NULL)"
+        },
+        {
+          "name": "ix_cited_facts_inst_pub_cited_w",
+          "definition": "CREATE INDEX ix_cited_facts_inst_pub_cited_w ON public.cited_reference_facts USING btree (institution_id, top_publisher_id, cited_w_id) INCLUDE (citing_year, is_retracted, is_paratext)"
+        },
+        {
+          "name": "ix_cited_facts_inst_pub_pure",
+          "definition": "CREATE INDEX ix_cited_facts_inst_pub_pure ON public.cited_reference_facts USING btree (institution_id, top_publisher_id, pure_uuid) INCLUDE (citing_year, is_retracted, is_paratext)"
+        },
+        {
+          "name": "ix_cited_facts_inst_sid_age",
+          "definition": "CREATE INDEX ix_cited_facts_inst_sid_age ON public.cited_reference_facts USING btree (institution_id, COALESCE(source_id, 'none'::text), age_years) WHERE (age_years IS NOT NULL)"
+        },
+        {
+          "name": "ix_cited_facts_inst_sid_pure",
+          "definition": "CREATE INDEX ix_cited_facts_inst_sid_pure ON public.cited_reference_facts USING btree (institution_id, COALESCE(source_id, 'none'::text), pure_uuid) INCLUDE (citing_year, is_retracted, is_paratext)"
+        },
+        {
+          "name": "ix_cited_facts_inst_source",
+          "definition": "CREATE INDEX ix_cited_facts_inst_source ON public.cited_reference_facts USING btree (institution_id, source_id, pure_uuid) WHERE ((NOT is_retracted) AND (NOT is_paratext) AND (source_id IS NOT NULL))"
+        },
+        {
+          "name": "ix_cited_facts_inst_year_source",
+          "definition": "CREATE INDEX ix_cited_facts_inst_year_source ON public.cited_reference_facts USING btree (institution_id, citing_year, source_id, pure_uuid) WHERE ((NOT is_retracted) AND (NOT is_paratext) AND (source_id IS NOT NULL))"
+        },
+        {
+          "name": "ix_cited_facts_inst_year_work",
+          "definition": "CREATE INDEX ix_cited_facts_inst_year_work ON public.cited_reference_facts USING btree (institution_id, citing_year, pure_uuid, journal_issn_l, source_id) WHERE ((NOT is_retracted) AND (NOT is_paratext))"
+        },
+        {
+          "name": "ix_cited_reference_facts_inst_journal",
+          "definition": "CREATE INDEX ix_cited_reference_facts_inst_journal ON public.cited_reference_facts USING btree (institution_id, journal_issn_l)"
+        },
+        {
+          "name": "ix_cited_reference_facts_inst_publisher",
+          "definition": "CREATE INDEX ix_cited_reference_facts_inst_publisher ON public.cited_reference_facts USING btree (institution_id, top_publisher_id)"
+        },
+        {
+          "name": "ix_cited_reference_facts_inst_year",
+          "definition": "CREATE INDEX ix_cited_reference_facts_inst_year ON public.cited_reference_facts USING btree (institution_id, citing_year)"
+        }
+      ]
+    },
+    {
+      "name": "cited_reference_rollup",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "nullable": false,
+          "default": "nextval('cited_reference_rollup_id_seq'::regclass)"
+        },
+        {
+          "name": "institution_id",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "citing_year",
+          "type": "smallint",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "citing_work_type",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "top_publisher_id",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "top_publisher_name",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "host_org_id",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "host_org_name",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "source_type",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "work_type",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "oa_status",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "best_oa_license",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "field",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "deal_id",
+          "type": "integer",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "language",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "is_retracted",
+          "type": "boolean",
+          "nullable": false,
+          "default": "false"
+        },
+        {
+          "name": "is_paratext",
+          "type": "boolean",
+          "nullable": false,
+          "default": "false"
+        },
+        {
+          "name": "cited_is_own",
+          "type": "boolean",
+          "nullable": false,
+          "default": "false"
+        },
+        {
+          "name": "ref_count",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "read_deal_id",
+          "type": "integer",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        }
+      ],
+      "primaryKey": ["id"],
+      "uniques": [],
+      "foreignKeys": [
+        {
+          "name": "cited_reference_rollup_deal_id_fkey",
+          "columns": ["deal_id"],
+          "toTable": "deals",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "NO ACTION"
+        },
+        {
+          "name": "cited_reference_rollup_institution_id_fkey",
+          "columns": ["institution_id"],
+          "toTable": "institutions",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        },
+        {
+          "name": "fk_cited_reference_rollup_read_deal",
+          "columns": ["read_deal_id"],
+          "toTable": "read_deals",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "SET NULL"
+        }
+      ],
+      "checks": [
+        {
+          "name": "ck_cited_reference_rollup_kind",
+          "definition": "CHECK ((kind = ANY (ARRAY['unknown'::text, 'repository'::text, 'book'::text, 'serial'::text])))"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "cited_reference_rollup_pkey",
+          "definition": "CREATE UNIQUE INDEX cited_reference_rollup_pkey ON public.cited_reference_rollup USING btree (id)"
+        },
+        {
+          "name": "ix_cited_reference_rollup_inst_pub",
+          "definition": "CREATE INDEX ix_cited_reference_rollup_inst_pub ON public.cited_reference_rollup USING btree (institution_id, top_publisher_id)"
+        },
+        {
+          "name": "ix_cited_reference_rollup_inst_year",
+          "definition": "CREATE INDEX ix_cited_reference_rollup_inst_year ON public.cited_reference_rollup USING btree (institution_id, citing_year)"
+        }
+      ]
+    },
+    {
+      "name": "cited_work_units",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "institution_id",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "pure_uuid",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "level",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "unit",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        }
+      ],
+      "primaryKey": ["institution_id", "pure_uuid", "level", "unit"],
+      "uniques": [],
+      "foreignKeys": [
+        {
+          "name": "cited_work_units_institution_id_fkey",
+          "columns": ["institution_id"],
+          "toTable": "institutions",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "ck_cited_work_units_level",
+          "definition": "CHECK ((level = ANY (ARRAY['faculty'::text, 'group'::text, 'institute'::text])))"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "cited_work_units_pkey",
+          "definition": "CREATE UNIQUE INDEX cited_work_units_pkey ON public.cited_work_units USING btree (institution_id, pure_uuid, level, unit)"
+        },
+        {
+          "name": "ix_cited_work_units_inst_level_unit",
+          "definition": "CREATE INDEX ix_cited_work_units_inst_level_unit ON public.cited_work_units USING btree (institution_id, level, unit)"
+        }
+      ]
+    },
+    {
+      "name": "cited_works",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "w_id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "nullable": false,
+          "default": "'pending'::text"
+        },
+        {
+          "name": "attempts",
+          "type": "integer",
+          "nullable": false,
+          "default": "0"
+        },
+        {
+          "name": "fetched_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "resolved_w_id",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "doi_normalized",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "title",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "work_type",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "language",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "is_retracted",
+          "type": "boolean",
+          "nullable": false,
+          "default": "false"
+        },
+        {
+          "name": "is_paratext",
+          "type": "boolean",
+          "nullable": false,
+          "default": "false"
+        },
+        {
+          "name": "publication_year",
+          "type": "integer",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "publication_date",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "source_id",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "source_name",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "source_type",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "source_issn_l",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "journal_issn_l",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "source_is_oa",
+          "type": "boolean",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "source_in_doaj",
+          "type": "boolean",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "host_org_id",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "host_org_name",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "publisher_lineage",
+          "type": "text[]",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "publisher_lineage_names",
+          "type": "text[]",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "top_publisher_id",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "top_publisher_name",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "is_oa",
+          "type": "boolean",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "oa_status",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "oa_url",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "any_repository_has_fulltext",
+          "type": "boolean",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "best_oa_host",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "best_oa_version",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "best_oa_license",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "primary_license",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "licenses",
+          "type": "text[]",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "apc_list_usd",
+          "type": "numeric(12,2)",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "cited_by_count",
+          "type": "integer",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "primary_topic_id",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "subfield",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "field",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "domain",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "parent_w_id",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primaryKey": ["w_id"],
+      "uniques": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "ck_cited_works_best_oa_host",
+          "definition": "CHECK ((best_oa_host = ANY (ARRAY['publisher'::text, 'repository'::text])))"
+        },
+        {
+          "name": "ck_cited_works_oa_status",
+          "definition": "CHECK ((oa_status = ANY (ARRAY['gold'::text, 'hybrid'::text, 'green'::text, 'bronze'::text, 'diamond'::text, 'closed'::text])))"
+        },
+        {
+          "name": "ck_cited_works_status",
+          "definition": "CHECK ((status = ANY (ARRAY['pending'::text, 'ok'::text, 'not_found'::text, 'failed'::text])))"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "cited_works_pkey",
+          "definition": "CREATE UNIQUE INDEX cited_works_pkey ON public.cited_works USING btree (w_id)"
+        },
+        {
+          "name": "ix_cited_works_status_todo",
+          "definition": "CREATE INDEX ix_cited_works_status_todo ON public.cited_works USING btree (status) WHERE (status <> 'ok'::text)"
+        },
+        {
+          "name": "ix_cited_works_top_publisher",
+          "definition": "CREATE INDEX ix_cited_works_top_publisher ON public.cited_works USING btree (top_publisher_id)"
+        }
+      ]
+    },
+    {
+      "name": "citing_work_refs",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "institution_id",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "w_id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "pure_uuid",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "citing_year",
+          "type": "smallint",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "citing_work_type",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "refs_count",
+          "type": "integer",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "nullable": false,
+          "default": "'pending'::text"
+        },
+        {
+          "name": "fetched_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primaryKey": ["institution_id", "w_id", "pure_uuid"],
+      "uniques": [],
+      "foreignKeys": [
+        {
+          "name": "citing_work_refs_institution_id_fkey",
+          "columns": ["institution_id"],
+          "toTable": "institutions",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        },
+        {
+          "name": "citing_work_refs_institution_id_pure_uuid_fkey",
+          "columns": ["institution_id", "institution_id", "pure_uuid", "pure_uuid"],
+          "toTable": "works",
+          "toColumns": ["pure_uuid", "institution_id", "institution_id", "pure_uuid"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "ck_citing_work_refs_status",
+          "definition": "CHECK ((status = ANY (ARRAY['pending'::text, 'ok'::text, 'not_found'::text, 'failed'::text])))"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "citing_work_refs_pkey",
+          "definition": "CREATE UNIQUE INDEX citing_work_refs_pkey ON public.citing_work_refs USING btree (institution_id, w_id, pure_uuid)"
         }
       ]
     },
@@ -628,6 +2124,10 @@
           "definition": "CREATE UNIQUE INDEX deal_journals_pkey ON public.deal_journals USING btree (id)"
         },
         {
+          "name": "ix_deal_journals_deal_id",
+          "definition": "CREATE INDEX ix_deal_journals_deal_id ON public.deal_journals USING btree (deal_id)"
+        },
+        {
           "name": "ix_deal_journals_issn_l",
           "definition": "CREATE INDEX ix_deal_journals_issn_l ON public.deal_journals USING btree (issn_l)"
         },
@@ -800,6 +2300,36 @@
           "type": "text",
           "nullable": true,
           "default": null
+        },
+        {
+          "name": "cap_usage",
+          "type": "jsonb",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "contract_text",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "contract_text_sha256",
+          "type": "character varying",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "contract_text_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "contract_text_error",
+          "type": "text",
+          "nullable": true,
+          "default": null
         }
       ],
       "primaryKey": ["id"],
@@ -845,6 +2375,52 @@
         {
           "name": "ix_deals_publisher",
           "definition": "CREATE INDEX ix_deals_publisher ON public.deals USING btree (publisher_id, status)"
+        }
+      ]
+    },
+    {
+      "name": "doaj_withdrawals",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "id",
+          "type": "integer",
+          "nullable": false,
+          "default": "nextval('doaj_withdrawals_id_seq'::regclass)"
+        },
+        {
+          "name": "issn",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "title",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "withdrawn_on",
+          "type": "date",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "reason",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        }
+      ],
+      "primaryKey": ["id"],
+      "uniques": [],
+      "foreignKeys": [],
+      "checks": [],
+      "indexes": [
+        {
+          "name": "doaj_withdrawals_pkey",
+          "definition": "CREATE UNIQUE INDEX doaj_withdrawals_pkey ON public.doaj_withdrawals USING btree (id)"
         }
       ]
     },
@@ -1005,6 +2581,176 @@
       ]
     },
     {
+      "name": "funder_aliases",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "funder_name",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "funder_openalex_id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "rule",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "works",
+          "type": "integer",
+          "nullable": false,
+          "default": "0"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primaryKey": ["funder_name"],
+      "uniques": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "funder_aliases_rule_check",
+          "definition": "CHECK ((rule = ANY (ARRAY['grant'::text, 'name'::text])))"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "funder_aliases_pkey",
+          "definition": "CREATE UNIQUE INDEX funder_aliases_pkey ON public.funder_aliases USING btree (funder_name)"
+        }
+      ]
+    },
+    {
+      "name": "funder_awards",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "funder_openalex_id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "award",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "openalex_award_id",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "title",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "funder_scheme",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "funding_type",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "amount",
+          "type": "numeric(18,2)",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "amount_usd",
+          "type": "numeric(18,2)",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "currency",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "start_date",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "end_date",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "lead_investigator_name",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "lead_investigator_orcid",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "funded_works_count",
+          "type": "integer",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "harvested_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primaryKey": ["funder_openalex_id", "award"],
+      "uniques": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "ck_funder_awards_currency",
+          "definition": "CHECK (((currency IS NULL) OR (char_length(currency) <= 8)))"
+        },
+        {
+          "name": "ck_funder_awards_period",
+          "definition": "CHECK (((end_date IS NULL) OR (start_date IS NULL) OR (end_date >= start_date)))"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "funder_awards_pkey",
+          "definition": "CREATE UNIQUE INDEX funder_awards_pkey ON public.funder_awards USING btree (funder_openalex_id, award)"
+        },
+        {
+          "name": "ix_funder_awards_openalex_award_id",
+          "definition": "CREATE INDEX ix_funder_awards_openalex_award_id ON public.funder_awards USING btree (openalex_award_id)"
+        }
+      ]
+    },
+    {
       "name": "funder_links",
       "kind": "table",
       "columns": [
@@ -1060,6 +2806,46 @@
         {
           "name": "ix_funder_links_source",
           "definition": "CREATE INDEX ix_funder_links_source ON public.funder_links USING btree (source, source_id)"
+        }
+      ]
+    },
+    {
+      "name": "funder_ror_map",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "fundref",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "ror",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": null
+        }
+      ],
+      "primaryKey": ["fundref"],
+      "uniques": [],
+      "foreignKeys": [],
+      "checks": [],
+      "indexes": [
+        {
+          "name": "funder_ror_map_pkey",
+          "definition": "CREATE UNIQUE INDEX funder_ror_map_pkey ON public.funder_ror_map USING btree (fundref)"
         }
       ]
     },
@@ -1137,7 +2923,7 @@
       "checks": [
         {
           "name": "ck_harvest_runs_status",
-          "definition": "CHECK ((status = ANY (ARRAY['running'::text, 'completed'::text, 'failed'::text])))"
+          "definition": "CHECK ((status = ANY (ARRAY['running'::text, 'completed'::text, 'failed'::text, 'superseded'::text])))"
         }
       ],
       "indexes": [
@@ -1233,7 +3019,7 @@
       "checks": [
         {
           "name": "ck_harvest_state_status",
-          "definition": "CHECK ((status = ANY (ARRAY['running'::text, 'completed'::text, 'failed'::text])))"
+          "definition": "CHECK ((status = ANY (ARRAY['running'::text, 'completed'::text, 'failed'::text, 'superseded'::text, 'paused'::text])))"
         }
       ],
       "indexes": [
@@ -1248,6 +3034,69 @@
         {
           "name": "uq_harvest_state_scoped",
           "definition": "CREATE UNIQUE INDEX uq_harvest_state_scoped ON public.harvest_state USING btree (source, entity_type, filter_set, institution_id) WHERE (institution_id IS NOT NULL)"
+        }
+      ]
+    },
+    {
+      "name": "hijacked_journal_entries",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "id",
+          "type": "integer",
+          "nullable": false,
+          "default": "nextval('hijacked_journal_entries_id_seq'::regclass)"
+        },
+        {
+          "name": "load_seq",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "title",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "url",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "issn",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "original_title",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "original_issn",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        }
+      ],
+      "primaryKey": ["id"],
+      "uniques": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "ck_hijacked_issn",
+          "definition": "CHECK (((issn IS NULL) OR (issn ~ '^\\d{4}-\\d{3}[\\dX]$'::text)))"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "hijacked_journal_entries_pkey",
+          "definition": "CREATE UNIQUE INDEX hijacked_journal_entries_pkey ON public.hijacked_journal_entries USING btree (id)"
         }
       ]
     },
@@ -2125,6 +3974,18 @@
           "type": "numeric(12,2)",
           "nullable": true,
           "default": null
+        },
+        {
+          "name": "paid_count",
+          "type": "integer",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "zero_count",
+          "type": "integer",
+          "nullable": true,
+          "default": null
         }
       ],
       "primaryKey": ["issn_l", "period"],
@@ -2135,6 +3996,90 @@
         {
           "name": "journal_apc_aggregates_pkey",
           "definition": "CREATE UNIQUE INDEX journal_apc_aggregates_pkey ON public.journal_apc_aggregates USING btree (issn_l, period)"
+        }
+      ]
+    },
+    {
+      "name": "journal_archives",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "issn_l",
+          "type": "character varying",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "archive",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "source",
+          "type": "character varying",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "years_text",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "first_year",
+          "type": "integer",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "last_year",
+          "type": "integer",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "source_url",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primaryKey": ["issn_l", "archive", "source"],
+      "uniques": [],
+      "foreignKeys": [
+        {
+          "name": "journal_archives_issn_l_fkey",
+          "columns": ["issn_l"],
+          "toTable": "journals",
+          "toColumns": ["issn_l"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "ck_journal_archives_source",
+          "definition": "CHECK (((source)::text = ANY ((ARRAY['portico'::character varying, 'doaj'::character varying, 'crossref'::character varying])::text[])))"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "journal_archives_pkey",
+          "definition": "CREATE UNIQUE INDEX journal_archives_pkey ON public.journal_archives USING btree (issn_l, archive, source)"
         }
       ]
     },
@@ -2177,6 +4122,18 @@
           "type": "boolean",
           "nullable": false,
           "default": "false"
+        },
+        {
+          "name": "deal_cap_reached",
+          "type": "boolean",
+          "nullable": false,
+          "default": "false"
+        },
+        {
+          "name": "openaire_diamond",
+          "type": "boolean",
+          "nullable": false,
+          "default": "false"
         }
       ],
       "primaryKey": ["institution_id", "issn_l"],
@@ -2204,6 +4161,128 @@
         {
           "name": "journal_flags_pkey",
           "definition": "CREATE UNIQUE INDEX journal_flags_pkey ON public.journal_flags USING btree (institution_id, issn_l)"
+        }
+      ]
+    },
+    {
+      "name": "journal_integrity",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "issn_l",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "retractions",
+          "type": "jsonb",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "hyperprolific",
+          "type": "jsonb",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "hijacked",
+          "type": "jsonb",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "doaj_withdrawal",
+          "type": "jsonb",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "built_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primaryKey": ["issn_l"],
+      "uniques": [],
+      "foreignKeys": [],
+      "checks": [],
+      "indexes": [
+        {
+          "name": "journal_integrity_pkey",
+          "definition": "CREATE UNIQUE INDEX journal_integrity_pkey ON public.journal_integrity USING btree (issn_l)"
+        }
+      ]
+    },
+    {
+      "name": "journal_scope_tags",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "issn_l",
+          "type": "character varying",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "label",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "score",
+          "type": "double precision",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "model",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "model_revision",
+          "type": "character varying",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "tagged_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primaryKey": ["issn_l", "label"],
+      "uniques": [],
+      "foreignKeys": [
+        {
+          "name": "journal_scope_tags_issn_l_fkey",
+          "columns": ["issn_l"],
+          "toTable": "journals",
+          "toColumns": ["issn_l"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "ck_journal_scope_tags_score_range",
+          "definition": "CHECK (((score >= (0)::double precision) AND (score <= (1)::double precision)))"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "ix_journal_scope_tags_label",
+          "definition": "CREATE INDEX ix_journal_scope_tags_label ON public.journal_scope_tags USING btree (label, issn_l)"
+        },
+        {
+          "name": "journal_scope_tags_pkey",
+          "definition": "CREATE UNIQUE INDEX journal_scope_tags_pkey ON public.journal_scope_tags USING btree (issn_l, label)"
         }
       ]
     },
@@ -2316,12 +4395,6 @@
         {
           "name": "cited_by_count",
           "type": "integer",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "crossref_meta",
-          "type": "jsonb",
           "nullable": true,
           "default": null
         },
@@ -2492,6 +4565,216 @@
           "type": "character varying",
           "nullable": true,
           "default": null
+        },
+        {
+          "name": "listed_in",
+          "type": "jsonb",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "latest_apc_period",
+          "type": "integer",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "list_price_source",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "list_price_currency",
+          "type": "character varying",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "list_price_amount",
+          "type": "numeric",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "list_price_year",
+          "type": "integer",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "list_price_euro",
+          "type": "numeric(12,2)",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "doaj_licenses",
+          "type": "jsonb",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "doaj_persistence",
+          "type": "jsonb",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "doaj_languages",
+          "type": "jsonb",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "doaj_subjects",
+          "type": "jsonb",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "doaj_oa_start",
+          "type": "integer",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "doaj_boai",
+          "type": "boolean",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "doaj_review_process",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "short_title",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "homepage_url_source",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "language_source",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "crossref_dois_by_year",
+          "type": "jsonb",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "crossref_coverage",
+          "type": "jsonb",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "crossref_harvested_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "wikidata_checked_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "ingest_seq",
+          "type": "bigint",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "embedding_text_hash",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "openalex_payload_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "fused_has_apc",
+          "type": "boolean",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "fused_oa_model",
+          "type": "character varying",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "fused_provenance",
+          "type": "jsonb",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "fused_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "doaj_principles",
+          "type": "jsonb",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "jufo_id",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "jufo_level",
+          "type": "integer",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "jufo_level_year",
+          "type": "integer",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "hkdir_id",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "hkdir_level",
+          "type": "character varying",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "hkdir_level_year",
+          "type": "integer",
+          "nullable": true,
+          "default": null
         }
       ],
       "primaryKey": ["issn_l"],
@@ -2514,16 +4797,48 @@
       "checks": [],
       "indexes": [
         {
+          "name": "ix_journals_doaj_harvested_at",
+          "definition": "CREATE INDEX ix_journals_doaj_harvested_at ON public.journals USING btree (doaj_harvested_at)"
+        },
+        {
+          "name": "ix_journals_embedding",
+          "definition": "CREATE INDEX ix_journals_embedding ON public.journals USING hnsw (embedding vector_cosine_ops) WHERE (embedding IS NOT NULL)"
+        },
+        {
           "name": "ix_journals_embedding_hnsw",
           "definition": "CREATE INDEX ix_journals_embedding_hnsw ON public.journals USING hnsw (embedding vector_cosine_ops)"
+        },
+        {
+          "name": "ix_journals_harvested_at",
+          "definition": "CREATE INDEX ix_journals_harvested_at ON public.journals USING btree (harvested_at)"
+        },
+        {
+          "name": "ix_journals_ingest_seq",
+          "definition": "CREATE INDEX ix_journals_ingest_seq ON public.journals USING btree (ingest_seq)"
         },
         {
           "name": "ix_journals_issn_l_corpus",
           "definition": "CREATE INDEX ix_journals_issn_l_corpus ON public.journals USING btree (issn_l) WHERE ((works_2020_plus > 3) AND (type = 'journal'::text) AND (issn_l IS NOT NULL))"
         },
         {
+          "name": "ix_journals_pub_group_key",
+          "definition": "CREATE INDEX ix_journals_pub_group_key ON public.journals USING btree (COALESCE(NULLIF(publisher_canonical, ''::text), publisher_name))"
+        },
+        {
+          "name": "ix_journals_publisher_lower",
+          "definition": "CREATE INDEX ix_journals_publisher_lower ON public.journals USING btree (lower(COALESCE(publisher_name, ''::text)), issn_l)"
+        },
+        {
+          "name": "ix_journals_publisher_name_bt",
+          "definition": "CREATE INDEX ix_journals_publisher_name_bt ON public.journals USING btree (publisher_name)"
+        },
+        {
           "name": "ix_journals_publisher_name_trgm",
           "definition": "CREATE INDEX ix_journals_publisher_name_trgm ON public.journals USING gin (publisher_name gin_trgm_ops)"
+        },
+        {
+          "name": "ix_journals_quartile",
+          "definition": "CREATE INDEX ix_journals_quartile ON public.journals USING btree (COALESCE(latest_quartile, ''::character varying), issn_l)"
         },
         {
           "name": "ix_journals_search_text_trgm",
@@ -2532,6 +4847,10 @@
         {
           "name": "ix_journals_search_vector",
           "definition": "CREATE INDEX ix_journals_search_vector ON public.journals USING gin (search_vector)"
+        },
+        {
+          "name": "ix_journals_title_lower",
+          "definition": "CREATE INDEX ix_journals_title_lower ON public.journals USING btree (lower(COALESCE(title, ''::text)), issn_l)"
         },
         {
           "name": "ix_journals_topics_gin",
@@ -2799,6 +5118,192 @@
       ]
     },
     {
+      "name": "openaire_persons",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "institution_id",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "orcid",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "author_pure_uuid",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "openaire_person_id",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "display_name",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "payload",
+          "type": "jsonb",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "fetched_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primaryKey": ["institution_id", "orcid"],
+      "uniques": [],
+      "foreignKeys": [
+        {
+          "name": "openaire_persons_institution_id_author_pure_uuid_fkey",
+          "columns": ["institution_id", "institution_id", "author_pure_uuid", "author_pure_uuid"],
+          "toTable": "authors",
+          "toColumns": ["pure_uuid", "institution_id", "pure_uuid", "institution_id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        },
+        {
+          "name": "openaire_persons_institution_id_fkey",
+          "columns": ["institution_id"],
+          "toTable": "institutions",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [],
+      "indexes": [
+        {
+          "name": "openaire_persons_pkey",
+          "definition": "CREATE UNIQUE INDEX openaire_persons_pkey ON public.openaire_persons USING btree (institution_id, orcid)"
+        }
+      ]
+    },
+    {
+      "name": "openaire_work_facts",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "institution_id",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "pure_uuid",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "source_pk",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "views",
+          "type": "integer",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "downloads",
+          "type": "integer",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "diamond",
+          "type": "boolean",
+          "nullable": false,
+          "default": "false"
+        },
+        {
+          "name": "oa_color",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "license",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "oa_url",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "embargo_end",
+          "type": "date",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "fos",
+          "type": "jsonb",
+          "nullable": false,
+          "default": "'[]'::jsonb"
+        },
+        {
+          "name": "projects",
+          "type": "jsonb",
+          "nullable": false,
+          "default": "'[]'::jsonb"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primaryKey": ["institution_id", "pure_uuid"],
+      "uniques": [],
+      "foreignKeys": [
+        {
+          "name": "openaire_work_facts_institution_id_fkey",
+          "columns": ["institution_id"],
+          "toTable": "institutions",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        },
+        {
+          "name": "openaire_work_facts_institution_id_pure_uuid_fkey",
+          "columns": ["institution_id", "institution_id", "pure_uuid", "pure_uuid"],
+          "toTable": "works",
+          "toColumns": ["pure_uuid", "institution_id", "pure_uuid", "institution_id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [],
+      "indexes": [
+        {
+          "name": "openaire_work_facts_pkey",
+          "definition": "CREATE UNIQUE INDEX openaire_work_facts_pkey ON public.openaire_work_facts USING btree (institution_id, pure_uuid)"
+        }
+      ]
+    },
+    {
       "name": "openalex_funders",
       "kind": "table",
       "columns": [
@@ -2927,6 +5432,110 @@
       ]
     },
     {
+      "name": "openalex_work_authors",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "institution_id",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "author_id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "w_id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        }
+      ],
+      "primaryKey": ["institution_id", "author_id", "w_id"],
+      "uniques": [],
+      "foreignKeys": [
+        {
+          "name": "openalex_work_authors_institution_id_fkey",
+          "columns": ["institution_id"],
+          "toTable": "institutions",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [],
+      "indexes": [
+        {
+          "name": "openalex_work_authors_pkey",
+          "definition": "CREATE UNIQUE INDEX openalex_work_authors_pkey ON public.openalex_work_authors USING btree (institution_id, author_id, w_id)"
+        }
+      ]
+    },
+    {
+      "name": "openalex_work_parents",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "institution_id",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "parent_w_id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "doi_normalized",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "title",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "work_type",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primaryKey": ["institution_id", "parent_w_id"],
+      "uniques": [],
+      "foreignKeys": [
+        {
+          "name": "openalex_work_parents_institution_id_fkey",
+          "columns": ["institution_id"],
+          "toTable": "institutions",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [],
+      "indexes": [
+        {
+          "name": "openalex_work_parents_pkey",
+          "definition": "CREATE UNIQUE INDEX openalex_work_parents_pkey ON public.openalex_work_parents USING btree (institution_id, parent_w_id)"
+        }
+      ]
+    },
+    {
       "name": "openalex_works",
       "kind": "table",
       "columns": [
@@ -3025,6 +5634,54 @@
           "type": "text",
           "nullable": true,
           "default": null
+        },
+        {
+          "name": "source_type",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "parent_works",
+          "type": "jsonb",
+          "nullable": false,
+          "default": "'[]'::jsonb"
+        },
+        {
+          "name": "is_part",
+          "type": "boolean",
+          "nullable": false,
+          "default": "false"
+        },
+        {
+          "name": "parts_checked_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "publication_date",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "pdf_url",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "landing_page_url",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "institution_rors",
+          "type": "text",
+          "nullable": true,
+          "default": null
         }
       ],
       "primaryKey": ["institution_id", "w_id"],
@@ -3047,24 +5704,337 @@
       ],
       "indexes": [
         {
-          "name": "ix_openalex_works_authorships_gin",
-          "definition": "CREATE INDEX ix_openalex_works_authorships_gin ON public.openalex_works USING gin (authorships jsonb_path_ops)"
-        },
-        {
           "name": "ix_openalex_works_inst_doi",
           "definition": "CREATE INDEX ix_openalex_works_inst_doi ON public.openalex_works USING btree (institution_id, doi_normalized) WHERE (doi_normalized IS NOT NULL)"
         },
         {
-          "name": "ix_openalex_works_inst_issn",
-          "definition": "CREATE INDEX ix_openalex_works_inst_issn ON public.openalex_works USING btree (institution_id, venue_issn_l) WHERE (venue_issn_l IS NOT NULL)"
+          "name": "ix_openalex_works_inst_venue_cover",
+          "definition": "CREATE INDEX ix_openalex_works_inst_venue_cover ON public.openalex_works USING btree (institution_id, venue_issn_l) INCLUDE (is_part, parent_works, source, source_type, work_type, year, doi_normalized)"
         },
         {
           "name": "ix_openalex_works_inst_year",
           "definition": "CREATE INDEX ix_openalex_works_inst_year ON public.openalex_works USING btree (institution_id, year) WHERE (year IS NOT NULL)"
         },
         {
+          "name": "ix_ou_works_cover",
+          "definition": "CREATE INDEX ix_ou_works_cover ON public.openalex_works USING btree (institution_id, w_id) INCLUDE (year, work_type, source_type, doi_normalized, is_part, oa_status)"
+        },
+        {
           "name": "openalex_works_pkey",
           "definition": "CREATE UNIQUE INDEX openalex_works_pkey ON public.openalex_works USING btree (institution_id, w_id)"
+        }
+      ]
+    },
+    {
+      "name": "partner_institutions",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "ror",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "org_type",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "country_code",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "city",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "lat",
+          "type": "double precision",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "lng",
+          "type": "double precision",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "parent_ror",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "parent_name",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "openalex_id",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "payload",
+          "type": "jsonb",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        },
+        {
+          "name": "search_text",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "acronyms",
+          "type": "text[]",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "rollup_ror",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        }
+      ],
+      "primaryKey": ["ror"],
+      "uniques": [],
+      "foreignKeys": [],
+      "checks": [],
+      "indexes": [
+        {
+          "name": "ix_partner_institutions_rollup_ror",
+          "definition": "CREATE INDEX ix_partner_institutions_rollup_ror ON public.partner_institutions USING btree (rollup_ror)"
+        },
+        {
+          "name": "ix_partner_institutions_search_trgm",
+          "definition": "CREATE INDEX ix_partner_institutions_search_trgm ON public.partner_institutions USING gin (search_text gin_trgm_ops)"
+        },
+        {
+          "name": "partner_institutions_pkey",
+          "definition": "CREATE UNIQUE INDEX partner_institutions_pkey ON public.partner_institutions USING btree (ror)"
+        }
+      ]
+    },
+    {
+      "name": "people_utwente_person_orgs",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "institution_id",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "person_uuid",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "org_uuid",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "people_slug",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "org_abbr",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        }
+      ],
+      "primaryKey": ["institution_id", "person_uuid", "org_uuid"],
+      "uniques": [],
+      "foreignKeys": [
+        {
+          "name": "people_utwente_person_orgs_institution_id_org_uuid_fkey",
+          "columns": ["institution_id", "institution_id", "org_uuid", "org_uuid"],
+          "toTable": "pure_orgs",
+          "toColumns": ["institution_id", "uuid", "uuid", "institution_id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        },
+        {
+          "name": "people_utwente_person_orgs_institution_id_person_uuid_fkey",
+          "columns": ["institution_id", "institution_id", "person_uuid", "person_uuid"],
+          "toTable": "pure_persons",
+          "toColumns": ["uuid", "institution_id", "uuid", "institution_id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [],
+      "indexes": [
+        {
+          "name": "people_utwente_person_orgs_pkey",
+          "definition": "CREATE UNIQUE INDEX people_utwente_person_orgs_pkey ON public.people_utwente_person_orgs USING btree (institution_id, person_uuid, org_uuid)"
+        }
+      ]
+    },
+    {
+      "name": "people_utwente_persons",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "institution_id",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "person_uuid",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "nullable": false,
+          "default": "'missed'::text"
+        },
+        {
+          "name": "slug",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "canonical_name",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "email",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "orgs",
+          "type": "jsonb",
+          "nullable": false,
+          "default": "'[]'::jsonb"
+        },
+        {
+          "name": "faculty_abbr",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "portal_person_url",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "photo_url",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "photo_media_type",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "photo_bytes",
+          "type": "bytea",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "match_method",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "match_confidence",
+          "type": "double precision",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "reason",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "synced_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primaryKey": ["institution_id", "person_uuid"],
+      "uniques": [],
+      "foreignKeys": [
+        {
+          "name": "people_utwente_persons_institution_id_person_uuid_fkey",
+          "columns": ["institution_id", "institution_id", "person_uuid", "person_uuid"],
+          "toTable": "pure_persons",
+          "toColumns": ["institution_id", "uuid", "institution_id", "uuid"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "ck_people_utwente_persons_status",
+          "definition": "CHECK ((status = ANY (ARRAY['matched'::text, 'candidate'::text, 'missed'::text])))"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "people_utwente_persons_pkey",
+          "definition": "CREATE UNIQUE INDEX people_utwente_persons_pkey ON public.people_utwente_persons USING btree (institution_id, person_uuid)"
+        },
+        {
+          "name": "ux_people_utwente_persons_inst_slug",
+          "definition": "CREATE UNIQUE INDEX ux_people_utwente_persons_inst_slug ON public.people_utwente_persons USING btree (institution_id, slug) WHERE (slug IS NOT NULL)"
         }
       ]
     },
@@ -3095,6 +6065,48 @@
           "type": "jsonb",
           "nullable": true,
           "default": null
+        },
+        {
+          "name": "ror_id",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "ror_match_method",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "ror_matched_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "ror_country_code",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "ror_country_name",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "ror_types",
+          "type": "jsonb",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "platform_host",
+          "type": "text",
+          "nullable": true,
+          "default": null
         }
       ],
       "primaryKey": ["id"],
@@ -3109,7 +6121,12 @@
         }
       ],
       "foreignKeys": [],
-      "checks": [],
+      "checks": [
+        {
+          "name": "ck_publishers_ror_match_method",
+          "definition": "CHECK ((ror_match_method = ANY (ARRAY['external_id'::text, 'reviewed_name'::text])))"
+        }
+      ],
       "indexes": [
         {
           "name": "publishers_name_key",
@@ -3169,7 +6186,7 @@
           "name": "pure_org_parents_institution_id_org_uuid_fkey",
           "columns": ["institution_id", "institution_id", "org_uuid", "org_uuid"],
           "toTable": "pure_orgs",
-          "toColumns": ["uuid", "institution_id", "uuid", "institution_id"],
+          "toColumns": ["institution_id", "uuid", "uuid", "institution_id"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         }
@@ -3297,7 +6314,7 @@
           "name": "pure_person_orgs_institution_id_org_uuid_fkey",
           "columns": ["institution_id", "institution_id", "org_uuid", "org_uuid"],
           "toTable": "pure_orgs",
-          "toColumns": ["uuid", "institution_id", "uuid", "institution_id"],
+          "toColumns": ["institution_id", "uuid", "institution_id", "uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         },
@@ -3478,6 +6495,375 @@
       ]
     },
     {
+      "name": "read_deal_rules",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "nullable": false,
+          "default": "nextval('read_deal_rules_id_seq'::regclass)"
+        },
+        {
+          "name": "read_deal_id",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "rule_type",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "value",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "source_types",
+          "type": "text[]",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "from_year",
+          "type": "integer",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "to_year",
+          "type": "integer",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "note",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        }
+      ],
+      "primaryKey": ["id"],
+      "uniques": [],
+      "foreignKeys": [
+        {
+          "name": "read_deal_rules_read_deal_id_fkey",
+          "columns": ["read_deal_id"],
+          "toTable": "read_deals",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "ck_read_deal_rules_type",
+          "definition": "CHECK ((rule_type = ANY (ARRAY['issn'::text, 'source'::text, 'publisher'::text, 'deal_journals'::text])))"
+        },
+        {
+          "name": "ck_read_deal_rules_value",
+          "definition": "CHECK (((value IS NOT NULL) OR (rule_type = 'deal_journals'::text)))"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "ix_read_deal_rules_deal",
+          "definition": "CREATE INDEX ix_read_deal_rules_deal ON public.read_deal_rules USING btree (read_deal_id)"
+        },
+        {
+          "name": "read_deal_rules_pkey",
+          "definition": "CREATE UNIQUE INDEX read_deal_rules_pkey ON public.read_deal_rules USING btree (id)"
+        }
+      ]
+    },
+    {
+      "name": "read_deals",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "id",
+          "type": "integer",
+          "nullable": false,
+          "default": "nextval('read_deals_id_seq'::regclass)"
+        },
+        {
+          "name": "institution_id",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "key",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "publisher_name",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "platform_url",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "deal_id",
+          "type": "integer",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "start_year",
+          "type": "integer",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "end_year",
+          "type": "integer",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "evidence",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "evidence_note",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "summary",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primaryKey": ["id"],
+      "uniques": [
+        {
+          "name": "uq_read_deals_inst_key",
+          "columns": ["institution_id", "key"]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "read_deals_deal_id_fkey",
+          "columns": ["deal_id"],
+          "toTable": "deals",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "SET NULL"
+        },
+        {
+          "name": "read_deals_institution_id_fkey",
+          "columns": ["institution_id"],
+          "toTable": "institutions",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "ck_read_deals_evidence",
+          "definition": "CHECK ((evidence = ANY (ARRAY['budget_list'::text, 'ezproxy'::text, 'kbart'::text, 'manual'::text])))"
+        },
+        {
+          "name": "ck_read_deals_kind",
+          "definition": "CHECK ((kind = ANY (ARRAY['read_only'::text, 'read_publish'::text])))"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "read_deals_pkey",
+          "definition": "CREATE UNIQUE INDEX read_deals_pkey ON public.read_deals USING btree (id)"
+        },
+        {
+          "name": "uq_read_deals_inst_key",
+          "definition": "CREATE UNIQUE INDEX uq_read_deals_inst_key ON public.read_deals USING btree (institution_id, key)"
+        }
+      ]
+    },
+    {
+      "name": "research_output_authors",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "institution_id",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "output_doi",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "author_pure_uuid",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "orcid",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        }
+      ],
+      "primaryKey": ["institution_id", "output_doi", "author_pure_uuid"],
+      "uniques": [],
+      "foreignKeys": [
+        {
+          "name": "research_output_authors_institution_id_author_pure_uuid_fkey",
+          "columns": ["institution_id", "institution_id", "author_pure_uuid", "author_pure_uuid"],
+          "toTable": "authors",
+          "toColumns": ["institution_id", "pure_uuid", "institution_id", "pure_uuid"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        },
+        {
+          "name": "research_output_authors_institution_id_fkey",
+          "columns": ["institution_id"],
+          "toTable": "institutions",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        },
+        {
+          "name": "research_output_authors_output_doi_fkey",
+          "columns": ["output_doi"],
+          "toTable": "research_outputs",
+          "toColumns": ["doi"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [],
+      "indexes": [
+        {
+          "name": "ix_research_output_authors_author",
+          "definition": "CREATE INDEX ix_research_output_authors_author ON public.research_output_authors USING btree (institution_id, author_pure_uuid)"
+        },
+        {
+          "name": "research_output_authors_pkey",
+          "definition": "CREATE UNIQUE INDEX research_output_authors_pkey ON public.research_output_authors USING btree (institution_id, output_doi, author_pure_uuid)"
+        }
+      ]
+    },
+    {
+      "name": "research_outputs",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "doi",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "source",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "item_type",
+          "type": "text",
+          "nullable": false,
+          "default": "'other'::text"
+        },
+        {
+          "name": "title",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "publisher",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "publication_year",
+          "type": "smallint",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "landing_url",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "creators",
+          "type": "jsonb",
+          "nullable": false,
+          "default": "'[]'::jsonb"
+        },
+        {
+          "name": "harvested_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primaryKey": ["doi"],
+      "uniques": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "ck_research_outputs_item_type",
+          "definition": "CHECK ((item_type = ANY (ARRAY['dataset'::text, 'software'::text, 'other'::text])))"
+        },
+        {
+          "name": "ck_research_outputs_source",
+          "definition": "CHECK ((source = ANY (ARRAY['datacite'::text, 'zenodo'::text, 'scholix'::text])))"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "research_outputs_pkey",
+          "definition": "CREATE UNIQUE INDEX research_outputs_pkey ON public.research_outputs USING btree (doi)"
+        }
+      ]
+    },
+    {
       "name": "scimagojr_metrics",
       "kind": "table",
       "columns": [
@@ -3523,6 +6909,10 @@
       "foreignKeys": [],
       "checks": [],
       "indexes": [
+        {
+          "name": "ix_scimagojr_metrics_year",
+          "definition": "CREATE INDEX ix_scimagojr_metrics_year ON public.scimagojr_metrics USING btree (year)"
+        },
         {
           "name": "scimagojr_metrics_pkey",
           "definition": "CREATE UNIQUE INDEX scimagojr_metrics_pkey ON public.scimagojr_metrics USING btree (issn_l, year)"
@@ -3607,6 +6997,10 @@
       ],
       "checks": [],
       "indexes": [
+        {
+          "name": "ix_source_records_harvest_run_id",
+          "definition": "CREATE INDEX ix_source_records_harvest_run_id ON public.source_records USING btree (harvest_run_id)"
+        },
         {
           "name": "ix_source_records_lookup",
           "definition": "CREATE INDEX ix_source_records_lookup ON public.source_records USING btree (source, entity_type, source_pk, harvested_at DESC)"
@@ -3868,7 +7262,7 @@
         },
         {
           "name": "ck_usage_search_scope",
-          "definition": "CHECK ((search_scope = ANY (ARRAY['journals'::text, 'funders'::text, 'authors'::text, 'publishers'::text, 'orgunits'::text])))"
+          "definition": "CHECK ((search_scope = ANY (ARRAY['journals'::text, 'funders'::text, 'authors'::text, 'publishers'::text, 'orgunits'::text, 'collaborations'::text])))"
         },
         {
           "name": "ck_usage_source",
@@ -3891,6 +7285,154 @@
         {
           "name": "usage_events_pkey",
           "definition": "CREATE UNIQUE INDEX usage_events_pkey ON public.usage_events USING btree (id)"
+        }
+      ]
+    },
+    {
+      "name": "work_citation_cache",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "doi",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "style",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "citation",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "csl",
+          "type": "jsonb",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "fetched_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primaryKey": ["doi", "style"],
+      "uniques": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "ck_work_citation_cache_style",
+          "definition": "CHECK ((style = ANY (ARRAY['apa'::text, 'bibtex'::text])))"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "work_citation_cache_pkey",
+          "definition": "CREATE UNIQUE INDEX work_citation_cache_pkey ON public.work_citation_cache USING btree (doi, style)"
+        }
+      ]
+    },
+    {
+      "name": "work_citation_counts",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "doi",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "citation_count",
+          "type": "integer",
+          "nullable": false,
+          "default": "0"
+        },
+        {
+          "name": "source",
+          "type": "text",
+          "nullable": false,
+          "default": "'opencitations'::text"
+        },
+        {
+          "name": "checked_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primaryKey": ["doi"],
+      "uniques": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "ck_work_citation_counts_source",
+          "definition": "CHECK ((source = 'opencitations'::text))"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "work_citation_counts_pkey",
+          "definition": "CREATE UNIQUE INDEX work_citation_counts_pkey ON public.work_citation_counts USING btree (doi)"
+        }
+      ]
+    },
+    {
+      "name": "work_fulltext_links",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "doi",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "pmid",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "pmcid",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "in_epmc",
+          "type": "boolean",
+          "nullable": false,
+          "default": "false"
+        },
+        {
+          "name": "is_open_access",
+          "type": "boolean",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "checked_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primaryKey": ["doi"],
+      "uniques": [],
+      "foreignKeys": [],
+      "checks": [],
+      "indexes": [
+        {
+          "name": "work_fulltext_links_pkey",
+          "definition": "CREATE UNIQUE INDEX work_fulltext_links_pkey ON public.work_fulltext_links USING btree (doi)"
         }
       ]
     },
@@ -3942,13 +7484,17 @@
           "name": "work_funders_institution_id_pure_uuid_fkey",
           "columns": ["institution_id", "institution_id", "pure_uuid", "pure_uuid"],
           "toTable": "works",
-          "toColumns": ["institution_id", "pure_uuid", "pure_uuid", "institution_id"],
+          "toColumns": ["institution_id", "pure_uuid", "institution_id", "pure_uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         }
       ],
       "checks": [],
       "indexes": [
+        {
+          "name": "collab_work_funders_inst",
+          "definition": "CREATE INDEX collab_work_funders_inst ON public.work_funders USING btree (institution_id, pure_uuid) INCLUDE (funder_openalex_id, funder_name, award)"
+        },
         {
           "name": "work_funders_pkey",
           "definition": "CREATE UNIQUE INDEX work_funders_pkey ON public.work_funders USING btree (institution_id, pure_uuid, funder_openalex_id)"
@@ -4085,6 +7631,112 @@
       ]
     },
     {
+      "name": "work_partners",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "institution_id",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "work_pure_uuid",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "partner_ror",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "source",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "partner_openalex_id",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "corresponding",
+          "type": "boolean",
+          "nullable": false,
+          "default": "false"
+        },
+        {
+          "name": "authorships",
+          "type": "integer",
+          "nullable": false,
+          "default": "1"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        },
+        {
+          "name": "home_corresponding",
+          "type": "boolean",
+          "nullable": false,
+          "default": "false"
+        },
+        {
+          "name": "partner_count",
+          "type": "integer",
+          "nullable": false,
+          "default": "1"
+        }
+      ],
+      "primaryKey": ["institution_id", "work_pure_uuid", "partner_ror"],
+      "uniques": [],
+      "foreignKeys": [
+        {
+          "name": "work_partners_institution_id_fkey",
+          "columns": ["institution_id"],
+          "toTable": "institutions",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        },
+        {
+          "name": "work_partners_institution_id_work_pure_uuid_fkey",
+          "columns": ["institution_id", "institution_id", "work_pure_uuid", "work_pure_uuid"],
+          "toTable": "works",
+          "toColumns": ["pure_uuid", "institution_id", "institution_id", "pure_uuid"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "work_partners_source_check",
+          "definition": "CHECK ((source = ANY (ARRAY['openalex'::text, 'openaire'::text])))"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "ix_work_partners_inst_count",
+          "definition": "CREATE INDEX ix_work_partners_inst_count ON public.work_partners USING btree (institution_id, partner_count)"
+        },
+        {
+          "name": "ix_work_partners_partner",
+          "definition": "CREATE INDEX ix_work_partners_partner ON public.work_partners USING btree (partner_ror, institution_id)"
+        },
+        {
+          "name": "work_partners_pkey",
+          "definition": "CREATE UNIQUE INDEX work_partners_pkey ON public.work_partners USING btree (institution_id, work_pure_uuid, partner_ror)"
+        }
+      ]
+    },
+    {
       "name": "work_pure_authors",
       "kind": "table",
       "columns": [
@@ -4154,12 +7806,197 @@
       "checks": [],
       "indexes": [
         {
+          "name": "collab_wpa_inst_work",
+          "definition": "CREATE INDEX collab_wpa_inst_work ON public.work_pure_authors USING btree (institution_id, work_pure_uuid) INCLUDE (person_uuid, first_names, family_names, \"position\")"
+        },
+        {
           "name": "ix_work_pure_authors_inst_person",
           "definition": "CREATE INDEX ix_work_pure_authors_inst_person ON public.work_pure_authors USING btree (institution_id, person_uuid)"
         },
         {
           "name": "work_pure_authors_pkey",
           "definition": "CREATE UNIQUE INDEX work_pure_authors_pkey ON public.work_pure_authors USING btree (institution_id, work_pure_uuid, person_uuid)"
+        }
+      ]
+    },
+    {
+      "name": "work_references",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "institution_id",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "pure_uuid",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "cited_w_id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        }
+      ],
+      "primaryKey": ["institution_id", "pure_uuid", "cited_w_id"],
+      "uniques": [],
+      "foreignKeys": [
+        {
+          "name": "work_references_institution_id_fkey",
+          "columns": ["institution_id"],
+          "toTable": "institutions",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        },
+        {
+          "name": "work_references_institution_id_pure_uuid_fkey",
+          "columns": ["institution_id", "institution_id", "pure_uuid", "pure_uuid"],
+          "toTable": "works",
+          "toColumns": ["pure_uuid", "institution_id", "pure_uuid", "institution_id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [],
+      "indexes": [
+        {
+          "name": "ix_work_references_cited_w_id",
+          "definition": "CREATE INDEX ix_work_references_cited_w_id ON public.work_references USING btree (cited_w_id)"
+        },
+        {
+          "name": "work_references_pkey",
+          "definition": "CREATE UNIQUE INDEX work_references_pkey ON public.work_references USING btree (institution_id, pure_uuid, cited_w_id)"
+        }
+      ]
+    },
+    {
+      "name": "work_research_links",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "institution_id",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "work_pure_uuid",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "output_doi",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "relation",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        }
+      ],
+      "primaryKey": ["institution_id", "work_pure_uuid", "output_doi", "relation"],
+      "uniques": [],
+      "foreignKeys": [
+        {
+          "name": "work_research_links_institution_id_fkey",
+          "columns": ["institution_id"],
+          "toTable": "institutions",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        },
+        {
+          "name": "work_research_links_institution_id_work_pure_uuid_fkey",
+          "columns": ["institution_id", "institution_id", "work_pure_uuid", "work_pure_uuid"],
+          "toTable": "works",
+          "toColumns": ["institution_id", "pure_uuid", "pure_uuid", "institution_id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        },
+        {
+          "name": "work_research_links_output_doi_fkey",
+          "columns": ["output_doi"],
+          "toTable": "research_outputs",
+          "toColumns": ["doi"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [],
+      "indexes": [
+        {
+          "name": "ix_work_research_links_output",
+          "definition": "CREATE INDEX ix_work_research_links_output ON public.work_research_links USING btree (output_doi)"
+        },
+        {
+          "name": "work_research_links_pkey",
+          "definition": "CREATE UNIQUE INDEX work_research_links_pkey ON public.work_research_links USING btree (institution_id, work_pure_uuid, output_doi, relation)"
+        }
+      ]
+    },
+    {
+      "name": "work_retractions",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "doi",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "openalex_is_retracted",
+          "type": "boolean",
+          "nullable": false,
+          "default": "false"
+        },
+        {
+          "name": "crossref_is_retracted",
+          "type": "boolean",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "notice_doi",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "agreement",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "checked_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primaryKey": ["doi"],
+      "uniques": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "ck_work_retractions_agreement",
+          "definition": "CHECK ((agreement = ANY (ARRAY['confirmed'::text, 'openalex_only'::text, 'crossref_missing'::text])))"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "work_retractions_pkey",
+          "definition": "CREATE UNIQUE INDEX work_retractions_pkey ON public.work_retractions USING btree (doi)"
         }
       ]
     },
@@ -4256,6 +8093,18 @@
           "type": "integer",
           "nullable": false,
           "default": null
+        },
+        {
+          "name": "funders_checked_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "scholix_checked_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
         }
       ],
       "primaryKey": ["institution_id", "pure_uuid"],
@@ -4301,6 +8150,10 @@
         }
       ],
       "indexes": [
+        {
+          "name": "ix_ou_pure_works_cover",
+          "definition": "CREATE INDEX ix_ou_pure_works_cover ON public.works USING btree (institution_id, pure_uuid) INCLUDE (year, work_type, retired_at, doi_normalized, journal_issn_l, oa_status)"
+        },
         {
           "name": "ix_ut_works_norm_title",
           "definition": "CREATE INDEX ix_ut_works_norm_title ON public.works USING btree (norm_title)"

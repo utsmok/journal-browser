@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09",
+  "generatedAt": "2026-12-13",
   "steps": [
     {
       "id": "ecb-rates",
@@ -64,6 +64,15 @@
       "band": "global",
       "script": "harvest_doaj.py",
       "deps": []
+    },
+    {
+      "id": "venue-fusion",
+      "band": "global",
+      "script": "fuse_venues.py",
+      "deps": [
+        "doaj",
+        "journals"
+      ]
     },
     {
       "id": "ltwa-abbrevs",
@@ -241,6 +250,7 @@
       "script": "resolve_author_ids.py",
       "deps": [
         "openalex-works",
+        "org-edges",
         "pure-authors",
         "pure-cerif",
         "pure-entities"
