@@ -91,7 +91,7 @@ The journal page shows the result next to the license information as short facts
 
 ## Integrity signals
 
-Each journal page has an Integrity signals section that collects evidence about the journal's publishing practice. The section shows each signal separately with its source and never combines them into a score. A journal with a retraction history is not thereby a bad journal; the section describes itself as signals, not a verdict.
+Each journal page has an Integrity signals section that collects evidence about the journal's publishing practice. The section shows each signal separately with its source and never combines them into a score. A journal with a retraction history is not thereby a bad journal; these are signals, not a verdict.
 
 The signals are computed once per journal after each nightly refresh, and the page reads the stored results. The section covers:
 
