@@ -2,10 +2,8 @@
   "meta": {
     "title": "Admin"
   },
-
   "brand": "Journal admin",
   "brandInst": "{inst} journal admin",
-
   "nav": {
     "ariaLabel": "Admin",
     "overview": "Overview",
@@ -24,38 +22,32 @@
     "globalSettings": "Global settings",
     "signOut": "Sign out"
   },
-
   "login": {
     "title": "Admin",
     "description": "Sign in with the admin password, set via the JB_ADMIN_PASSWORD environment variable. The panel is disabled when it is unset.",
     "passwordLabel": "Admin password",
     "passwordPlaceholder": "Admin password",
     "signIn": "Sign in",
-    "wrongPassword": "Wrong password (or admin disabled).",
+    "wrongPassword": "Wrong password, or admin sign-in is disabled.",
     "signInFailed": "Sign-in failed. Try again."
   },
-
   "drawer": {
     "close": "Close",
     "closePanel": "Close panel"
   },
-
   "copy": {
     "json": "Copy JSON",
-    "copied": "Copied ✓",
+    "copied": "Copied",
     "clickToCopy": "Select to copy"
   },
-
   "refresh": "Refresh",
   "all": "All",
   "loading": "loading…",
-
   "loadFailed": "Could not load {label} ({message}).",
-
   "overview": {
     "title": "Overview",
-    "ledeInst": "Pipeline health and open curation work for {inst}.",
-    "ledeAll": "Pipeline health and open curation work across all institutions.",
+    "ledeInst": "Harvest status and open review tasks for {inst}.",
+    "ledeAll": "Harvest status and open review tasks across all institutions.",
     "statFailedRuns": "Failed runs (24h)",
     "statRunning": "Running",
     "statFlaggedDeals": "Flagged deals",
@@ -63,7 +55,7 @@
     "statAuthorCandidates": "Author candidates",
     "statWorkCandidates": "Work candidates",
     "statWorkMissing": "Work identities missing",
-    "scopeNote": "Deal and feedback counters are instance-global. Run and candidate counters follow the institution scope of this page.",
+    "scopeNote": "Deal and feedback counts cover every institution. Run and candidate counts cover the institution selected on this page.",
     "lastRunPrefix": "Last run:",
     "lastRunMeta": "{status}, started {started}",
     "lastRunMetaInst": "{status}, started {started} for {instCode}",
@@ -75,7 +67,6 @@
     "reviewInDeals": "Review in deals",
     "noFlagged": "No deals are flagged for review."
   },
-
   "runs": {
     "columnsNumber": "#",
     "columnsInstitution": "Institution",
@@ -86,25 +77,24 @@
     "clickForDetails": "Select for run details",
     "shared": "shared",
     "drawerTitle": "Harvest run #{id} ({source})",
-    "drawerRunId": "Run id",
+    "drawerRunId": "Run ID",
     "drawerSource": "Source",
     "drawerEntityType": "Entity type",
     "drawerInstitution": "Institution",
     "drawerStarted": "Started",
     "drawerFinished": "Finished",
     "drawerDuration": "Duration",
-    "drawerStats": "Stats payload",
+    "drawerStats": "Stats",
     "title": "Harvest runs",
-    "lede": "Newest first. Failed runs keep their error stats. A superseded run was replaced by a newer run for the same source and is not an error. Click a run for its stats payload.",
+    "lede": "Newest first. Failed runs keep their error stats. A superseded run was replaced by a newer run for the same source and is not an error. Select a run to see its stats.",
     "supersededTitle": "A newer run for this source replaced this one. This is not an error.",
     "institutionLabel": "Institution",
     "failedOnly": "Failed only",
     "runsCount": "{count, plural, one {# run} other {# runs}}"
   },
-
   "audit": {
     "title": "Audit log",
-    "lede": "Every audited status flip, newest first. Click an entry for the full record. The API keeps the complete history.",
+    "lede": "Every recorded status change, newest first. Select an entry to see the full record. The API keeps the complete history.",
     "drawerTitle": "Audit entry",
     "surfaceLabel": "Surface",
     "searchAria": "Search audit entries",
@@ -117,7 +107,7 @@
     "columnNote": "Note",
     "columnBy": "By",
     "rowTitle": "Select for the full audit entry",
-    "empty": "No audit entries match. Flips made in the identity and work-identity queues land here.",
+    "empty": "No audit entries match. Status changes in the author and work identity queues appear here.",
     "when": "When",
     "surface": "Surface",
     "field": "Field",
@@ -128,10 +118,9 @@
     "subjectKey": "Subject key (row_key)",
     "entryAsStored": "Entry as stored"
   },
-
   "feedback": {
     "title": "Feedback",
-    "lede": "Triage user reports. Click a row to fold out the report details and the page-data dump (copyable). Status flips are audited.",
+    "lede": "Review user reports. Select a row to see the report details and the page data, which you can copy. Status changes go to the audit log.",
     "headingCount": "Feedback ({count})",
     "headingLoading": "Feedback …",
     "statusLabel": "Status",
@@ -160,10 +149,9 @@
     "updateFailed": "Update failed ({message}).",
     "pageData": "Page data ({count} cached responses)"
   },
-
   "identities": {
     "title": "Author identities",
-    "lede": "Confirm or reject external identity candidates. Click a row for the side-by-side comparison (local Pure profile vs external record, recent works, cascade evidence). Flips are sticky and audited.",
+    "lede": "Confirm or reject candidate links between Pure authors and external profiles. Select a row to compare the Pure profile with the external record, its recent works, and the matching evidence. Decisions survive later harvests and go to the audit log.",
     "institutionLabel": "Institution",
     "statusLabel": "Status",
     "statusFilterTitle": "Which resolution statuses to list",
@@ -177,7 +165,7 @@
     "pagerRows": "rows",
     "caption": "Author identity resolution rows",
     "columnAuthor": "Author",
-    "columnExternalId": "External id",
+    "columnExternalId": "External ID",
     "columnSource": "Source",
     "columnInstitution": "Institution",
     "columnStatus": "Status",
@@ -186,19 +174,18 @@
     "columnReview": "Review",
     "rowTitle": "Select to open the side-by-side comparison",
     "orcidBadge": "orcid",
-    "orcidBadgeTitle": "An ORCID iD on the matched profile corroborates this binding",
+    "orcidBadgeTitle": "The matched profile has the same ORCID iD, which supports this match",
     "confirm": "Confirm",
     "reject": "Reject",
-    "flipFailed": "Could not flip {id} ({message}).",
+    "flipFailed": "Could not update {id} ({message}).",
     "emptyStatus": "No {status} identity rows across institutions.",
     "emptyStatusInst": "No {status} identity rows for this institution.",
     "emptyAll": "No identity rows across institutions.",
     "emptyAllInst": "No identity rows for this institution."
   },
-
   "workIdentities": {
     "title": "Work identities",
-    "lede": "Confirm or mark missing cross-source work links. Click a row for the full record. Flips are durable, audited, and never overwritten by harvests.",
+    "lede": "Confirm links between works in different sources, or mark them as missing. Select a row to see the full record. Decisions go to the audit log, and harvests never overwrite them.",
     "institutionLabel": "Institution",
     "statusLabel": "Status",
     "statusFilterTitle": "Which identity statuses to list",
@@ -212,7 +199,7 @@
     "pagerRows": "rows",
     "caption": "Work identity resolution rows",
     "columnWork": "Work",
-    "columnExternalId": "External id",
+    "columnExternalId": "External ID",
     "columnSource": "Source",
     "columnInstitution": "Institution",
     "columnMatchedBy": "Matched by",
@@ -225,8 +212,8 @@
     "reopen": "Reopen",
     "reopenTitle": "Back to the review queue",
     "miss": "Miss",
-    "missTitle": "Recorded lookup miss: no evidence, not a bad link",
-    "flipFailed": "Could not flip {id} ({message}).",
+    "missTitle": "The lookup found no match. This doesn't mean that the link is wrong.",
+    "flipFailed": "Could not update {id} ({message}).",
     "emptyStatus": "No {status} work identity rows across institutions.",
     "emptyStatusInst": "No {status} work identity rows for this institution.",
     "emptyAll": "No work identity rows across institutions.",
@@ -241,7 +228,6 @@
     "bulkDone": "Bulk review: {confirmed} confirmed, {missing} missing, {reopened} reopened, {unchanged} unchanged, {errors} errors.",
     "bulkFailed": "Could not apply the bulk review ({message})."
   },
-
   "authorIdentity": {
     "title": "Author identity review",
     "copyRecord": "Copy record",
@@ -253,7 +239,7 @@
     "localTitle": "Local profile (Pure)",
     "externalTitle": "External profile ({source})",
     "fieldName": "Name",
-    "fieldPureUuid": "Pure uuid",
+    "fieldPureUuid": "Pure UUID",
     "fieldOrcid": "ORCID",
     "fieldInstitute": "Institute",
     "fieldFaculty": "Faculty",
@@ -262,38 +248,37 @@
     "fieldWorksLocal": "Works (local)",
     "recentLocalWorks": "Recent local works",
     "fieldDisplayName": "Display name",
-    "fieldOpenalexId": "OpenAlex id",
-    "fieldOpenaireId": "OpenAIRE id",
+    "fieldOpenalexId": "OpenAlex ID",
+    "fieldOpenaireId": "OpenAIRE ID",
     "fieldWorksOpenalex": "Works (OpenAlex)",
     "fieldCitations": "Citations",
     "fieldLastInstitution": "Last known institution",
     "fieldTopics": "Topics",
     "fieldAltNames": "Alternative names",
     "recentHarvestWorks": "Recent works (from the works harvest)",
-    "localMissing": "Local author not in the current roster (authors re-ingest may have dropped them).",
+    "localMissing": "This author is no longer in the Pure author list. The last author import may have dropped them.",
     "loadingLocal": "Loading local profile…",
     "stored": "stored {date}",
-    "externalMissing": "The harvest has no stored profile for this id, because it fell outside the author sweep. Open it on OpenAlex instead:",
+    "externalMissing": "No profile is stored for this ID, because the author harvest didn't include it. Open it on OpenAlex instead:",
     "loadingExternal": "Loading stored OpenAlex profile…",
-    "openaireNote": "OpenAIRE records are not fetched in-app. Review via the evidence and the record id below.",
-    "evidence": "Cascade evidence",
+    "openaireNote": "This page doesn't load OpenAIRE records. Use the evidence and the record ID below to review it.",
+    "evidence": "Matching evidence",
     "decision": "Decision",
     "reviewer": "Reviewer",
-    "reviewerPlaceholder": "your name (stored locally, lands in the audit log)",
-    "notePlaceholder": "Optional note recorded with the flip",
+    "reviewerPlaceholder": "your name (saved in this browser and written to the audit log)",
+    "notePlaceholder": "Optional note saved with the decision",
     "confirmMatch": "Confirm match",
     "reject": "Reject",
     "backToCandidate": "Back to candidate",
-    "flipsNote": "Flips are sticky across harvest re-runs and audited."
+    "flipsNote": "Decisions survive later harvests and go to the audit log."
   },
-
   "workIdentity": {
     "title": "Work identity review",
     "copyRecord": "Copy record",
     "subtitle": "{source} · matched by {matchedBy}",
     "subtitleConfidence": "{source} · matched by {matchedBy} · confidence {confidence}",
     "fieldExternalRecord": "External record",
-    "fieldLocalWorkId": "Local work id",
+    "fieldLocalWorkId": "Local work ID",
     "fieldLocalWorkTitle": "Local work title",
     "fieldInstitution": "Institution",
     "fieldNote": "Note",
@@ -301,22 +286,21 @@
     "rowAsStored": "Row as stored",
     "decision": "Decision",
     "reviewer": "Reviewer",
-    "reviewerPlaceholder": "your name (stored locally, lands in the audit log)",
-    "notePlaceholder": "Optional note recorded with the flip",
+    "reviewerPlaceholder": "your name (saved in this browser and written to the audit log)",
+    "notePlaceholder": "Optional note saved with the decision",
     "confirmLink": "Confirm link",
     "markMissing": "Mark as missing",
     "reopenCandidate": "Reopen as candidate",
-    "missingNote": "\"Missing\" records a lookup gap, not a bad link. Flips are durable and audited."
+    "missingNote": "\"Missing\" means that the lookup found no match, not that the link is wrong. Decisions go to the audit log, and harvests never overwrite them."
   },
-
   "deals": {
     "title": "Deals",
-    "lede": "Publisher agreements with their journals and participations. Click a row to edit. Participations are per-institution.",
-    "filterAria": "Filter deals by publisher or ESAC id",
-    "filterPlaceholder": "Filter publisher / ESAC id…",
+    "lede": "Publisher agreements with their journals and participating institutions. Select a row to edit it. Participation is set per institution.",
+    "filterAria": "Filter deals by publisher or ESAC ID",
+    "filterPlaceholder": "Filter by publisher or ESAC ID…",
     "allDeals": "All deals ({count})",
-    "flaggedTitle": "Flagged for curation ({count})",
-    "flaggedHint": "Clearing a flag here is recorded with a resolution reason and can be re-flagged by later harvests.",
+    "flaggedTitle": "Flagged for review ({count})",
+    "flaggedHint": "When you clear a flag here, the reason is recorded. A later harvest can flag the deal again.",
     "flaggedColumnPublisher": "Publisher",
     "flaggedColumnEsac": "ESAC",
     "flaggedColumnStatus": "Status",
@@ -327,7 +311,7 @@
     "drawerTitle": "Deal #{id}",
     "copyDeal": "Copy deal",
     "statusCurrent": "current",
-    "statusArchive": "archive",
+    "statusArchive": "archived",
     "capped": "capped",
     "flagged": "flagged",
     "columnPublisher": "Publisher",
@@ -342,14 +326,14 @@
     "editTitle": "Edit deal: {publisher}",
     "flagReason": "Flag reason: {reason}",
     "status": "Status",
-    "esacId": "ESAC id",
+    "esacId": "ESAC ID",
     "esacIdOptional": "(optional)",
     "startYear": "Start year",
     "endYear": "End year",
     "correspondingOnly": "Corresponding authors only",
     "summary": "Summary",
     "capTitle": "Cap per year",
-    "capTitleHint": "(empty = not capped)",
+    "capTitleHint": "(leave empty for no cap)",
     "capYear": "Cap year",
     "capYearPlaceholder": "year",
     "capAmount": "Cap amount",
@@ -358,7 +342,7 @@
     "addYear": "Add year",
     "capText": "Cap text",
     "capUsageTitle": "Cap usage",
-    "capUsageTitleHint": "(library email updates, empty means none)",
+    "capUsageTitleHint": "(from the library's email updates, or empty if none)",
     "usageYear": "Usage year",
     "usagePool": "Usage pool",
     "usagePoolPlaceholder": "pool (e.g. hybrid)",
@@ -392,7 +376,7 @@
     "actionSave": "Save",
     "actionJournalUpdate": "Journal update",
     "actionParticipationUpdate": "Participation update",
-    "esacInUse": "ESAC id already in use.",
+    "esacInUse": "ESAC ID already in use.",
     "startYearWhole": "Start year must be a whole year.",
     "endYearWhole": "End year must be a whole year.",
     "capYearsFourDigits": "Cap years must be 4-digit years.",
@@ -410,13 +394,11 @@
     "create": "Create",
     "cancel": "Cancel"
   },
-
   "institutions": {
     "title": "Institution settings",
-    "lede": "The display name, short name, and ROR id for each university.",
+    "lede": "The display name, short name, and ROR ID for each university.",
     "universityLabel": "University"
   },
-
   "ops": {
     "title": "Operations",
     "lastWave": "Latest refresh wave",
@@ -462,13 +444,12 @@
     "table_deals": "Deals",
     "table_institution_works_stats": "Works stats",
     "table_scimagojr_metrics": "Scimago quartiles",
-    "table_apc_evidence": "APC evidence",
+    "table_apc_evidence": "APC records",
     "generatedAt": "As of {at}."
   },
-
   "usage": {
     "title": "Usage",
-    "lede": "Anonymous client activity: page views, searches (real queries vs default browse loads), and errors, with the raw event feed below. Raw IPs are nulled after the retention window.",
+    "lede": "Anonymous visitor activity: page views, searches (typed queries and default list loads), and errors, with the event list below. Stored IP addresses are removed after the retention period.",
     "windowLabel": "Window",
     "days7": "7 days",
     "days30": "30 days",
@@ -485,7 +466,7 @@
     "topPaths": "Top paths",
     "columnPath": "Path",
     "columnViews": "Views",
-    "columnAvgDwell": "Avg dwell",
+    "columnAvgDwell": "Avg. time on page",
     "noPaths": "No page views in this window.",
     "topQueries": "Top queries",
     "columnQuery": "Query",
@@ -503,7 +484,7 @@
     "countriesTitle": "Countries",
     "columnCountry": "Country",
     "columnEvents": "Events",
-    "noCountries": "No geo-enriched events in this window.",
+    "noCountries": "No events with a known country in this window.",
     "recentEvents": "Recent events",
     "typeLabel": "Type",
     "noEvents": "no events",
@@ -518,7 +499,6 @@
     "browseLoad": "browse load",
     "noEventsMatch": "No events match this window and type."
   },
-
   "settings": {
     "title": "Global settings",
     "lede": "Deployment-wide switches and secrets. Masked secrets keep their stored value unless you type a new one.",
@@ -541,11 +521,11 @@
     "loading": "Loading…",
     "loadFailed": "Could not load settings ({message}).",
     "mustBeNumber": "\"{label}\" must be a number.",
-    "windowOrder": "Data window start {start} is after end {end}. Set both ends consistently.",
-    "windowStartRequired": "Data window start is required (empty = invalid).",
+    "windowOrder": "Data window start {start} is after end {end}. Set a start year that is not after the end year.",
+    "windowStartRequired": "Data window start is required.",
     "deactivateConfirm": "Deactivate {code}? The public site stops serving it and its journal flags are removed. Reactivating rebuilds the journal list immediately.",
     "rematerialized": "Journal flags rebuilt ({count, plural, one {# journal} other {# journals}}).",
-    "dataWindowEndHelp": "Empty = open (no end year).",
+    "dataWindowEndHelp": "Leave empty for no end year.",
     "noChanges": "No changes to save.",
     "saveFailed": "Save failed ({message}).",
     "saving": "Saving…",

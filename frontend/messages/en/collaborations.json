@@ -1,13 +1,13 @@
 {
   "title": "Collaboration partners",
   "titleTemplate": "%s · Partners",
-  "intro": "Organisations that {inst} co-published with, matched on ROR identifiers. Filter by faculty, country, sector, topic, funder or open access status, and open any partner for full faculty, researcher, journal and publication breakdowns.",
+  "intro": "Organisations that {inst} co-published with, matched on ROR identifiers. Filter by faculty, country, sector, topic, funder, or open access status, and open a partner to see the shared works by faculty, researcher, journal, and publication.",
   "meta": {
     "description": "Organisations that {inst} co-published with, matched on ROR identifiers and filtered by faculty, country, sector, topic, funder and open access status.",
     "detailDescription": "Co-publications of {name} and {inst} by faculty, researcher, journal and year."
   },
   "years": {
-    "range": "Works published from {from} to {to}; the year selector in the top bar sets the range."
+    "range": "Works published from {from} to {to}. The year selector in the top bar sets the range."
   },
   "search": {
     "placeholder": "Search by name, acronym (for example TU Delft, UMCG, MST) or city",
@@ -21,9 +21,9 @@
     "sizeStandard": "Standard (≤20 partners)",
     "sizeStandardHint": "Leaves out works with more than 20 partner organisations, so that large consortia don't dominate the counts.",
     "sizeSmall": "Small teams (≤5)",
-    "sizeSmallHint": "Bilateral and small-team works with at most 5 partner organisations.",
+    "sizeSmallHint": "Works with at most 5 partner organisations.",
     "sizeAll": "All sizes",
-    "sizeAllHint": "Includes large multi-centre and global consortium publications.",
+    "sizeAllHint": "Includes works by large consortia with many partners.",
     "rollupLabel": "Organisation grouping",
     "rollupOn": "Merge sub-units",
     "rollupOff": "Separate ROR records",
@@ -41,7 +41,7 @@
   "overview": {
     "toggle": "Overview and map",
     "partners": "Partners",
-    "partnersSub": "distinct organisations",
+    "partnersSub": "organisations",
     "collabWorks": "Collaborative works",
     "collabShare": "{share}% of {total} {inst} works",
     "international": "International works",
@@ -50,7 +50,7 @@
     "oaSub": "{oa} open · {closed} closed",
     "trendTitle": "Collaboration trend over time",
     "trendMode": {
-      "geo": "Domestic vs. international",
+      "geo": "Domestic and international",
       "type": "By organisation type",
       "oa": "Open access mix"
     },
@@ -111,12 +111,12 @@
     "presetWorld": "World",
     "presetEurope": "Europe",
     "presetNl": "Netherlands",
-    "presetFit": "Fit results",
-    "caption": "Circle colour shows organisation type and size reflects shared works. Click a legend type to filter, or click a partner to open its profile.",
+    "presetFit": "Zoom to results",
+    "caption": "Circle colour shows organisation type, and circle size shows shared works. Select a legend type to filter, or select a partner to open its profile.",
     "unmapped": "{count, plural, one {# partner has no coordinates and is not on the map.} other {# partners have no coordinates and are not on the map.}}",
     "failed": "The map did not load. The table below lists every partner.",
     "a11yFallback": "If the map cannot load, the partner list below shows every partner.",
-    "tilesNote": "Map tiles load directly from tiles.openfreemap.org (OpenFreeMap); your browser contacts that service whenever the map is shown."
+    "tilesNote": "Map tiles load directly from tiles.openfreemap.org (OpenFreeMap). Your browser contacts that service whenever the map is shown."
   },
   "summary": {
     "line": "{partners, plural, one {One partner appears} other {# partners appear}} on {withPartner, plural, one {one} other {#}} of the {works} works that {inst} published from {from} to {to}.",
@@ -175,8 +175,8 @@
     "navOverview": "Overview",
     "navMerged": "Sub-units",
     "navUtCollab": "Collaborators",
-    "navJournals": "Journals & topics",
-    "navCredits": "Funders & projects",
+    "navJournals": "Journals and topics",
+    "navCredits": "Funders and projects",
     "navWorks": "Shared works",
     "showAllCount": "Show all ({count})",
     "showLess": "Show less",
@@ -224,25 +224,25 @@
       "authorships": "Partner author positions",
       "authorshipsSub": "across shared works"
     },
-    "dealClosedAlert": "{count, plural, one {# shared work was} other {# shared works were}} published closed in a journal covered by a {inst} OA deal. When an external co-author is corresponding author, Dutch deals do not apply. These works are strong candidates for repository deposit (Taverne or Green OA).",
+    "dealClosedAlert": "{count, plural, one {# shared work was} other {# shared works were}} published closed in a journal covered by a {inst} OA deal. When an external co-author is corresponding author, Dutch deals do not apply. You can still make these works open by depositing them in a repository (Taverne or green open access).",
     "merged": {
-      "title": "Included sub-units & former records",
+      "title": "Included sub-units and former records",
       "description": "These sub-units in the same city and inactive ROR records count towards this partner's totals. Open an entry to see that ROR record on its own.",
       "works": "{count, plural, one {# work} other {# works}}"
     },
     "trend": {
-      "title": "Output & open access over time",
+      "title": "Output and open access over time",
       "byType": "Shared works by type"
     },
     "utCollab": {
       "title": "Who at {inst} collaborates with {partner}",
       "faculties": "Faculties",
       "groups": "Research groups",
-      "authors": "Key researchers",
-      "empty": "No linked {inst} unit or author records found for these works."
+      "authors": "Top researchers",
+      "empty": "No {inst} units or authors are linked to these works."
     },
     "journals": {
-      "title": "Top shared journals & topics",
+      "title": "Top shared journals and topics",
       "topicsHeading": "Main research topics",
       "colJournal": "Journal",
       "colWorks": "Shared works",
@@ -253,11 +253,11 @@
       "empty": "No shared works matched to a journal in this selection."
     },
     "credits": {
-      "title": "Funders & projects",
+      "title": "Funders and projects",
       "viewFunder": "Policy"
     },
     "funders": "Funders of the shared works",
-    "projects": "Projects & grants linked to the shared works",
+    "projects": "Projects and grants linked to the shared works",
     "noFunders": "None of the shared works lists a funder.",
     "noProjects": "None of the shared works lists a project.",
     "byType": "Shared works by type",

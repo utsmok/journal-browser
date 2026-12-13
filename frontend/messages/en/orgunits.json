@@ -62,7 +62,7 @@
     "works1to4": "1 to 4 works",
     "works5to19": "5 to 19 works",
     "works20to49": "20 to 49 works",
-    "works50plus": "50+ works",
+    "works50plus": "50 or more works",
     "filter": {
       "publications": "Publications",
       "deal": "Open access deal",
@@ -143,13 +143,13 @@
       "shareSortTitle": "Rank by the share of the author's counted works published diamond or gold open access. Authors with fewer than 4 counted works are not ranked by share.",
       "worksSort": "Works count",
       "shareHeader": "Diamond + gold",
-      "shareHeaderTitle": "Share of the author's counted works published diamond or gold open access. Ranked from 4 counted works; authors with fewer rank last and show no share.",
+      "shareHeaderTitle": "Share of the author's counted works published diamond or gold open access. Authors with fewer than 4 counted works show no share and rank last.",
       "shareUnavailable": "fewer than 4 works",
       "pager": "authors"
     },
     "crisGaps": {
       "title": "Works not matched in Pure",
-      "description": "OpenAlex attributes {count, plural, one {# work} other {# works}} to this unit's members that match no Pure record. These works are likely missing from the research information system.",
+      "description": "OpenAlex attributes {count, plural, one {# work} other {# works}} to this unit's members that match no Pure record. These works are probably missing from the research information system.",
       "showing": "Showing the {count, plural, one {# most recent entry} other {# most recent entries}}.",
       "empty": "None found. Every OpenAlex work in this list has a Pure record.",
       "untitled": "Untitled"

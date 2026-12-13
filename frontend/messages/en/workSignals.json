@@ -4,7 +4,7 @@
   "retractionNotice": "Retraction notice",
   "retractionHowBuilt": "OpenAlex marks this work as retracted, and Crossref confirmed it. The link opens the retraction notice that Crossref reports.",
   "freeFullText": "Free full text",
-  "freeFullTextHowBuilt": "Europe PMC holds a free copy of this work; the link opens it by PMCID.",
+  "freeFullTextHowBuilt": "Europe PMC has a free copy of this work, and the link opens it by its PMCID.",
   "copy": "Copy citation",
   "copied": "Copied",
   "copyFailed": "Copy failed",

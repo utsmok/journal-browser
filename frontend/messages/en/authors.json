@@ -109,7 +109,7 @@
     "orcid": "ORCID record"
   },
   "researchOutputs": {
-    "intro": "Datasets and software whose creators carry this author's ORCID, found in DataCite and Zenodo, plus the works Scholexplorer links to each record.",
+    "intro": "Datasets and software in DataCite and Zenodo that list this author's ORCID, with the works that Scholexplorer links to each record.",
     "caption": "Datasets and software linked to this author",
     "colLinkedWorks": "Linked works",
     "types": {
@@ -127,10 +127,10 @@
     "worksMatched": "{matched, plural, one {1 of the {total, number} works} other {# of the {total, number} works}} on the ORCID record {matched, plural, one {matches a publication} other {match publications}} here by DOI.",
     "since": "since {date}",
     "openaireLinked": "OpenAIRE also links a person record to this ORCID.",
-    "howBuilt": "The works count and the employment list come from the researcher's own ORCID record, re-read nightly. ORCID does not verify either; the works were matched by DOI against the publications stored here."
+    "howBuilt": "The works count and the employment list come from the researcher's own ORCID record, read again every night. ORCID doesn't check either list. The works are matched by DOI to the publications in this browser."
   },
   "cards": {
-    "alternatives": "Alternatives for paywalled venues",
+    "alternatives": "Alternatives to paywalled journals",
     "alternativesIntro": "Each entry lists a paywalled journal this author published in, with the most similar open access journals below it.",
     "notInPure": "Found in OpenAlex but not linked in Pure",
     "publicationsIntro": "OpenAlex found {count, plural, one {# more work} other {# more works}} that Pure does not link to this author. They are listed under “{section}” below.",
@@ -162,7 +162,7 @@
     "partnersCaption": "Top external organisations this researcher co-publishes with"
   },
   "gap": {
-    "found": "OpenAlex attributes {count, plural, one {# work} other {# works}} to this author; {missing, plural, one {# is} other {# are}} not linked in Pure.",
+    "found": "OpenAlex attributes {count, plural, one {# work} other {# works}} to this author, and {missing, plural, one {# is} other {# are}} not linked in Pure.",
     "showing": "Showing the {count, plural, one {# most recent entry} other {# most recent entries}}.",
     "none": "None found. Every OpenAlex work attributed to this author has a record in Pure."
   }

@@ -12,7 +12,7 @@
     "dealCoveredShort": "{count} deal-covered"
   },
   "search": {
-    "intro": "Browse {inst} journals by publisher, with their works, open access mix, deals, and article costs.",
+    "intro": "Browse {inst} journals by publisher, with their works, open access mix, deals, and APCs.",
     "placeholder": "Search by publisher name",
     "searchAria": "Search publishers",
     "searchButton": "Search",
@@ -41,8 +41,8 @@
     "topic": "Topic",
     "dealCovered": "Has deal",
     "dealNone": "No deal",
-    "priceInfo": "Has price info",
-    "noPriceInfo": "No price info",
+    "priceInfo": "Has APC price",
+    "noPriceInfo": "No APC price",
     "hasWorks": "Has works",
     "noWorks": "No works",
     "sizeTenPlus": "10+ journals",
@@ -83,7 +83,7 @@
     "apc": "APC",
     "topics": "Topics"
   },
-  "apcCoverage": "{count, plural, one {# journal has} other {# journals have}} a known APC: a list price, or else amounts reported paid to OpenAPC.",
+  "apcCoverage": "{count, plural, one {# journal has} other {# journals have}} a known APC, either a list price or amounts reported paid to OpenAPC.",
   "quartileChipHint": "{quartile}: {count, plural, one {# journal} other {# journals}}",
   "quartileChipNoneHint": "No {quartile} journals",
   "detail": {
@@ -104,7 +104,7 @@
     "ror": "ROR",
     "rorHint": "Research Organization Registry record for this publisher",
     "rorCountry": "Country: {country}",
-    "rorHowBuilt": "The ROR link is resolved from the registry ids (ROR, Wikidata, GRID) on the publisher's OpenAlex record, and confirmed against the ROR registry. Country and type come from the matched ROR record. Publishers without such an id get no link, because a name match alone can be wrong.",
+    "rorHowBuilt": "The ROR link comes from the IDs (ROR, Wikidata, GRID) on the publisher's OpenAlex record and is checked against ROR. Country and type come from that ROR record. Publishers without such an ID get no link, because a match on name alone can be wrong.",
     "rorType": {
       "company": "Company",
       "funder": "Funder",
@@ -119,7 +119,7 @@
     "composition": "Open access composition",
     "quartiles": "Quartiles",
     "notRanked": "Not ranked",
-    "apcCosts": "Article processing costs",
+    "apcCosts": "Article processing charges",
     "noApcPrice": "No APC price is known for the journals of this publisher.",
     "deals": "Open access deals",
     "unnamedDeal": "Open access deal",
@@ -152,8 +152,8 @@
     "showAllCount": "Show all ({count})",
     "showLess": "Show less",
     "topAuthorsCaption": "The {inst} authors with the most works across this publisher's journals",
-    "authorshipCaptionFaculty": "Distinct works with {inst} authors per faculty",
-    "authorshipCaptionGroup": "Distinct works with {inst} authors per research group",
+    "authorshipCaptionFaculty": "Works with {inst} authors per faculty",
+    "authorshipCaptionGroup": "Works with {inst} authors per research group",
     "name": "Name",
     "author": "Author",
     "affiliation": "Affiliation",
@@ -163,7 +163,7 @@
     "crisGapsEmpty": "None found. Every OpenAlex work here has a Pure record.",
     "untitled": "Untitled",
     "partsFilter": {
-      "label": "Filter by part kind",
+      "label": "Filter by type of part",
       "all": "All",
       "chapters": "Chapters",
       "parts": "Parts",
