@@ -35,7 +35,7 @@ from ..models import (
     SourceRecord,
     Work,
 )
-from ..queries import oa_openness_desc, oa_openness_rank
+from ..queries import bump_cache_epoch, oa_openness_desc, oa_openness_rank
 from .common import canonical_oa_status
 from .follow import journals_write_lock
 from .institution_stats import write_pure_canon_stats
@@ -417,4 +417,7 @@ async def rebuild_openalex_works(session: AsyncSession, institution: Institution
         "pure_canon_rows": pure_canon_rows,
     }
     logger.info("openalex_works[%s]: %s", institution.code, stats)
+    # The build rewrites works rows and derived projections; readers with
+    # cached queries must see the new data (O2).
+    await bump_cache_epoch(session)
     return stats

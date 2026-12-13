@@ -205,7 +205,7 @@ def test_failed_stage_keeps_the_wave_going_and_names_the_resume_command(sandbox)
     # OpenAIRE match that needs its ISSN-Ls and the stats that read the
     # match were skipped, the last two because a skipped stage counts as
     # missing for the stages that read it.
-    assert "jobs/harvest_pure.py --institution ut" in sandbox.jobs
+    assert "jobs/harvest_pure.py --full-sweep --institution ut" in sandbox.jobs
     assert "jobs/harvest_openaire.py --institution ut" not in sandbox.jobs
     assert "jobs/harvest_stats.py --institution ut" not in sandbox.jobs
     assert "failed stages: deals-jct doaj" in r.stdout
@@ -224,7 +224,7 @@ def test_failed_stage_keeps_the_wave_going_and_names_the_resume_command(sandbox)
 
 
 def test_failed_institution_stage_skips_only_its_own_dependents(sandbox):
-    sandbox.fail("jobs/harvest_pure.py --institution rug")
+    sandbox.fail("jobs/harvest_pure.py --full-sweep --institution rug")
     sandbox.env["CODES"] = "ut\nrug"
 
     r = sandbox.run("source_wave.sh")

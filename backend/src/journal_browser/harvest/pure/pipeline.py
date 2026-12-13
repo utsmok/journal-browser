@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ...config import get_settings
 from ...ingest import IngestSession
 from ...models import Work
-from .store import backfill_cerif, retire_absent, store_pure_work_authors, upsert_work
+from .store import backfill_cerif, retire_absent, upsert_work
 from .transport import (
     CRIS_PUBLICATIONS_SET,
     DEFAULT_YEAR_SET,
@@ -73,17 +73,9 @@ async def _ingest_oai_record(
             payload["cerif"],
             institution_id=institution_id,
         )
-        authors = payload["cerif"].get("authors") or []
-        if authors:
-            # Pure's own author list (the standalone author path's
-            # pure-side edges). Works-absent records skip silently; the
-            # backfill job covers them once the works sweep lands.
-            await store_pure_work_authors(
-                ingest.session,
-                pure_uuid_for(oai_identifier),
-                authors,
-                institution_id=institution_id,
-            )
+        # work_pure_authors is not written here: the nightly
+        # backfill_pure_authors is its single owner (E6, owner A) and
+        # rebuilds the edges from the full-export versions anyway.
     return kind
 
 
@@ -235,10 +227,29 @@ async def _harvest_set(
 
 # Full sweep = every configured window year (settings.data_window_*). Drives
 # the retirement pass (works absent from a full sweep are marked, never deleted).
+#
+# Retirement is scoped to the swept years and refused unless the sweep is
+# provably complete: a capped listing, a failed year set, a year that
+# returns nothing while the institution holds works there, or an absent
+# share over RETIRE_MAX_ABSENT_FRACTION all leave retirement off. This is
+# what makes --full-sweep safe as the weekly stage, not just at install.
+RETIRE_MAX_ABSENT_FRACTION = 0.10
+
+
+def _window_span(institution) -> list[int]:
+    """Every year a full sweep must cover: the data window through the
+    current year (window_years alone stops short when data_window_end is
+    set below the current year, which would drop that year's weekly
+    refresh)."""
+    import datetime as dt
+
+    return list(range(institution.data_window_start, dt.date.today().year + 1))
+
+
 async def harvest_pure_years(
     session: AsyncSession,
     institution,
-    years: list[int],
+    years: list[int] | None,
     *,
     limit: int | None = None,
     full_sweep: bool = False,
@@ -247,39 +258,27 @@ async def harvest_pure_years(
     source_records + works.
 
     One harvest_run per year set. full_sweep=True covers every window year
-    of the institution in one go and retires works absent from the sweep
-    afterwards — so `years` MUST span the whole window, or retirement would
-    stamp works that were simply not part of this (partial) run.
+    of the institution in one go (`years=None` computes the span) and
+    retires works absent from the sweep afterwards — scoped to the swept
+    years, and only when the sweep provably completed: no --limit cap, no
+    failed year set, no year that returned nothing while the institution
+    holds works there, and an absent share within RETIRE_MAX_ABSENT_FRACTION.
     """
     base_url = institution.pure_oai_base_url
     if not base_url:
         raise ValueError(f"institution {institution.code!r} has no pure_oai_base_url")
     if full_sweep:
-        expected = set(institution.window_years)
-        if set(years) != expected:
-            raise ValueError(
-                f"full_sweep requires every window year {sorted(expected)}, got {sorted(years)}"
-            )
-        # Retirement re-baselines last_seen_run against exactly these runs, so
-        # any active work older than the window would be stamped retired even
-        # though Pure still serves it. Live UT carries ~78k imported works
-        # older than its 2010 window (imports reach back to 1965); refuse and
-        # say how to widen the window instead.
-        older = await session.scalar(
-            select(func.count())
-            .select_from(Work)
-            .where(
-                Work.institution_id == institution.id,
-                Work.retired_at.is_(None),
-                Work.year < min(expected),
-            )
-        )
-        if older:
-            raise ValueError(
-                f"full_sweep would retire {older} active works older than the window "
-                f"start {min(expected)} (retirement re-baselines last_seen_run). "
-                f"Lower JB_DATA_WINDOW_START to cover them first."
-            )
+        span = _window_span(institution)
+        if years is None:
+            years = span
+        elif set(years) != set(span):
+            raise ValueError(f"full_sweep requires every window year {span}, got {sorted(years)}")
+        if limit is not None:
+            # A capped listing is a partial listing: retirement would stamp
+            # works the cap never reached.
+            raise ValueError("full_sweep cannot combine --limit with retirement")
+    elif years is None:
+        raise ValueError("years is required unless full_sweep computes the span")
     stats: dict[str, Any] = {"sets": {}}
     totals = {"records_seen": 0, "records_stored": 0, "parse_failures": 0}
     run_ids: list[int] = []
@@ -317,11 +316,68 @@ async def harvest_pure_years(
             totals[key] += final.get(key, 0) or 0
     # Retirement is only sound against the runs of THIS sweep: per-year sets
     # each get their own harvest_run, so retiring against only the last run
-    # would retire every other year.
-    stats["retired"] = await retire_absent(session, run_ids, institution.id) if full_sweep else 0
+    # would retire every other year. It never fires on a partial harvest:
+    # any failed set raised above, and the guards below refuse on the rest.
+    stats["retired"] = 0
+    if full_sweep:
+        stats["retired"] = await _retire_swept(session, institution, years, run_ids, stats)
     await session.commit()
     stats.update(totals)
     return stats
+
+
+async def _retire_swept(
+    session: AsyncSession,
+    institution,
+    years: list[int],
+    run_ids: list[int],
+    stats: dict[str, Any],
+) -> int:
+    """Retire the institution's active works inside the swept year span
+    that none of this sweep's runs saw — unless a guard refuses: a year
+    set that returned no records while active works exist there, or an
+    absent share over RETIRE_MAX_ABSENT_FRACTION. Refusals leave every
+    retirement stamp off and name the reason in stats["retire_refused"]."""
+    scope = (
+        Work.institution_id == institution.id,
+        Work.retired_at.is_(None),
+        Work.year.between(min(years), max(years)),
+    )
+    active_scope = await session.scalar(select(func.count()).select_from(Work).where(*scope)) or 0
+    if not active_scope:
+        return 0
+    absent = (
+        await session.scalar(
+            select(func.count()).select_from(Work).where(*scope, Work.last_seen_run.not_in(run_ids))
+        )
+        or 0
+    )
+    stats["retire_absent"] = absent
+    for set_spec, final in sorted(stats["sets"].items()):
+        if (final.get("records_seen") or 0) == 0:
+            year = year_for_set(set_spec)
+            if year is not None and (
+                await session.scalar(
+                    select(func.count()).select_from(Work).where(*scope, Work.year == year)
+                )
+            ):
+                reason = (
+                    f"{set_spec} completed without records while the institution holds "
+                    "active works in that year; retirement refused"
+                )
+                logger.warning("retirement refused for %s: %s", institution.code, reason)
+                stats["retire_refused"] = reason
+                return 0
+    fraction = absent / active_scope
+    if fraction > RETIRE_MAX_ABSENT_FRACTION:
+        reason = (
+            f"{absent} of {active_scope} in-scope active works were absent from the sweep "
+            f"({fraction:.1%} > {RETIRE_MAX_ABSENT_FRACTION:.0%} bound); retirement refused"
+        )
+        logger.warning("retirement refused for %s: %s", institution.code, reason)
+        stats["retire_refused"] = reason
+        return 0
+    return await retire_absent(session, run_ids, institution.id, years=(min(years), max(years)))
 
 
 async def harvest_pure_cerif(

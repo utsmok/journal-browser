@@ -30,6 +30,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..identifiers import normalize_ror
+from ..ingest import IngestSession
 from ..models import (
     Institution,
     PartnerInstitution,
@@ -39,6 +40,7 @@ from ..models import (
     WorkPartner,
 )
 from ..queries import get_active_institutions
+from .common import run_harvest
 from .partner_rollup import build_search_fields, refresh_partner_rollups
 
 logger = logging.getLogger(__name__)
@@ -167,12 +169,14 @@ def openaire_partners(payload: dict[str, Any], home_rors: set[str]) -> dict[str,
 
 
 def _newest_payload(source: str):
-    """Newest stored payload for one identity's source_pk."""
+    """Newest stored payload for one identity's source_pk. Both work
+    payload entity types are read (identical payloads; the stats listing
+    stores 'works_stats', singleton GETs store 'work')."""
     return (
         select(SourceRecord.payload)
         .where(
             SourceRecord.source == source,
-            SourceRecord.entity_type == "work",
+            SourceRecord.entity_type.in_(["work", "works_stats"]),
             SourceRecord.source_pk == WorkIdentity.source_pk,
         )
         .order_by(SourceRecord.harvested_at.desc(), SourceRecord.id.desc())
@@ -389,21 +393,34 @@ def _row(
 
 
 async def derive_work_partners(session: AsyncSession) -> dict[str, int]:
-    """Rebuild work_partners for every hosted institution."""
+    """Rebuild work_partners for every hosted institution, recorded as a
+    harvest_runs row (O1: observability parity with the other stages)."""
     total: dict[str, int] = {}
-    for institution in await get_active_institutions(session):
-        await session.execute(
-            delete(WorkPartner).where(WorkPartner.institution_id == institution.id)
-        )
-        try:
-            stats = await _derive_institution(session, institution)
-            await session.commit()
-        except Exception:
-            await session.rollback()
-            logger.exception("derive_work_partners[%s]: failed", institution.code)
-            raise
-        logger.info("derive_work_partners[%s]: %s", institution.code, stats)
-        for key, value in stats.items():
-            total[key] = total.get(key, 0) + value
-    logger.info("derive_work_partners: %s", total)
+
+    async def _body(ingest: IngestSession) -> dict[str, int]:
+        for institution in await get_active_institutions(session):
+            await session.execute(
+                delete(WorkPartner).where(WorkPartner.institution_id == institution.id)
+            )
+            try:
+                stats = await _derive_institution(session, institution)
+                await session.commit()
+            except Exception:
+                await session.rollback()
+                logger.exception("derive_work_partners[%s]: failed", institution.code)
+                raise
+            logger.info("derive_work_partners[%s]: %s", institution.code, stats)
+            for key, value in stats.items():
+                total[key] = total.get(key, 0) + value
+        return total
+
+    final = await run_harvest(
+        "work_partners",
+        "partners",
+        "all",
+        {},
+        _body,
+        session,
+    )
+    logger.info("derive_work_partners: %s", final)
     return total

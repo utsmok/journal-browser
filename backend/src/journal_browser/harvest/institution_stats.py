@@ -100,65 +100,95 @@ async def harvest_institution_stats(
         # keys in ingest.PAYLOAD_DROP_KEYS are not kept).
         parse_failures: list[ValidationError] = []
         stats_stopped = False
-        async for item in client.works.iterate(
-            page_size=PER_PAGE,
-            filters={
-                "institutions.id": inst_id,
-                "from_publication_date": window_from,
-                **(
-                    {"to_publication_date": f"{institution.data_window_end}-12-31"}
+        try:
+            async for item in client.works.iterate(
+                page_size=PER_PAGE,
+                filters={
+                    "institutions.id": inst_id,
+                    "from_publication_date": window_from,
+                    **(
+                        {"to_publication_date": f"{institution.data_window_end}-12-31"}
+                        if institution.data_window_end is not None
+                        else {}
+                    ),
+                },
+                on_page=commit_page,
+                on_error="skip",
+                failures=parse_failures,
+            ):
+                payload = openalex_work_payload(item)
+                if not payload.get("id"):
+                    await ingest.record_parse_failure(
+                        {"source_pk": None, "reason": "work parse failure"}
+                    )
+                    continue
+                await ingest.ingest_record(openalex_id_to_pk(payload.get("id")), payload)
+
+                # Preprints/books are not journal output: out of every stat and
+                # trend (the source record stays for provenance).
+                if work_type_excluded(payload.get("type")):
+                    continue
+
+                year = payload.get("publication_year")
+                if isinstance(year, int) and institution.data_window_start <= year <= (
+                    institution.data_window_end
                     if institution.data_window_end is not None
-                    else {}
-                ),
-            },
-            on_page=commit_page,
-            on_error="skip",
-            failures=parse_failures,
-        ):
-            payload = openalex_work_payload(item)
-            if not payload.get("id"):
-                await ingest.record_parse_failure(
-                    {"source_pk": None, "reason": "work parse failure"}
-                )
-                continue
-            await ingest.ingest_record(openalex_id_to_pk(payload.get("id")), payload)
-
-            # Preprints/books are not journal output: out of every stat and
-            # trend (the source record stays for provenance).
-            if work_type_excluded(payload.get("type")):
-                continue
-
-            year = payload.get("publication_year")
-            if isinstance(year, int) and institution.data_window_start <= year <= (
-                institution.data_window_end
-                if institution.data_window_end is not None
-                else current_year
-            ):
-                status = oa_status(payload)
-                per_year[(year, status)] += 1
-                source_pk = openalex_id_to_pk(
-                    ((payload.get("primary_location") or {}).get("source") or {}).get("id")
-                )
-                issn_l = issn_by_source.get(source_pk)
-                if issn_l:
-                    per_journal_year[(issn_l, year, status)] += 1
-                else:
-                    unlinked += 1
-            # Page-sized budget check: the works filter is a list-class,
-            # credit-priced listing, so stop before spending the reserve.
-            if ingest.records_seen % PER_PAGE == 0 and not await openalex_budget_ok(
-                "institution_stats"
-            ):
-                stats_stopped = True
-                break
-            if limit is not None and ingest.records_seen >= limit:
-                logger.info("Reached --limit %s", limit)
-                break
+                    else current_year
+                ):
+                    status = oa_status(payload)
+                    per_year[(year, status)] += 1
+                    source_pk = openalex_id_to_pk(
+                        ((payload.get("primary_location") or {}).get("source") or {}).get("id")
+                    )
+                    issn_l = issn_by_source.get(source_pk)
+                    if issn_l:
+                        per_journal_year[(issn_l, year, status)] += 1
+                    else:
+                        unlinked += 1
+                # Page-sized budget check: the works filter is a list-class,
+                # credit-priced listing, so stop before spending the reserve.
+                if ingest.records_seen % PER_PAGE == 0 and not await openalex_budget_ok(
+                    "institution_stats"
+                ):
+                    stats_stopped = True
+                    break
+                if limit is not None and ingest.records_seen >= limit:
+                    logger.info("Reached --limit %s", limit)
+                    break
+        except Exception as exc:
+            # A listing that died mid-run: keep the payloads that landed,
+            # close the run failed, and never full-replace the aggregates
+            # from the partial stream. The raise fails the wave stage so
+            # the scheduler reruns it.
+            await record_validation_failures(ingest, parse_failures)
+            await ingest.finish_run("failed", {"error": f"{type(exc).__name__}: {exc}"[:200]})
+            await session.commit()
+            raise
 
         await record_validation_failures(ingest, parse_failures)
-        finish: dict[str, Any] = {"works_unlinked_to_journal": unlinked}
-        if stats_stopped:
-            finish["openalex_reserve_stop"] = 1
+        # Aggregates are a full replace of serving tables: they may only be
+        # rewritten from a listing that ran to completion. A budget stop or
+        # a --limit truncation leaves them at their previous values, and the
+        # run is closed accordingly (failed for an unplanned budget stop;
+        # completed-with-limit for the deliberate cap).
+        if stats_stopped or limit is not None:
+            if stats_stopped:
+                finish: dict[str, Any] = {
+                    "openalex_reserve_stop": 1,
+                    "error": (
+                        "OpenAlex budget reserve hit after "
+                        f"{ingest.records_seen} records; aggregates left at their "
+                        "previous values (rerun after the 00:00 UTC reset)"
+                    ),
+                }
+                stats = await ingest.finish_run("failed", finish)
+                await session.commit()
+                return stats
+            stats = await ingest.finish_run("completed", {"limit": limit})
+            await session.commit()
+            return stats
+
+        finish = {"works_unlinked_to_journal": unlinked}
         stats = await ingest.finish_run("completed", finish)
 
         await write_journal_stats(session, institution.id, per_journal_year)

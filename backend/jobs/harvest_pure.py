@@ -2,7 +2,7 @@
 
 Examples:
     uv run python jobs/harvest_pure.py                      # current year set
-    uv run python jobs/harvest_pure.py --full-sweep         # 2020..now + retire absent
+    uv run python jobs/harvest_pure.py --full-sweep         # every window year + guarded retire
     uv run python jobs/harvest_pure.py --years 2024-2025    # partial (never retires)
     uv run python jobs/harvest_pure.py --cerif              # CERIF enrichment pass
 """
@@ -34,9 +34,10 @@ async def main(session, institution, limit: int | None, years=None, cerif=False,
         stats = await harvest_pure_cerif(session, institution, limit=limit)
     else:
         if full_sweep:
-            # Retirement is only sound against a complete baseline: every
-            # window year of the institution, not whatever subset --years named.
-            years = institution.window_years
+            # The pipeline computes the span (data_window_start through the
+            # current year): retirement is only sound against that complete
+            # baseline, not whatever subset --years named.
+            years = None
         elif years is None:
             years = [dt.date.today().year]
         stats = await harvest_pure_years(

@@ -134,7 +134,14 @@ def source_stages(codes: list[str]) -> list[Stage]:
     for c in codes:
         oai = f"pure-oai:{c}"
         stages += [
-            _s(f"pure:{c}", "harvest_pure.py --institution " + c, groups=oai, minutes=10),
+            # The whole data window each week; retirement of records Pure
+            # dropped runs only after a complete sweep (guarded in pipeline).
+            _s(
+                f"pure:{c}",
+                "harvest_pure.py --full-sweep --institution " + c,
+                groups=oai,
+                minutes=26,
+            ),
             _s(
                 f"pure-cerif:{c}",
                 "harvest_pure.py --cerif --institution " + c,

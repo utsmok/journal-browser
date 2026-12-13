@@ -233,27 +233,33 @@ async def backfill_cerif(
     )
 
 
-async def retire_absent(session: AsyncSession, run_ids: list[int], institution_id: int) -> int:
+async def retire_absent(
+    session: AsyncSession,
+    run_ids: list[int],
+    institution_id: int,
+    *,
+    years: tuple[int, int] | None = None,
+) -> int:
     """Mark the institution's works not seen in any of these sweep runs as retired.
 
     Never deletes. A no-run call is a no-op: `NOT IN ()` would retire
-    every row.
+    every row. `years=(lo, hi)` scopes retirement to the swept year span
+    (a weekly window sweep must not touch the imported pre-window corpus).
     """
     if not run_ids:
         return 0
     from sqlalchemy import update
 
+    stmt = update(Work).where(
+        Work.institution_id == institution_id,
+        Work.last_seen_run.not_in(run_ids),
+        Work.retired_at.is_(None),
+    )
+    if years is not None:
+        stmt = stmt.where(Work.year.between(years[0], years[1]))
     result = cast(
         CursorResult[Any],
-        await session.execute(
-            update(Work)
-            .where(
-                Work.institution_id == institution_id,
-                Work.last_seen_run.not_in(run_ids),
-                Work.retired_at.is_(None),
-            )
-            .values(retired_at=datetime.now(UTC))
-        ),
+        await session.execute(stmt.values(retired_at=datetime.now(UTC))),
     )
     return result.rowcount or 0
 

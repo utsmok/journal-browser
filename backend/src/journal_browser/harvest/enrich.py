@@ -18,10 +18,11 @@ ISSN-L) and then journals.issn_l.
 import asyncio
 import logging
 from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import quote
 
-from bibliofabric import attached_request, validate_model
+from bibliofabric import ValidationError, attached_request, validate_model
 from bibliofabric.exceptions import (
     APIError,
     NetworkError,
@@ -32,6 +33,7 @@ from bibliofabric.exceptions import (
 from bibliofabric.ids import is_doi
 from bibliofabric.openalex import Work as OpenAlexWork
 from sqlalchemy import exists, func, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -42,7 +44,7 @@ from ..harvest.common import (
     resolve_issn_l,
 )
 from ..ingest import IngestSession
-from ..models import WORK_IDENTITY_UQ, Journal, Work, WorkIdentity
+from ..models import WORK_IDENTITY_UQ, Journal, SourceRecord, Work, WorkIdentity
 
 logger = logging.getLogger(__name__)
 
@@ -284,6 +286,46 @@ def _location_issns(work: Any) -> list[str]:
     return out
 
 
+#: A stored OpenAlex work payload answers a DOI lookup only while it is
+#: younger than this; older payloads are re-fetched so upstream journal
+#: links still land eventually. The nightly stats listing keeps the home
+#: institution's payloads daily-fresh and the weekly wave covers the rest.
+STORED_WORK_TTL_DAYS = 7
+
+#: source_records entity types that carry full OpenAlex work payloads
+#: (identical PAYLOAD_DROP_KEYS, ingest.py): enrich's DOI singletons and
+#: the stats/author-sweep listings.
+WORK_PAYLOAD_ENTITIES = ("work", "works_stats")
+
+
+async def newest_stored_work_payloads(
+    session: AsyncSession, wids: Sequence[str]
+) -> dict[str, tuple[dict[str, Any], datetime]]:
+    """Newest stored OpenAlex work payload per W-id across both entity
+    types ({source_pk: (payload, harvested_at)}). Shared by the stages
+    that need a work payload (enrich, work_funders): they check the age
+    and the fields they need themselves before trusting a payload.
+    """
+    if not wids:
+        return {}
+    stmt = (
+        select(SourceRecord.source_pk, SourceRecord.payload, SourceRecord.harvested_at)
+        .where(
+            SourceRecord.source == "openalex",
+            SourceRecord.entity_type.in_(WORK_PAYLOAD_ENTITIES),
+            SourceRecord.source_pk.in_(wids),
+        )
+        .ext(distinct_on(SourceRecord.source_pk))
+        .order_by(
+            SourceRecord.source_pk,
+            SourceRecord.harvested_at.desc(),
+            SourceRecord.id.desc(),
+        )
+    )
+    rows = (await session.execute(stmt)).all()
+    return {row.source_pk: (row.payload, row.harvested_at) for row in rows}
+
+
 async def _works_for_refresh(
     session: AsyncSession, institution_id: int, limit: int | None
 ) -> list[Work]:
@@ -340,7 +382,15 @@ async def enrich_openalex(
     daily-budget reserve (`openalex_budget_ok`) stays on the credit-priced
     listing and search stages.
     `refresh_matched` widens the selection from
-    journal-less works to every DOI work of the institution."""
+    journal-less works to every DOI work of the institution.
+
+    Payload reuse (E1): a confirmed identity's newest stored OpenAlex
+    payload (entity 'work' or 'works_stats') answers the DOI lookup when
+    it is fresh (STORED_WORK_TTL_DAYS) and carries the fields this rung
+    reads; only the remaining DOIs are GET. Reused payloads are not
+    re-stored — they are already in source_records under the other
+    entity type.
+    """
     from bibliofabric.openalex import OpenAlexClient
 
     works = (
@@ -348,7 +398,7 @@ async def enrich_openalex(
         if refresh_matched
         else await _works_needing_journal(session, institution_id, limit)
     )
-    stats = {"works": len(works), "matched": 0, "journal_resolved": 0}
+    stats = {"works": len(works), "matched": 0, "journal_resolved": 0, "stored_reused": 0}
     if not works:
         return stats
 
@@ -356,6 +406,20 @@ async def enrich_openalex(
     if get_api_key := getattr(_settings(), "openalex_api_key", ""):
         client_kwargs["api_key"] = get_api_key
     by_doi: dict[str, Work] = {w.doi_normalized: w for w in works if w.doi_normalized is not None}
+    # W-id per DOI from confirmed identities: the key into the stored
+    # payload store for works a previous run already matched.
+    wid_rows = await session.execute(
+        select(WorkIdentity.work_id, WorkIdentity.source_pk).where(
+            WorkIdentity.institution_id == institution_id,
+            WorkIdentity.source == "openalex",
+            WorkIdentity.status == "confirmed",
+            WorkIdentity.source_pk.not_like("doi:%"),
+            WorkIdentity.work_id.in_([w.pure_uuid for w in works]),
+        )
+    )
+    wid_by_uuid = dict(wid_rows.all())
+    doi_wid = {doi: wid_by_uuid.get(w.pure_uuid) for doi, w in by_doi.items()}
+    cutoff = datetime.now(UTC) - timedelta(days=STORED_WORK_TTL_DAYS)
     ingest = IngestSession(session)
     await ingest.start_run(
         "openalex",
@@ -369,7 +433,35 @@ async def enrich_openalex(
         dois = sorted(by_doi)
         for at in range(0, len(dois), FETCH_CHUNK):
             chunk = dois[at : at + FETCH_CHUNK]
-            found, errored, first_error = await fetch_works_by_doi(client, chunk, fetch_stats)
+            stored = await newest_stored_work_payloads(
+                session, [wid for wid in (doi_wid[d] for d in chunk) if wid]
+            )
+            reused: dict[str, OpenAlexWork] = {}
+            to_fetch: list[str] = []
+            for doi in chunk:
+                entry = stored.get(wid) if (wid := doi_wid.get(doi)) else None
+                if (
+                    entry is not None
+                    and entry[1] >= cutoff
+                    and isinstance(entry[0], dict)
+                    and entry[0].get("id")
+                    and "primary_location" in entry[0]
+                    and "open_access" in entry[0]
+                ):
+                    try:
+                        reused[doi] = OpenAlexWork.model_validate(entry[0])
+                        continue
+                    except ValidationError:
+                        logger.warning(
+                            "openalex enrichment: stored payload %s failed validation; fetching",
+                            wid,
+                        )
+                to_fetch.append(doi)
+            found, errored, first_error = (
+                await fetch_works_by_doi(client, to_fetch, fetch_stats)
+                if to_fetch
+                else ({}, set(), None)
+            )
             if errored:
                 logger.warning(
                     "openalex enrichment: %d/%d lookups failed this chunk (first: %r); "
@@ -380,11 +472,20 @@ async def enrich_openalex(
                 )
             for doi in chunk:
                 ut = by_doi[doi]
-                work = found.get(doi)
+                work = reused.get(doi)
+                if work is None:
+                    work = found.get(doi)
                 if work is None:
                     if doi not in errored:
                         await _mark_openalex_miss(session, institution_id, doi, ut.pure_uuid)
                     continue
+                if doi in reused:
+                    stats["stored_reused"] += 1
+                else:
+                    await ingest.ingest_record(
+                        str(getattr(work, "id", "") or f"doi:{doi}"),
+                        openalex_work_payload(work),
+                    )
                 fields = _openalex_work_fields(work)
                 primary_linked = bool(fields.get("journal_issn_l"))
                 # FK guard: ut_works.journal_issn_l -> journals.issn_l. OpenAlex
@@ -401,10 +502,13 @@ async def enrich_openalex(
                     stats["journal_fk_skipped"] = stats.get("journal_fk_skipped", 0) + 1
                 for name, value in fields.items():
                     setattr(ut, name, value)
-                await ingest.ingest_record(
-                    str(getattr(work, "id", "") or f"doi:{doi}"),
-                    openalex_work_payload(work),
-                )
+                if doi not in reused:
+                    # Reused payloads are already stored (under the other
+                    # entity type); only fetched ones get a copy here.
+                    await ingest.ingest_record(
+                        str(getattr(work, "id", "") or f"doi:{doi}"),
+                        openalex_work_payload(work),
+                    )
                 await _confirm_identity(
                     session,
                     institution_id=institution_id,

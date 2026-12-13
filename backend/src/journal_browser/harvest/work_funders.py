@@ -1,13 +1,16 @@
 """Per-work funder harvest: OpenAlex works awards -> work_funders.
 
 Every OpenAlex work carries its grants/awards inline (funder id, display
-name, award number), so no funder sweep or join is needed: fetch each
-work's DOI as a single-entity GET ($0 on OpenAlex, measured 2026-11-20,
-unlike the pipe-OR batch filter this replaced), project awards
-into work_funders rows, and upsert. Idempotent: reruns refresh every
-touched row and prune rows for works whose awards changed or whose DOI
-stopped resolving. Committing per chunk follows the author_ids sweep
-convention, so an interrupted run simply resumes as a rerun.
+name, award number), so no funder sweep or join is needed: reuse each
+work's freshest stored OpenAlex payload when it is recent enough
+(enrich's DOI singletons or the nightly stats listing store identical
+full payloads) and fetch the rest as single-entity GETs ($0 on OpenAlex,
+measured 2026-11-20, unlike the pipe-OR batch filter this replaced),
+project awards into work_funders rows, and upsert. Idempotent: reruns
+refresh every touched row and prune rows for works whose awards changed
+or whose DOI stopped resolving. Committing per chunk follows the
+author_ids sweep convention, so an interrupted run simply resumes as a
+rerun.
 """
 
 import logging
@@ -23,9 +26,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
 from ..ingest import IngestSession
-from ..models import Work, WorkFunder
+from ..models import OpenalexWork, Work, WorkFunder, WorkIdentity
 from .common import openalex_budget_ok
-from .enrich import fetch_works_by_doi
+from .enrich import fetch_works_by_doi, newest_stored_work_payloads
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +126,7 @@ async def harvest_work_funders(session: AsyncSession, *, ttl_days: int = 30) -> 
         "matched_with_grants": 0,
         "rows_upserted": 0,
         "pruned": 0,
+        "stored_reused": 0,
     }
 
     total = await session.scalar(
@@ -162,6 +166,49 @@ async def harvest_work_funders(session: AsyncSession, *, ttl_days: int = 30) -> 
     if api_key := get_settings().openalex_api_key:
         client_kwargs["api_key"] = api_key
 
+    async def _wids_for_batch(batch: Sequence[Any]) -> dict[str, set[str]]:
+        """DOI -> candidate W-ids: confirmed OpenAlex identities plus the
+        openalex_works store (both key the stored payload copies)."""
+        wids: dict[str, set[str]] = defaultdict(set)
+        ident = await session.execute(
+            select(WorkIdentity.work_id, WorkIdentity.source_pk).where(
+                WorkIdentity.source == "openalex",
+                WorkIdentity.status == "confirmed",
+                WorkIdentity.source_pk.not_like("doi:%"),
+                tuple_(WorkIdentity.institution_id, WorkIdentity.work_id).in_(
+                    [(w.institution_id, w.pure_uuid) for w in batch]
+                ),
+            )
+        )
+        uuid_to_doi = {w.pure_uuid: w.doi_normalized for w in batch}
+        for uuid, source_pk in ident.all():
+            doi = uuid_to_doi.get(uuid)
+            if doi:
+                wids[doi].add(source_pk)
+        store_rows = await session.execute(
+            select(OpenalexWork.doi_normalized, OpenalexWork.w_id).where(
+                tuple_(OpenalexWork.institution_id, OpenalexWork.doi_normalized).in_(
+                    [(w.institution_id, w.doi_normalized) for w in batch]
+                )
+            )
+        )
+        for doi, w_id in store_rows.all():
+            if doi:
+                wids[doi].add(w_id)
+        return wids
+
+    def _usable_stored(payload: Any, harvested_at: datetime) -> bool:
+        """A stored payload answers this sweep only while it is within the
+        TTL and verifiably an awards-carrying work payload (both stored
+        entity types carry the full payload; a missing key means an
+        unknown shape, an empty list a known zero)."""
+        return (
+            harvested_at >= cutoff
+            and isinstance(payload, dict)
+            and bool(payload.get("id"))
+            and "awards" in payload
+        )
+
     fetch_stats: dict[str, int] = {}
     async with OpenAlexClient(**client_kwargs) as client:
         for at in range(0, len(works), WORK_CHUNK):
@@ -175,10 +222,41 @@ async def harvest_work_funders(session: AsyncSession, *, ttl_days: int = 30) -> 
             by_doi: dict[str, list[Any]] = defaultdict(list)
             for w in batch:
                 by_doi[w.doi_normalized].append(w)
-            found, errored, _ = await fetch_works_by_doi(client, list(by_doi), fetch_stats)
+            # Payload reuse (E1): the newest stored copy of each work's
+            # OpenAlex payload (enrich singletons or the stats listing)
+            # answers the sweep when it is fresh enough; only the rest are
+            # GET. Reused payloads are not re-stored — they are already in
+            # source_records under the other entity type.
+            wids_by_doi = await _wids_for_batch(batch)
+            stored = await newest_stored_work_payloads(
+                session, sorted({wid for ids in wids_by_doi.values() for wid in ids})
+            )
+            reuse: dict[str, dict[str, Any]] = {}
+            to_fetch: list[str] = []
+            for doi in by_doi:
+                for wid in wids_by_doi.get(doi, ()):
+                    if (entry := stored.get(wid)) and _usable_stored(entry[0], entry[1]):
+                        reuse[doi] = entry[0]
+                        break
+                else:
+                    to_fetch.append(doi)
+            found, errored, _ = (
+                await fetch_works_by_doi(client, to_fetch, fetch_stats)
+                if to_fetch
+                else ({}, set(), None)
+            )
 
             rows: list[dict[str, Any]] = []
             matched = 0
+            for doi, payload in reuse.items():
+                for w in by_doi.get(doi, ()):
+                    work_rows = grants_rows(
+                        w.institution_id, w.pure_uuid, payload.get("awards") or []
+                    )
+                    if work_rows:
+                        matched += 1
+                    rows.extend(work_rows)
+                stats["stored_reused"] += 1
             for doi, award_payload in found.items():
                 if award_payload is None or doi in errored:
                     continue

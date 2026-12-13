@@ -49,13 +49,15 @@ async def test_full_sweep_with_partial_years_is_rejected(db):
         await harvest_pure_years(db, inst, [2024], full_sweep=True)
 
 
-async def test_full_sweep_refuses_to_retire_pre_window_works(db):
+async def test_full_sweep_keeps_pre_window_imports(db, monkeypatch):
     # Regression: retirement re-baselines last_seen_run against the sweep's
     # runs, so a window-limited full sweep stamped every pre-window work
     # retired — on live, the imported pre-2020 corpus (~125k works back to
-    # 1965). The sweep must refuse instead.
+    # 1965). Retirement is now scoped to the swept years and guarded, so a
+    # completed full sweep leaves the imported pre-window corpus active.
     inst = await _institution(db)
     inst.data_window_start = 2024
+    inst.pure_oai_base_url = "https://pure.example.com/oai"
     run = HarvestRun(
         source="pure",
         entity_type="work",
@@ -77,8 +79,20 @@ async def test_full_sweep_refuses_to_retire_pre_window_works(db):
         )
     )
     await db.flush()
-    with pytest.raises(ValueError, match="would retire 1 active works"):
-        await harvest_pure_years(db, inst, [2024, 2025, 2026], full_sweep=True)
+
+    async def fake_oai_pages(base_url, verb, base_params, item_local, pacer):
+        # The window years list nothing (the corpus predates the window);
+        # the 1965 work is outside the swept years either way.
+        return
+        yield
+
+    monkeypatch.setattr("journal_browser.harvest.pure.pipeline._oai_pages", fake_oai_pages)
+    stats = await harvest_pure_years(db, inst, [2024, 2025, 2026], full_sweep=True)
+    await db.commit()
+    assert stats["retired"] == 0
+    work = (await db.execute(select(Work).where(Work.pure_uuid == "old-work"))).scalar_one()
+    assert work.retired_at is None
+    assert work.last_seen_run == run.id
 
 
 async def test_retire_absent_without_runs_is_a_noop(db):
