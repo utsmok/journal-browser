@@ -115,6 +115,13 @@ STAGES=(
   # ROR registry links for publishers without one; makes no calls at all
   # once every publisher is matched (free, self-gating).
   "harvest_publisher_ror||harvest_publishers"
+  # Host-organisation typing for journals neither Jisc nor a publisher
+  # row can label (book series / proceedings with publisher_id NULL):
+  # OpenAlex host_organization -> publisher/institution entity -> ROR
+  # types, with a Wikidata P31 society override. After publisher_ror so
+  # a freshly linked publisher row removes its journals from the pool;
+  # makes no calls at all once every pool journal is resolved.
+  "harvest_journal_host_types||harvest_publisher_ror"
   # Slow CPU step last, so it never delays the priced stages.
   embed_journals
 )

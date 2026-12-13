@@ -284,6 +284,7 @@ wave" below) repeats a subset of these stages.
 | `backfill_issn_l` | issn_map | Links deal journal ISSNs to the canonical ISSN-L |
 | `harvest_issn_portal` | ISSN Portal (free, no key) | Resolves the deal journal ISSNs `backfill_issn_l` still flags, one JSON-LD request per ISSN at one request per second, and writes `issn_map` rows with source `issn_portal`. Cancelled ISSNs (the old identifiers of renamed journals) resolve through their successor. Rows whose ISSN-L now matches a journal lose the `needs_curation` flag; the rest stay flagged. Only flagged ISSNs are asked about, so a finished database makes no calls |
 | `harvest_publisher_ror` | OpenAlex publishers (cached responses, free route) and ROR API (free, no key) | For publishers without a ROR link: confirms the match from the registry ids on the OpenAlex record (ROR, Wikidata, GRID) and stores `ror_id`, `ror_match_method`, `ror_matched_at`, country, and types. A single exact name match is only logged as a review candidate; ambiguous names are never written. Only unmatched publishers are asked about, so a finished database makes no calls |
+| `harvest_journal_host_types` | stored OpenAlex journal payloads (free), OpenAlex publishers/institutions ($0 singleton batch GETs), ROR API (free, no key), Wikidata SPARQL (free) | Publisher typing for journals neither Jisc nor a publisher row can label (`publisher_id` NULL and no mapped Jisc relationship — mostly book series and proceedings): the OpenAlex source payload's `host_organization` resolves to the host publisher (its lineage root when it has no ROR id) or institution, and the journal stores `host_ror_id`, `host_ror_types`, and a Wikidata P31-derived class `host_wikidata_class` (a learned society or professional association overrides a wrong ROR reading — ROR types the IEEE's duplicate record `education` — while a Wikidata "publisher" never does, so MIT Press stays university_press). `services/bibliodiversity` reads the columns between Jisc and the publisher row (`publisher_types.py` owns the precedence). Only works-referenced journals still missing a usable type are resolved, so a finished database makes no calls; journals whose host chain yields nothing stay in the pool at no call cost |
 | `ingest_openapc` | OpenAPC dataset, read through `bibliofabric.openapc` from the Zenodo release pinned by `RELEASE_PIN` in `harvest/openapc.py` (`v5.17.2-1-0` on 2026-12-09; the pin follows a versioned release instead of the moving `master` branch, and bumping it is a deliberate data change because aggregates and evidence rows shift with the release) | APC evidence and per-journal aggregates |
 | `ingest_scimagojr` | tracked seed CSVs, materialized into landing on first use | Quartiles (scimagojr.com is behind Cloudflare protection; the update procedure is under "Manual and repair jobs" below; `backend/data/` holds the tracked first-boot seeds only) |
 | `backfill_flags` | register + stats | Curation flags, browse visibility |
@@ -864,6 +865,14 @@ paused. The other stages, in order:
    publishers that still lack a ROR id. It confirms matches from the
    registry ids on the cached OpenAlex records (free) and asks the ROR API
    (free, no key) only about those, so a finished database makes no calls.
+   Right after that, `harvest_journal_host_types` types the journals
+   neither Jisc nor a publisher row can label (mostly book series and
+   proceedings): it reads `host_organization` from the stored journal
+   payloads, resolves the host through OpenAlex, ROR and one batched
+   Wikidata query, and stamps the three `journals.host_*` columns the
+   bibliodiversity publisher type falls back to. It asks only about
+   works-referenced journals still missing a usable type, so a finished
+   database makes no calls.
 8. `embed_journals` last. It re-embeds journals from the stats-built text,
    and on CPU it is the slow step of the wave, at about 45 minutes for a
    full run. It reads the journal rows in keyset-paginated chunks and

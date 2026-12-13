@@ -654,8 +654,10 @@ class JournalBibliodiversity(BaseModel):
     # (OpenAlex source country, code only).
     publisher_country_source: str | None = None
     # university_press | commercial | society_nonprofit | independent |
-    # government; Jisc publisher relationship first, ROR types second
-    # (JISC_TYPE_MAP, PUBLISHER_TYPE_MAP). NULL stays unknown.
+    # government; Jisc publisher relationship first, then the
+    # host-organisation typing (host_ror_types + host_wikidata_class),
+    # then ROR types (publisher_types.py owns the maps and precedence).
+    # NULL stays unknown.
     publisher_type: str | None = None
     oa_model: str | None = None
     topic_diversity: JournalTopicDiversity | None = None

@@ -369,6 +369,15 @@ SOURCES: tuple[Source, ...] = (
         harvest="ror_publisher",
         entities=("publisher",),
     ),
+    # refresh_wave.sh: publisher-host-types (only works-referenced
+    # journals still missing a usable publisher type, so a quiet night
+    # still records a completed run).
+    Source(
+        "publisher-host-types",
+        FreshnessSchedule.NIGHTLY,
+        harvest="publisher_host_types",
+        entities=("journal",),
+    ),
     # source_wave.sh: jisc lands the records, then normalize_jisc.py
     # refreshes the served jisc_* tables and the journals.jisc_* stamps.
     Source(

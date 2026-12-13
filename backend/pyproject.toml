@@ -137,6 +137,7 @@ source_modules = [
     "journal_browser.currency",
     "journal_browser.identifiers",
     "journal_browser.models",
+    "journal_browser.publisher_types",
     "journal_browser.queries",
     "journal_browser.topics",
     "journal_browser.vocab",

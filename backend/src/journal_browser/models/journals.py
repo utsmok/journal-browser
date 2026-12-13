@@ -235,6 +235,20 @@ class Journal(Base):
     # delta, refresh, deal seed). Journal-derived steps follow it with a
     # watermark (harvest/follow.py); their own writes never bump it.
     ingest_seq: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
+    # Host-organisation publisher typing (harvest/journal_host_types.py)
+    # for journals the publisher registry cannot label (publisher_id NULL
+    # and no mapped Jisc relationship): the OpenAlex source payload's
+    # host_organization resolved through the OpenAlex publisher or
+    # institution entity to a ROR record. host_ror_types is that record's
+    # types; host_wikidata_class is the Wikidata P31-derived class
+    # (publisher_types.WIKIDATA_CLASS_LABEL) that overrides a wrong ROR
+    # reading for society publishers (IEEE). All NULL = unresolved or not
+    # attempted; the service reads them between Jisc and the publisher row.
+    host_ror_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    host_ror_types: Mapped[list[Any] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
+    host_wikidata_class: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class ScimagojrMetric(Base):

@@ -82,6 +82,46 @@ async def test_upgrade_head_down_base_up_head(mig_db):
 
 
 @requires_db
+async def test_host_types_migration_up_and_one_step_down(mig_db):
+    """0036 adds the host-typing columns with the class check, and
+    downgrade -1 removes exactly them (the acceptance gate for the new
+    columns)."""
+    _name, url = mig_db
+    await _alembic(command.upgrade, "head")
+    conn = await asyncpg.connect(url.replace("+asyncpg", ""))
+
+    rows = await conn.fetch(
+        "select column_name from information_schema.columns"
+        " where table_name = 'journals' and column_name like 'host_%'"
+    )
+    assert {r["column_name"] for r in rows} == {
+        "host_ror_id",
+        "host_ror_types",
+        "host_wikidata_class",
+    }
+    await conn.execute(
+        "insert into journals (issn_l, host_ror_id, host_ror_types, host_wikidata_class)"
+        " values ('1111-1111', 'https://ror.org/01n002310', '[\"education\"]'::jsonb,"
+        " 'learned_society')"
+    )
+    with pytest.raises(asyncpg.exceptions.CheckViolationError):
+        await conn.execute(
+            "insert into journals (issn_l, host_wikidata_class) values ('2222-2222', 'banana')"
+        )
+    await conn.close()
+
+    await _alembic(command.downgrade, "-1")
+    conn = await asyncpg.connect(url.replace("+asyncpg", ""))
+    rows = await conn.fetch(
+        "select column_name from information_schema.columns"
+        " where table_name = 'journals' and column_name like 'host_%'"
+    )
+    assert rows == []
+    await conn.close()
+    await _alembic(command.upgrade, "head")
+
+
+@requires_db
 async def test_concurrent_index_migration_rebuilds_an_index_a_failed_build_left(
     mig_db,
 ):

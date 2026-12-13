@@ -12,26 +12,31 @@ country, publisher type, business model, and Shannon/Simpson diversity
 over the journal's topic shares. Per institution (`portfolio`): the same
 dimensions work-weighted over the institution's Pure works of a recent
 window, the population every other count in the browser uses. Everything
-is computed from stored columns and payloads at request time; no schema,
-no harvest job.
+is computed from stored columns and payloads at request time; the
+publisher type reads the host-organisation columns that
+harvest/journal_host_types.py fills (publisher_types.py owns the
+precedence and maps).
 """
 
 import math
 from datetime import date
 from typing import Any
 
-from sqlalchemy import Text, and_, cast, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import (
     Institution,
-    JiscPublication,
     Journal,
     JournalApcAggregate,
     JournalFlags,
     Publisher,
-    SourceRecord,
     Work,
+)
+from ..publisher_types import (
+    host_publisher_type,
+    jisc_publisher_types,
+    publisher_type,
 )
 from ..queries import work_type_not_excluded
 from ..topics import topic_shares
@@ -51,86 +56,12 @@ SMALL_PUBLISHER_JOURNALS = 50
 #: row, never folded away).
 TOP_ROWS = 10
 
-#: Jisc Open Policy Finder publisher relationship (a publication's
-#: publisher entries) -> indicator label. Journal-level and covering most
-#: of the catalogue, so it comes first; ROR types are the fallback.
-#: Imprint and co-publisher relationships name no kind of publisher.
-JISC_TYPE_MAP: dict[str, str] = {
-    "university_publisher": "university_press",
-    "society_publisher": "society_nonprofit",
-    "commercial_publisher": "commercial",
-    "independent_journal": "independent",
-    "governmental_publisher": "government",
-}
-#: harvest/jisc_opf.SOURCE (services never import harvest code).
-JISC_SOURCE = "jisc_opf"
-
-#: ROR organisation type -> indicator label (publishers.ror_types), the
-#: fallback for journals without a Jisc record. ROR lists an
-#: organisation's roles in no particular order, so when a record carries
-#: several mapped types the first hit in this order wins: what an
-#: organisation is comes before how it trades.
-PUBLISHER_TYPE_MAP: dict[str, str] = {
-    "education": "university_press",
-    "company": "commercial",
-    "nonprofit": "society_nonprofit",
-    "facility": "society_nonprofit",
-    "other": "society_nonprofit",
-}
-#: Precedence of the mapped labels when several apply.
-PUBLISHER_TYPE_ORDER = ("university_press", "commercial", "society_nonprofit")
 
 #: Diversity index vocabulary, kept next to the math that fills it.
 #: shannon: natural-log entropy, exp(shannon) is the effective number of
 #:   equally sized groups.
 #: simpson: Gini-Simpson (1 - sum p^2), the probability that two works
 #:   drawn at random land in different groups.
-
-
-def publisher_type(ror_types: list[Any] | None) -> str | None:
-    """Indicator label for a publisher's ROR types; None stays unknown.
-
-    government/healthcare/archive/funder records map to None: the report's
-    categories (university press, society, commercial) do not cover them,
-    and an unmapped type must not silently become "society"."""
-    mapped = {
-        PUBLISHER_TYPE_MAP[str(t).strip().lower()]
-        for t in (ror_types or [])
-        if str(t).strip().lower() in PUBLISHER_TYPE_MAP
-    }
-    for label in PUBLISHER_TYPE_ORDER:
-        if label in mapped:
-            return label
-    return None
-
-
-async def jisc_publisher_types(session: AsyncSession, issns: Any) -> dict[str, str]:
-    """issn_l -> publisher-type label from the stored Jisc publication
-    payloads: the first publisher entry whose relationship maps, newest
-    payload first. `issns` is a list or a select of issn_l values."""
-    rows = await session.execute(
-        select(JiscPublication.issn_l, SourceRecord.payload["publishers"])
-        .join(
-            SourceRecord,
-            and_(
-                SourceRecord.source == JISC_SOURCE,
-                SourceRecord.entity_type == "publication",
-                SourceRecord.source_pk == cast(JiscPublication.id, Text),
-            ),
-        )
-        .where(JiscPublication.issn_l.in_(issns))
-        .order_by(JiscPublication.issn_l, JiscPublication.id, SourceRecord.harvested_at.desc())
-    )
-    types: dict[str, str] = {}
-    for issn, publishers in rows:
-        if issn is None or issn in types:
-            continue
-        for entry in publishers or []:
-            label = JISC_TYPE_MAP.get((entry or {}).get("relationship_type"))
-            if label:
-                types[issn] = label
-                break
-    return types
 
 
 def diversity(shares: dict[str, float] | None) -> tuple[float | None, float | None]:
@@ -167,8 +98,9 @@ def journal_indicators(
     """The per-journal bibliodiversity block of the detail response.
 
     `publisher` is the canonical registry row when the journal has one;
-    `jisc_type` is the journal's Jisc publisher-type label, preferred over
-    the publisher's ROR types. Language prefers the modal work language
+    `jisc_type` is the journal's Jisc publisher-type label, preferred
+    over the host-organisation typing, which is preferred over the
+    publisher's ROR types. Language prefers the modal work language
     (OpenAlex, or the Wikidata gap fill) and falls back to the journal's
     first DOAJ manuscript language; country prefers the publisher's ROR
     record and falls back to the journal's own OpenAlex country."""
@@ -194,7 +126,11 @@ def journal_indicators(
         "publisher_country_code": country_code,
         "publisher_country_name": country_name,
         "publisher_country_source": country_source,
-        "publisher_type": jisc_type or (publisher_type(publisher.ror_types) if publisher else None),
+        "publisher_type": (
+            jisc_type
+            or host_publisher_type(journal.host_ror_types, journal.host_wikidata_class)
+            or (publisher_type(publisher.ror_types) if publisher else None)
+        ),
         "oa_model": oa_model,
         "topic_diversity": (
             {"shannon": shannon, "simpson": simpson, "subfields": n_subfields}
@@ -281,6 +217,8 @@ async def portfolio(session: AsyncSession, institution: Institution, years: int)
         Journal.topics,
         Journal.publisher_canonical,
         Journal.publisher_name,
+        Journal.host_ror_types,
+        Journal.host_wikidata_class,
     )
     if works:
         rows = (
@@ -364,7 +302,12 @@ async def portfolio(session: AsyncSession, institution: Institution, years: int)
         else:
             if pub_name not in big_publishers:
                 small_publisher += n
-        type_label = jisc_types.get(issn) or publisher_type(row.ror_types) or "unknown"
+        type_label = (
+            jisc_types.get(issn)
+            or host_publisher_type(row.host_ror_types, row.host_wikidata_class)
+            or publisher_type(row.ror_types)
+            or "unknown"
+        )
         pub_types[type_label] = pub_types.get(type_label, 0) + n
         country = row.ror_country_code or j.country_code or "unknown"
         pub_countries[country] = pub_countries.get(country, 0) + n

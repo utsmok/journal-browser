@@ -53,6 +53,71 @@ def test_publisher_type_mapping(types, expected):
     assert bib.publisher_type(types) == expected
 
 
+# ── Host-organisation typing ────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "ror_types,wikidata_class,expected",
+    [
+        # IEEE-like: ROR types the duplicate record education (with a
+        # funder role first); the Wikidata learned-society class wins.
+        (["education", "funder"], "learned_society", "society_nonprofit"),
+        # AoM-like: professional association over an education record.
+        (["education"], "professional_association", "society_nonprofit"),
+        (["company"], "scholarly_society", "society_nonprofit"),
+        # MIT Press-like: a Wikidata publishing house never demotes the
+        # education-typed ROR record from university_press.
+        (["education", "nonprofit"], "publisher", "university_press"),
+        # Springer-like: publishing house confirms the company reading.
+        (["company"], "publisher", "commercial"),
+        # A Wikidata university press wins outright.
+        ([], "university_press", "university_press"),
+        # Thin or absent classes fall back to the ROR types.
+        (["company"], None, "commercial"),
+        (["company"], "organization", "commercial"),
+        (None, "learned_society", "society_nonprofit"),
+        (None, None, None),
+    ],
+)
+def test_host_publisher_type(ror_types, wikidata_class, expected):
+    assert bib.host_publisher_type(ror_types, wikidata_class) == expected
+
+
+@requires_db
+async def test_journal_indicators_host_typing_precedence(db):
+    """Jisc first, then the host typing, then the publisher row."""
+    publisher = Publisher(name="P", ror_types=["company"])
+    db.add(publisher)
+    await db.flush()
+    journal = journal_factory(
+        "5555-5555",
+        publisher_id=publisher.id,
+        host_ror_id="https://ror.org/01n002310",
+        host_ror_types=["education", "funder"],
+        host_wikidata_class="learned_society",
+    )
+    db.add(journal)
+    await db.flush()
+
+    # The IEEE case: host typing overrides the publisher row (and its own
+    # education-typed ROR record).
+    ind = bib.journal_indicators(journal, publisher, "gold")
+    assert ind["publisher_type"] == "society_nonprofit"
+    # The MIT Press case: publishing house defers to the education record.
+    journal.host_wikidata_class = "publisher"
+    assert bib.journal_indicators(journal, publisher, "gold")["publisher_type"] == (
+        "university_press"
+    )
+    # A Jisc label outranks both.
+    assert (
+        bib.journal_indicators(journal, publisher, "gold", jisc_type="commercial")["publisher_type"]
+        == "commercial"
+    )
+    # No Jisc, no host columns: the publisher row decides.
+    journal.host_ror_id = journal.host_ror_types = journal.host_wikidata_class = None
+    assert bib.journal_indicators(journal, publisher, "gold")["publisher_type"] == "commercial"
+
+
 # ── Diversity math ──────────────────────────────────────────────────────────
 
 
