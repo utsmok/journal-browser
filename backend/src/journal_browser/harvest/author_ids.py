@@ -44,7 +44,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
 from ..identifiers import normalize_ror
-from ..ingest import IngestSession
+from ..ingest import IngestSession, bump_cache_epoch
 from ..models import (
     AuthorIdentity,
     AuthorOrcidEmployment,
@@ -74,7 +74,6 @@ from .common import (
     openalex_work_payload,
     paced_single_gets,
     record_validation_failures,
-    require_openalex_key,
 )
 from .openalex_journals import openalex_id_to_pk, resolve_institution_openalex_id
 from .org_closure import load_org_tree
@@ -290,19 +289,47 @@ async def _listing_orcids(session: AsyncSession, institution_id: int) -> dict[st
 
 
 def _select_author_sweep_slice(
-    a_ids: list[str], budget: int, *, day_ordinal: int | None = None
+    a_ids: list[str],
+    budget: int,
+    *,
+    last_swept: dict[str, datetime] | None = None,
+    day_ordinal: int | None = None,
 ) -> list[str]:
-    """Pick the day's budget-sized slice of author ids, rotating by UTC day
-    so every confirmed author is revisited instead of re-sweeping the first
-    alphabetical slice every night."""
+    """Pick the budget-sized slice of author ids to sweep: authors without a
+    recorded sweep first, rotated by UTC day so an over-budget pool is not
+    re-swept from the first alphabetical slice, then the least recently
+    swept. A stopped sweep therefore resumes with the authors it missed."""
     all_ids = sorted({i for i in a_ids if i})
     if budget <= 0 or not all_ids:
         return []
-    if len(all_ids) <= budget:
-        return all_ids
-    ordinal = day_ordinal if day_ordinal is not None else datetime.now(UTC).date().toordinal()
-    offset = (ordinal * budget) % len(all_ids)
-    return (all_ids[offset:] + all_ids[:offset])[:budget]
+    last_swept = last_swept or {}
+    unswept = [i for i in all_ids if i not in last_swept]
+    if len(unswept) > budget:
+        ordinal = ordinal_today() if day_ordinal is None else day_ordinal
+        offset = (ordinal * budget) % len(unswept)
+        unswept = unswept[offset:] + unswept[:offset]
+    swept = sorted((i for i in all_ids if i in last_swept), key=lambda i: (last_swept[i], i))
+    return (unswept + swept)[:budget]
+
+
+def ordinal_today() -> int:
+    return datetime.now(UTC).date().toordinal()
+
+
+async def _last_swept(session: AsyncSession, institution_id: int) -> dict[str, datetime]:
+    """When each author's works were last swept: the newest completed
+    author-sweep batch run whose stats list the author."""
+    rows = await session.execute(
+        text(
+            "SELECT a.id, max(r.finished_at) FROM harvest_runs r"
+            " CROSS JOIN LATERAL jsonb_array_elements_text(r.stats->'authors') AS a(id)"
+            " WHERE r.source = :source AND r.entity_type = 'works_stats'"
+            " AND r.institution_id = :inst AND r.status = 'completed'"
+            " GROUP BY a.id"
+        ),
+        {"source": SOURCE, "inst": institution_id},
+    )
+    return dict(rows.all())
 
 
 async def sweep_author_works(
@@ -338,9 +365,16 @@ async def sweep_author_works(
         logger.info("sweep_author_works skipped: %s", stats["skipped"])
         return stats
     # Cursor sweeps paginate only with a key; keyless, the sweep would
-    # land one page and finish 'completed' with partial data.
-    require_openalex_key("sweep_author_works")
-    ids = _select_author_sweep_slice(a_ids, budget)
+    # land one page and finish 'completed' with partial data. Degrade like
+    # the budget gate instead of failing the stage after gather ran: the
+    # $0 gather, the cascade and the rebuild all still complete.
+    if not get_settings().openalex_api_key:
+        stats["skipped"] = "no OpenAlex API key; priced author sweep skipped"
+        logger.warning("sweep_author_works skipped: %s", stats["skipped"])
+        return stats
+    ids = _select_author_sweep_slice(
+        a_ids, budget, last_swept=await _last_swept(session, institution.id)
+    )
     stats["queried_authors"] = len(ids)
     window_from = f"{institution.data_window_start}-01-01"
     ingest = IngestSession(session)
@@ -386,7 +420,8 @@ async def sweep_author_works(
             await ingest.ingest_record(openalex_id_to_pk(payload.get("id")), payload)
             stats["works_seen"] += 1
         await record_validation_failures(ingest, parse_failures)
-        await ingest.finish_run("completed", {})
+        # The batch's ids let a restarted sweep skip the authors it reached.
+        await ingest.finish_run("completed", {"authors": batch})
         await session.commit()
     return stats
 
@@ -1308,6 +1343,11 @@ async def resolve_author_ids(
     # writer, and an uncommitted identity upsert vanishes with the session
     # (a --no-sweeps re-run must persist its pass like any other).
     await session.commit()
+    if not run_sweeps:
+        # No IngestSession closes on this path, so the identity rows above
+        # would otherwise reach serving with a stale cache epoch.
+        await bump_cache_epoch(session)
+        await session.commit()
 
     stats.update(
         {

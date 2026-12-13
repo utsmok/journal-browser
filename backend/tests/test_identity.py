@@ -1747,6 +1747,18 @@ def test_select_author_sweep_slice_rotates_by_day():
     assert len(set(day2)) == 3
 
 
+def test_select_author_sweep_slice_resumes_with_unswept_authors():
+    """A stopped sweep resumes: authors with a recorded sweep go last, the
+    least recently swept of them first."""
+    swept = {"A0": datetime(2026, 12, 2, tzinfo=UTC), "A1": datetime(2026, 12, 1, tzinfo=UTC)}
+    pool = ["A0", "A1", "A2", "A3"]
+    assert _select_author_sweep_slice(pool, budget=3, last_swept=swept, day_ordinal=0) == [
+        "A2",
+        "A3",
+        "A1",
+    ]
+
+
 @requires_db
 async def test_admin_external_author_lists_the_authors_works(admin_client, db, institution_factory):
     """The works sample holds the works whose edge rows name the author id,

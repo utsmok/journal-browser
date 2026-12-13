@@ -421,13 +421,15 @@ async def test_sweep_author_works_budget_prefers_the_argument_over_the_setting(m
     monkeypatch.setattr(
         author_ids_mod,
         "get_settings",
-        lambda: types.SimpleNamespace(openalex_author_sweep_max_authors=2000),
+        lambda: types.SimpleNamespace(
+            openalex_author_sweep_max_authors=2000, openalex_api_key="test-key"
+        ),
     )
 
     async def budget_ok(_label, _stats):
         return True
 
-    def slice_of(_a_ids, budget, _day=None):
+    def slice_of(_a_ids, budget, **_kwargs):
         captured.append(budget)
         return []
 
@@ -436,8 +438,12 @@ async def test_sweep_author_works_budget_prefers_the_argument_over_the_setting(m
             return None
 
     captured: list[int] = []
+
+    async def never_swept(_session, _institution_id):
+        return {}
+
     monkeypatch.setattr(author_ids_mod, "openalex_budget_ok", budget_ok)
-    monkeypatch.setattr(author_ids_mod, "require_openalex_key", lambda *_a: None)
+    monkeypatch.setattr(author_ids_mod, "_last_swept", never_swept)
     monkeypatch.setattr(author_ids_mod, "_select_author_sweep_slice", slice_of)
     monkeypatch.setattr(author_ids_mod, "IngestSession", lambda _session: None)
     institution = types.SimpleNamespace(data_window_start="2020", data_window_end=None, id=1)

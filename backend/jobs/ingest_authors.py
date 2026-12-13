@@ -22,6 +22,7 @@ from journal_browser.harvest.authors import (
     ingest_authors,
 )
 from journal_browser.harvest.common import resolve_institution, run_harvest
+from journal_browser.queries import get_active_institutions
 from journal_browser.services import ut_metadata as ut_metadata_service
 
 
@@ -66,11 +67,24 @@ async def run(session, institution, source_override: str | None = None) -> bool:
     return True
 
 
+async def run_all(session, code: str | None = None, source: str | None = None) -> dict:
+    """One institution by code, or every hosted one (the resolver's and
+    ORCID sync's default): every hosted roster must refresh nightly."""
+    if code:
+        institutions = [await resolve_institution(session, code)]
+    else:
+        institutions = await get_active_institutions(session)
+    stats = {}
+    for institution in institutions:
+        stats[institution.code or str(institution.id)] = await run(session, institution, source)
+    return stats
+
+
 if __name__ == "__main__":
     import argparse
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--institution", default=None, help="institution code (default: env)")
+    parser.add_argument("--institution", default=None, help="institution code (default: all)")
     parser.add_argument(
         "--source",
         default=None,
@@ -82,8 +96,8 @@ if __name__ == "__main__":
         engine = create_async_engine(get_settings().database_url)
         maker = async_sessionmaker(engine, expire_on_commit=False)
         async with maker() as session:
-            institution = await resolve_institution(session, args.institution)
-            await run(session, institution, args.source)
+            stats = await run_all(session, args.institution, args.source)
         await engine.dispose()
+        print(json.dumps(stats))
 
     asyncio.run(main())
