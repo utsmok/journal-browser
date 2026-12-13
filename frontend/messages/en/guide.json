@@ -1,11 +1,11 @@
 {
   "meta": {
     "title": "Journal finder",
-    "description": "Match your paper to open access journals, institutional deals, and funder policies using local semantic search."
+    "description": "Find open access journals for your paper, with institutional deals and funder policies taken into account."
   },
   "header": {
     "heading": "Find an open access journal for your paper",
-    "intro": "Answer four questions about your paper, funder, and budget. We match your text locally against {institution} publishing deals, open access models, and journal topics.",
+    "intro": "Answer four questions about your paper, funder, and budget. This server compares your text with journal topics and checks {institution} publishing deals and open access models.",
     "savedNote": "Saved in your browser",
     "reset": "Reset",
     "resetAria": "Reset saved answers"
@@ -20,7 +20,7 @@
     "back": "Back",
     "next": "Continue",
     "submit": "Find journals",
-    "submitting": "Matching your paper locally..."
+    "submitting": "Matching your paper…"
   },
   "manuscript": {
     "heading": "Describe your paper",
@@ -28,7 +28,7 @@
     "titleLabel": "Working title",
     "titlePlaceholder": "e.g. Droplet formation dynamics in microfluidic T-junctions",
     "abstractLabel": "Abstract or summary",
-    "abstractPlaceholder": "Paste your abstract, methods, or a few sentences about your study...",
+    "abstractPlaceholder": "Paste your abstract, methods, or a few sentences about your study…",
     "charCountReady": "{count} characters, ready to match",
     "charCountNeeded": "Add at least {remaining} more characters across the title and abstract.",
     "examplesHeading": "Or try a sample paper:",
@@ -75,13 +75,13 @@
     "funderPaysTitle": "Funder or grant covers the APC",
     "funderPaysDesc": "Show all open access journals eligible for grant reimbursement. Diamond journals and institutional deals still rank first.",
     "anyTitle": "Flexible, show all journals",
-    "anyDesc": "Include all topically relevant journals, even subscription journals, and label their open access options.",
+    "anyDesc": "Include every journal that fits your topic, also subscription journals, and show their open access options.",
     "capLabel": "Maximum APC in euros",
     "capCustomHint": "Or enter an amount in euros from 0 to 50,000."
   },
   "preferences": {
     "heading": "Optional ranking settings",
-    "description": "Topic similarity always remains the main ranking factor. You can turn any of these extra weights on or off.",
+    "description": "The topic match always counts most. Turn these extra bonuses on or off.",
     "historyTitle": "Prefer journals where {institution} researchers publish",
     "historyDesc": "Adds a small score bonus for journals that already have recent {institution} publications.",
     "establishedTitle": "Prefer Q1 and Q2 journals",
@@ -99,11 +99,11 @@
   },
   "results": {
     "heading": "Recommended journals",
-    "subheading": "Ranked from {pool} topically similar venues, with {strict} {strict, plural, one {exact match} other {exact matches}} for your filters.",
+    "subheading": "Ranked from {pool} journals with similar topics. {strict, plural, =0 {No journal matches} one {# journal matches} other {# journals match}} all your filters.",
     "adjustAnswers": "Change answers",
     "startOver": "Start over",
     "criteriaAria": "Active filters",
-    "topMatchBadge": "#1 Match",
+    "topMatchBadge": "Best match",
     "rankBadge": "#{rank}",
     "topicMatch": "{percent}% topic match",
     "whyHeading": "Why this journal",
@@ -117,17 +117,17 @@
     "expandReasons": "Show reasons",
     "collapseReasons": "Hide reasons",
     "alternativesHeading": "Closest alternatives",
-    "alternativesIntro": "Fewer than three journals met every filter. The venues below are close to your topic and show which requirement would need to change, such as using green open access or paying a higher APC.",
+    "alternativesIntro": "Fewer than three journals met every filter. These journals fit your topic, and each one names the rule it doesn't meet, such as a green open access route instead of a deal or a higher APC.",
     "relaxedBadge": "Filter relaxed",
     "noResultsHeading": "No close topic matches found",
-    "noResultsBody": "Add a few more domain terms or sentences to your summary, or loosen your budget and venue filters.",
+    "noResultsBody": "Add more subject terms or sentences to your summary, or widen your budget and venue filters.",
     "editManuscript": "Edit paper text",
     "transparencyTitle": "How these recommendations were calculated",
-    "transparencyLead": "The server encodes your text locally with the bge-small-en-v1.5 model, compares it with journal embeddings, and ranks candidates using the fixed rules below.",
+    "transparencyLead": "The server turns your text into a vector with the bge-small-en-v1.5 model, compares it with the vectors of the journals, and ranks the candidates by the fixed rules below.",
     "transparencyStats": "Candidate pool: {pool} journals. Exact matches: {strict}.",
     "transparencyPipelineLink": "Read the full data pipeline documentation",
     "handoffLead": "You can also explore or filter the full journal list.",
-    "handoffCta": "Open semantic search",
+    "handoffCta": "Search by meaning",
     "browseWithFilters": "Browse with these filters"
   }
 }

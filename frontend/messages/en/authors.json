@@ -58,7 +58,7 @@
     "empty": "No authors match.",
     "unverifiedHint": "No verified match for “{query}”. These authors come from OpenAlex publication data and are not verified yet.",
     "matchTopic": "No author names match “{query}”. These authors work on “{query}”.",
-    "matchGroup": "No author names match “{query}”. These authors sit in research groups matching “{query}”.",
+    "matchGroup": "No author names match “{query}”. These authors are in research groups that match “{query}”.",
     "emptyFiltered": "No authors match these filters.",
     "clearFilters": "Clear filters",
     "listLabel": "Author results",

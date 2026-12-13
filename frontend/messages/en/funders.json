@@ -1,6 +1,6 @@
 {
   "title": "Funders",
-  "titleTemplate": "%s — OJB",
+  "titleTemplate": "%s | OJB",
   "instWorks": "{inst} works",
   "unnamedFunder": "Funder {id}",
   "sourceJisc": "Jisc Open Policy Finder",
@@ -9,7 +9,7 @@
     "description": "Open access policy of {name}, and the {inst} publications it funded with the journals they appeared in."
   },
   "search": {
-    "intro": "Open access policies come from the Jisc Open Policy Finder, ordered by the number of {inst} author works. Open a funder to see its policy details and funding streams.",
+    "intro": "Open access policies come from the Jisc Open Policy Finder, ordered by the number of {inst} works. Open a funder to see its policy details and funding streams.",
     "placeholder": "Search funders…",
     "searchAria": "Search funders by name",
     "retry": "Retry",
@@ -24,8 +24,8 @@
     "next": "Next",
     "sortBy": "Sort by",
     "sortHint": "Order of the results",
-    "sortWorks": "{inst} works (high→low)",
-    "sortName": "Name (A→Z)",
+    "sortWorks": "{inst} works (high to low)",
+    "sortName": "Name (A to Z)",
     "facets": {
       "instWorks": "{inst} works",
       "hasWorksYes": "Has {inst} works",

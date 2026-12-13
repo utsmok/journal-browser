@@ -4,7 +4,7 @@
     "citingWorks": "Citing works"
   },
   "picker": {
-    "levelLabel": "Org level",
+    "levelLabel": "Unit level",
     "unitLabel": "Unit",
     "unitPlaceholder": "Choose a unit",
     "prompt": "Choose a faculty, research group or institute to see its citing profile.",
@@ -17,7 +17,7 @@
   "works": {
     "title": "Citing works per year",
     "aria": "Bar chart of citing works per citing year",
-    "caption": "The bars show how many citing works stand behind the per-year charts on this page. Small bars mean noisy numbers."
+    "caption": "The bars show how many citing works the per-year charts on this page are based on. With few works, the numbers vary a lot by chance."
   },
   "small": {
     "title": "Shares and median age per citing year",
@@ -53,7 +53,7 @@
   },
   "similarity": {
     "title": "Journal mix similarity per year",
-    "caption": "Similarity says how much the journal mix of one citing year resembles the mix of the year before, on a scale from 0 to 1, where 1 means the same journals with the same shares. The first year has no predecessor, so it reads 1.",
+    "caption": "Similarity says how much the journal mix of one citing year resembles the mix of the year before, on a scale from 0 to 1, where 1 means the same journals with the same shares. The first year has no year before it, so its value is 1.",
     "aria": "Line chart of journal mix similarity per citing year"
   },
   "empty": "No references match this unit with the current filters."

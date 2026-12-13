@@ -16,9 +16,9 @@
   "sort": {
     "label": "Sort by",
     "title": "Order of the results",
-    "journalsDesc": "Covered journals (high→low)",
-    "titleAsc": "Title (A→Z)",
-    "oaDesc": "OA articles (high→low)"
+    "journalsDesc": "Covered journals (high to low)",
+    "titleAsc": "Title (A to Z)",
+    "oaDesc": "OA articles (high to low)"
   },
   "kpi": {
     "currentDeals": "Current deals",
@@ -32,7 +32,7 @@
     "searchAria": "Search deals",
     "groupEligibility": "Eligibility",
     "groupCaps": "Article caps",
-    "groupCost": "Cost evidence",
+    "groupCost": "APC amounts",
     "groupStatus": "Curation",
     "all": "All",
     "capped": "Capped",
@@ -40,8 +40,8 @@
     "capReached": "At cap",
     "correspondingOnly": "Corresponding only",
     "openToAll": "Open to all authors",
-    "hasCost": "Has APC spend data",
-    "noCost": "No cost data",
+    "hasCost": "Has APC amounts",
+    "noCost": "No APC amounts",
     "curated": "Curated",
     "curationPending": "Curation pending",
     "clear": "Clear filter",
@@ -73,7 +73,7 @@
     "archiveBadgeTitle": "Archived deal: no longer in effect.",
     "curationPending": "Curation pending",
     "descriptionFallback": "{duration} · {count, plural, one {# journal} other {# journals}}",
-    "portalSource": "For journal-list ISSNs that OpenAlex cannot resolve, the ISSN Portal resolves the list ISSN to its ISSN-L, and the journal link is built from that. Cancelled ISSNs, the old identifiers of renamed journals, resolve the same way. ISSNs the Portal also does not know stay flagged for curation.",
+    "portalSource": "For ISSNs on a journal list that OpenAlex doesn't know, the ISSN Portal finds the ISSN-L, and the journal link uses it. Cancelled ISSNs, such as the old ISSNs of renamed journals, work the same way. ISSNs that the Portal doesn't know either are marked for staff review.",
     "portalLabel": "{count, plural, one {# journal} other {# journals}} via the ISSN Portal",
     "descriptionFallbackNoCount": "{duration}",
     "journals": "{count, plural, one {# journal} other {# journals}}",
@@ -89,7 +89,7 @@
     "detailsSummary": "Conditions, workflow, and article types",
     "capsLabel": "Caps:",
     "capUsagePerYear": "Cap usage per year",
-    "oaPerYear": "OA articles per year (JCT output)",
+    "oaPerYear": "OA articles per year (JCT)",
     "yearCount": "{year}: {count, number}",
     "coveredJournals": "Covered journals (search)",
     "contractText": "Contract text",
@@ -122,6 +122,6 @@
     "rulesLabel": "Match rules",
     "citedLink": "View in cited literature",
     "platformLink": "Platform",
-    "sortRefsDesc": "References read (high→low)"
+    "sortRefsDesc": "References read (high to low)"
   }
 }

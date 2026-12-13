@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Faculties",
-    "titleTemplate": "%s — OJB",
+    "titleTemplate": "%s | OJB",
     "listDescription": "Faculties, research groups and institutes of {inst}, ranked by publication output and open access share.",
     "description": "Publications of {name} at {inst}: open access share by year, deals, journals and researchers."
   },
@@ -54,10 +54,10 @@
     "perPageTitle": "Results per page",
     "sort": {
       "relevance": "Relevance",
-      "name": "Name (A→Z)",
-      "authors": "Authors (high→low)",
-      "works": "Works (high→low)",
-      "dealWorks": "Deal-covered works (high→low)"
+      "name": "Name (A to Z)",
+      "authors": "Authors (high to low)",
+      "works": "Works (high to low)",
+      "dealWorks": "Deal-covered works (high to low)"
     },
     "works1to4": "1 to 4 works",
     "works5to19": "5 to 19 works",
@@ -168,7 +168,7 @@
     },
     "partners": {
       "title": "Top collaboration partners",
-      "description": "Most frequent external co-publishing organisations (standard collaborations, ≤20 partners per work, with sub-units rolled up).",
+      "description": "The outside organisations that publish most often with this unit. Only works with 20 partners or fewer count, and sub-units are merged into their parent organisation.",
       "caption": "Top external collaboration partners of this unit",
       "colPartner": "Partner",
       "colCountry": "Country",

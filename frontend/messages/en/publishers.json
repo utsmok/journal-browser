@@ -1,6 +1,6 @@
 {
   "title": "Publishers",
-  "titleTemplate": "%s — OJB",
+  "titleTemplate": "%s | OJB",
   "meta": {
     "listDescription": "Publishers of {inst} research, ranked by journals, publications and open access share.",
     "description": "Journals from {name} that {inst} researchers published in, with open access shares, deals and APC prices."
@@ -25,11 +25,11 @@
   },
   "sort": {
     "relevance": "Relevance",
-    "name": "Name (A→Z)",
-    "journals": "Journals (high→low)",
-    "works": "Works (high→low)",
-    "deals": "Deal-covered journals (high→low)",
-    "apc": "APC (high→low)"
+    "name": "Name (A to Z)",
+    "journals": "Journals (high to low)",
+    "works": "Works (high to low)",
+    "deals": "Deal-covered journals (high to low)",
+    "apc": "APC (high to low)"
   },
   "facets": {
     "openAccess": "Open access",
@@ -143,9 +143,9 @@
     "showingTopJournals": "Showing the {count, plural, one {# journal} other {# journals}} with the most works, out of {total, number} journals.",
     "searchAllJournals": "Search all journals of this publisher",
     "pagerLabel": "journals",
-    "authorship": "Twente authorship",
-    "authorshipIntro": "Distinct works with Twente authors make up {count, number} of the works counted across this publisher's journals.",
-    "authorshipEmpty": "No Twente-authorship records for this publisher.",
+    "authorship": "{inst} authorship",
+    "authorshipIntro": "Works with {inst} authors make up {count, number} of the works counted across this publisher's journals.",
+    "authorshipEmpty": "No works with {inst} authors for this publisher.",
     "faculties": "Faculties",
     "researchGroups": "Research groups",
     "topAuthors": "Top authors",
@@ -158,7 +158,7 @@
     "author": "Author",
     "affiliation": "Affiliation",
     "crisGaps": "Works not matched in Pure",
-    "crisGapsIntro": "OpenAlex attributes {count, plural, one {# work} other {# works}} to the journals of this publisher that match no Pure record. The works are likely missing from the research information system. Each item lists the {inst} authors that OpenAlex matched to the university roster.",
+    "crisGapsIntro": "OpenAlex attributes {count, plural, one {# work} other {# works}} in this publisher's journals that match no Pure record. These works are probably missing from the research information system. Each item lists the {inst} authors whom OpenAlex matched to the institution's researchers.",
     "crisGapsShowing": "Showing the {count, plural, one {# most recent entry} other {# most recent entries}}.",
     "crisGapsEmpty": "None found. Every OpenAlex work here has a Pure record.",
     "untitled": "Untitled",

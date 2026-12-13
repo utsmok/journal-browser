@@ -226,13 +226,13 @@ describe("<GuideWizard>", () => {
     );
 
     // Podium #1 + #2 + relaxed alternative + transparency card + semantic handoff
-    expect(screen.getByText("#1 Match")).toBeInTheDocument();
+    expect(screen.getByText("Best match")).toBeInTheDocument();
     expect(screen.getByText("Journal of Fluid Membranes")).toBeInTheDocument();
     expect(screen.getByText("Green Route Fluids")).toBeInTheDocument();
     expect(screen.getByText(/Green OA \/ Taverne self-archiving route only/)).toBeInTheDocument();
     expect(screen.getByText("How these recommendations were calculated")).toBeInTheDocument();
     const handoffHref = screen
-      .getByRole("link", { name: /Open semantic search/ })
+      .getByRole("link", { name: /Search by meaning/ })
       .getAttribute("href");
     expect(handoffHref).toMatch(/^\/ut\/?\?q=/);
     expect(handoffHref).toContain("&mode=semantic");

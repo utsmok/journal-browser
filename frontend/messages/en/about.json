@@ -46,23 +46,23 @@
       "openalex-authors": "Links between the institution's authors and their publications.",
       "authors": "The institution's author records, built on this server from the other sources.",
       "openalex-journals": "Journal records, open access status, and citation metrics.",
-      "openalex-oa": "The open access colour of each journal, counted from its publications.",
+      "openalex-oa": "The open access status of each journal, counted from its publications.",
       "openalex-cited-works": "The works cited by the institution's publications, with publisher, journal and open access status as of the last fetch, behind the cited literature page.",
       "openalex-funders": "The funders behind each publication.",
       "openaccess-nl": "Deal terms, conditions, and workflow descriptions.",
       "jct": "Journal lists for transformative agreements, one input to the deal register.",
       "oaforward": "The institution's own publishing agreements, outside the national deals: publisher, period, and reported terms. The registry has no journal lists.",
-      "openapc": "APC price aggregates and per-article cost evidence.",
-      "doaj": "The authoritative registry for gold and diamond open access. Whether a journal charges an APC decides gold versus diamond, and the journal URL from DOAJ is the canon homepage. The harvest reads DOAJ's full journal CSV.",
+      "openapc": "APC amounts that institutions reported paying, per article and per journal.",
+      "doaj": "The directory of gold and diamond open access journals. Whether a journal charges an APC decides between gold and diamond, and DOAJ's journal URL is used as the homepage.",
       "issn-portal": "ISSN Portal lookups for deal journal-list ISSNs that OpenAlex cannot resolve. The Portal resolves the list ISSN to its ISSN-L, including cancelled ISSNs, so the deal page can link the journal.",
       "publisher-ror": "ROR registry links for publishers, resolved from the registry ids on the publisher's OpenAlex record and confirmed against the ROR API.",
       "jisc-policies": "Policies for green open access, also called self-archiving. They say which article version a publisher allows to be archived where, and under which licence and embargo.",
       "scimago": "SJR indicator, best quartile, and SJR h-index.",
       "ror": "Research Organization Registry (CC0): canonical names, aliases, organisation types, hierarchies, and map coordinates for collaboration partners.",
       "orcid": "Author ORCID profiles: works and employment affiliations asserted by researchers.",
-      "jisc-opf": "Raw Jisc Open Policy Finder records stored in the archive.",
-      "datacite": "DOI registration agency lookups plus metadata records, datasets, and software outputs registered with DataCite.",
-      "arxiv": "Title-matched arXiv preprints behind curated work identity candidates.",
+      "jisc-opf": "Jisc Open Policy Finder records as Jisc delivers them, kept for reference.",
+      "datacite": "Which agency registered each DOI, and the datasets and software registered with DataCite.",
+      "arxiv": "arXiv preprints matched by title, which staff use to check whether two records are the same work.",
       "rxiv": "bioRxiv and medRxiv preprint-to-published article DOI links.",
       "zenodo": "Zenodo datasets and software crediting the institution.",
       "scholexplorer": "Scholarly links connecting the institution's papers to datasets and software.",
@@ -72,7 +72,7 @@
       "europepmc": "PubMed Central ids and free full-text availability.",
       "ecb-rates": "European Central Bank daily euro foreign-exchange reference rates used to convert APC prices.",
       "wikidata": "Fallback journal homepages and publication languages queried by ISSN.",
-      "crossref-journals": "Per-year Crossref DOI deposit counts and metadata completeness fractions.",
+      "crossref-journals": "Crossref DOI counts per year, and the share of records with complete metadata.",
       "ai-policies": "How each publisher platform answers AI crawlers and text-and-data-mining: robots.txt agent rules and Content-Usage lines, TDMRep reservations, RSL licence links, and ai.txt.",
       "preservation": "Which archives hold each journal's content: the Portico holdings file, the journal's DOAJ preservation entry, and the archives publishers declare on their Crossref deposits.",
       "issn-ltwa": "ISSN List of Title Word Abbreviations used to compute short journal titles."
@@ -101,15 +101,15 @@
   },
   "limitations": {
     "heading": "Data limitations",
-    "intro": "Every number shows its source. Each entry below describes one caveat and links to the data provider.",
+    "intro": "Each entry below describes one limit of the data and links to its provider.",
     "empty": "No limitations registered.",
     "moreInfo": "More info"
   },
   "contact": {
     "heading": "Contact",
-    "intro": "Questions about open access publishing at {institution}? The library can help.",
+    "intro": "The library answers questions about open access publishing at {institution}.",
     "libraryLink": "{institution} Library",
     "guideLink": "Open access publishing guide",
-    "adminIntro": "Technical questions about this browser? Contact the admin at <link>{email}</link>."
+    "adminIntro": "For technical questions about this browser, contact the admin at <link>{email}</link>."
   }
 }

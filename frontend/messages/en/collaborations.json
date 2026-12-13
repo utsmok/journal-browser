@@ -10,7 +10,7 @@
     "range": "Works published from {from} to {to}; the year selector in the top bar sets the range."
   },
   "search": {
-    "placeholder": "Search by name, acronym (e.g. TU Delft, UMCG, MST) or city",
+    "placeholder": "Search by name, acronym (for example TU Delft, UMCG, MST) or city",
     "aria": "Search partners by name, acronym, alias or city",
     "clear": "Clear filters",
     "clearAll": "Clear all filters",
@@ -19,15 +19,15 @@
   "modes": {
     "sizeLabel": "Collaboration size",
     "sizeStandard": "Standard (≤20 partners)",
-    "sizeStandardHint": "Excludes mega-consortia (>20 partner organisations per work) so strategic collaborations stand out.",
+    "sizeStandardHint": "Leaves out works with more than 20 partner organisations, so that large consortia don't dominate the counts.",
     "sizeSmall": "Small teams (≤5)",
     "sizeSmallHint": "Bilateral and small-team works with at most 5 partner organisations.",
     "sizeAll": "All sizes",
     "sizeAllHint": "Includes large multi-centre and global consortium publications.",
-    "rollupLabel": "Entity grouping",
-    "rollupOn": "Roll up sub-units",
-    "rollupOff": "Raw RORs",
-    "rollupHint": "Combines same-city hospital locations, embedded university institutes, and inactive ROR successors under one organisation while keeping distinct universities separate.",
+    "rollupLabel": "Organisation grouping",
+    "rollupOn": "Merge sub-units",
+    "rollupOff": "Separate ROR records",
+    "rollupHint": "Merges hospital sites in the same city, institutes inside a university, and inactive ROR records into one organisation. Separate universities stay separate.",
     "leadLabel": "Corresponding lead",
     "leadAll": "Any lead",
     "leadHome": "{inst} corresponding",
@@ -72,7 +72,7 @@
     "showAll": "Show all {inst} works with this partner",
     "search": "Search: {value}",
     "size": "Size: {value}",
-    "rollupRaw": "Raw RORs (no roll-up)",
+    "rollupRaw": "Separate ROR records",
     "lead": "Lead: {value}",
     "minWorks": "At least {count} works",
     "sharesDeals": "Shares OA deals",
@@ -149,7 +149,7 @@
     "openaire": "OpenAIRE",
     "ror": "ROR"
   },
-  "methodology": "How partners are matched, rolled up and counted",
+  "methodology": "How partners are matched, merged, and counted",
   "types": {
     "education": "Education",
     "nonprofit": "Nonprofit",
@@ -227,7 +227,7 @@
     "dealClosedAlert": "{count, plural, one {# shared work was} other {# shared works were}} published closed in a journal covered by a {inst} OA deal. When an external co-author is corresponding author, Dutch deals do not apply. These works are strong candidates for repository deposit (Taverne or Green OA).",
     "merged": {
       "title": "Included sub-units & former records",
-      "description": "The roll-up combines these same-city sub-units or inactive ROR predecessors into this partner's totals. Open any entry to view its raw ROR record on its own.",
+      "description": "These sub-units in the same city and inactive ROR records count towards this partner's totals. Open an entry to see that ROR record on its own.",
       "works": "{count, plural, one {# work} other {# works}}"
     },
     "trend": {
