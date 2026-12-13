@@ -187,10 +187,9 @@ def test_running_run_in_progress_is_judged_by_its_previous_success():
     assert stale.last_run_status is HarvestStatus.RUNNING
 
 
-def test_source_that_only_the_home_institution_expects_is_never_overdue_elsewhere():
-    """ingest_authors runs nightly for the home institution only. At
-    another institution nothing is expected of it (schedule MANUAL), so a
-    400-day-old run there is still up to date."""
+def test_author_roster_is_expected_nightly_at_every_institution():
+    """ingest_authors runs nightly for every hosted institution, so a
+    400-day-old run at a second institution is overdue."""
     institutions = [
         Institution(id=1, code="home", name="Home", ror=HOME_ROR),
         Institution(id=2, code="rug", name="RUG", ror="https://ror.org/rug"),
@@ -200,9 +199,8 @@ def test_source_that_only_the_home_institution_expects_is_never_overdue_elsewher
     }
     rows = rows_for(institutions, runs, {}, now=NOW, home_ror=HOME_ROR)
     assert [
-        (row.institution_code, row.schedule, row.expected_interval_hours, row.status)
-        for row in rows
-    ] == [("rug", FreshnessSchedule.MANUAL, None, OK)]
+        (row.institution_code, row.schedule, row.status) for row in rows if row.source == "authors"
+    ] == [("rug", FreshnessSchedule.NIGHTLY, FreshnessStatus.OVERDUE)]
 
 
 def test_journal_universe_sources_run_weekly_in_the_source_wave():

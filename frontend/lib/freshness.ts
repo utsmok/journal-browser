@@ -116,6 +116,35 @@ export const SOURCE_INFO: Record<string, SourceInfo> = {
   "issn-ltwa": { name: "ISSN LTWA", harvest: "issn_ltwa", url: "https://www.issn.org" },
   "issn-portal": { name: "ISSN Portal", harvest: "issn_portal", url: "https://portal.issn.org" },
   "ai-policies": { name: "AI and TDM policies", harvest: "aipolicy", url: "" },
+  // Derivations from stored data; only the admin card lists them.
+  "openalex-publishers": {
+    name: "OpenAlex publisher lineage",
+    harvest: "openalex",
+    url: "https://openalex.org",
+  },
+  "hijacked-journals": {
+    name: "Hijacked Journal Checker",
+    harvest: "hijacked-journals",
+    url: "https://retractionwatch.com/the-retraction-watch-hijacked-journal-checker/",
+  },
+  "doaj-withdrawals": {
+    name: "DOAJ withdrawn journals",
+    harvest: "doaj-withdrawals",
+    url: "https://doaj.org",
+  },
+  "journal-integrity": { name: "Journal integrity signals", harvest: "journal_integrity", url: "" },
+  "venue-fusion": { name: "Venue fusion", harvest: "venue_fusion", url: "" },
+  "deal-issn-l": { name: "Deal ISSN-L backfill", harvest: "issn_backfill", url: "" },
+  "openalex-funder-records": {
+    name: "OpenAlex funders",
+    harvest: "openalex",
+    url: "https://openalex.org",
+  },
+  "openaire-funders": { name: "OpenAIRE funders", harvest: "openaire", url: "https://openaire.eu" },
+  "funder-aliases": { name: "Funder aliases", harvest: "local", url: "" },
+  "funder-ror-map": { name: "Funder ROR map", harvest: "ror", url: "https://ror.org" },
+  "pure-authors": { name: "Pure author lists", harvest: "pure", url: "" },
+  "work-partners": { name: "Partner institutions per work", harvest: "work_partners", url: "" },
 };
 
 /** Name and link for a freshness row. A source this frontend does not know

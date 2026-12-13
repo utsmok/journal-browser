@@ -168,14 +168,32 @@ SOURCES: tuple[Source, ...] = (
         entities=("authors",),
         scoped=True,
     ),
-    # refresh_wave.sh: ingest_authors, home institution only.
+    # refresh_wave.sh: ingest_authors, for every hosted institution.
     Source(
         "authors",
         FreshnessSchedule.NIGHTLY,
         harvest="local",
         entities=("authors",),
         scoped=True,
-        elsewhere=FreshnessSchedule.MANUAL,
+    ),
+    # refresh_wave.sh: backfill_pure_authors, for every hosted
+    # institution; incremental from the last completed run's watermark.
+    Source(
+        "pure-authors",
+        FreshnessSchedule.NIGHTLY,
+        harvest="pure",
+        entities=("work_pure_authors",),
+        scoped=True,
+        public=False,
+    ),
+    # refresh_wave.sh: derive_work_partners rebuilds work_partners from the
+    # stored OpenAlex and OpenAIRE payloads.
+    Source(
+        "work-partners",
+        FreshnessSchedule.NIGHTLY,
+        harvest="work_partners",
+        entities=("partners",),
+        public=False,
     ),
     Source(
         "journal-embeddings",
@@ -377,6 +395,85 @@ SOURCES: tuple[Source, ...] = (
         FreshnessSchedule.NIGHTLY,
         harvest="publisher_host_types",
         entities=("journal",),
+    ),
+    # refresh_wave.sh: harvest_publishers (host lineage; credit-priced
+    # only for hosts the cache lacks, so a quiet night records a run).
+    Source(
+        "openalex-publishers",
+        FreshnessSchedule.NIGHTLY,
+        harvest="openalex",
+        entities=("publishers",),
+        public=False,
+    ),
+    # source_wave.sh: the two integrity lists journal_integrity reads.
+    Source(
+        "hijacked-journals",
+        FreshnessSchedule.WEEKLY,
+        harvest="hijacked-journals",
+        entities=("sheet",),
+        public=False,
+    ),
+    Source(
+        "doaj-withdrawals",
+        FreshnessSchedule.WEEKLY,
+        harvest="doaj-withdrawals",
+        entities=("workbook",),
+        public=False,
+    ),
+    # Derivations from stored data: the admin card lists them, the public
+    # table does not. refresh_wave.sh: build-journal-integrity;
+    # source_wave.sh: venue-fusion and deals-issn-l.
+    Source(
+        "journal-integrity",
+        FreshnessSchedule.NIGHTLY,
+        harvest="journal_integrity",
+        entities=("journal",),
+        public=False,
+    ),
+    Source(
+        "venue-fusion",
+        FreshnessSchedule.WEEKLY,
+        harvest="venue_fusion",
+        entities=("journal",),
+        public=False,
+    ),
+    Source(
+        "deal-issn-l",
+        FreshnessSchedule.WEEKLY,
+        harvest="issn_backfill",
+        entities=("deal",),
+        public=False,
+    ),
+    # refresh_wave.sh: the funder canon and the links between funder
+    # records. funder-ror-map closes a completed run on nights it skips an
+    # already parsed dump release.
+    Source(
+        "openalex-funder-records",
+        FreshnessSchedule.NIGHTLY,
+        harvest="openalex",
+        entities=("funder",),
+        public=False,
+    ),
+    Source(
+        "openaire-funders",
+        FreshnessSchedule.NIGHTLY,
+        harvest="openaire",
+        entities=("funder",),
+        public=False,
+    ),
+    Source(
+        "funder-aliases",
+        FreshnessSchedule.NIGHTLY,
+        harvest="local",
+        entities=("funder_alias",),
+        public=False,
+    ),
+    Source(
+        "funder-ror-map",
+        FreshnessSchedule.NIGHTLY,
+        harvest="ror",
+        entities=("funder_ror_map",),
+        public=False,
     ),
     # source_wave.sh: jisc lands the records, then normalize_jisc.py
     # refreshes the served jisc_* tables and the journals.jisc_* stamps.

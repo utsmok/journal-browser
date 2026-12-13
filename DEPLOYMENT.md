@@ -289,25 +289,25 @@ wave" below) repeats a subset of these stages.
 | `ingest_openapc` | OpenAPC dataset, read through `bibliofabric.openapc` from the Zenodo release pinned by `RELEASE_PIN` in `harvest/openapc.py` (`v5.17.2-1-0` on 2026-12-09; the pin follows a versioned release instead of the moving `master` branch, and bumping it is a deliberate data change because aggregates and evidence rows shift with the release) | APC evidence and per-journal aggregates |
 | `ingest_scimagojr` | tracked seed CSVs, materialized into landing on first use | Quartiles (scimagojr.com is behind Cloudflare protection; the update procedure is under "Manual and repair jobs" below; `backend/data/` holds the tracked first-boot seeds only) |
 | `backfill_flags` | register + stats | Curation flags, browse visibility |
-| `harvest_oa_colors` | locally stored OpenAlex works | Observed OA status on journals. Fills NULLs only; it never refreshes a color already set, so rerunning is safe but never corrects old values |
+| `harvest_oa_colors` | locally stored OpenAlex works | Observed OA status on journals: the most common `oa_status` of each journal's stored works, recomputed every run and written only where it differs from the stored color. A journal whose works all left the store keeps its last color |
 | `harvest_doaj` | DOAJ bulk CSV | DOAJ canon: `doaj_in_doaj`, APC flags per journal, plus the record's license list, preservation services, languages, subjects, OA start year, BOAI flag, and review process (`doaj_*` columns) |
 | `fuse_venues` | locally stored DOAJ columns + OpenAlex source payloads | bibliocanon's fused venue facts on journals: `fused_has_apc` (the DOAJ charge answer through the library's authority rules, so an OpenAlex list price no longer overrides a DOAJ no-fee declaration), `fused_oa_model` (the library's `diamond`/`gold`/`open` model), and `fused_provenance` (per-field source values, shown on the journal detail page). No API calls. Incremental: only journals whose DOAJ or OpenAlex input changed since the last fusion stamp. Weekly via `source_wave.sh` (stage `venue-fusion`, right after `doaj`) and a bootstrap step with the same name |
 | `harvest_wikidata_journals` | Wikidata SPARQL (free) | Gap fill for `journals.homepage_url` and `journals.language`: batched SPARQL by ISSN (P236) over journals where either is NULL, with `homepage_url_source` / `language_source` set to `wikidata`. Never overwrites OpenAlex, DOAJ, or manually set values. One run asks about 15,000 journals (about 25 minutes) and stamps `journals.wikidata_checked_at`; never-asked journals go first, so the weekly runs cycle through the whole list in about twelve weeks |
 | `harvest_crossref_journals` | Crossref journals API (free, polite pool) | `journals.crossref_dois_by_year`, `crossref_coverage`, and `crossref_harvested_at` for the bounded deal-covered plus recommended pool. Crossref returns 404 for DOAJ-only journals; those keep their previous values or stay NULL, and the detail card hides when no record exists |
 | `harvest_ltwa_abbrevs` | ISSN LTWA table (free) | `journals.short_title`: ISO 4 abbreviations built from the LTWA word list, recomputed over all journals each run; only changed rows are written |
 | `harvest_jisc` + `normalize_jisc` | Jisc Open Policy Finder | Green-OA policies per journal (`jisc_*` columns). Skips cleanly when `JB_JISC_API_KEY` is unset; the weekly source wave runs `normalize_jisc` right after the sweep to stamp the journal columns |
-| `harvest_pure` | your repository OAI-PMH | The works corpus |
-| `harvest_pure` with `--cerif` | your repository OAI-PMH (CERIF sets) | The CERIF publication records with their author lists, the input of `work_pure_authors` |
+| `harvest_pure` | your repository OAI-PMH | The works corpus. The weekly wave passes `--full-sweep`: every year of the data window, then the retirement of records the repository dropped. Retirement runs only after a complete sweep, only within the swept years, and refuses when a year returns no records or more than 10 percent of the swept works are absent |
+| `harvest_pure` with `--cerif` | your repository OAI-PMH (CERIF sets) | The CERIF publication records with their author lists; `backfill_pure_authors` turns them into `work_pure_authors` |
 | `harvest_pure_entities` | your repository OAI-PMH (CERIF entity sets) | Orgunits and persons (`pure_orgs`, `pure_persons`): the org tree and the author roster |
 | `apply_org_edges` | tracked file `backend/data/org_edges/<code>.yaml` | Owner-approved parent edges for orgunits the OAI snapshot lists without a parent (`pure_org_parents`; currently UT's two faculty edges). Weekly via `source_wave.sh` (stage `org-edges:<code>`, right after `pure-entities`); the orgs rebuild deletes the edges through its delete cascade, so the stage puts the file's edges back. An institution without a file is a no-op |
 | `enrich_works` | OpenAlex + Crossref | DOIs, types, citation counts per work (OpenAlex rung: $0 singleton GETs, runs ungated); the Crossref rung lands the payloads the author ORCID corroboration reads |
 | `harvest_openaire` | OpenAIRE Graph | Institution works matched by DOI |
 | `harvest_openaire_persons` | OpenAIRE Graph (`persons.batch_get_by_orcid`) | `openaire_persons`: one person record per stored author ORCID, stored verbatim in `source_records` and derived into the author page's ORCID block. Evidence only; rows older than 30 days are re-read. Weekly via `source_wave.sh` after the institution's OpenAIRE works stage |
 | `derive_openaire_facts` | stored OpenAIRE products | Per-work facts row: diamond flag, usage, FOS, projects |
-| `harvest_stats` | all of the above | Per-journal, per-year statistics. Credit-priced works filter ($0.0001 per page); stops cleanly below the budget reserve |
+| `harvest_stats` | all of the above | Per-journal, per-year statistics. Credit-priced works filter ($0.0001 per page). Below the budget reserve it stops, closes its run as failed, and leaves the aggregate tables at their previous values |
 | `build_openalex_works` | stored works-stats payloads | The normalized OpenAlex works store behind the works tab and the standalone author path |
 | `backfill_parts` | OpenAlex ($0 single-entity GETs) | Part-of chips for Graph v12 payloads; resumable and idempotent |
-| `backfill_pure_authors` | stored CERIF publication records | The `pure-authors` step: full-replaces each work's pure authorship edges (`work_pure_authors`) from the latest stored record; runs after `openalex-works`, before author-id resolution, so it also covers works whose CERIF record predated author extraction |
+| `backfill_pure_authors` | stored CERIF publication records | The `pure-authors` step and the only writer of `work_pure_authors`: full-replaces each work's pure authorship edges from the latest stored record (an export version beats a stream version). Incremental from the last completed run; `--full` re-parses every record |
 | `harvest_author_orcid` | ORCID public API (optional `JB_ORCID_API_TOKEN` for the member pool; keyless requests share the 25k/day public quota, and the client paces itself either way) | Per-author ORCID evidence (`author_orcid_records`, `author_orcid_works`, `author_orcid_employments`): works the researcher's own ORCID record claims, matched to institution works by DOI, and employment affiliations with ROR ids. Runs TTL-incrementally (`JB_ORCID_REFRESH_DAYS`) in rotating slices so a nightly pass never exceeds the keyless quota. For authors without an ORCID, a bounded `expanded_search` by name lands candidates only (`author_orcid_candidates` and `author_identities` rows with source `orcid`); a name match never confirms an identity, and the admin review decides. Nightly via `refresh_wave.sh`, before `resolve_author_ids` so the orcid-works rung reads fresh evidence |
 | `resolve_author_ids` | OpenAlex works listings + $0 singleton GETs | Author identity resolution (the cascade); the ORCID evidence above feeds two rungs: `orcid-works` confirms a name candidate whose own ORCID record claims exactly its matched works, and an ORCID employment naming the institution's ROR feeds the affiliation arm; budget-capped: stops below the reserve, needs an API key for the works listings |
 | `ingest_authors` | local stores by default (`author_source=local`; the `JB_UT_METADATA_DSN` canonical-works DB is an opt-in accelerator) | Per-institution author roster: identity, faculty/research group/org derivation, work edges; also fills `crossref_orcid` from the stored Crossref payloads; run `enrich_works` first for maximum coverage |
@@ -921,10 +921,12 @@ you want a record:
 bash scripts/refresh_wave.sh 2>&1 | tee wave.log
 ```
 
-`harvest_stats` and `backfill_pure_authors` cover the default institution
-only. `resolve_author_ids` and `build_openalex_works` cover every active
-institution. On a multi-institution deployment, run the first pair with
-`--institution <code>` for each additional institution after the wave.
+`harvest_stats` covers the default institution only; the weekly source
+wave runs it for every active institution. `backfill_pure_authors`,
+`resolve_author_ids`, `ingest_authors` and `build_openalex_works` cover
+every active institution. `backfill_pure_authors` is incremental: it
+re-parses only the CERIF records stored since its last completed run
+(`--full` re-parses all of them).
 
 ## Weekly source wave
 
@@ -971,16 +973,17 @@ dependencies):
    `normalize_jisc`, and `work-fulltext` (the Europe PMC free-copy sweep,
    limited to 10,000 DOIs per run).
 2. Per-institution stages run in dependency order. The repository and
-   enrichment block runs `harvest_pure` (incremental current-year sweep),
+   enrichment block runs `harvest_pure --full-sweep` (the whole data window),
    `harvest_pure --cerif`, `harvest_pure_entities`, `apply_org_edges`, `enrich_works`,
    `harvest_enrich_datacite`, `harvest_preprints` (arXiv title gate plus
    bioRxiv and medRxiv), and `harvest_research_outputs`. The OpenAIRE block
    runs `harvest_openaire`, `derive_openaire_facts`, and
    `harvest_openaire_persons`. `author-sweep` (`resolve_author_ids
    --sweep-budget 14000`) runs after the CERIF author lists, the org edges
-   and the OpenAIRE works it reads. It runs seven nights' budget in one
-   run and takes about seven times as long as the former nightly sweep on
-   live Twente.
+   and the OpenAIRE works it reads. It sweeps 14,000 of the institution's
+   confirmed OpenAlex authors per run: authors never swept first, then the
+   least recently swept. Each 50-author batch records its author ids in
+   its run, so a stopped sweep resumes with the authors it did not reach.
 3. `backfill_flags` once (works_2020_plus / last_active_year recompute over
    the fresh corpus), then `harvest_stats --institution` per institution
    (needs that institution's enrichment, OpenAIRE and facts stages and
@@ -1039,7 +1042,7 @@ uv run python jobs/wave_dag.py source_wave --plan
 ```
 
 On the 2026-12-13 averages the longest chain of the source wave takes
-about 10.5 hours against 30 hours one stage at a time, and the nightly
+about 10.5 hours against 19 hours one stage at a time, and the nightly
 wave about 45 minutes against 2.5 hours.
 
 The resume command in a failure alert names the first listed stage that
