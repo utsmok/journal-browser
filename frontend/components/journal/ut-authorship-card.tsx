@@ -6,6 +6,7 @@ import * as React from "react";
 
 import { CollapsibleCard } from "@/components/collapsible-card";
 import { MoreToggle, type UtAuthorship } from "@/components/journal/shared";
+import { useSiteMeta } from "@/hooks/use-site-meta";
 import { InsetPanel } from "@/components/sub-panel";
 import {
   Table,
@@ -23,6 +24,7 @@ const SUBTABLE_CAP = 10;
  * per faculty and research group, plus the most prolific UT authors. */
 export function UtAuthorshipCard({ authorship, inst }: { authorship: UtAuthorship; inst: string }) {
   const t = useTranslations("journals");
+  const site = useSiteMeta();
   const [showAll, setShowAll] = React.useState<Record<string, boolean>>({});
   const empty =
     authorship.faculties.length === 0 &&
@@ -31,19 +33,21 @@ export function UtAuthorshipCard({ authorship, inst }: { authorship: UtAuthorshi
   return (
     <CollapsibleCard
       id="ut-authorship"
-      title={t("utAuthorship.title")}
+      title={t("utAuthorship.title", { short: site.short })}
       count={authorship.n_ut_works > 0 ? authorship.n_ut_works : undefined}
       defaultOpen={false}
       compact
       description={
         <p className="text-xs text-[var(--muted-foreground)]">
-          {t("utAuthorship.description", { count: authorship.n_ut_works })}
+          {t("utAuthorship.description", { count: authorship.n_ut_works, short: site.short })}
         </p>
       }
       contentClassName="space-y-3 text-sm [&_td]:py-1.5 [&_th]:h-8"
     >
       {empty ? (
-        <p className="text-[var(--muted-foreground)]">{t("utAuthorship.empty")}</p>
+        <p className="text-[var(--muted-foreground)]">
+          {t("utAuthorship.empty", { short: site.short })}
+        </p>
       ) : (
         <>
           {(authorship.faculties.length > 0 || authorship.research_groups.length > 0) && (
@@ -60,14 +64,14 @@ export function UtAuthorshipCard({ authorship, inst }: { authorship: UtAuthorshi
                     key: "faculties",
                     level: "faculty" as const,
                     heading: t("utAuthorship.facultiesHeading"),
-                    caption: t("utAuthorship.captionFaculties"),
+                    caption: t("utAuthorship.captionFaculties", { short: site.short }),
                     rows: authorship.faculties,
                   },
                   {
                     key: "groups",
                     level: "group" as const,
                     heading: t("utAuthorship.groupsHeading"),
-                    caption: t("utAuthorship.captionGroups"),
+                    caption: t("utAuthorship.captionGroups", { short: site.short }),
                     rows: authorship.research_groups,
                   },
                 ] as const
@@ -129,7 +133,9 @@ export function UtAuthorshipCard({ authorship, inst }: { authorship: UtAuthorshi
               bodyClassName="px-2 py-1"
             >
               <Table>
-                <caption className="sr-only">{t("utAuthorship.captionTopAuthors")}</caption>
+                <caption className="sr-only">
+                  {t("utAuthorship.captionTopAuthors", { short: site.short })}
+                </caption>
                 <TableHeader>
                   <TableRow>
                     <TableHead>{t("utAuthorship.authorCol")}</TableHead>

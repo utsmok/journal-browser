@@ -54,10 +54,10 @@
     "dealFallback": "Deal {id}",
     "noGreenRouteData": "Not in the Jisc Open Policy Finder",
     "unavailable": "No longer listed",
-    "unavailableTitle": "This journal is no longer on the browsable list for {institution}."
+    "unavailableTitle": "This journal is no longer in the journal search for {institution}."
   },
 
-  "unavailableNotice": "{count, plural, one {# journal on this list is no longer on the browsable list for {institution} and shows no further details.} other {# journals on this list are no longer on the browsable list for {institution} and show no further details.}}",
+  "unavailableNotice": "{count, plural, one {# journal on this list is no longer in the journal search for {institution} and shows no further details.} other {# journals on this list are no longer in the journal search for {institution} and show no further details.}}",
 
   "actions": {
     "remove": "Remove {title} from the shortlist",

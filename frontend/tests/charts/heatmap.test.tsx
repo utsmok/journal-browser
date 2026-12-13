@@ -92,7 +92,7 @@ it("shades cells on a base-10 log scale between the non-zero extremes", () => {
 
 it("explains the legend with the non-zero range", () => {
   renderHeatmap();
-  expect(screen.getByText("darker means more, on a log scale")).toBeInTheDocument();
+  expect(screen.getByText("Darker means more, on a log scale")).toBeInTheDocument();
   expect(screen.getByText("10 to 1,000")).toBeInTheDocument();
 });
 

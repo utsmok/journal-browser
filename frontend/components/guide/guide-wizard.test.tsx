@@ -168,9 +168,7 @@ describe("<GuideWizard>", () => {
     expect(nextBtn).toBeDisabled();
 
     // Privacy shield note is visible on step 1
-    expect(
-      screen.getByText(/Your text is converted to a vector on this server/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Your text never leaves this server/)).toBeInTheDocument();
 
     // Clicking a demo example fills title + abstract and enables Continue
     fireEvent.click(screen.getByRole("button", { name: "Microfluidic droplet dynamics" }));

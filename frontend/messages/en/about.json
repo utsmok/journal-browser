@@ -13,7 +13,7 @@
     "retry": "Retry"
   },
   "degraded": {
-    "title": "Some data sources are currently degraded",
+    "title": "Some data sources are not up to date",
     "item": "{detail} (since {time})"
   },
   "freshness": {
@@ -91,7 +91,7 @@
     "columnFilters": "Filter set",
     "columnStatus": "Status",
     "columnFinished": "Finished",
-    "footnote": "Rows for deal sources are historical. The deal register has been maintained by hand since October 2026.",
+    "footnote": "Rows for deal sources are historical. The library has maintained the deal register by hand since October 2026.",
     "showAll": "Show all {count} runs"
   },
   "licences": {

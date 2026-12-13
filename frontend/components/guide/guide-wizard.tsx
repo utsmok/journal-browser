@@ -1,14 +1,6 @@
 "use client";
 
-import {
-  AlertCircle,
-  ArrowLeft,
-  ArrowRight,
-  Compass,
-  Loader2,
-  RotateCcw,
-  Sparkles,
-} from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowRight, Loader2, RotateCcw, Sparkles } from "lucide-react";
 import { useTranslations } from "next-intl";
 import * as React from "react";
 
@@ -97,13 +89,7 @@ export function GuideWizard({ embedded = false }: { embedded?: boolean }) {
       {!embedded && (
         <header className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[var(--primary-text)]">
-              <Compass aria-hidden className="size-3.5" />
-              {t("header.eyebrow")}
-            </p>
-            <h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">
-              {t("header.heading")}
-            </h1>
+            <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{t("header.heading")}</h1>
             <p className="mt-1.5 max-w-2xl text-sm text-[var(--muted-foreground)]">
               {t("header.intro", { institution: instLabel })}
             </p>

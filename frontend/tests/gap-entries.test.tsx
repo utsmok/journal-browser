@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 
 import { PureRegisteredBadge } from "@/components/badges";
@@ -9,6 +9,19 @@ import { Table, TableBody } from "@/components/ui/table";
 import { entriesTotal, type GapEntry, type GapGroup, type GapSingle } from "@/lib/gap-entries";
 import authors from "@/messages/en/authors.json";
 import common from "@/messages/en/common.json";
+
+vi.mock("@/hooks/use-site-meta", () => ({
+  useSiteMeta: () => ({
+    name: "University of Twente",
+    short: "UT",
+    libraryUrl: "",
+    oaGuideUrl: "",
+    supportEmail: "",
+    adminContact: null,
+    researchPortalUrl: "",
+    windowStart: 2020,
+  }),
+}));
 
 // The gap renderers read the common badges/workParts labels and the
 // author-table strings.

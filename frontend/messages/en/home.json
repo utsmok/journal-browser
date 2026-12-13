@@ -5,10 +5,10 @@
   },
   "landing": {
     "siteName": "Open Journal Browser",
-    "loadError": "The institution list is unavailable. Check that the backend is running.",
+    "loadError": "The institution list is unavailable. Try again.",
     "retry": "Retry",
     "intro": "Choose your institution to browse its journal deals and publication data.",
-    "valueLine": "Open data, open code: every number links to the open source it came from.",
+    "valueLine": "Open data, open code. Every number links to its source.",
     "coverageToPresent": "Coverage: {start} to present",
     "coverageSingleYear": "Coverage: {year}",
     "coverageRange": "Coverage: {start} to {end}",
@@ -26,7 +26,7 @@
     "quickStartButton": "Quick start",
     "modeBrowse": "Browse & filter",
     "modeGuide": "Guided finder",
-    "modeGuideIntro": "Paste your title and abstract to get ranked open access journal recommendations tailored to your funder, deal coverage, and budget."
+    "modeGuideIntro": "Paste your title and abstract to get open access journal recommendations ranked for your funder, deal coverage, and budget."
   },
   "onboarding": {
     "ariaLabel": "Quick start guide",
@@ -71,7 +71,7 @@
     "journal": "Journal",
     "publisher": "Publisher",
     "works": "Works",
-    "citedness": "Citations/yr (2y avg)",
+    "citedness": "2yr citedness",
     "quartile": "Q",
     "apc": "APC",
     "topic": "Topic",
@@ -100,7 +100,7 @@
     "query": "No journals match “{query}”.",
     "filters": "No journals match these filters.",
     "plain": "No journals match.",
-    "trySemantic": "Try match by meaning",
+    "trySemantic": "Try matching by meaning",
     "clearFilters": "Clear filters",
     "crossHintLead": "Not a journal?",
     "crossAuthors": "Search authors for “{query}”",
@@ -112,11 +112,11 @@
   },
   "footer": {
     "showing": "Showing {start} to {end} of {total}",
-    "sources": "OpenAlex · DOAJ · Scimago · JCT · openaccess.nl"
+    "sources": "OpenAlex, DOAJ, Scimago, JCT, openaccess.nl"
   },
   "biblio": {
     "title": "Publishing portfolio",
-    "window": "Works {from}–{to}: {resolved} in known journals of {total} total",
+    "window": "Works {from} to {to}: {resolved} of {total} works in known journals",
     "diamond": {
       "label": "Diamond open access",
       "hint": "Share of works published in venues with no author-side charges (DOAJ no-fee declaration, fused venue model, or OpenAIRE diamond flag). Libraries read this as how much of the output already avoids the APC market."
@@ -138,7 +138,7 @@
     "publisherTypesHint": "Work share by publisher role, mapped from the publisher's ROR record: education becomes university press, company becomes commercial, nonprofit, facility, or other becomes society or nonprofit. Records without a mapped ROR type stay unknown.",
     "publisherCountries": "Publisher countries",
     "publisherCountriesHint": "Work share by the publisher's country: the ROR record of the canonical publisher where present, else the journal's own OpenAlex country. Top entries plus other.",
-    "framing": "Indicators framed after",
+    "framing": "Indicators follow",
     "framingSource": "Ithaka S+R, “Assessing collections for bibliodiversity” (November 2026)",
     "typeUnknown": "Unknown",
     "typeCommercial": "Commercial",

@@ -1,6 +1,6 @@
 {
   "appTitle": "Open Journal Browser",
-  "appTitleTemplate": "%s — OJB",
+  "appTitleTemplate": "%s | OJB",
   "appDescription": "Find the best home for your next article: open access deals, publication statistics, and journal information.",
   "skipToContent": "Skip to content",
   "notFound": {
@@ -10,7 +10,7 @@
   },
   "errorPage": {
     "title": "Something went wrong",
-    "intro": "The page hit an unexpected error while rendering. Retrying may help.",
+    "intro": "The page hit an unexpected error.",
     "retry": "Try again",
     "home": "Back to the start"
   },
@@ -67,7 +67,7 @@
     "customRange": "Custom range…",
     "fromYear": "From year",
     "toYear": "To year",
-    "inactivePageHint": "The publication-year filter applies to publication counts across directories and detail views (not on this page)."
+    "inactivePageHint": "The publication-year filter applies to publication counts across directories and detail views, not on this page."
   },
   "states": {
     "loadingDetails": "Loading details…",
@@ -170,7 +170,7 @@
     "hintOaType": "How the journal makes content open access. You can combine several types; click a selected type to remove it.",
     "hintDoaj": "Is the journal listed in DOAJ, the quality-controlled open access directory? One choice; click it again to clear.",
     "hintLicense": "License the journal declares in its DOAJ record, for example CC BY. You can combine several; click a selected one to remove it.",
-    "hintScopeTags": "Automatic subject labels for the journal, derived by a classifier (GLiClass) from the journal title, OpenAlex topics and DOAJ subjects. Spot-checked against DOAJ records, not editorial data. Combine several; click a selected one to remove it.",
+    "hintScopeTags": "Automatic subject labels for the journal, derived by a classifier (GLiClass) from the journal title, OpenAlex topics, and DOAJ subjects. The labels were spot-checked against DOAJ records and are not editorially curated. Combine several; click a selected one to remove it.",
     "hintPreserved": "Do known digital archives (Portico, DOAJ-listed preservation services, or archives publishers declare on Crossref deposits) keep copies of the journal's content? One choice; click it again to clear.",
     "hintQuartile": "SCImago impact quartile of the journal in its subject category. You can combine several quartiles; click a selected one to remove it.",
     "hintApc": "Is any APC known for this journal: a list price from OpenAlex or DOAJ, or amounts reported paid to OpenAPC? One choice; click it again to clear.",
@@ -271,7 +271,7 @@
     "profileLabel": "ORCID profile {orcid}"
   },
   "utAuthors": {
-    "label": "Twente authors:"
+    "label": "{short} authors:"
   },
   "gapCsv": {
     "download": "Download list (CSV)"
@@ -286,7 +286,7 @@
     "searching": "Searching…",
     "noMatches": "No funder matches “{query}”",
     "fallbackName": "Funder {id}",
-    "textOnlyPolicy": " · text-only policy",
+    "textOnlyPolicy": " (text-only policy)",
     "worksTitle": "{count, plural, one {# work from this institution credits this funder} other {# works from this institution credit this funder}}",
     "openPageTitle": "Open funder page for {name}",
     "view": "View"
@@ -321,7 +321,7 @@
   },
   "crisGaps": {
     "loadHint": "Open to check OpenAlex works missing from Pure",
-    "loadHintCount": "{count, plural, one {# OpenAlex work not matched in Pure — open to inspect} other {# OpenAlex works not matched in Pure — open to inspect}}",
+    "loadHintCount": "{count, plural, one {# OpenAlex work not matched in Pure, open to check} other {# OpenAlex works not matched in Pure, open to check}}",
     "loading": "Checking OpenAlex works missing from Pure…",
     "filtering": "Updating…",
     "all": "All",

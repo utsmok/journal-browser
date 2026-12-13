@@ -304,7 +304,7 @@ function JournalPageInner() {
     ...(neighbourMap ? [{ id: "map", label: t("map.title") }] : []),
     { id: "metrics", label: t("metrics.title") },
     ...(integritySignals ? [{ id: "integrity", label: t("integrity.title") }] : []),
-    { id: "ut-authorship", label: t("utAuthorship.title") },
+    { id: "ut-authorship", label: t("utAuthorship.title", { short: site.short }) },
     { id: "publications", label: t("publications.navLabel") },
     ...(openaire && openaire.matched_works > 0
       ? [{ id: "openaire", label: t("openaire.title") }]
