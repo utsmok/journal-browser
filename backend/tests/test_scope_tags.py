@@ -21,15 +21,15 @@ def test_shipped_labels_and_pins():
     """The shipped set is the pilot's ten passing subject labels, every
     threshold inside the sigmoid range, and the checkpoint pinned."""
     assert SCOPE_LABELS == {
-        "archaeology": 0.5,
-        "economics journal": 0.5,
-        "education research": 0.5,
-        "engineering journal": 0.5,
-        "environmental science": 0.5,
-        "humanities journal": 0.5,
-        "mathematics journal": 0.5,
+        "archaeology": 0.9,
+        "economics journal": 0.9,
+        "education research": 0.9,
+        "engineering journal": 0.95,
+        "environmental science": 0.95,
+        "humanities journal": 0.9,
+        "mathematics journal": 0.97,
         "medical journal": 0.5,
-        "public health": 0.8,
+        "public health": 0.97,
         "social sciences journal": 0.5,
     }
     assert all(0.0 <= t <= 1.0 for t in SCOPE_LABELS.values())

@@ -59,7 +59,7 @@ Keyword search ranks titles that start with your query first. Within that group,
 
 ## Journal subject tags
 
-The browser tags journals with subjects using the GLiClass zero-shot classifier (knowledgator/gliclass-modern-base-v3.0). It reads each journal's title, OpenAlex topics, and DOAJ subjects. A journal gets a tag when the classifier's confidence reaches 0.8 for public health, or 0.5 for the other nine subjects. The ten subjects are archaeology, economics journal, education research, engineering journal, environmental science, humanities journal, mathematics journal, medical journal, public health, and social sciences journal.
+The browser tags journals with subjects using the GLiClass zero-shot classifier (knowledgator/gliclass-modern-base-v3.0). It reads each journal's title, OpenAlex topics, and DOAJ subjects. A journal gets a tag when the classifier's confidence reaches the subject's threshold: 0.5 for medical journal and social sciences journal; 0.9 for archaeology, economics journal, education research, and humanities journal; 0.95 for engineering journal and environmental science; and 0.97 for mathematics journal and public health. A language model checked a sample of 585 tags across all score levels, and lower scores gave too many wrong subjects for the other eight labels.
 
 In search, the tags form the **Journal scope** filter. Choosing a subject narrows the results to the journals tagged with it. The tags are a model's guess, not editorial data. A pilot compared them with DOAJ subjects before they shipped, and a journal without a tag is never removed from search. A journal without a DOAJ record can still get tags from its title and topics. The tagging runs separately from the scheduled harvests, and each run replaces all tags.
 

@@ -25,22 +25,22 @@ from ..models import Journal, JournalScopeTag
 MODEL_NAME = "knowledgator/gliclass-modern-base-v3.0"
 MODEL_REVISION = "ac369222ca4375ca66ebaf7fb5220f223514c035"
 
-#: Shipped label -> sigmoid threshold. Judged spot-check precision at 0.5:
-#: medical 1.00, engineering/social sciences/education/economics 0.97,
-#: archaeology 0.93, mathematics 0.90, environmental 0.87, humanities 0.83,
-#: public health 0.80 (the report documents the DOAJ-subject agreement
-#: behind each). Public health stays at 0.8: at 0.5 it tagged 41,773
-#: journals in the 2026-12-13 sweep, a quarter of the catalogue.
+#: Shipped label -> sigmoid threshold. A judged sample of 15 journals per
+#: label and score band (2026-12-13, 585 tags) set these: below 0.9 most
+#: labels were right for only 3 to 11 of 15 journals, while social sciences
+#: and medical held 10 to 14 of 15 down to 0.5. Public health tagged
+#: clinical journals (urology, radiology) up to 0.97, and mathematics read
+#: Indonesian education titles ("Pendidikan") as maths even at 0.97.
 SCOPE_LABELS: dict[str, float] = {
-    "archaeology": 0.5,
-    "economics journal": 0.5,
-    "education research": 0.5,
-    "engineering journal": 0.5,
-    "environmental science": 0.5,
-    "humanities journal": 0.5,
-    "mathematics journal": 0.5,
+    "archaeology": 0.9,
+    "economics journal": 0.9,
+    "education research": 0.9,
+    "engineering journal": 0.95,
+    "environmental science": 0.95,
+    "humanities journal": 0.9,
+    "mathematics journal": 0.97,
     "medical journal": 0.5,
-    "public health": 0.8,
+    "public health": 0.97,
     "social sciences journal": 0.5,
 }
 
