@@ -1,6 +1,6 @@
 # Collaboration partners
 
-The **Partners** page lists the organisations the university has published with, shows them on a map, and lists the shared works and the funders and projects behind them. This guide explains how partners are found, how the numbers are counted, and what the data misses.
+The Partners page lists the organisations the university has published with, shows them on a map, and lists the shared works and the funders and projects behind them. This guide explains how partners are found, how the numbers are counted, and what the data misses.
 
 ## What counts as a partner
 
