@@ -10,7 +10,10 @@ import type { NeighbourhoodMap as MapData, NeighbourNode } from "@/lib/api";
 
 const VIEW_W = 720;
 const VIEW_H = 460;
-const LABEL_MAX = 28;
+const CX = VIEW_W / 2;
+const LABEL_MAX = 26;
+/** Approximate glyph width at the 11-unit label size, for collision boxes. */
+const CHAR_W = 6.2;
 
 /** The org-type spectrum from globals.css: the existing categorical
  * palette, assigned to field clusters by rank. Fields beyond the palette
@@ -37,9 +40,20 @@ function clusterFields(map: MapData): string[] {
     .slice(0, CLUSTER_COLORS.length);
 }
 
+/** Where a label goes: beside its circle, on the side facing away from
+ * the centre, so labels fan outward instead of stacking on the links. */
+function labelPos(node: NeighbourNode, r: number) {
+  const side = node.x >= CX ? 1 : -1;
+  return {
+    x: node.x + side * (r + 4),
+    y: node.y + 4,
+    anchor: side > 0 ? ("start" as const) : ("end" as const),
+  };
+}
+
 /** Labels that fit: biggest journals first, skipping any label whose box
  * would overlap one already placed or run under a node circle. Unlabelled
- * nodes keep their tooltip. */
+ * nodes keep their tooltip and show their label on hover. */
 function placedLabels(
   map: MapData,
   radius: (works: number) => number,
@@ -51,11 +65,16 @@ function placedLabels(
     boxes.push([node.x - r - 1, node.y - r - 1, node.x + r + 1, node.y + r + 1]);
   }
   const placed = new Set<string>();
-  for (const node of [map.focus, ...[...map.nodes].sort((a, b) => b.works - a.works)]) {
-    const w = labelOf(node).length * 7;
-    const y = node.y + radius(node.works) + 12;
-    const box: [number, number, number, number] = [node.x - w / 2, y - 10, node.x + w / 2, y + 2];
-    if (boxes.some((b) => box[0] < b[2] && b[0] < box[2] && box[1] < b[3] && b[1] < box[3])) {
+  for (const node of [...map.nodes].sort((a, b) => b.works - a.works)) {
+    const w = labelOf(node).length * CHAR_W;
+    const pos = labelPos(node, radius(node.works));
+    const x0 = pos.anchor === "start" ? pos.x : pos.x - w;
+    const box: [number, number, number, number] = [x0, pos.y - 9, x0 + w, pos.y + 3];
+    if (
+      box[0] < 0 ||
+      box[2] > VIEW_W ||
+      boxes.some((b) => box[0] < b[2] && b[0] < box[2] && box[1] < b[3] && b[1] < box[3])
+    ) {
       continue;
     }
     boxes.push(box);
@@ -65,14 +84,15 @@ function placedLabels(
 }
 
 /** VOSviewer-style neighbourhood network for one journal. The backend
- * precomputes the PCA layout; this draws it as plain SVG — no graph
- * library. Nodes are native SVG links, so keyboard and assistive tech
- * get them for free (Modern Web Guidance: prefer native elements, name
- * SVGs with aria-label). */
+ * precomputes a radial layout (the focus in the centre, closer means more
+ * alike); this draws it as plain SVG, no graph library. Nodes are native
+ * SVG links, so keyboard and assistive tech get them for free. Pointing at
+ * or focusing a node highlights its links and names its neighbours. */
 export function NeighbourhoodMapCard({ map }: { map: MapData }) {
   const t = useTranslations("journals");
   const inst = useInstitution();
   const site = useSiteMeta();
+  const [active, setActive] = React.useState<string | null>(null);
   const fields = React.useMemo(() => clusterFields(map), [map]);
   const colorOf = (field: string | null) =>
     field != null && fields.includes(field)
@@ -80,7 +100,7 @@ export function NeighbourhoodMapCard({ map }: { map: MapData }) {
       : "var(--org-other)";
   const maxWorks = Math.max(1, map.focus.works, ...map.nodes.map((n) => n.works));
   const radius = (works: number) => 4 + 9 * Math.sqrt(works / maxWorks);
-  const edgeWidth = (weight: number) => 0.75 + 2.25 * Math.min(1, Math.max(0, weight));
+  const edgeWidth = (weight: number) => 0.5 + 1.75 * Math.min(1, Math.max(0, weight));
   const labelOf = (node: NeighbourNode) => {
     const title = node.title ?? node.issn_l;
     return title.length > LABEL_MAX ? `${title.slice(0, LABEL_MAX - 1)}…` : title;
@@ -97,7 +117,28 @@ export function NeighbourhoodMapCard({ map }: { map: MapData }) {
     }
     return parts.join("; ");
   };
-  const labelled = placedLabels(map, radius, labelOf);
+  const focusId = map.focus.issn_l;
+  const byId = new Map([map.focus, ...map.nodes].map((n) => [n.issn_l, n]));
+  const linked = new Set<string>();
+  if (active) {
+    linked.add(active);
+    for (const e of map.edges) {
+      if (e.a === active) linked.add(e.b);
+      if (e.b === active) linked.add(e.a);
+    }
+  }
+  const labelled = active
+    ? new Set([...linked].filter((id) => id !== focusId))
+    : placedLabels(map, radius, labelOf);
+  const hoverProps = (id: string) => ({
+    onMouseEnter: () => setActive(id),
+    onMouseLeave: () => setActive(null),
+    onFocus: () => setActive(id),
+    onBlur: () => setActive(null),
+  });
+  const fade = "motion-safe:transition-opacity motion-safe:duration-150";
+  // A halo in the card colour keeps labels readable where links cross them.
+  const halo = { stroke: "var(--background)", strokeWidth: 3, paintOrder: "stroke" } as const;
 
   return (
     <div className="space-y-2">
@@ -111,11 +152,16 @@ export function NeighbourhoodMapCard({ map }: { map: MapData }) {
         className="w-full"
       >
         {map.edges.map((edge) => {
-          const a =
-            edge.a === map.focus.issn_l ? map.focus : map.nodes.find((n) => n.issn_l === edge.a);
-          const b =
-            edge.b === map.focus.issn_l ? map.focus : map.nodes.find((n) => n.issn_l === edge.b);
+          const a = byId.get(edge.a);
+          const b = byId.get(edge.b);
           if (!a || !b) return null;
+          const touches = active != null && (edge.a === active || edge.b === active);
+          // Topic spokes to the focus repeat what the distance from the
+          // centre already shows, so they only appear for the node in hand.
+          const spoke = edge.kind === "topic" && (edge.a === focusId || edge.b === focusId);
+          if (spoke && !touches) return null;
+          const cocitation = edge.kind === "cocitation";
+          const rest = cocitation ? 0.6 : 0.3;
           return (
             <line
               key={`${edge.a}-${edge.b}-${edge.kind}`}
@@ -123,70 +169,85 @@ export function NeighbourhoodMapCard({ map }: { map: MapData }) {
               y1={a.y}
               x2={b.x}
               y2={b.y}
-              stroke="var(--muted-foreground)"
-              strokeOpacity={edge.kind === "cocitation" ? 0.5 : 0.35}
+              className={fade}
+              stroke={cocitation ? "var(--foreground)" : "var(--muted-foreground)"}
+              strokeOpacity={active == null ? rest : touches ? 0.9 : 0.05}
               strokeWidth={edgeWidth(edge.weight)}
-              strokeDasharray={edge.kind === "cocitation" ? "5 4" : undefined}
+              strokeDasharray={cocitation ? "4 3" : undefined}
             />
           );
         })}
+        {map.nodes.map((node) => {
+          const r = radius(node.works);
+          const pos = labelPos(node, r);
+          const dimmed = active != null && !linked.has(node.issn_l);
+          return (
+            <Link
+              key={node.issn_l}
+              href={`/${inst}/journals/${node.issn_l}`}
+              aria-label={t("map.nodeAria", {
+                title: node.title ?? node.issn_l,
+                detail: detailOf(node),
+              })}
+              className={fade}
+              style={{ opacity: dimmed ? 0.2 : 1 }}
+              {...hoverProps(node.issn_l)}
+            >
+              <circle
+                cx={node.x}
+                cy={node.y}
+                r={r}
+                fill={colorOf(node.field ?? null)}
+                stroke="var(--background)"
+                strokeWidth={1.5}
+              >
+                <title>{`${node.title ?? node.issn_l}: ${detailOf(node)}`}</title>
+              </circle>
+              {labelled.has(node.issn_l) && (
+                <text
+                  x={pos.x}
+                  y={pos.y}
+                  textAnchor={pos.anchor}
+                  fontSize={11}
+                  className="hidden sm:inline"
+                  fill={node.issn_l === active ? "var(--foreground)" : "var(--muted-foreground)"}
+                  fontWeight={node.issn_l === active ? 600 : undefined}
+                  {...halo}
+                >
+                  {labelOf(node)}
+                </text>
+              )}
+            </Link>
+          );
+        })}
         <Link
-          href={`/${inst}/journals/${map.focus.issn_l}`}
+          href={`/${inst}/journals/${focusId}`}
           aria-label={t("map.focusAria", { title: labelOf(map.focus) })}
+          {...hoverProps(focusId)}
         >
           <circle
             cx={map.focus.x}
             cy={map.focus.y}
-            r={radius(map.focus.works)}
-            fill="var(--primary)"
-            stroke="var(--background)"
-            strokeWidth={1.5}
+            r={radius(map.focus.works) + 2}
+            fill="var(--foreground)"
+            stroke="var(--primary)"
+            strokeWidth={3}
           >
             <title>{t("map.focusAria", { title: map.focus.title ?? map.focus.issn_l })}</title>
           </circle>
           <text
             x={map.focus.x}
-            y={map.focus.y + radius(map.focus.works) + 12}
+            y={map.focus.y + radius(map.focus.works) + 18}
             textAnchor="middle"
-            fontSize={11}
-            className="hidden font-medium sm:inline"
+            fontSize={12}
+            fontWeight={600}
+            className="hidden sm:inline"
             fill="var(--foreground)"
+            {...halo}
           >
             {labelOf(map.focus)}
           </text>
         </Link>
-        {map.nodes.map((node) => (
-          <Link
-            key={node.issn_l}
-            href={`/${inst}/journals/${node.issn_l}`}
-            aria-label={t("map.nodeAria", {
-              title: node.title ?? node.issn_l,
-              detail: detailOf(node),
-            })}
-          >
-            <circle
-              cx={node.x}
-              cy={node.y}
-              r={radius(node.works)}
-              fill={colorOf(node.field ?? null)}
-              fillOpacity={0.85}
-            >
-              <title>{detailOf(node)}</title>
-            </circle>
-            {labelled.has(node.issn_l) && (
-              <text
-                x={node.x}
-                y={node.y + radius(node.works) + 12}
-                textAnchor="middle"
-                fontSize={11}
-                className="hidden sm:inline"
-                fill="var(--muted-foreground)"
-              >
-                {labelOf(node)}
-              </text>
-            )}
-          </Link>
-        ))}
       </svg>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--muted-foreground)]">
         {fields.map((field) => (
@@ -207,7 +268,7 @@ export function NeighbourhoodMapCard({ map }: { map: MapData }) {
               x2={26}
               y2={4}
               stroke="var(--muted-foreground)"
-              strokeOpacity={0.35}
+              strokeOpacity={0.5}
               strokeWidth={2}
             />
           </svg>
@@ -220,10 +281,10 @@ export function NeighbourhoodMapCard({ map }: { map: MapData }) {
               y1={4}
               x2={26}
               y2={4}
-              stroke="var(--muted-foreground)"
-              strokeOpacity={0.5}
+              stroke="var(--foreground)"
+              strokeOpacity={0.7}
               strokeWidth={2}
-              strokeDasharray="5 4"
+              strokeDasharray="4 3"
             />
           </svg>
           {t("map.edgeCocitation")}

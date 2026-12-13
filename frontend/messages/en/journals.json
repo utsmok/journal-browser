@@ -405,7 +405,7 @@
   },
   "map": {
     "title": "Map of related journals",
-    "note": "Circle size shows the number of {short} publications, and line thickness shows how strong the link is. Solid lines link journals with similar topics, and dashed lines link journals that {name} works cite together. Select a circle to open that journal.",
+    "note": "This journal sits in the centre. The closer another journal is, the more alike their topics are. Circle size shows the number of {short} publications. Solid lines link each journal to its closest topic neighbours, and dashed lines link journals that {name} works cite together with this one. Point at a circle to highlight its links, and select it to open that journal.",
     "topicMatch": "{percent}% topic match",
     "cocitation": "co-cited in {count, plural, one {# citing work} other {# citing works}}",
     "sharedTopics": "{count, plural, one {# shared topic} other {# shared topics}}",

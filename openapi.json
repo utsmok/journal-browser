@@ -2480,7 +2480,7 @@
           "journals"
         ],
         "summary": "Journal Neighbours",
-        "description": "VOSviewer-style neighbourhood: the journal plus its nearest\nneighbours by embedding similarity and by co-citation in UT citing\nworks, with a precomputed PCA layout. 404 (the section stays hidden)\nwhen the journal has neither signal.",
+        "description": "VOSviewer-style neighbourhood: the journal plus its nearest\nneighbours by embedding similarity and by co-citation in UT citing\nworks, with a precomputed radial layout. 404 (the section stays hidden)\nwhen the journal has neither signal.",
         "operationId": "journal_neighbours_api_v1__institution_code__journals__issn_l__neighbours_get",
         "parameters": [
           {
@@ -36126,7 +36126,7 @@
           "y"
         ],
         "title": "NeighbourNode",
-        "description": "One journal in the neighbourhood map: the focus or a neighbour.\nPositions come from a 2-component PCA of the stored embeddings\n(services/neighbours.py), scaled into the 720x460 view box."
+        "description": "One journal in the neighbourhood map: the focus or a neighbour.\nThe focus sits at the centre of the 720x460 view box, and neighbours\nsit further out the less their embedding resembles it\n(services/neighbours.py)."
       },
       "NeighbourhoodMap": {
         "properties": {

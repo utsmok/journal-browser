@@ -632,7 +632,7 @@ export interface paths {
          * Journal Neighbours
          * @description VOSviewer-style neighbourhood: the journal plus its nearest
          *     neighbours by embedding similarity and by co-citation in UT citing
-         *     works, with a precomputed PCA layout. 404 (the section stays hidden)
+         *     works, with a precomputed radial layout. 404 (the section stays hidden)
          *     when the journal has neither signal.
          */
         get: operations["journal_neighbours_api_v1__institution_code__journals__issn_l__neighbours_get"];
@@ -6474,8 +6474,9 @@ export interface components {
         /**
          * NeighbourNode
          * @description One journal in the neighbourhood map: the focus or a neighbour.
-         *     Positions come from a 2-component PCA of the stored embeddings
-         *     (services/neighbours.py), scaled into the 720x460 view box.
+         *     The focus sits at the centre of the 720x460 view box, and neighbours
+         *     sit further out the less their embedding resembles it
+         *     (services/neighbours.py).
          */
         NeighbourNode: {
             /** Issn L */

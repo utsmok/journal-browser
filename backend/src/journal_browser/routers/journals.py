@@ -532,7 +532,7 @@ async def journal_neighbours(
 ) -> NeighbourhoodMap:
     """VOSviewer-style neighbourhood: the journal plus its nearest
     neighbours by embedding similarity and by co-citation in UT citing
-    works, with a precomputed PCA layout. 404 (the section stays hidden)
+    works, with a precomputed radial layout. 404 (the section stays hidden)
     when the journal has neither signal."""
     if _is_ignored(issn_l):
         raise HTTPException(status_code=404, detail="journal not found")

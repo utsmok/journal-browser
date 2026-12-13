@@ -239,8 +239,9 @@ class SimilarJournalsBundle(BaseModel):
 
 class NeighbourNode(BaseModel):
     """One journal in the neighbourhood map: the focus or a neighbour.
-    Positions come from a 2-component PCA of the stored embeddings
-    (services/neighbours.py), scaled into the 720x460 view box."""
+    The focus sits at the centre of the 720x460 view box, and neighbours
+    sit further out the less their embedding resembles it
+    (services/neighbours.py)."""
 
     issn_l: str
     title: str | None = None

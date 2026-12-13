@@ -6,8 +6,8 @@ Both signals reuse existing services: services/search/similar.py for the
 embedding half and services/cited/cocitation.py for co-citation (its
 focus query rides the cited_reference_facts index, ~130 ms measured on
 the live store, and lands in the SWR facet cache). The layout is a
-2-component PCA of the nodes' stored embeddings, computed per request —
-linear algebra over ~20 vectors of 384 dims, so no precompute job and no
+radial view around the focus, computed per request from the nodes'
+stored embeddings (~20 vectors of 384 dims), so no precompute job and no
 schema changes. Journals without cited-reference data still get the
 topic-only map; a journal with neither signal returns None (the section
 stays hidden)."""
@@ -29,27 +29,53 @@ COCITATION_NODES = 12
 #: Node-node edge cutoff, the same similarity band semantic search
 #: treats as a match (1 - SEMANTIC_MAX_DISTANCE).
 EDGE_MIN_SIMILARITY = round(1.0 - SEMANTIC_MAX_DISTANCE, 4)
+#: Node-node edges kept per node (its strongest ones). Every pair above
+#: the band made a near-complete graph that hid the structure.
+NODE_EDGES = 2
 
-#: View box the PCA layout scales into, with room for node labels.
+#: View box the layout fills. The outer ring leaves room at the sides
+#: for labels, which the frontend draws outward from each circle.
 VIEW_W = 720.0
 VIEW_H = 460.0
-VIEW_PAD = 42.0
+RING_X = 210.0
+RING_Y = 180.0
+#: Innermost ring as a fraction of the outer ring, so the closest
+#: neighbours stay clear of the focus circle.
+RING_INNER = 0.4
 
 
 def _layout(vectors: np.ndarray) -> np.ndarray:
-    """(n, 2) positions in the view box: mean-centre, project on the top
-    two principal components, uniform-scale preserving shape."""
-    centred = vectors - vectors.mean(axis=0)
+    """(n, 2) positions in the view box, row 0 being the focus. The focus
+    sits at the centre. A neighbour's distance from it grows with its
+    embedding distance to the focus (min-max over the neighbours, so the
+    map always uses the full ring). Its direction follows the angle of
+    its point on the neighbours' first two principal components, spaced
+    evenly by rank: topical groups keep their side of the map without
+    piling onto one another."""
+    unit = vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-12)
+    out = np.empty((len(unit), 2))
+    out[0] = (VIEW_W / 2, VIEW_H / 2)
+    rest = unit[1:]
+    if not len(rest):
+        return out
+    dist = 1.0 - rest @ unit[0]
+    span = dist.max() - dist.min()
+    scaled = (dist - dist.min()) / span if span > 1e-9 else np.full(len(rest), 0.5)
+    ring = RING_INNER + (1.0 - RING_INNER) * scaled
+    centred = rest - rest.mean(axis=0)
     try:
         _, _, vt = np.linalg.svd(centred, full_matrices=False)
-        pts = centred @ vt[:2].T
+        pc = centred @ vt[:2].T
     except np.linalg.LinAlgError:
-        # Degenerate input (e.g. all-identical vectors); any spread works.
-        pts = centred[:, :2] if centred.shape[1] >= 2 else np.zeros((len(centred), 2))
-    lo = pts.min(axis=0)
-    span = np.maximum(pts.max(axis=0) - lo, 1e-9)
-    scale = min((VIEW_W - 2 * VIEW_PAD) / span[0], (VIEW_H - 2 * VIEW_PAD) / span[1])
-    return VIEW_PAD + (pts - lo) * scale
+        pc = np.zeros((len(rest), 2))
+    if pc.shape[1] < 2:
+        pc = np.pad(pc, ((0, 0), (0, 2 - pc.shape[1])))
+    order = np.argsort(np.arctan2(pc[:, 1], pc[:, 0]), kind="stable")
+    angle = np.empty(len(rest))
+    angle[order] = -np.pi / 2 + np.arange(len(rest)) * 2 * np.pi / len(rest)
+    out[1:, 0] = VIEW_W / 2 + RING_X * ring * np.cos(angle)
+    out[1:, 1] = VIEW_H / 2 + RING_Y * ring * np.sin(angle)
+    return out
 
 
 def _field(topics: Any) -> str | None:
@@ -180,8 +206,8 @@ async def journal_neighbourhood(
     focus_node = _node(issn_l, {})
     neighbour_nodes = [_node(issn, n) for issn, n in nodes.items()]
 
-    # Focus edges, one per signal; node-node edges above the semantic
-    # search similarity band, straight from the stored vectors.
+    # Focus edges, one per signal; node-node edges are each node's
+    # strongest topic links within the semantic search similarity band.
     edges: list[dict[str, Any]] = []
     for issn, n in nodes.items():
         if n.get("similarity") is not None:
@@ -199,19 +225,24 @@ async def journal_neighbourhood(
             )
     if len(nodes) > 1:
         mat = np.stack([info[issn]["vector"] for issn in nodes])
-        norms = np.linalg.norm(mat, axis=1, keepdims=True)
-        sims = (mat / np.maximum(norms, 1e-12)) @ (mat / np.maximum(norms, 1e-12)).T
+        unit = mat / np.maximum(np.linalg.norm(mat, axis=1, keepdims=True), 1e-12)
+        sims = unit @ unit.T
+        np.fill_diagonal(sims, -1.0)
         issns = list(nodes)
-        for i in range(len(issns)):
-            for j in range(i + 1, len(issns)):
-                if sims[i, j] >= EDGE_MIN_SIMILARITY:
-                    edges.append(
-                        {
-                            "a": issns[i],
-                            "b": issns[j],
-                            "kind": "topic",
-                            "weight": round(float(sims[i, j]), 4),
-                        }
-                    )
+        pairs = {
+            (min(i, j), max(i, j))
+            for i in range(len(issns))
+            for j in np.argsort(-sims[i])[:NODE_EDGES].tolist()
+            if sims[i, j] >= EDGE_MIN_SIMILARITY
+        }
+        for i, j in sorted(pairs):
+            edges.append(
+                {
+                    "a": issns[i],
+                    "b": issns[j],
+                    "kind": "topic",
+                    "weight": round(float(sims[i, j]), 4),
+                }
+            )
 
     return {"focus": focus_node, "nodes": neighbour_nodes, "edges": edges}
