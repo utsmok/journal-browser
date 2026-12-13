@@ -1,62 +1,68 @@
 # Open access publishing deals
 
-The deals pages show which publishing agreements your institution participates in, which journals each deal covers, and what conditions or annual caps apply. Deal records combine national deal narratives, international agreement registries, and local curation by library staff.
+The deals pages list the publishing agreements your institution takes part in, the journals each agreement covers, and its conditions and yearly caps. The records come from the Dutch national agreement pages, international registries of agreements, and corrections by library staff.
 
 ## Where deal information comes from
 
-| Source | Role |
+| Source | What the browser takes from it |
 |---|---|
-| openaccess.nl | Canonical source for Dutch national agreements, including existence, periods, eligibility terms, annual caps, and contract links |
-| cOAlition S JCT and ESAC | Machine-readable journal ISSN lists and ESAC identifiers for reviewed Plan S agreements |
-| OA Forward | Registry of institutional agreements outside national consortia, supplying publisher, dates, and reported terms |
-| Signed contracts and library curation | Authoritative fallback when an upstream registry contains errors or omits local journal lists |
+| openaccess.nl | The Dutch national agreements: which exist, their periods, who can use them, yearly caps, and links to contracts |
+| cOAlition S Journal Checker Tool (JCT) and ESAC | ISSN lists of the journals in agreements that Plan S has reviewed, and their ESAC IDs |
+| OA Forward | Agreements that an institution signed on its own, outside a national consortium, with publisher, dates, and reported terms |
+| Signed contracts and library staff | Corrections when a registry is wrong, and journal lists that no registry has |
 
-Absence from the cOAlition S Journal Checker Tool (JCT) never proves that an agreement does not exist. Local university deals and agreements outside Plan S often do not appear in JCT.
+An agreement that is missing from JCT can still exist. JCT often lacks agreements that a single university signed and agreements outside Plan S.
 
 ## How deals are combined and matched to journals
 
-When openaccess.nl and JCT describe the same national agreement, openaccess.nl stays authoritative for the publisher name, contract period, current or archive status, conditions, caps, and links, while JCT adds the ESAC identifier and journal list. When the two sources disagree on whether an agreement is current or archived, the deal is flagged for human review.
+When openaccess.nl and JCT describe the same Dutch agreement, openaccess.nl decides the publisher name, contract period, current or archived status, conditions, caps, and links. JCT adds the ESAC ID and the journal list. When the two sources disagree about whether an agreement is current, the deal is marked for review by library staff.
 
-Foreign consortium agreements in JCT stay separate and never merge into Dutch deals. For national openaccess.nl agreements that have no JCT sheet, institutional participation is derived from the agreement text and coverage comes from the publisher's journal list.
+Agreements of foreign consortia in JCT stay separate and never merge into Dutch deals. When a Dutch agreement has no journal list in JCT, the browser reads the participating institutions from the agreement text and takes the journals from the publisher's own list.
 
-Every journal on a deal list matches against the global journal catalogue by normalizing its print or online ISSN to its canonical linking ISSN (ISSN-L). A brand-new journal whose ISSN is not yet in the catalogue stays flagged for curation and does not show as deal-covered until the ISSN map includes it.
+Each journal on a deal list is matched to the catalogue by converting its print or online ISSN to its linking ISSN (ISSN-L). A new journal whose ISSN isn't in the catalogue yet is marked for staff review. It shows as covered only after the ISSN appears in the catalogue.
 
-An overlap check watches for mismatched spreadsheets across publishers. When an upstream registry links an agreement to another publisher's journal sheet, the browser withholds the mismatched list, keeps the provenance link, and lets library staff load the verified titles from the signed contract.
+A registry sometimes attaches another publisher's journal list to an agreement. The browser checks for overlap between publishers and holds such a list back. It keeps the link to the registry, and library staff can load the correct titles from the signed contract.
 
-## Institutional participation and caps
+## Participation and caps
 
-Each hosted institution sees only the agreements it participates in, even when the underlying deal registry is shared across universities. An institution can also attach its own scoped journal list to a shared deal without affecting other institutions.
+Each institution sees only the agreements it takes part in, even when several universities share the same agreement record. An institution can attach its own journal list to a shared deal without changing what other institutions see.
 
-Annual article caps and eligibility details, such as corresponding-author requirements or eligible article types, are collected from openaccess.nl deal pages. Contract PDFs are linked for human reading and are not parsed automatically. Ambiguous cap wording or missing sections flag the deal for staff review.
+The yearly article caps and the conditions, such as who must be the corresponding author or which article types qualify, come from the deal pages on openaccess.nl. The browser links contract PDFs for reading but doesn't extract terms from them. When the cap wording is unclear or a section is missing, the deal is marked for staff review.
 
-When a deal reaches its annual cap, search results and journal finder recommendations reflect the capped status so authors know central funding may no longer be available.
+When a deal reaches its yearly cap, search results and the journal finder show that the cap is reached. Authors can then see that the institution may no longer pay for publishing in that journal.
 
-## Publisher lineage and discrepancies
+## Publishers, imprints, and mismatches
 
-Journals frequently move between publishers or publish under specialist imprints such as LWW under Wolters Kluwer or society imprints under IEEE. The browser uses OpenAlex publisher lineage to group imprints under their top-level parent publisher.
+Journals often move between publishers or appear under an imprint, such as LWW, which belongs to Wolters Kluwer. The browser uses the OpenAlex publisher hierarchy to group imprints under their parent publisher.
 
-Each deal appears on publisher pages under the parent publisher that dominates its journal list. When a journal's current publisher in OpenAlex differs from the publisher on an active deal, the browser lists it as a discrepancy so library staff can check whether the journal changed hands after the contract began.
+A deal appears on the page of the parent publisher that owns most of its journals. When OpenAlex names a different current publisher for a journal on an active deal, the browser lists the journal as a mismatch. Library staff can then check whether the journal changed publisher after the contract started.
 
 ## Read agreements
 
-The Read tab on the deals page lists the library's read agreements: subscriptions and the read side of read-and-publish contracts. Read agreements describe only what researchers can read. They never appear in journal search, journal pages, publisher pages, or the publishing deal counts, and the cited literature page is the only analysis that uses them.
+The **Read** tab on the deals page lists the library's read agreements. These are subscriptions and the reading part of read-and-publish contracts. A read agreement only gives researchers access to read. Read agreements never appear in journal search, on journal or publisher pages, or in the counts of publishing deals. Only the cited literature page uses them.
 
-Each read agreement names its evidence. A Budget list agreement comes from the library's budget list. An EZproxy agreement comes from the library's EZproxy platform list, which shows that the library proxies the platform, but it does not show which titles the library subscribes to. A Manual agreement records a contract the library supplied. An agreement covers cited works through rules: a journal ISSN-L, a single OpenAlex source such as a conference or book series, or a publisher in the OpenAlex lineage limited to certain source types and publication years. A read-and-publish agreement also covers the journal list of its publishing deal.
+Each read agreement names its source:
 
-Library staff curate these agreements by hand, so every rule traces to a named source. Library holdings in KBART format can later replace the platform-wide rules with title lists.
+- A budget list agreement comes from the library's budget list.
+- An EZproxy agreement comes from the list of platforms that the library makes available through its EZproxy server. It shows that the library gives access to the platform, but not which titles it subscribes to.
+- A manual agreement records a contract that the library supplied.
+
+A read agreement covers a cited work through rules. A rule names a journal's ISSN-L, a single OpenAlex source such as a conference or book series, or a publisher in the OpenAlex hierarchy, limited to certain source types and publication years. A read-and-publish agreement also covers the journals of its publishing deal.
+
+Library staff enter these agreements by hand, so each rule refers to a named source. When the library supplies its holdings in KBART format, title lists can replace the rules that cover whole platforms.
 
 ## Contract text
 
-Several deals publish their contract as a PDF on openaccess.nl. The browser converts those PDFs to text so the terms are readable and searchable without downloading the file. Each deal card and journal deal panel shows a "Contract text" link when a conversion is stored; the text page renders the contract as formatted text, with a link to the original PDF and the conversion date. The search box on the deals page also matches words inside the stored contract texts.
+Several deals have their contract as a PDF on openaccess.nl. The browser converts these PDFs to text so that you can read and search them without downloading the file. When a converted text exists, the deal card and the deal panel on a journal page show a **Contract text** link. The text page shows the contract with its formatting, a link to the original PDF, and the date of conversion. The search box on the deals page also searches the contract texts.
 
-The conversion runs offline with Docling, an open-source PDF parser. Each run downloads every contract PDF, converts the new and changed ones, and skips the rest, so a renewed contract is converted again while unchanged ones keep their stored text. Scanned contracts without a text layer go through OCR. The conversion is a batch job, not a live fetch: newly published contracts appear after the next conversion run.
+The conversion uses Docling, an open-source PDF converter, and runs as a separate job. Each run downloads every contract PDF and converts only the new and changed ones, so a renewed contract gets a new text. Scanned contracts without a text layer go through text recognition (OCR). A newly published contract appears after the next run.
 
-## Human curation and caveats
+## Corrections and limits
 
-Library administrators can edit deal periods, status, caps, summaries, participating institutions, and covered journals directly. Manual edits, removed titles, and institutional exclusions survive automated refreshes so upstream updates never erase local decisions.
+Library administrators can edit a deal's period, status, caps, summary, participating institutions, and covered journals. These edits, removed titles, and exclusions for one institution stay in place when the browser refreshes the sources.
 
-Keep three limits in mind when using deal information:
+Keep these limits in mind:
 
-- **Refresh timing**: Deal lists depend on periodic updates and manual review, so very recent renewals or mid-year title additions can lag behind publisher announcements.
-- **Local agreements**: Institutional deals outside national consortia often lack public journal lists until library staff add them manually.
-- **New journals**: Newly launched titles without a registered ISSN-L may temporarily appear uncovered until the global ISSN catalogue picks them up.
+- Deal lists update on a schedule and after staff review, so a recent renewal or a title added in the middle of the year can appear later than the publisher's announcement.
+- Agreements that a single institution signed often have no public journal list until library staff add one.
+- A new journal without a registered ISSN-L can show as uncovered until the ISSN catalogue includes it.

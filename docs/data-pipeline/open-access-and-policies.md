@@ -1,113 +1,117 @@
 # Open access status, fees, and policies
 
-Open Journal Browser combines directory declarations, observed payments, recent publication samples, citation metrics, and publisher self-archiving rules to describe how open a journal is and what publishing or archiving options apply.
+This guide explains how the browser decides how open a journal is, what it charges, where authors may deposit their manuscripts, and what the browser knows about its preservation, AI policy, and integrity. The browser combines what DOAJ and OpenAlex declare, the fees that OpenAPC reports as paid, the open access status of the journal's recent works, Scimago metrics, and the self-archiving rules in Jisc Open Policy Finder.
 
-## Journal open access types
+## Open access type of a journal
 
-Each journal receives one open access type calculated from six rules evaluated in order, where the first matching rule wins:
+Each journal gets one open access type. The browser tries six rules in order, and the first rule that fits decides:
 
-1. **Gold**: The journal has open access evidence (listed in DOAJ or marked open access in OpenAlex) and any fee evidence (the combined DOAJ and OpenAlex venue record declares an APC, OpenAPC records paid fees, or OpenAlex lists APC prices where DOAJ has not declared the journal free). Observed OpenAPC payments override a DOAJ no-APC claim; an OpenAlex list price does not.
-2. **Diamond**: The combined venue record returns diamond (DOAJ declares the journal free of charges), or the journal has open access evidence and OpenAIRE marks at least one of its publications as published in a diamond journal. The OpenAIRE flag alone is not enough, because OpenAIRE files a publication under the journal of its own record, and a publication that also appeared in another journal inherits that journal's flag.
-3. **Observed status**: When neither the combined venue record nor fee data resolves the model, the browser takes the most common non-green open access status across the journal's stored works, applying `gold`, `diamond`, or `hybrid` when the mode is one of those. Observations of `bronze`, `closed`, or `green` fall through.
-4. **Hybrid**: The journal is covered by an active open access publishing deal for the institution.
-5. **OA status unknown**: The journal carries open access evidence in OpenAlex with no confirmed charge or fee-free model.
-6. **Subscription**: All remaining journals.
+1. Gold. The journal is open access (DOAJ lists it, or OpenAlex marks it open access), and there is evidence of a fee: the combined DOAJ and OpenAlex record declares an APC, OpenAPC records paid fees, or OpenAlex lists an APC price while DOAJ doesn't call the journal free. A payment in OpenAPC outweighs a DOAJ statement that the journal is free. An OpenAlex list price doesn't.
+2. Diamond. The combined record says diamond, because DOAJ declares that the journal charges nothing. A journal is also diamond when it is open access and OpenAIRE marks at least one of its works as published in a diamond journal. The OpenAIRE mark alone isn't enough: OpenAIRE files a work under the journal of its own record, so a work that also appeared in another journal carries that journal's mark.
+3. Observed status. If the rules above don't decide, the browser takes the most common open access status among the journal's stored works, leaving out green. A journal gets that status when it is `gold`, `diamond`, or `hybrid`. If the most common status is `bronze`, `closed`, or `green`, the next rule applies.
+4. Hybrid. An active publishing deal of the institution covers the journal.
+5. Open access status unknown. OpenAlex marks the journal open access, but there is no confirmed fee and no statement that it is free.
+6. Subscription. Every other journal.
 
-The gold-versus-diamond split comes from a venue fusion library (bibliocanon) that reads the journal's stored DOAJ record and stored OpenAlex record offline and stores one combined answer about charges and model on the journal. DOAJ is the authority on charges, so an OpenAlex list price no longer overrides a DOAJ declaration that the journal is free; such a journal reads diamond. The journal detail page lists both sources' values under the combined field's provenance. What stays local: the works-observed colour, the deal-based hybrid rule, the OpenAIRE diamond flag, and the OpenAPC paid-evidence override, none of which bibliocanon models. Until the fusion job stamps a journal (a fresh install before its first run), the raw DOAJ columns decide with the previous rules.
+The split between gold and diamond comes from bibliocanon, a library that combines the stored DOAJ and OpenAlex records of a journal into one answer about its fees and model. DOAJ decides about fees. A journal that DOAJ declares free is therefore diamond, even when OpenAlex lists a price. The journal page shows the values from both sources beside the combined answer. Four rules stay outside bibliocanon: the status observed in works, the deal rule for hybrid, the OpenAIRE diamond mark, and the OpenAPC payments that outweigh DOAJ. On a new installation, before bibliocanon has run for the first time, the DOAJ fields decide by the older rules.
 
-## Work-level open access statuses
+## Open access status of a work
 
-Individual publications, institutional trends, and cited works use six standard open access categories:
+Single publications, institutional trends, and cited works use six statuses:
 
-- **Diamond**: Published in a fully open access journal that charges no author fees.
-- **Gold**: Published in a fully open access journal, usually with an article processing charge.
-- **Hybrid**: Published open access under an open license inside a subscription journal, often through an institutional deal.
-- **Green**: Published behind a paywall on the publisher site with a free copy deposited in an open repository.
-- **Bronze**: Free to read on the publisher website without an explicit open license, meaning the publisher can put the work behind a paywall later.
-- **Closed**: Available only through subscription, purchase, or paywall.
+- Diamond means the work is in a fully open access journal that charges authors nothing.
+- Gold means the work is in a fully open access journal, which usually charges an article processing charge (APC).
+- Hybrid means the work is open access under an open license in a subscription journal, often paid through a deal.
+- Green means the publisher's version is behind a paywall, and a free copy is in an open repository.
+- Bronze means the work is free to read on the publisher's website without an open license, so the publisher can close it later.
+- Closed means the work is only available through a subscription or a purchase.
 
 ## Article processing charges
 
-Publication fee displays follow a three-level priority order so list prices are kept separate from observed payments and maximum declarations:
+The browser shows one fee per journal and keeps list prices, paid amounts, and declared maximums apart. It takes the first of these that exists:
 
-1. **OpenAlex list prices**: Displayed first when present, preferring EUR, then USD, then the first listed currency. Non-euro amounts convert to euros at the European Central Bank exchange rate on January 1 of the current year. Currencies without an ECB reference rate stay in their original currency and stay out of euro filters.
-2. **OpenAPC observed payments**: Shown when OpenAlex has no list price, reporting the observed minimum and maximum euro range across the two newest reporting periods. Sorting uses the newest period's highest single reported payment so multi-article averages do not hide list prices. Centrally paid zero-euro agreement rows and missing amounts are counted separately and left out of averages and ranges.
-3. **DOAJ declared maximums**: DOAJ publishes the highest fee a journal charges, which can exceed a typical fee. These declarations drive the gold versus diamond split and appear separately on journal detail pages with a declared-price notice.
+1. The list price in OpenAlex. The browser prefers euros, then US dollars, then the first currency listed. Other currencies are converted to euros at the European Central Bank (ECB) rate of January 1 of the current year. A currency without an ECB rate stays in its own currency and doesn't take part in euro filters.
+2. The payments reported to OpenAPC. The browser shows the lowest and highest euro amount in the two most recent reporting periods. Sorting uses the highest single payment in the most recent period, so that averages over many articles don't hide list prices. Rows with zero euros, which agreements paid centrally, and rows without an amount are counted separately and left out of averages and ranges.
+3. The maximum fee declared in DOAJ. DOAJ records the highest fee a journal charges, which can be higher than the usual fee. This value decides between gold and diamond, and the journal page shows it separately, marked as a declared price.
 
 ## Scimago metrics
 
-Scimago Journal Rank supplies SJR scores, subject quartiles (`Q1` to `Q4`), and journal h-index values for matched journals.
+Scimago Journal Rank supplies the SJR score, the subject quartiles (`Q1` to `Q4`), and the h-index of each matched journal.
 
-When a Scimago export lists a hyphen instead of a quartile, the browser treats it as missing and displays the newest valid quartile or none. Because Scimago relies on multi-year citation windows, its indicators typically trail current publishing by one to two years.
+When a Scimago export shows a hyphen instead of a quartile, the browser treats the quartile as missing and shows the most recent valid quartile, or none. Scimago counts citations over several years, so its values usually run one to two years behind.
 
 ## Green open access and Jisc Open Policy Finder
 
-Jisc Open Policy Finder curates publisher self-archiving policies matched strictly by validated 8-character ISSN. Each journal record covers up to three manuscript versions, which are `submitted` (before peer review), `accepted` (author accepted manuscript), and `published` (final publisher version).
+Jisc Open Policy Finder collects publishers' self-archiving rules. The browser matches them to journals by ISSN only. Each journal record covers up to three versions of a manuscript:
 
-For each version route, Jisc lists permitted deposit locations, repositories, license requirements, embargo months, and whether an additional open access fee applies. A route where every fee-stated entry requires payment is marked fee-only and excluded from free green open access.
+- `submitted`, the version before peer review.
+- `accepted`, the author's accepted manuscript.
+- `published`, the publisher's final version.
 
-The summary green open access rating picks the freest permitted version without an open access fee, preferring `submitted`, then `accepted`, then `published`. When a publisher prohibits open access self-archiving outright, the journal receives no green route even if individual route records exist.
+For each version, Jisc lists where authors may deposit it, which license it needs, the embargo in months, and whether an extra open access fee applies. When every route for a version that states a fee requires payment, the browser marks the version as paid only and doesn't count it as free green open access.
+
+The green rating of a journal names the most open version that authors may deposit without a fee, checking `submitted`, then `accepted`, then `published`. When the publisher forbids self-archiving outright, the journal has no green route, even if Jisc lists single routes.
 
 ## Funder policy compliance
 
-When you filter by a funder, the browser evaluates compliance using five ordered rules:
+When you filter by a funder, the browser checks each journal against five rules in order:
 
-1. If the publisher prohibits open access self-archiving, the journal does not comply.
-2. Gold and diamond open access journals comply.
-3. Journals covered by an active institutional publishing deal comply when the funder uses structured policy rules.
-4. Journals with a free green open access route comply subject to embargo length and deposit-timing checks, showing an extra warning if the funder requires deposit at the earliest opportunity.
-5. All other journals do not comply.
+1. If the publisher forbids self-archiving, the journal doesn't comply.
+2. Gold and diamond journals comply.
+3. A journal that an active deal covers complies, when the funder's policy is available as structured rules.
+4. A journal with a free green route complies if the embargo and the deposit deadline fit the policy. If the funder requires deposit as soon as possible, the browser adds a warning.
+5. Every other journal doesn't comply.
 
-Funders whose policies are available only as free text receive no automated compliance badge and prompt manual checking.
+When a funder's policy is only available as text, the browser shows no compliance result, and you need to check the policy yourself.
 
 ## Journal levels from national registers
 
-Two national research-quality registers rate journals next to their quartile on the journal page. The Finnish Publication Forum (JUFO) grades a channel from 0 to 3, with 3 the highest. The Norwegian register of scientific channels, published by HK-dir, uses level 1 for standard scientific channels, level 2 for the highest-ranked ones, and 0 for channels classified as not scientific; entries marked X are publishers currently under evaluation.
+Two national registers rate journals, and the journal page shows their levels next to the quartile. The Finnish Publication Forum (JUFO) rates a journal from 0 to 3, where 3 is highest. The Norwegian register of scientific channels, published by HK-dir, uses level 1 for scientific journals, level 2 for the most highly rated ones, and level 0 for journals it doesn't consider scientific. A publisher marked X is being evaluated.
 
-A journal can carry both ratings, one, or none, because each register covers a different country's list. Each rating links to its entry in the source register. Each week the browser downloads the JUFO level dump and the Norwegian bulk CSV, resolves their ISSNs through the journal ISSN map, and replaces every stored rating, so journals that left a register lose their rating. The JUFO level year is the newest year in the level history; the Norwegian level year is the newest year with a value.
+A journal can have both levels, one, or none, because each register lists its own country's selection. Each level links to its entry in the register. Every week the browser downloads both registers, matches their ISSNs to journals, and replaces all stored levels, so a journal that left a register loses its level. The JUFO year is the most recent year in its level history. The Norwegian year is the most recent year with a level.
 
 ## Digital preservation
 
-Each journal page shows a Preservation section listing the archives that hold the journal's content, joined from three free sources and rebuilt weekly:
+The **Preservation** section of a journal page lists the archives that hold the journal's content. The list combines three free sources and is rebuilt every week:
 
-- **Portico**: the e-journals holdings file from Portico, with Portico's own status ("preserved", or "committed" for titles whose content is not yet processed) and the year span of the Years column.
-- **DOAJ**: the preservation services named on the journal's DOAJ record, which include national libraries.
-- **Crossref**: the archives publishers declare on their work deposits, aggregated per journal with the year span of the works that name them.
+- Portico's list of preserved e-journals, with Portico's status ("preserved", or "committed" for content Portico hasn't processed yet) and the years it holds.
+- The preservation services named on the journal's DOAJ record, which include national libraries.
+- The archives that publishers name when they register works with Crossref, combined per journal, with the years of the works that name them.
 
-When none of the three sources lists the journal, the page says so and links the reason it matters: Laakso et al. (2021), "Open is not forever", documented hundreds of open access journals that disappeared together with their content. Absence of a listing is not proof that a journal is unsafe, because coverage is uneven.
+When none of the three sources lists the journal, the page says so and links the study by Laakso and others (2021), "Open is not forever", which found open access journals that disappeared from the web together with their content. A journal that no source lists isn't necessarily at risk, because the sources cover journals unevenly.
 
-The Keepers Registry (keepers.issn.org) tracks who preserves each serial worldwide, but it has no open API; its data appears only inside ISSN Portal record pages, so the browser cannot read it automatically. This is a known gap.
+The Keepers Registry (keepers.issn.org) records who preserves each serial worldwide, but it has no open API. Its data only appears inside the record pages of the ISSN Portal, so the browser can't read it.
 
 ## AI training and text-mining policy
 
-Each week the browser probes the platform that hosts a journal and records what it discloses about AI training and text and data mining. The platform host is derived from the journals' homepages: the most common registrable domain across a publisher's journals becomes the publisher's platform host, and a journal on its own domain is probed there. Requests identify themselves as Open Journal Browser, and four files are fetched per host with short timeouts:
+Every week the browser checks the website that hosts a journal and records what it says about AI training and text and data mining (TDM). A publisher's host is the most common domain among the homepages of its journals. A journal with a domain of its own is checked on that domain. A host that was checked less than 28 days ago is skipped. The requests identify themselves as Open Journal Browser and fetch these files:
 
-- `robots.txt`, read for the agent groups of GPTBot, CCBot, Google-Extended, and ClaudeBot, plus the fallback `*` group. A verdict says whether each crawler may fetch the site root, following the precedence rules of the Robots Exclusion Protocol (a crawler's own group wins over `*`; the longest matching path wins; `allow` breaks ties).
-- The same `robots.txt` is also read for `Content-Usage` lines (the IETF aipref drafts, e.g. `train-ai=n`) and `License:` lines (the RSL standard's link to a licence file).
-- `/.well-known/tdmrep.json`, the W3C TDMRep reservation file. When it is missing, the TDMRep `tdm-reservation` and `tdm-policy` HTTP headers on the homepage answer instead, then the HTML meta tags of the same names. "Rights reserved" means the publisher reserves text-and-data-mining rights (the opt-out of EU Directive 2019/790 article 4); a policy link may say how to license it.
-- `/ai.txt`, Spawning's free-form statement. No large publisher ships one today; a present file is shown with its first lines as a summary.
+- `robots.txt`. The browser reads the rules for GPTBot, CCBot, Google-Extended, and ClaudeBot, and the general `*` rules. For each crawler it decides whether the crawler may fetch the home page, following the Robots Exclusion Protocol: rules for the crawler by name beat the general rules, the longest matching path wins, and `allow` wins a tie.
+- The same `robots.txt`, read for `Content-Usage` lines, such as `train-ai=n`, from the IETF drafts on AI preferences, and for `License:` lines, which link to a license file under the RSL standard.
+- `/.well-known/tdmrep.json`, the reservation file of the W3C TDMRep standard. If the file is missing, the browser reads the `tdm-reservation` and `tdm-policy` headers of the home page, then the HTML meta tags with those names. "Rights reserved" means the publisher reserves its text and data mining rights, which is the opt-out in article 4 of EU Directive 2019/790. A policy link can explain how to get a license.
+- `/ai.txt`, a free-text statement in the format that Spawning proposed. When the file exists, the page shows its first lines.
 
-The journal page shows the result next to the license information as short facts with each source file linked, for example "robots.txt blocks GPTBot, CCBot" or "rights reserved (TDMRep), policy". The publisher page shows the same facts for the publisher's platform. A host where nothing answers shows no block. The probe runs weekly, and a host whose stored answer is younger than 28 days is skipped, so a displayed answer can be up to four weeks old; the freshness table on the about page tracks the probe run.
+The journal page shows the result next to the license information, as short statements that link each source file, such as "robots.txt blocks GPTBot, CCBot" or "rights reserved (TDMRep), policy". The publisher page shows the same statements for the publisher's website. A host where none of the files answered shows nothing. Because of the 28-day interval, a result can be up to four weeks old. The table of data sources on the about page shows when the check last ran.
 
 ## Integrity signals
 
-Each journal page has an Integrity signals section that collects evidence about the journal's publishing practice. The section shows each signal separately with its source and never combines them into a score. A journal with a retraction history is not thereby a bad journal; these are signals, not a verdict.
+The **Integrity signals** section of a journal page collects evidence about how the journal publishes. It shows each signal on its own, with its source, and doesn't combine them into a score. A journal with retractions isn't a bad journal for that reason alone. The signals are facts to weigh, not a verdict.
 
-The signals are computed once per journal after each nightly refresh, and the page reads the stored results. The section covers:
+The browser computes the signals for every journal after each nightly refresh, and the page reads the stored results. The section covers these signals:
 
-- **Retractions**: the share of the journal's stored works that a retraction source flags, per 10,000 works, plus a per-year table of works and flagged works. The numerator and denominator cover the same works: the flags come from DOIs that OpenAlex marks retracted, each re-checked against Crossref, and the work counts from the stored OpenAlex works of the journal. Crossref-confirmed counts lead; works flagged only by OpenAlex are shown separately, because OpenAlex also marks some corrections as retracted. A journal with no stored works in the window shows no rate.
-- **Transparency declarations**: the journal's answers to DOAJ's Principles of Transparency questions (waiver policy, editorial board page, plagiarism screening, deposit policy), stored in `journals.doaj_principles` by the DOAJ harvest and shown with a link to the journal's DOAJ record.
-- **Delisting**: a match against DOAJ's change log of withdrawn journals, shown as "removed from DOAJ on ⟨date⟩: ⟨reason⟩" with the withdrawal date and reason.
-- **Hijacked-journal checker**: a match by ISSN or title against the Retraction Watch Hijacked Journal Checker sheet, which lists journals impersonated by cloned sites. The section links the checker when the journal matches.
-- **Hyperprolific authors**: the share of the journal's recent stored authors whose OpenAlex author profile reports more than 25 works in one year, counted across all venues, not only this journal. A high share does not accuse anyone; authorship patterns that concentrate output in one place are a known integrity risk factor.
-- **Metadata completeness**: the journal's Crossref coverage figures (ORCIDs, affiliations, references, abstracts, current versus backfile), which the Crossref deposits card also shows.
+- Retractions. The number of retracted works per 10,000 of the institution's works in the journal, with a table of works and retractions per year. Both numbers count the same works, which are the institution's OpenAlex works that the browser stores. The main count includes a retraction when OpenAlex marks the DOI as retracted and Crossref confirms it. Works that only OpenAlex marks are shown separately, because OpenAlex also marks some corrections as retractions. A journal without institutional works in the period shows no rate.
+- Transparency declarations. The journal's answers to DOAJ's questions on the principles of transparency, such as its waiver policy, its editorial board page, plagiarism screening, and its deposit policy, with a link to the DOAJ record.
+- Delisting. A match with DOAJ's list of withdrawn journals, shown as "removed from DOAJ on ⟨date⟩: ⟨reason⟩".
+- Hijacked-journal checker. A match by ISSN or title with the Retraction Watch Hijacked Journal Checker, which lists journals that fake websites imitate. The section links the checker when the journal is on it.
+- Hyperprolific authors. The share of authors on the institution's recent works in the journal whose OpenAlex profile shows more than 25 works in one year, counted over all journals. A high share doesn't accuse anyone, but a journal where much of the output comes from a few very productive authors deserves a closer look.
+- Metadata completeness. The share of the journal's Crossref records that include ORCIDs, affiliations, references, and abstracts, for recent and older works. The **Crossref deposits** card shows the same figures.
 
-Two related sources are not read. The Web of Science Master Journal List delisting feed requires a login, so the browser cannot watch it. The full Retraction Watch retraction database is not loaded yet; retraction signals come from the stored Crossref checks described above.
+The browser doesn't read two related sources. The list of journals that Web of Science dropped needs a login. The full Retraction Watch database isn't loaded yet, so retractions come from the Crossref checks described above.
 
-## Caveats and limits
+## Limits
 
-- **Policy currency**: Jisc reviews and updates publisher policies periodically, so self-archiving rules can change between browser refreshes.
-- **Verbatim license terms**: Jisc route conditions and licenses appear verbatim under Creative Commons Attribution-NonCommercial-NoDerivatives (`CC BY-NC-ND`) terms and are never paraphrased.
-- **Empty embargo fields**: Jisc records embargo length in months only when stated in structured fields. An empty embargo field never guarantees zero embargo, because some policies state embargo periods only in free-text notes.
-- **Mixed fee routes**: A manuscript version can list several deposit paths, some free and some paid. A route becomes fee-only only when every fee-stated entry requires payment.
-- **Observed status snapshots**: Journals classified only through the stored OpenAlex works reflect conditions when those works were harvested and may not reflect later journal model changes.
+- Jisc reviews publisher policies from time to time, so a self-archiving rule can change between two refreshes of the browser.
+- The browser shows Jisc's conditions and licenses word for word, as the Creative Commons Attribution-NonCommercial-NoDerivatives license (`CC BY-NC-ND`) of the data requires.
+- Jisc records an embargo in months only when the policy states it in a structured field. An empty embargo doesn't mean there is none, because some policies mention the embargo only in their notes.
+- A manuscript version can have several deposit routes, some free and some paid. The browser marks the version as paid only when every route that states a fee requires payment.
+- A journal whose type comes only from the status of its stored works reflects the time those works were collected. A later change of model by the journal can be missing.
