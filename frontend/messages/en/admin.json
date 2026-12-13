@@ -63,7 +63,7 @@
     "statAuthorCandidates": "Author candidates",
     "statWorkCandidates": "Work candidates",
     "statWorkMissing": "Work identities missing",
-    "scopeNote": "Deal and feedback counters are instance-global; run and candidate counters follow the institution scope of this page.",
+    "scopeNote": "Deal and feedback counters are instance-global. Run and candidate counters follow the institution scope of this page.",
     "lastRunPrefix": "Last run:",
     "lastRunMeta": "{status}, started {started}",
     "lastRunMetaInst": "{status}, started {started} for {instCode}",
@@ -95,8 +95,8 @@
     "drawerDuration": "Duration",
     "drawerStats": "Stats payload",
     "title": "Harvest runs",
-    "lede": "Newest first. Failed runs keep their error stats. A superseded run was replaced by a newer run for the same source — it is not an error. Click a run for its stats payload.",
-    "supersededTitle": "A newer run for this source replaced this one; not an error.",
+    "lede": "Newest first. Failed runs keep their error stats. A superseded run was replaced by a newer run for the same source and is not an error. Click a run for its stats payload.",
+    "supersededTitle": "A newer run for this source replaced this one. This is not an error.",
     "institutionLabel": "Institution",
     "failedOnly": "Failed only",
     "runsCount": "{count, plural, one {# run} other {# runs}}"
@@ -104,7 +104,7 @@
 
   "audit": {
     "title": "Audit log",
-    "lede": "Every audited status flip, newest first. Click an entry for the full record; the API keeps the complete history.",
+    "lede": "Every audited status flip, newest first. Click an entry for the full record. The API keeps the complete history.",
     "drawerTitle": "Audit entry",
     "surfaceLabel": "Surface",
     "searchAria": "Search audit entries",
@@ -131,7 +131,7 @@
 
   "feedback": {
     "title": "Feedback",
-    "lede": "Triage user reports. Click a row to fold out the report details and the page-data dump (copyable); status flips are audited.",
+    "lede": "Triage user reports. Click a row to fold out the report details and the page-data dump (copyable). Status flips are audited.",
     "headingCount": "Feedback ({count})",
     "headingLoading": "Feedback …",
     "statusLabel": "Status",
@@ -163,7 +163,7 @@
 
   "identities": {
     "title": "Author identities",
-    "lede": "Confirm or reject external identity candidates. Click a row for the side-by-side comparison (local Pure profile vs external record, recent works, cascade evidence); flips are sticky and audited.",
+    "lede": "Confirm or reject external identity candidates. Click a row for the side-by-side comparison (local Pure profile vs external record, recent works, cascade evidence). Flips are sticky and audited.",
     "institutionLabel": "Institution",
     "statusLabel": "Status",
     "statusFilterTitle": "Which resolution statuses to list",
@@ -198,7 +198,7 @@
 
   "workIdentities": {
     "title": "Work identities",
-    "lede": "Confirm or mark missing cross-source work links. Click a row for the full record; flips are durable, audited, and never overwritten by harvests.",
+    "lede": "Confirm or mark missing cross-source work links. Click a row for the full record. Flips are durable, audited, and never overwritten by harvests.",
     "institutionLabel": "Institution",
     "statusLabel": "Status",
     "statusFilterTitle": "Which identity statuses to list",
@@ -306,12 +306,12 @@
     "confirmLink": "Confirm link",
     "markMissing": "Mark as missing",
     "reopenCandidate": "Reopen as candidate",
-    "missingNote": "“Missing” records a lookup gap, not a bad link. Flips are durable and audited."
+    "missingNote": "\"Missing\" records a lookup gap, not a bad link. Flips are durable and audited."
   },
 
   "deals": {
     "title": "Deals",
-    "lede": "Publisher agreements with their journals and participations. Click a row to edit; participations are per-institution.",
+    "lede": "Publisher agreements with their journals and participations. Click a row to edit. Participations are per-institution.",
     "filterAria": "Filter deals by publisher or ESAC id",
     "filterPlaceholder": "Filter publisher / ESAC id…",
     "allDeals": "All deals ({count})",
@@ -358,7 +358,7 @@
     "addYear": "Add year",
     "capText": "Cap text",
     "capUsageTitle": "Cap usage",
-    "capUsageTitleHint": "(library email updates; empty = none)",
+    "capUsageTitleHint": "(library email updates, empty means none)",
     "usageYear": "Usage year",
     "usagePool": "Usage pool",
     "usagePoolPlaceholder": "pool (e.g. hybrid)",

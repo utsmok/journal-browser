@@ -45,13 +45,13 @@ export async function StorageFlow() {
   return (
     <div className="space-y-3">
       <div>
-        <p className="mb-2 text-xs font-medium tracking-wide text-[var(--muted-foreground)] uppercase">
+        <p className="mb-2 text-xs font-medium text-[var(--muted-foreground)]">
           {t("storage.flowHarvestTitle")}
         </p>
         <StageRow stages={HARVEST_STAGES} t={t} />
       </div>
       <div>
-        <p className="mb-2 text-xs font-medium tracking-wide text-[var(--muted-foreground)] uppercase">
+        <p className="mb-2 text-xs font-medium text-[var(--muted-foreground)]">
           {t("storage.flowUserWritesTitle")}
         </p>
         <StageRow stages={USER_WRITES} t={t} />

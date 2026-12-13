@@ -22,7 +22,7 @@ const PILLARS: Pillar[] = [
   {
     step: "3",
     title: "Fixed conflict rules",
-    body: "When two sources disagree, the browser does not blend them silently. DOAJ decides gold versus diamond, Pure defines institutional publications, and OpenAlex breaks ties over OpenAIRE for work-level open access status.",
+    body: "When two sources disagree, the browser does not blend them silently. DOAJ decides gold versus diamond, Pure defines institutional publications, and work-level open access status always comes from OpenAlex, even when OpenAIRE disagrees.",
   },
   {
     step: "4",
@@ -75,12 +75,12 @@ const TOPICS: TopicGuide[] = [
       "The harvest collects all OpenAlex sources and groups them by canonical ISSN-L.",
       "Search shows journals with more than 3 works in the institution's year window, plus any book series or conference where the institution publishes.",
       "Unused venues with proceedings words in their title and ISSNs on the admin ignore list are hidden from browse results.",
-      "Each query calculates open access type live from DOAJ, OpenAPC, OpenAIRE, recent work samples, and active deals.",
+      "Each query calculates open access type live from the fused DOAJ and OpenAlex venue facts, OpenAPC charges, OpenAIRE diamond flags, observed work colors, and active deals.",
     ],
     details: [
       {
         label: "How open access type is chosen",
-        text: "The query checks six rules in order and takes the first match. First, open access evidence with any APC charge marks gold, so observed OpenAPC payments override a no-APC claim. Second, DOAJ listing with no APC, or an OpenAIRE diamond flag, marks diamond. Third, the modal open access color of 20 recent works applies when it is gold, diamond, or hybrid. Fourth, an active institutional deal marks hybrid. Fifth, open access evidence with no fee data marks open access with unknown model. Sixth, all other journals are marked subscription.",
+        text: "The query checks six rules in order and takes the first match. First, open access evidence with any APC charge marks gold, so observed OpenAPC payments override a no-APC claim. Second, DOAJ listing with no APC, or an OpenAIRE diamond flag, marks diamond. Third, the modal non-green color observed across the journal's stored works applies when it is gold, diamond, or hybrid. Fourth, an active institutional deal marks hybrid. Fifth, open access evidence with no fee data marks open access with unknown model. Sixth, all other journals are marked subscription.",
       },
       {
         label: "Search ranking",
@@ -230,9 +230,8 @@ export function HowItWorks() {
       <div className="space-y-2">
         <h2 className="text-2xl font-bold tracking-tight">How the data is processed</h2>
         <p className="max-w-4xl text-sm leading-relaxed text-[var(--muted-foreground)]">
-          This section explains how records are collected, matched, filtered, and reconciled across
-          sources. Open any topic below to see the exact rules, or scroll down for the harvest jobs
-          and database tables.
+          Open any topic below to see the exact rules, or scroll down for the harvest jobs and
+          database tables.
         </p>
       </div>
 
