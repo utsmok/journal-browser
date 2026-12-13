@@ -29,7 +29,7 @@ def test_shipped_labels_and_pins():
         "humanities journal": 0.5,
         "mathematics journal": 0.5,
         "medical journal": 0.5,
-        "public health": 0.5,
+        "public health": 0.8,
         "social sciences journal": 0.5,
     }
     assert all(0.0 <= t <= 1.0 for t in SCOPE_LABELS.values())

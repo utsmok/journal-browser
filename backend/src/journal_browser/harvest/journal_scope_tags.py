@@ -29,7 +29,8 @@ MODEL_REVISION = "ac369222ca4375ca66ebaf7fb5220f223514c035"
 #: medical 1.00, engineering/social sciences/education/economics 0.97,
 #: archaeology 0.93, mathematics 0.90, environmental 0.87, humanities 0.83,
 #: public health 0.80 (the report documents the DOAJ-subject agreement
-#: behind each).
+#: behind each). Public health stays at 0.8: at 0.5 it tagged 41,773
+#: journals in the 2026-12-13 sweep, a quarter of the catalogue.
 SCOPE_LABELS: dict[str, float] = {
     "archaeology": 0.5,
     "economics journal": 0.5,
@@ -39,7 +40,7 @@ SCOPE_LABELS: dict[str, float] = {
     "humanities journal": 0.5,
     "mathematics journal": 0.5,
     "medical journal": 0.5,
-    "public health": 0.5,
+    "public health": 0.8,
     "social sciences journal": 0.5,
 }
 
