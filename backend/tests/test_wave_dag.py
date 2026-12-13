@@ -92,3 +92,24 @@ def test_from_counts_earlier_stages_as_done(tmp_path):
     stages = [Stage("a", _job(log, "a", code=1)), Stage("b", _job(log, "b"), needs=("a",))]
     assert asyncio.run(run(stages, 1, 3)) == 0
     assert log.read_text().split() == ["start", "b", "end", "b"]
+
+
+def test_source_plan_imports_when_run_as_a_script():
+    """source_wave.sh runs `python jobs/wave_dag.py`, which puts jobs/ on
+    sys.path, not the backend root; the source plan must still import
+    jobs.bootstrap. An unreachable database fails later, on connect."""
+    import os
+    import subprocess
+    import sys
+
+    backend = Path(wave_dag.__file__).resolve().parent.parent
+    env = {**os.environ, "JB_DATABASE_URL": "postgresql+asyncpg://x:x@127.0.0.1:1/x"}
+    r = subprocess.run(
+        [sys.executable, "jobs/wave_dag.py", "source_wave", "--plan"],
+        cwd=backend,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert "No module named 'jobs'" not in r.stderr

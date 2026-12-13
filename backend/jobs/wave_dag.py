@@ -39,6 +39,8 @@ from functools import cache
 from pathlib import Path
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
+# Run as `python jobs/wave_dag.py`, so `jobs.bootstrap` needs the backend root.
+sys.path.insert(0, str(BACKEND_ROOT))
 
 GROUP_LIMITS = {"openalex": 2, "heavy": 1}
 
