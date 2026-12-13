@@ -123,7 +123,7 @@ async def jisc_publisher_types(session: AsyncSession, issns: Any) -> dict[str, s
     )
     types: dict[str, str] = {}
     for issn, publishers in rows:
-        if issn in types:
+        if issn is None or issn in types:
             continue
         for entry in publishers or []:
             label = JISC_TYPE_MAP.get((entry or {}).get("relationship_type"))
