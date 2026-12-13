@@ -37,8 +37,8 @@ NODE_EDGES = 2
 #: for labels, which the frontend draws outward from each circle.
 VIEW_W = 720.0
 VIEW_H = 460.0
-RING_X = 210.0
-RING_Y = 180.0
+RING_X = 190.0
+RING_Y = 185.0
 #: Innermost ring as a fraction of the outer ring, so the closest
 #: neighbours stay clear of the focus circle.
 RING_INNER = 0.4
@@ -47,9 +47,10 @@ RING_INNER = 0.4
 def _layout(vectors: np.ndarray) -> np.ndarray:
     """(n, 2) positions in the view box, row 0 being the focus. The focus
     sits at the centre. A neighbour's distance from it grows with its
-    embedding distance to the focus (min-max over the neighbours, so the
-    map always uses the full ring). Its direction follows the angle of
-    its point on the neighbours' first two principal components, spaced
+    embedding distance to the focus: half min-max value, half rank, so
+    the order stays exact while a few far outliers cannot squeeze the
+    rest onto the inner rings. Its direction follows the angle of its
+    point on the neighbours' first two principal components, spaced
     evenly by rank: topical groups keep their side of the map without
     piling onto one another."""
     unit = vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-12)
@@ -61,6 +62,8 @@ def _layout(vectors: np.ndarray) -> np.ndarray:
     dist = 1.0 - rest @ unit[0]
     span = dist.max() - dist.min()
     scaled = (dist - dist.min()) / span if span > 1e-9 else np.full(len(rest), 0.5)
+    rank = np.argsort(np.argsort(dist, kind="stable")) / max(len(rest) - 1, 1)
+    scaled = (scaled + rank) / 2
     ring = RING_INNER + (1.0 - RING_INNER) * scaled
     centred = rest - rest.mean(axis=0)
     try:

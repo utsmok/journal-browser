@@ -11,7 +11,7 @@ import type { NeighbourhoodMap as MapData, NeighbourNode } from "@/lib/api";
 const VIEW_W = 720;
 const VIEW_H = 460;
 const CX = VIEW_W / 2;
-const LABEL_MAX = 26;
+const LABEL_MAX = 30;
 /** Approximate glyph width at the 11-unit label size, for collision boxes. */
 const CHAR_W = 6.2;
 
@@ -149,7 +149,7 @@ export function NeighbourhoodMapCard({ map }: { map: MapData }) {
         viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
         role="img"
         aria-label={t("map.title")}
-        className="w-full"
+        className="mx-auto w-full max-w-4xl"
       >
         {map.edges.map((edge) => {
           const a = byId.get(edge.a);
