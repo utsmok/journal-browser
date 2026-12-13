@@ -62,7 +62,7 @@ import { useSiteMeta } from "@/hooks/use-site-meta";
 import { useYearRange } from "@/hooks/use-year-filter";
 import { encodeNamePath, errorMessage, type OpenalexTopic } from "@/lib/api";
 import { displayPublisherName } from "@/lib/deal-links";
-import { apcRowGap, apcSummary } from "@/lib/format";
+import { apcRowGap, apcSummary, countryName } from "@/lib/format";
 import { useFunderPrefs } from "@/lib/funder-prefs";
 import { SITE_URL } from "@/lib/site-url";
 
@@ -371,7 +371,9 @@ function JournalPageInner() {
       </Hint>,
     );
   }
-  const countryLabel = bib?.publisher_country_name ?? bib?.publisher_country_code ?? null;
+  const countryLabel =
+    bib?.publisher_country_name ??
+    (bib?.publisher_country_code ? countryName(bib.publisher_country_code) : null);
   if (countryLabel) {
     biblioFacts.push(
       <Hint

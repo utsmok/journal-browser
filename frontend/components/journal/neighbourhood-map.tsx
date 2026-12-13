@@ -38,16 +38,21 @@ function clusterFields(map: MapData): string[] {
 }
 
 /** Labels that fit: biggest journals first, skipping any label whose box
- * would overlap one already placed. Unlabelled nodes keep their tooltip. */
+ * would overlap one already placed or run under a node circle. Unlabelled
+ * nodes keep their tooltip. */
 function placedLabels(
   map: MapData,
   radius: (works: number) => number,
   labelOf: (node: NeighbourNode) => string,
 ): Set<string> {
   const boxes: [number, number, number, number][] = [];
+  for (const node of [map.focus, ...map.nodes]) {
+    const r = radius(node.works);
+    boxes.push([node.x - r - 1, node.y - r - 1, node.x + r + 1, node.y + r + 1]);
+  }
   const placed = new Set<string>();
   for (const node of [map.focus, ...[...map.nodes].sort((a, b) => b.works - a.works)]) {
-    const w = labelOf(node).length * 6;
+    const w = labelOf(node).length * 7;
     const y = node.y + radius(node.works) + 12;
     const box: [number, number, number, number] = [node.x - w / 2, y - 10, node.x + w / 2, y + 2];
     if (boxes.some((b) => box[0] < b[2] && b[0] < box[2] && box[1] < b[3] && b[1] < box[3])) {
@@ -144,7 +149,7 @@ export function NeighbourhoodMapCard({ map }: { map: MapData }) {
             y={map.focus.y + radius(map.focus.works) + 12}
             textAnchor="middle"
             fontSize={11}
-            className="font-medium"
+            className="hidden font-medium sm:inline"
             fill="var(--foreground)"
           >
             {labelOf(map.focus)}
@@ -174,6 +179,7 @@ export function NeighbourhoodMapCard({ map }: { map: MapData }) {
                 y={node.y + radius(node.works) + 12}
                 textAnchor="middle"
                 fontSize={11}
+                className="hidden sm:inline"
                 fill="var(--muted-foreground)"
               >
                 {labelOf(node)}

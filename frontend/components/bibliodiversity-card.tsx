@@ -6,7 +6,17 @@ import { InfoTip } from "@/components/ui/hint";
 import { Card, CardContent } from "@/components/ui/card";
 import { useBibliodiversity } from "@/hooks/use-api";
 import { errorMessage } from "@/lib/api";
+import { countryName } from "@/lib/format";
 import type { BibliodiversityShare } from "@/lib/api";
+
+/** Publisher-role slugs (ROR types mapped server-side) to message keys;
+ * unknown slugs fall back to the raw value. */
+const TYPE_KEYS: Record<string, string> = {
+  unknown: "typeUnknown",
+  commercial: "typeCommercial",
+  society_nonprofit: "typeSocietyNonprofit",
+  university_press: "typeUniversityPress",
+};
 
 /** Shares round to whole percents, smaller ones keep one decimal. */
 function pct(share: number): string {
@@ -18,10 +28,12 @@ function ShareRows({
   rows,
   heading,
   hint,
+  labelOf,
 }: {
   rows: BibliodiversityShare[];
   heading: string;
   hint: string;
+  labelOf?: (value: string) => string;
 }) {
   if (rows.length === 0) return null;
   return (
@@ -33,7 +45,8 @@ function ShareRows({
       <ul className="flex flex-wrap gap-x-3 gap-y-0.5 text-[var(--muted-foreground)]">
         {rows.map((row) => (
           <li key={row.value} className="whitespace-nowrap tabular-nums">
-            {row.value} <span className="text-[var(--foreground)]">{pct(row.share)}</span>
+            {labelOf ? labelOf(row.value) : row.value}{" "}
+            <span className="text-[var(--foreground)]">{pct(row.share)}</span>
           </li>
         ))}
       </ul>
@@ -129,11 +142,19 @@ export function BibliodiversityCard() {
             rows={data.publisher_types}
             heading={t("biblio.publisherTypes")}
             hint={t("biblio.publisherTypesHint")}
+            labelOf={(value) => (TYPE_KEYS[value] ? t(`biblio.${TYPE_KEYS[value]}`) : value)}
           />
           <ShareRows
             rows={data.publisher_countries}
             heading={t("biblio.publisherCountries")}
             hint={t("biblio.publisherCountriesHint")}
+            labelOf={(value) =>
+              value === "unknown"
+                ? t("biblio.countryUnknown")
+                : value === "other"
+                  ? t("biblio.countryOther")
+                  : countryName(value)
+            }
           />
         </div>
         <p className="mt-4 text-xs text-[var(--muted-foreground)]">

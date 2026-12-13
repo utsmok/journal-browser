@@ -272,9 +272,10 @@ export function IntegrityPanel({
           </p>
           <p>
             {t("integrity.hyperText", {
+              short,
               share: Math.round(prol.share * 100),
-              count: prol.hyperprolific,
-              total: prol.authors,
+              count: prol.hyperprolific.toLocaleString("en"),
+              total: prol.authors.toLocaleString("en"),
               threshold: prol.threshold_works,
             })}
           </p>

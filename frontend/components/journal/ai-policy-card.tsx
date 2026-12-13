@@ -86,12 +86,13 @@ export function AiPolicyCard({ policy }: { policy: AiPolicy }) {
               {policy.tdm_reservation === "reserved" ? t("tdmReserved") : t("tdmOpen")}
               {policy.tdm_policy_url && (
                 <>
-                  {", "}
+                  <span className="px-1 text-[var(--muted-foreground)]">·</span>
                   <External href={policy.tdm_policy_url} className="min-h-0">
                     {t("tdmPolicy")}
                   </External>
                 </>
-              )}{" "}
+              )}
+              <span className="px-1 text-[var(--muted-foreground)]">·</span>
               <External href={policy.tdmrep_url} className="min-h-0">
                 TDMRep
               </External>
