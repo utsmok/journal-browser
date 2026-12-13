@@ -313,6 +313,15 @@ def test_probe_host_parses_all_sources():
     assert probe.has_facts is True
 
 
+def test_probe_host_ignores_a_binary_ai_txt():
+    fetcher = _FixtureFetcher(
+        {"/robots.txt": "User-agent: *\nAllow: /\n", "/ai.txt": b"\x1b\x00\x8f binary"}
+    )
+    probe = _run("example.com", fetcher)
+    assert not probe.ai_txt_present
+    assert probe.ai_txt_summary is None
+
+
 def test_probe_host_headers_used_when_json_missing():
     fetcher = _FixtureFetcher({"/robots.txt": "User-agent: *\nAllow: /\n", "/": "<html></html>"})
     probe = _run("wiley.com", fetcher)

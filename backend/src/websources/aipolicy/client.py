@@ -34,7 +34,8 @@ HOMEPAGE_SCAN_BYTES = 65536
 
 
 def _decode(payload: RawPayload) -> str:
-    return payload.body.decode("utf-8", errors="replace")
+    # Postgres text columns reject NUL; some hosts answer with binary bodies.
+    return payload.body.decode("utf-8", errors="replace").replace("\x00", "")
 
 
 async def probe_host(host: str, fetch: Fetcher) -> HostProbe:
@@ -93,7 +94,13 @@ async def probe_host(host: str, fetch: Fetcher) -> HostProbe:
     await asyncio.sleep(WITHIN_HOST_DELAY)
 
     ai_txt = await get("ai_txt", "/ai.txt")
-    if ai_txt is not None and ai_txt.status == 200 and ai_txt.body.strip():
+    # A NUL byte marks a binary body (an image or an undeclared archive), not an ai.txt.
+    if (
+        ai_txt is not None
+        and ai_txt.status == 200
+        and ai_txt.body.strip()
+        and b"\x00" not in ai_txt.body
+    ):
         probe.ai_txt_present = True
         probe.ai_txt_summary = ai_txt_summary(_decode(ai_txt))
     return probe
