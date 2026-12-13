@@ -41,15 +41,15 @@ Each deal appears on publisher pages under the parent publisher that dominates i
 
 The Read tab on the deals page lists the library's read agreements: subscriptions and the read side of read-and-publish contracts. Read agreements describe only what researchers can read. They never appear in journal search, journal pages, publisher pages, or the publishing deal counts, and the cited literature page is the only analysis that uses them.
 
-Each read agreement names its evidence. `budget_list` agreements come from the library's budget list, and `ezproxy` agreements come from the library's EZproxy platform list, which shows that the library proxies the platform, but it does not show which titles the library subscribes to. An agreement covers cited works through rules: a journal ISSN-L, a single OpenAlex source such as a conference or book series, or a publisher in the OpenAlex lineage limited to certain source types and publication years. A read-and-publish agreement also covers the journal list of its publishing deal.
+Each read agreement names its evidence. A Budget list agreement comes from the library's budget list. An EZproxy agreement comes from the library's EZproxy platform list, which shows that the library proxies the platform, but it does not show which titles the library subscribes to. A Manual agreement records a contract the library supplied. An agreement covers cited works through rules: a journal ISSN-L, a single OpenAlex source such as a conference or book series, or a publisher in the OpenAlex lineage limited to certain source types and publication years. A read-and-publish agreement also covers the journal list of its publishing deal.
 
-The agreements live in a reviewed file, `backend/data/read_deals/ut.yaml`, which the `seed_read_deals` job loads. Library holdings in KBART format can later replace the platform-wide rules with title lists.
+Library staff curate these agreements by hand, so every rule traces to a named source. Library holdings in KBART format can later replace the platform-wide rules with title lists.
 
 ## Contract text
 
 Several deals publish their contract as a PDF on openaccess.nl. The browser converts those PDFs to text so the terms are readable and searchable without downloading the file. Each deal card and journal deal panel shows a "Contract text" link when a conversion is stored; the text page renders the contract as formatted text, with a link to the original PDF and the conversion date. The search box on the deals page also matches words inside the stored contract texts.
 
-The conversion runs offline with Docling, an open-source PDF parser. The job downloads each contract PDF, converts it, and stores the text with a hash of the PDF it came from, so a renewed contract is converted again on the next run while unchanged ones are skipped. Scanned contracts without a text layer go through OCR. The conversion is a batch job, not a live fetch: newly published contracts appear after the next conversion run. When structured fields from a contract are needed (parties, amounts, dates), GROBID is the better tool; Docling provides the readable prose.
+The conversion runs offline with Docling, an open-source PDF parser. Each run downloads every contract PDF, converts the new and changed ones, and skips the rest, so a renewed contract is converted again while unchanged ones keep their stored text. Scanned contracts without a text layer go through OCR. The conversion is a batch job, not a live fetch: newly published contracts appear after the next conversion run.
 
 ## Human curation and caveats
 

@@ -1,6 +1,6 @@
 # How Open Journal Browser works
 
-Open Journal Browser helps researchers and library staff find suitable journals, verify institutional open access agreements, and explore publication, collaboration, and citation patterns. All views combine the university's own research information system with public scholarly registries.
+Open Journal Browser helps researchers and library staff find suitable journals, verify institutional open access agreements, and explore publication, collaboration, and citation patterns. Every view combines the university's Pure repository with public scholarly registries.
 
 ## What the browser shows
 

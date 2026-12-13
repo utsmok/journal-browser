@@ -6,14 +6,14 @@ Open Journal Browser combines directory declarations, observed payments, recent 
 
 Each journal receives one open access type calculated from six rules evaluated in order, where the first matching rule wins:
 
-1. **Gold**: The journal has open access evidence (listed in DOAJ or marked open access in OpenAlex) and any fee evidence (the fused venue model declares an APC, OpenAPC records paid fees, or OpenAlex lists APC prices when DOAJ has not declared the journal free). Observed OpenAPC payments override a DOAJ no-APC claim; an OpenAlex list price does not.
-2. **Diamond**: The fused venue model returns diamond (DOAJ declares the journal free of charges), or the journal has open access evidence and OpenAIRE marks at least one of its publications as published in a diamond journal. The OpenAIRE flag alone is not enough, because OpenAIRE files a publication under the journal of its own record, and a publication that also appeared in another journal inherits that journal's flag.
-3. **Observed status**: When neither the fused model nor fee data resolves the model, the browser takes the modal non-green open access status over all stored works linked to the journal (the OpenAlex sweep's per-journal work set), applying `gold`, `diamond`, or `hybrid` when the mode is one of those. Observations of `bronze`, `closed`, or `green` fall through.
+1. **Gold**: The journal has open access evidence (listed in DOAJ or marked open access in OpenAlex) and any fee evidence (the combined DOAJ and OpenAlex venue record declares an APC, OpenAPC records paid fees, or OpenAlex lists APC prices where DOAJ has not declared the journal free). Observed OpenAPC payments override a DOAJ no-APC claim; an OpenAlex list price does not.
+2. **Diamond**: The combined venue record returns diamond (DOAJ declares the journal free of charges), or the journal has open access evidence and OpenAIRE marks at least one of its publications as published in a diamond journal. The OpenAIRE flag alone is not enough, because OpenAIRE files a publication under the journal of its own record, and a publication that also appeared in another journal inherits that journal's flag.
+3. **Observed status**: When neither the combined venue record nor fee data resolves the model, the browser takes the most common non-green open access status across the journal's stored works, applying `gold`, `diamond`, or `hybrid` when the mode is one of those. Observations of `bronze`, `closed`, or `green` fall through.
 4. **Hybrid**: The journal is covered by an active open access publishing deal for the institution.
 5. **OA status unknown**: The journal carries open access evidence in OpenAlex with no confirmed charge or fee-free model.
 6. **Subscription**: All remaining journals.
 
-The gold-versus-diamond split comes from bibliocanon's venue fusion: the app feeds the stored DOAJ record and the stored OpenAlex source payload through the library offline and stores the fused charge answer (`has_apc`) and model (`diamond`/`gold`/`open`) on the journal row. DOAJ is the charge canon, so an OpenAlex list price no longer overrides a DOAJ declaration that the journal is free; such a journal reads diamond, and the journal detail page lists both sources' values under the fused field provenance. What stays local: the works-observed color, the deal-based hybrid rule, the OpenAIRE diamond flag, and the OpenAPC paid-evidence override, none of which bibliocanon models. Until the fusion job stamps a journal (a fresh install before the first run), the raw DOAJ columns decide with the previous rules.
+The gold-versus-diamond split comes from a venue fusion library (bibliocanon) that reads the journal's stored DOAJ record and stored OpenAlex record offline and stores one combined answer about charges and model on the journal. DOAJ is the authority on charges, so an OpenAlex list price no longer overrides a DOAJ declaration that the journal is free; such a journal reads diamond. The journal detail page lists both sources' values under the combined field's provenance. What stays local: the works-observed colour, the deal-based hybrid rule, the OpenAIRE diamond flag, and the OpenAPC paid-evidence override, none of which bibliocanon models. Until the fusion job stamps a journal (a fresh install before its first run), the raw DOAJ columns decide with the previous rules.
 
 ## Work-level open access statuses
 
@@ -70,7 +70,7 @@ A journal can carry both ratings, one, or none, because each register covers a d
 
 Each journal page shows a Preservation section listing the archives that hold the journal's content, joined from three free sources and rebuilt weekly:
 
-- **Portico**: the e-journal holdings file (a direct download from api.portico.org), with Portico's own status ("preserved", or "committed" for titles queued before any content is processed) and the year span of the Years column.
+- **Portico**: the e-journals holdings file from Portico, with Portico's own status ("preserved", or "committed" for titles whose content is not yet processed) and the year span of the Years column.
 - **DOAJ**: the preservation services named on the journal's DOAJ record, which include national libraries.
 - **Crossref**: the archives publishers declare on their work deposits, aggregated per journal with the year span of the works that name them.
 

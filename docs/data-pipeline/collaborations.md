@@ -13,9 +13,9 @@ An affiliation that resolves to no ROR identifier produces no partner. Name matc
 
 ## Where names, countries, and map positions come from
 
-Partner profiles come from the Research Organization Registry (ROR, https://ror.org, data under CC0) and refresh periodically to pick up monthly ROR updates. Each record supplies the canonical name, organisation type, country, city, coordinates, parent organisation, aliases, profile links, and related organisations.
+Partner profiles come from the Research Organization Registry (ROR, https://ror.org, data under CC0) and refresh nightly from the monthly ROR dump, so new records and renamed organisations arrive within weeks. Each record supplies the canonical name, organisation type, country, city, coordinates, parent organisation, aliases, profile links, and related organisations.
 
-When ROR lists several types for an organisation, the browser shows the most specific type. For example, a university hospital that also funds research counts as healthcare rather than a funder. A partner without a ROR record keeps the name from the work payload and has no type, country, or map position, appearing in a separate count below the map.
+When ROR lists several types for an organisation, the browser picks one by a fixed order that puts what the organisation is over what it does. For example, a university hospital that also funds research counts as healthcare rather than a funder. A partner without a ROR record keeps the name from the work payload and has no type, country, or map position, appearing in a separate count below the map.
 
 Map tiles come from OpenFreeMap (https://openfreemap.org), which serves OpenStreetMap data without an API key or cookies.
 
@@ -48,7 +48,7 @@ Because OpenAIRE names project funders in free text without an identifier while 
 
 A resolved funder appears as one combined entry showing the OpenAlex name, both sources, and deduplicated work counts. Unresolved OpenAIRE names remain separate entries marked as OpenAIRE, and projects stay one entry per source. Funder and project filters narrow shared works to those carrying the selected credit.
 
-Jisc funder policies match OpenAlex funders through funder identifiers. Jisc publishes FundRef ids, so the nightly `funder-ror-map` job reads the ROR organisation dump, maps each FundRef id to the ROR id that lists it, and writes that ROR id onto the Jisc funder when none is stored. Matching prefers ROR, then falls back to FundRef as an alias. On the journal page a funder can therefore be selected by its Jisc Open Policy Finder id, its FundRef id (with or without the `10.13039/` prefix), or its ROR id.
+Jisc funder policies match OpenAlex funders through funder identifiers. Jisc publishes FundRef ids, so each night the browser reads the ROR organisation dump, maps each FundRef id to the ROR id that lists it, and writes that ROR id onto the Jisc funder when none is stored. Matching prefers ROR, then falls back to FundRef as an alias. On the journal page a funder can therefore be selected by its Jisc Open Policy Finder id, its FundRef id (with or without the `10.13039/` prefix), or its ROR id.
 
 ## Years, collaboration size, and entity roll-up
 
