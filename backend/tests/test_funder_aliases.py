@@ -104,7 +104,12 @@ async def test_names_resolve_by_display_name_then_shared_grants(db, institution_
 
     stats = await derive_funder_aliases(db)
 
-    assert stats == {"names": 3, "by_name": 1, "by_grant": 1, "unresolved": 1}
+    assert {k: stats[k] for k in ("names", "by_name", "by_grant", "unresolved")} == {
+        "names": 3,
+        "by_name": 1,
+        "by_grant": 1,
+        "unresolved": 1,
+    }
     rows = await _rows(db)
     assert rows == [
         ("European Commission", "F4320320300", "name", 0),
@@ -138,5 +143,10 @@ async def test_weak_grant_evidence_stays_unresolved(db, institution_factory):
 
     stats = await derive_funder_aliases(db)
 
-    assert stats == {"names": 2, "by_name": 0, "by_grant": 0, "unresolved": 2}
+    assert {k: stats[k] for k in ("names", "by_name", "by_grant", "unresolved")} == {
+        "names": 2,
+        "by_name": 0,
+        "by_grant": 0,
+        "unresolved": 2,
+    }
     assert await _rows(db) == []

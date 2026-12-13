@@ -56,7 +56,9 @@ async def test_funder_harvest_sends_live_shortname_filter(monkeypatch):
     monkeypatch.setattr(funders, "_upsert", fake_upsert)
     monkeypatch.setattr(funders, "refresh_funder_links", fake_links)
     monkeypatch.setattr(funders, "harvest_openaire_funder_streams", fake_streams)
-    await funders.harvest_openaire_funders(session=cast(Any, None))
+    # The sweep body: the run wrapper (harvest_openalex_funders' sibling)
+    # adds harvest_runs bookkeeping this request-shape test does not need.
+    await funders._openaire_funder_sweep(session=cast(Any, None))
     assert len(calls) == len(funders.OPENAIRE_FUNDER_CODES)
     assert all(
         isinstance(call["filters"], ProjectsFilters)

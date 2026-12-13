@@ -25,10 +25,18 @@ from journal_browser.models import (
     WorkFunder,
 )
 
-from .common import HarvestDataError, paced_single_gets
+from .common import HarvestDataError, paced_single_gets, run_harvest
 from .openalex_journals import openalex_id_to_pk
 
 logger = logging.getLogger(__name__)
+
+#: pg_advisory_xact_lock key serializing funder_links rebuilds. The three
+#: writers (harvest_openalex_funders, harvest_openaire_funders,
+#: funder-ror-map) each delete-all + rebuild the whole table from shared
+#: canon columns, so concurrent runs could interleave deletes and inserts
+#: and drop links; under the lock each rebuild sees a settled canon and
+#: lands atomically. Same key family as follow.JOURNALS_WRITE_LOCK_KEY.
+FUNDER_LINKS_LOCK_KEY = 7_340_002
 
 OPENAIRE_PAGE_SIZE = 100  # OpenAIRE graph v3 pageSize maximum
 UPSERT_CHUNK = 2_000  # asyncpg caps statements at 32,767 binds
@@ -143,6 +151,18 @@ async def refresh_openalex_funders(session: AsyncSession) -> dict[str, int]:
 
 
 async def harvest_openalex_funders(session: AsyncSession) -> dict[str, int]:
+    """Backfill openalex_funders from works-linked funder ids, as a
+    harvest_runs run (openalex/funder) that bumps the cache epoch on
+    close."""
+    config = {"via": "work_funders"}
+
+    async def body(_ingest: Any) -> dict[str, int]:
+        return await _openalex_funder_backfill(session)
+
+    return await run_harvest("openalex", "funder", "backfill", config, body, session)
+
+
+async def _openalex_funder_backfill(session: AsyncSession) -> dict[str, int]:
     """Backfill openalex_funders from works-linked funder ids.
 
     work_funders rows (landed by the free per-DOI work-funder harvest)
@@ -233,6 +253,18 @@ def _openaire_row(funder: Any) -> dict[str, Any]:
 
 
 async def harvest_openaire_funders(session: AsyncSession) -> dict[str, int]:
+    """Curated OpenAIRE funder canon pull -> openaire_funders upsert, as a
+    harvest_runs run (openaire/funder) that bumps the cache epoch on
+    close."""
+    config = {"codes": list(OPENAIRE_FUNDER_CODES)}
+
+    async def body(_ingest: Any) -> dict[str, int]:
+        return await _openaire_funder_sweep(session)
+
+    return await run_harvest("openaire", "funder", "canon", config, body, session)
+
+
+async def _openaire_funder_sweep(session: AsyncSession) -> dict[str, int]:
     """Curated OpenAIRE funder canon pull -> openaire_funders upsert.
 
     OpenAIRE Graph exposes no funder enumeration (see
@@ -400,7 +432,14 @@ async def refresh_funder_links(session: AsyncSession) -> int:
     matching via both ror AND fundref links once (ror wins — insert
     order); ON CONFLICT DO NOTHING keeps the fundref pass from violating
     funder_links_pkey on that (funder_id, source, source_id).
-    """
+
+    Concurrent rebuilds serialize on FUNDER_LINKS_LOCK_KEY: the delete +
+    rebuild lands atomically from other transactions' point of view (the
+    commit is the only visible moment), and no writer's rows are deleted
+    out from under it mid-rebuild."""
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(:key)"), {"key": FUNDER_LINKS_LOCK_KEY}
+    )
     # SQL twin of identifiers.bare_openalex_id.
     bare = "regexp_replace(o.openalex_id, '^https://openalex.org/', '')"
     await session.execute(text("delete from funder_links"))

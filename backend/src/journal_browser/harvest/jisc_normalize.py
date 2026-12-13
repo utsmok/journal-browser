@@ -29,6 +29,7 @@ from ..models import (
     SourceRecord,
 )
 from .common import HarvestDataError, normalize_issn, run_harvest
+from .follow import journals_write_lock
 from .jisc_opf import SOURCE, SWEEP_TYPES
 
 logger = logging.getLogger(__name__)
@@ -280,22 +281,24 @@ _SIMPLE: dict[str, tuple[Any, Any]] = {
 
 async def _upsert(session: AsyncSession, model: Any, rows: list[dict[str, Any]]) -> int:
     """Chunked INSERT ... ON CONFLICT (id) DO UPDATE: idempotent refresh;
-    harvested_at re-stamps to now() on every rerun."""
+    harvested_at re-stamps to now() on every rerun. jisc_funders.ror is
+    the one exception: a Jisc-supplied ROR overwrites, a NULL never does
+    — when Jisc lists no ROR the stored value is the mapped one the
+    funder-ror-map stage owns (see backfill_funder_rors), and blanking it
+    would drop the funder's ROR links until that stage next runs."""
     if not rows:
         return 0
     table = model.__table__
     for at in range(0, len(rows), UPSERT_CHUNK):
         chunk = rows[at : at + UPSERT_CHUNK]
         stmt = pg_insert(table).values(chunk)
-        await session.execute(
-            stmt.on_conflict_do_update(
-                index_elements=["id"],
-                set_={
-                    **{c: getattr(stmt.excluded, c) for c in chunk[0] if c != "id"},
-                    "harvested_at": text("now()"),
-                },
-            )
-        )
+        set_ = {
+            **{c: getattr(stmt.excluded, c) for c in chunk[0] if c != "id"},
+            "harvested_at": text("now()"),
+        }
+        if model is JiscFunder:
+            set_["ror"] = func.coalesce(stmt.excluded.ror, JiscFunder.ror)
+        await session.execute(stmt.on_conflict_do_update(index_elements=["id"], set_=set_))
     return len(rows)
 
 
@@ -518,6 +521,10 @@ async def _stamp_journals(
             }
         )
     if params:
+        # Every journals writer takes this advisory lock before writing
+        # (harvest/follow.py); the night's other journals writers can
+        # then run beside this stage once the waves go concurrent.
+        await journals_write_lock(session)
         await session.execute(
             cast(Table, Journal.__table__)
             .update()

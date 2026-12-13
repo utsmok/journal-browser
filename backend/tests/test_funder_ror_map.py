@@ -69,23 +69,36 @@ async def test_build_funder_ror_map_backfills_and_links_via_ror(db, tmp_path):
     stats = await build_funder_ror_map(db, dump)
     assert stats["mapped"] == 0
     assert (await db.execute(select(FunderRorMap))).scalars().all() == []
-    # The stored ror column stays canonical: the backfill only fills NULLs.
+    # 801's ror stays: Jisc lists no ROR of its own, so the map owns the
+    # column, and the emptied map has no entry to remap it to.
     assert (await db.get(JiscFunder, 801)).ror == "04ad7pn51"
 
 
 @requires_db
-async def test_backfill_leaves_existing_ror_and_fundref_fallback_links(db):
+async def test_backfill_owns_rows_jisc_leaves_unmarked(db):
+    """C4 ownership: a Jisc-supplied ROR wins and is never touched; a row
+    whose identifiers list no ROR is remapped from the map, not kept."""
     db.add_all(
         [
-            JiscFunder(id=802, ror="0existing1", fundref="100009795"),
+            # Jisc lists this ROR itself: the map must not overwrite it.
+            JiscFunder(
+                id=802,
+                ror="0existing",
+                fundref="100009795",
+                identifiers=[{"type": "ror", "identifier": "https://ror.org/0existing"}],
+            ),
+            # No ROR in the identifiers: the map owns the column.
             JiscFunder(id=803, fundref="100000001"),
+            JiscFunder(id=806, ror="0pinned00", fundref="100009795"),
             OpenalexFunder(openalex_id="F2", ror=None, fundref="100000001"),
-            FunderRorMap(fundref="100009795", ror="0mapped000"),
+            FunderRorMap(fundref="100009795", ror="0mapped00"),
         ]
     )
     await db.commit()
     stats = await backfill_funder_rors(db)
-    assert stats["jisc_funders"] == 0  # 802 keeps its own ror; 803 has no map row
+    assert stats["jisc_funders"] == 1  # 806 remapped; 802 keeps the Jisc value; 803 has no map row
+    assert (await db.get(JiscFunder, 802)).ror == "0existing"
+    assert (await db.get(JiscFunder, 806)).ror == "0mapped00"
     assert stats["openalex_funders"] == 0
     from journal_browser.harvest.funders import refresh_funder_links
 

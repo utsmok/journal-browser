@@ -246,11 +246,14 @@ async def harvest_funder_awards(session: AsyncSession, *, ttl_days: int = 90) ->
     work_funders whose stored row is missing or older than the TTL. Pairs
     with a stored award id are refreshed through $0 singleton GETs; pairs
     without one go through the credit-priced pipe-OR match phase, gated by
-    openalex_budget_ok() before every request. Every touched pair (matched
-    or not) re-stamps harvested_at, so reruns within the TTL window fetch
-    nothing; pairs whose requests errored keep their old stamp and retry
-    next run. Idempotent; raw payloads land in source_records via
-    IngestSession. Stats name the sweep's shape."""
+    openalex_budget_ok() before every request. Only attempted pairs are
+    stamped: a match pair the budget gate never reached stays unstamped
+    and retries next night, instead of a NULL-payload row hiding it for
+    the TTL. Every attempted pair (matched or not) re-stamps
+    harvested_at, so reruns within the TTL window fetch nothing; pairs
+    whose requests errored keep their old stamp and retry next run.
+    Idempotent; raw payloads land in source_records via IngestSession.
+    Stats name the sweep's shape."""
     stats: dict[str, Any] = {
         "pairs_total": 0,
         "refresh_targets": 0,
@@ -293,6 +296,9 @@ async def harvest_funder_awards(session: AsyncSession, *, ttl_days: int = 90) ->
 
     refreshed: dict[tuple[str, str], Any] = {}
     matched: dict[tuple[str, str], Any] = {}
+    # Match pairs whose list request actually ran (the budget gate passed
+    # for their chunk): only these may land a checked-and-missing row.
+    attempted_match: set[tuple[str, str]] = set()
 
     async with OpenAlexClient(**client_kwargs) as client:
         # Refresh: pairs with a stored G-id, free singleton GETs.
@@ -329,11 +335,18 @@ async def harvest_funder_awards(session: AsyncSession, *, ttl_days: int = 90) ->
             if stats.get("openalex_reserve_stop"):
                 break
             for no, at in enumerate(range(0, len(award_ids), MATCH_CHUNK), start=1):
+                if stats.get("openalex_reserve_stop"):
+                    break
                 chunk = award_ids[at : at + MATCH_CHUNK]
+                requests_before = int(stats.get("match_requests", 0))
                 try:
                     payloads = await _match_chunk(client, ingest, funder_id, chunk, stats)
                 except Exception as exc:
                     raise RuntimeError(f"match: funder {funder_id} chunk {no}: {exc}") from exc
+                if int(stats.get("match_requests", 0)) > requests_before:
+                    # The gate passed and the request ran: every number in
+                    # the batch was checked, answered or not.
+                    attempted_match.update((funder_id, award) for award in chunk)
                 for award in chunk:
                     if (payload := payloads.get(award)) is not None:
                         matched[(funder_id, award)] = payload
@@ -351,20 +364,32 @@ async def harvest_funder_awards(session: AsyncSession, *, ttl_days: int = 90) ->
     stats["unmatched"] = len(unknown) - len(matched)
 
     rows: list[dict[str, Any]] = []
+    stats["gate_skipped"] = 0
     for key in pairs:
         funder_id, award = key
         payload = refreshed.get(key) or matched.get(key)
-        if not payload and pairs[key]:
+        row = dict.fromkeys(PAYLOAD_COLS)
+        if payload:
+            row.update(award_row(payload))
+        elif key in attempted_match:
+            # Checked-and-missing: the request ran and no award carries
+            # this number. The NULL-payload row records the check so the
+            # pair leaves the sweep until the TTL expires.
+            pass
+        elif pairs[key]:
             # A refresh target whose GET errored (or 404ed): leave the
             # stored row and its stamp alone so it retries next run
             # instead of wiping its fields and stalling for the TTL.
             stats["refresh_skipped"] = int(stats.get("refresh_skipped", 0)) + 1
             continue
+        else:
+            # Budget gate never reached this match pair: no row, so it is
+            # selected again next night (C1: an unstamped pair must not
+            # be hidden behind a fresh harvested_at).
+            stats["gate_skipped"] += 1
+            continue
         # Every row carries every column: a multi-row INSERT renders a
         # placeholder (not NULL) for keys a sibling dict omits.
-        row = dict.fromkeys(PAYLOAD_COLS)
-        if payload:
-            row.update(award_row(payload))
         rows.append(
             {
                 "funder_openalex_id": funder_id,

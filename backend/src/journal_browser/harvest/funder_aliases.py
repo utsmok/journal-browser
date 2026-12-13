@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..identifiers import bare_openalex_id
 from ..models import FunderAlias, OpenaireWorkFacts, OpenalexFunder, WorkFunder
+from .common import run_harvest
 
 logger = logging.getLogger(__name__)
 
@@ -137,6 +138,17 @@ def _by_grant(credits: Any, names: Any) -> Any:
 
 
 async def derive_funder_aliases(session: AsyncSession) -> dict[str, int]:
+    """Rebuild funder_aliases from the stored OpenAlex awards and OpenAIRE
+    projects of every institution, as a harvest_runs run (local/funder_alias)
+    that bumps the cache epoch on close."""
+
+    async def body(_ingest: Any) -> dict[str, int]:
+        return await _rebuild_aliases(session)
+
+    return await run_harvest("local", "funder_alias", "all", {"from": "stored"}, body, session)
+
+
+async def _rebuild_aliases(session: AsyncSession) -> dict[str, int]:
     """Rebuild funder_aliases from the stored OpenAlex awards and OpenAIRE
     projects of every institution."""
     credits = project_credits()
