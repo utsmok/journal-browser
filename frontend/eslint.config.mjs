@@ -18,11 +18,6 @@ const eslintConfig = [
       // match) or a deliberate prop-change reset; the sanctioned
       // useSyncExternalStore rewrite is deferred until after the demo.
       "react-hooks/set-state-in-effect": "off",
-      // incompatible-library: TanStack Table's useReactTable intentionally
-      // returns non-memoizable getters; the compiler skips the component,
-      // and the search table is the only call site. refs and
-      // static-components had no remaining sites, so their defaults apply.
-      "react-hooks/incompatible-library": "off",
       // Explainers use <Hint>, <InfoTip> or the `hint` prop of TableHead
       // and SortHead (AGENTS.md). These two selectors catch the two shapes
       // a native-title explainer takes: a focusable element with a title,

@@ -1,6 +1,6 @@
 "use client";
 
-import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from "@tanstack/react-table";
+import { flexRender, tableFeatures, useTable, type ColumnDef } from "@tanstack/react-table";
 import { Compass, HelpCircle, Loader2, Search, SlidersHorizontal } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
@@ -41,7 +41,7 @@ import { useInstitution } from "@/hooks/use-institution";
 import { useSearchShortcut } from "@/hooks/use-search-shortcut";
 import { useSiteMeta } from "@/hooks/use-site-meta";
 import { useYearRange } from "@/hooks/use-year-filter";
-import { encodeNamePath, errorMessage, type JournalListItem } from "@/lib/api";
+import { encodeNamePath, errorMessage, type JournalListItem, type SortKey } from "@/lib/api";
 import { displayPublisherName } from "@/lib/deal-links";
 import { apcSummary, formatInt } from "@/lib/format";
 import { ApcText } from "@/components/apc-text";
@@ -50,6 +50,17 @@ import { COLUMN_SORTS, PUB_TYPE_LABELS, SEARCH_IN_OPTIONS, SORTS } from "@/lib/s
 import { patchSearchParams, replaceSearchParams } from "@/lib/url-params";
 
 const SEARCH_INPUT_ID = "journal-search";
+
+// The search table sorts server-side and hides no columns: core features
+// only. tableMeta types the meta the headers read for the sort state.
+const CORE_FEATURES = tableFeatures({
+  tableMeta: {} as {
+    sort: SortKey;
+    dir: "asc" | "desc" | null;
+    cycleSort: (columnId: string) => void;
+    disabled: boolean;
+  },
+});
 
 export function JournalsLanding({ initialView = "browse" }: { initialView?: "browse" | "guide" }) {
   const t = useTranslations("home");
@@ -269,216 +280,212 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
     );
   };
 
-  const sortRef = React.useRef({ sort, dir, cycleSort, disabled: semanticMode });
-  sortRef.current = { sort, dir, cycleSort, disabled: semanticMode };
-
-  const columns = React.useMemo<ColumnDef<JournalListItem>[]>(
-    () => [
-      {
-        accessorKey: "title",
-        meta: { columnId: "title" },
-        header: () => (
-          <SortHead columnId="title" label={t("table.journal")} state={sortRef.current} />
-        ),
-        cell: (info) => (
-          <div className="flex max-w-md items-start gap-2">
-            <ShortlistToggle
-              inst={inst}
-              issnL={info.row.original.issn_l}
-              title={info.row.original.title ?? info.row.original.issn_l}
-              className="-my-0.5"
-            />
-            <div className="min-w-0">
-              <Link
-                href={`/${inst}/journals/${info.row.original.issn_l}`}
-                onClick={(event) => event.stopPropagation()}
-                className="font-medium text-[var(--foreground)] underline-offset-2 hover:text-[var(--primary-text)] hover:underline"
-              >
-                {info.row.original.title ?? info.row.original.issn_l}
-              </Link>
-              {info.row.original.pub_type && info.row.original.pub_type !== "journal" && (
-                <span className="ml-2 text-xs text-[var(--muted-foreground)]">
-                  <Hint content={t("table.pubTypeTooltip", { type: info.row.original.pub_type })}>
-                    {pubTypeLabel(info.row.original.pub_type)}
-                  </Hint>
-                </span>
-              )}
-              {info.row.original.is_in_doaj && (
-                <span className="ml-2 cursor-help align-middle text-[10px] font-medium uppercase tracking-wide text-[var(--muted-foreground)]">
-                  <Hint content={t("table.doajTooltip")}>DOAJ</Hint>
-                </span>
-              )}
-              {info.row.original.license && (
-                <span className="ml-2 cursor-help align-middle text-[10px] font-medium uppercase tracking-wide text-[var(--muted-foreground)]">
-                  <Hint content={t("table.licenseTooltip")}>{info.row.original.license}</Hint>
-                </span>
-              )}
-              {info.row.original.why && (
-                <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">
-                  {info.row.original.why}
-                </p>
-              )}
-            </div>
-          </div>
-        ),
-      },
-      {
-        id: "publisher",
-        meta: { columnId: "publisher" },
-        header: () => (
-          <SortHead columnId="publisher" label={t("table.publisher")} state={sortRef.current} />
-        ),
-        cell: (info) => {
-          const row = info.row.original;
-          const v = row.publisher_canonical ?? row.publisher_name;
-          if (!v) return <span>—</span>;
-          return (
+  const columns: ColumnDef<typeof CORE_FEATURES, JournalListItem>[] = [
+    {
+      accessorKey: "title",
+      meta: { columnId: "title" },
+      header: ({ table }) => (
+        <SortHead columnId="title" label={t("table.journal")} state={table.options.meta!} />
+      ),
+      cell: (info) => (
+        <div className="flex max-w-md items-start gap-2">
+          <ShortlistToggle
+            inst={inst}
+            issnL={info.row.original.issn_l}
+            title={info.row.original.title ?? info.row.original.issn_l}
+            className="-my-0.5"
+          />
+          <div className="min-w-0">
             <Link
-              href={`/${inst}/publisher/${encodeNamePath(v)}`}
+              href={`/${inst}/journals/${info.row.original.issn_l}`}
               onClick={(event) => event.stopPropagation()}
-              className="block max-w-40 truncate underline-offset-2 hover:text-[var(--primary-text)] hover:underline"
-              title={v}
+              className="font-medium text-[var(--foreground)] underline-offset-2 hover:text-[var(--primary-text)] hover:underline"
+            >
+              {info.row.original.title ?? info.row.original.issn_l}
+            </Link>
+            {info.row.original.pub_type && info.row.original.pub_type !== "journal" && (
+              <span className="ml-2 text-xs text-[var(--muted-foreground)]">
+                <Hint content={t("table.pubTypeTooltip", { type: info.row.original.pub_type })}>
+                  {pubTypeLabel(info.row.original.pub_type)}
+                </Hint>
+              </span>
+            )}
+            {info.row.original.is_in_doaj && (
+              <span className="ml-2 cursor-help align-middle text-[10px] font-medium uppercase tracking-wide text-[var(--muted-foreground)]">
+                <Hint content={t("table.doajTooltip")}>DOAJ</Hint>
+              </span>
+            )}
+            {info.row.original.license && (
+              <span className="ml-2 cursor-help align-middle text-[10px] font-medium uppercase tracking-wide text-[var(--muted-foreground)]">
+                <Hint content={t("table.licenseTooltip")}>{info.row.original.license}</Hint>
+              </span>
+            )}
+            {info.row.original.why && (
+              <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">
+                {info.row.original.why}
+              </p>
+            )}
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: "publisher",
+      meta: { columnId: "publisher" },
+      header: ({ table }) => (
+        <SortHead columnId="publisher" label={t("table.publisher")} state={table.options.meta!} />
+      ),
+      cell: (info) => {
+        const row = info.row.original;
+        const v = row.publisher_canonical ?? row.publisher_name;
+        if (!v) return <span>—</span>;
+        return (
+          <Link
+            href={`/${inst}/publisher/${encodeNamePath(v)}`}
+            onClick={(event) => event.stopPropagation()}
+            className="block max-w-40 truncate underline-offset-2 hover:text-[var(--primary-text)] hover:underline"
+            title={v}
+          >
+            {v}
+          </Link>
+        );
+      },
+    },
+    {
+      accessorKey: "deal_covered",
+      header: () => <span className="sr-only">{t("table.dealCoverage")}</span>,
+      cell: (info) => {
+        const row = info.row.original;
+        return <DealBadge covered={row.deal_covered} capped={row.deal_cap_reached} />;
+      },
+    },
+    {
+      accessorKey: "funder_fit",
+      header: () => <span className="sr-only">{t("table.funderFit")}</span>,
+      cell: (info) => {
+        const fit = info.row.original.funder_fit;
+        return <FunderFitBadge status={fit?.status ?? null} reasons={fit?.reasons ?? []} />;
+      },
+    },
+    {
+      accessorKey: "is_oa",
+      header: () => <span className="sr-only">{t("table.oaType")}</span>,
+      cell: (info) => {
+        const row = info.row.original;
+        return <OaTypeBadge oaType={row.oa_type} isOa={row.is_oa} />;
+      },
+    },
+    {
+      accessorKey: "works",
+      meta: { columnId: "works" },
+      header: ({ table }) => (
+        <SortHead
+          columnId="works"
+          label={t("table.works")}
+          hint={t("table.worksTitle", {
+            inst: instShort,
+            windowStart: site.windowStart === undefined ? "none" : String(site.windowStart),
+            yearRange: year_from === undefined ? "none" : `${year_from} to ${year_to}`,
+          })}
+          state={table.options.meta!}
+        />
+      ),
+      cell: (info) => <span className="tabular-nums">{formatInt(info.getValue<number>())}</span>,
+    },
+    {
+      accessorKey: "twoyr_mean_citedness",
+      meta: { columnId: "citedness" },
+      header: ({ table }) => (
+        <SortHead
+          columnId="citedness"
+          label={t("table.citedness")}
+          hint={t("table.citednessTooltip")}
+          state={table.options.meta!}
+        />
+      ),
+      cell: (info) => {
+        const v = info.getValue<number | null>();
+        return v == null ? (
+          <span className="text-[var(--muted-foreground)]">—</span>
+        ) : (
+          <span className="tabular-nums">
+            <Hint content={t("table.citednessCellTitle")}>{v.toFixed(2)}</Hint>
+          </span>
+        );
+      },
+    },
+    {
+      accessorKey: "quartile",
+      meta: { columnId: "quartile" },
+      header: ({ table }) => (
+        <SortHead
+          columnId="quartile"
+          label={t("table.quartile")}
+          hint={t("table.quartileTooltip")}
+          state={table.options.meta!}
+        />
+      ),
+      cell: (info) => <QuartileBadge quartile={info.getValue<string | null>()} />,
+    },
+    {
+      accessorKey: "apc_low",
+      meta: { columnId: "apc" },
+      header: ({ table }) => (
+        <SortHead
+          columnId="apc"
+          label={t("table.apc")}
+          hint={t("table.apcTooltip")}
+          state={table.options.meta!}
+        />
+      ),
+      cell: (info) => <ApcText apc={info.row.original} />,
+    },
+    {
+      accessorKey: "primary_topic",
+      meta: { columnId: "topic" },
+      header: ({ table }) => (
+        <SortHead
+          columnId="topic"
+          label={t("table.topic")}
+          hint={t("table.topicTooltip")}
+          state={table.options.meta!}
+        />
+      ),
+      cell: (info) => {
+        const v = info.getValue<string | null>();
+        if (!v) return <span className="text-[var(--muted-foreground)]">—</span>;
+        return (
+          <Hint content={t("table.topicFilterTitle", { topic: v })}>
+            <button
+              type="button"
+              className="block max-w-44 truncate text-left underline-offset-2 hover:text-[var(--primary-text)] hover:underline"
+              onClick={(event) => {
+                event.stopPropagation();
+                update({ topic: (topics.includes(v) ? topics : [...topics, v]).join("|") });
+              }}
             >
               {v}
-            </Link>
-          );
-        },
+            </button>
+          </Hint>
+        );
       },
-      {
-        accessorKey: "deal_covered",
-        header: () => <span className="sr-only">{t("table.dealCoverage")}</span>,
-        cell: (info) => {
-          const row = info.row.original;
-          return <DealBadge covered={row.deal_covered} capped={row.deal_cap_reached} />;
-        },
-      },
-      {
-        accessorKey: "funder_fit",
-        header: () => <span className="sr-only">{t("table.funderFit")}</span>,
-        cell: (info) => {
-          const fit = info.row.original.funder_fit;
-          return <FunderFitBadge status={fit?.status ?? null} reasons={fit?.reasons ?? []} />;
-        },
-      },
-      {
-        accessorKey: "is_oa",
-        header: () => <span className="sr-only">{t("table.oaType")}</span>,
-        cell: (info) => {
-          const row = info.row.original;
-          return <OaTypeBadge oaType={row.oa_type} isOa={row.is_oa} />;
-        },
-      },
-      {
-        accessorKey: "works",
-        meta: { columnId: "works" },
-        header: () => (
-          <SortHead
-            columnId="works"
-            label={t("table.works")}
-            hint={t("table.worksTitle", {
-              inst: instShort,
-              windowStart: site.windowStart === undefined ? "none" : String(site.windowStart),
-              yearRange: year_from === undefined ? "none" : `${year_from} to ${year_to}`,
-            })}
-            state={sortRef.current}
-          />
-        ),
-        cell: (info) => <span className="tabular-nums">{formatInt(info.getValue<number>())}</span>,
-      },
-      {
-        accessorKey: "twoyr_mean_citedness",
-        meta: { columnId: "citedness" },
-        header: () => (
-          <SortHead
-            columnId="citedness"
-            label={t("table.citedness")}
-            hint={t("table.citednessTooltip")}
-            state={sortRef.current}
-          />
-        ),
-        cell: (info) => {
-          const v = info.getValue<number | null>();
-          return v == null ? (
-            <span className="text-[var(--muted-foreground)]">—</span>
-          ) : (
-            <span className="tabular-nums">
-              <Hint content={t("table.citednessCellTitle")}>{v.toFixed(2)}</Hint>
-            </span>
-          );
-        },
-      },
-      {
-        accessorKey: "quartile",
-        meta: { columnId: "quartile" },
-        header: () => (
-          <SortHead
-            columnId="quartile"
-            label={t("table.quartile")}
-            hint={t("table.quartileTooltip")}
-            state={sortRef.current}
-          />
-        ),
-        cell: (info) => <QuartileBadge quartile={info.getValue<string | null>()} />,
-      },
-      {
-        accessorKey: "apc_low",
-        meta: { columnId: "apc" },
-        header: () => (
-          <SortHead
-            columnId="apc"
-            label={t("table.apc")}
-            hint={t("table.apcTooltip")}
-            state={sortRef.current}
-          />
-        ),
-        cell: (info) => <ApcText apc={info.row.original} />,
-      },
-      {
-        accessorKey: "primary_topic",
-        meta: { columnId: "topic" },
-        header: () => (
-          <SortHead
-            columnId="topic"
-            label={t("table.topic")}
-            hint={t("table.topicTooltip")}
-            state={sortRef.current}
-          />
-        ),
-        cell: (info) => {
-          const v = info.getValue<string | null>();
-          if (!v) return <span className="text-[var(--muted-foreground)]">—</span>;
-          return (
-            <Hint content={t("table.topicFilterTitle", { topic: v })}>
-              <button
-                type="button"
-                className="block max-w-44 truncate text-left underline-offset-2 hover:text-[var(--primary-text)] hover:underline"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  update({ topic: (topics.includes(v) ? topics : [...topics, v]).join("|") });
-                }}
-              >
-                {v}
-              </button>
-            </Hint>
-          );
-        },
-      },
-    ],
-    [site, instShort, inst, update, year_from, year_to, t, pubTypeLabel, topics],
-  );
+    },
+  ];
 
   const rows = data?.items ?? [];
-  const table = useReactTable({
+  const table = useTable({
     data: rows,
     columns,
-    getCoreRowModel: getCoreRowModel(),
+    features: CORE_FEATURES,
+    // Header renderers stay memoized and read the current sort from here.
+    meta: { sort, dir, cycleSort, disabled: semanticMode },
   });
 
   const ariaSortFor = (meta: unknown): "ascending" | "descending" | undefined => {
     const columnId = (meta as { columnId?: string } | undefined)?.columnId;
     const spec = columnId ? COLUMN_SORTS[columnId] : undefined;
-    if (!spec || semanticMode || sortRef.current.sort !== spec.key) return undefined;
-    return (sortRef.current.dir ?? spec.natural) === "asc" ? "ascending" : "descending";
+    if (!spec || semanticMode || sort !== spec.key) return undefined;
+    return (dir ?? spec.natural) === "asc" ? "ascending" : "descending";
   };
 
   const pParam = parseInt(sp.get("p") ?? "", 10);
@@ -1200,7 +1207,7 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
                                   }
                                 }}
                               >
-                                {row.getVisibleCells().map((cell) => (
+                                {row.getAllCells().map((cell) => (
                                   <TableCell key={cell.id}>
                                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
                                   </TableCell>

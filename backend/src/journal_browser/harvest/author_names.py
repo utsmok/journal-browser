@@ -135,26 +135,25 @@ def _name_forms(given: str, family: str) -> NameForms:
 # ordinary given names here and must not be eaten as titles.
 _LEXICON = (
     Lexicon.default()
-    .add(particles={"ten", "ben"}, particles_ambiguous={"ben"})
+    .add("ten", "ben", kind="particle")
+    # 'ben' ambiguous: 'Ben van Lier' keeps its given name.
+    .add("ben", kind="given")
     .remove(
-        titles={
-            "mahdi",
-            "imam",
-            "rock",
-            "gen",
-            "prince",
-            "cheikh",
-            "ab",
-            "maharajah",
-            "tirthankar",
-            "marquis",
-            "guru",
-            "md",
-            "royal",
-            "shaik",
-            "sheikh",
-        },
-        given_name_titles={"prince", "cheikh"},
+        "mahdi",
+        "imam",
+        "rock",
+        "gen",
+        "prince",
+        "cheikh",
+        "ab",
+        "maharajah",
+        "tirthankar",
+        "marquis",
+        "guru",
+        "royal",
+        "shaik",
+        "sheikh",
+        kind="title",
     )
 )
 _DOTTED_RE = re.compile(r"[A-Za-z][A-Za-z.\-]*\.(?: [A-Za-z][A-Za-z.\-]*\.)*")
@@ -172,7 +171,7 @@ _LEGACY_TITLES = frozenset({"dr", "mr", "prof", "professor", "sir", "ing", "drs"
 def _initials_from_title(title: str) -> str:
     """Non-honorific tokens of a dotted structural title ('dr. J.B.F.' ->
     'J.B.F.', 'Dr.' -> '') — the initials a chained title swallowed."""
-    honorifics = _LEGACY_TITLES | set(_LEXICON.titles)
+    honorifics = _LEGACY_TITLES | set(_LEXICON.words(kind="title"))
     kept = [t for t in title.split() if t.lower().rstrip(".") not in honorifics]
     return " ".join(kept)
 

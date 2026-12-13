@@ -76,18 +76,19 @@ it("moves focus between cells with the arrow keys", () => {
 
 it("shades cells on a base-10 log scale between the non-zero extremes", () => {
   renderHeatmap();
-  expect(screen.getByTitle("2020 cites 1990: 10 refs")).toHaveStyle({
-    backgroundColor: "color-mix(in srgb, var(--primary) 15%, var(--card))",
-  });
-  expect(screen.getByTitle("2021 cites 1990: 100 refs")).toHaveStyle({
-    backgroundColor: "color-mix(in srgb, var(--primary) 57%, var(--card))",
-  });
-  expect(screen.getByTitle("2020 cites 1991: 1000 refs")).toHaveStyle({
-    backgroundColor: "color-mix(in srgb, var(--primary) 100%, var(--card))",
-  });
-  expect(screen.getByTitle("2021 cites 1991: 0 refs")).toHaveStyle({
-    backgroundColor: "var(--card)",
-  });
+  // jsdom 31 resolves computed colors (a var() chain becomes transparent),
+  // so assert the inline style the component writes.
+  const bgOf = (title: string) => screen.getByTitle(title).style.backgroundColor;
+  expect(bgOf("2020 cites 1990: 10 refs")).toBe(
+    "color-mix(in srgb, var(--primary) 15%, var(--card))",
+  );
+  expect(bgOf("2021 cites 1990: 100 refs")).toBe(
+    "color-mix(in srgb, var(--primary) 57%, var(--card))",
+  );
+  expect(bgOf("2020 cites 1991: 1000 refs")).toBe(
+    "color-mix(in srgb, var(--primary) 100%, var(--card))",
+  );
+  expect(bgOf("2021 cites 1991: 0 refs")).toBe("var(--card)");
 });
 
 it("explains the legend with the non-zero range", () => {
