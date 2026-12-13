@@ -64,7 +64,7 @@ Funders whose policies are available only as free text receive no automated comp
 
 Two national research-quality registers rate journals next to their quartile on the journal page. The Finnish Publication Forum (JUFO) grades a channel from 0 to 3, with 3 the highest. The Norwegian register of scientific channels, published by HK-dir, uses level 1 for standard scientific channels, level 2 for the highest-ranked ones, and 0 for channels classified as not scientific; entries marked X are publishers currently under evaluation.
 
-A journal can carry both ratings, one, or none, because each register covers a different country's list. Each rating links to its entry in the source register. The nightly `channel-levels` job downloads the JUFO level dump and the Norwegian bulk CSV, resolves their ISSNs through the journal ISSN map, and replaces every stored rating, so journals that left a register lose their rating. The JUFO level year is the newest year in the level history; the Norwegian level year is the newest year with a value.
+A journal can carry both ratings, one, or none, because each register covers a different country's list. Each rating links to its entry in the source register. Each week the browser downloads the JUFO level dump and the Norwegian bulk CSV, resolves their ISSNs through the journal ISSN map, and replaces every stored rating, so journals that left a register lose their rating. The JUFO level year is the newest year in the level history; the Norwegian level year is the newest year with a value.
 
 ## Digital preservation
 
@@ -80,29 +80,29 @@ The Keepers Registry (keepers.issn.org) tracks who preserves each serial worldwi
 
 ## AI training and text-mining policy
 
-Each week the browser probes the platform that hosts a journal and records what it discloses about AI training and text and data mining. The platform host is derived from the journals' homepages: the most common registrable domain across a publisher's journals becomes the publisher's platform host, and a journal on its own domain is probed there. Four files are fetched per host, with short timeouts and a polite User-Agent naming Open Journal Browser:
+Each week the browser probes the platform that hosts a journal and records what it discloses about AI training and text and data mining. The platform host is derived from the journals' homepages: the most common registrable domain across a publisher's journals becomes the publisher's platform host, and a journal on its own domain is probed there. Requests identify themselves as Open Journal Browser, and four files are fetched per host with short timeouts:
 
 - `robots.txt`, read for the agent groups of GPTBot, CCBot, Google-Extended, and ClaudeBot, plus the fallback `*` group. A verdict says whether each crawler may fetch the site root, following the precedence rules of the Robots Exclusion Protocol (a crawler's own group wins over `*`; the longest matching path wins; `allow` breaks ties).
 - The same `robots.txt` is also read for `Content-Usage` lines (the IETF aipref drafts, e.g. `train-ai=n`) and `License:` lines (the RSL standard's link to a licence file).
 - `/.well-known/tdmrep.json`, the W3C TDMRep reservation file. When it is missing, the TDMRep `tdm-reservation` and `tdm-policy` HTTP headers on the homepage answer instead, then the HTML meta tags of the same names. "Rights reserved" means the publisher reserves text-and-data-mining rights (the opt-out of EU Directive 2019/790 article 4); a policy link may say how to license it.
 - `/ai.txt`, Spawning's free-form statement. No large publisher ships one today; a present file is shown with its first lines as a summary.
 
-The journal page shows the result next to the license information as short facts with each source file linked, for example "robots.txt blocks GPTBot, CCBot" or "rights reserved (TDMRep), policy". The publisher page shows the same facts for the publisher's platform. A host where nothing answers shows no block. Answers are re-probed at most once every seven days; the freshness table on the about page tracks the probe run as "AI and TDM policies".
+The journal page shows the result next to the license information as short facts with each source file linked, for example "robots.txt blocks GPTBot, CCBot" or "rights reserved (TDMRep), policy". The publisher page shows the same facts for the publisher's platform. A host where nothing answers shows no block. The probe runs weekly, and a host whose stored answer is younger than 28 days is skipped, so a displayed answer can be up to four weeks old; the freshness table on the about page tracks the probe run.
 
 ## Integrity signals
 
 Each journal page has an Integrity signals section that collects evidence about the journal's publishing practice. The section shows each signal separately with its source and never combines them into a score. A journal with a retraction history is not thereby a bad journal; the section describes itself as signals, not a verdict.
 
-The signals are precomputed per journal by `jobs/build_journal_integrity.py` into the `journal_integrity` table after each refresh wave; the API reads only that table. The section covers:
+The signals are computed once per journal after each nightly refresh, and the page reads the stored results. The section covers:
 
-- **Retractions**: the share of the journal's stored works that a retraction source flags, per 10,000 works, plus a per-year table of works and flagged works. The numerator and denominator cover the same works: the flags come from the stored `work_retractions` table (built by `harvest_work_retractions.py`, which checks each DOI flagged by OpenAlex against Crossref) and the work counts from the stored OpenAlex works of the journal. Crossref-confirmed counts lead; works flagged only by OpenAlex are shown separately, because OpenAlex also marks some corrections as retracted. The rate is computed only when the store holds enough of the journal's works to make it meaningful, and the hint states the coverage.
+- **Retractions**: the share of the journal's stored works that a retraction source flags, per 10,000 works, plus a per-year table of works and flagged works. The numerator and denominator cover the same works: the flags come from DOIs that OpenAlex marks retracted, each re-checked against Crossref, and the work counts from the stored OpenAlex works of the journal. Crossref-confirmed counts lead; works flagged only by OpenAlex are shown separately, because OpenAlex also marks some corrections as retracted. A journal with no stored works in the window shows no rate.
 - **Transparency declarations**: the journal's answers to DOAJ's Principles of Transparency questions (waiver policy, editorial board page, plagiarism screening, deposit policy), stored in `journals.doaj_principles` by the DOAJ harvest and shown with a link to the journal's DOAJ record.
-- **Delisting**: a match against DOAJ's change log of withdrawn journals (`websources/doaj_changelog`, two Google Sheets exported as workbooks), shown as "removed from DOAJ on ⟨date⟩: ⟨reason⟩" with the withdrawal date and reason.
-- **Hijacked-journal checker**: a match by ISSN or title against the Retraction Watch Hijacked Journal Checker sheet (`websources/hijacked`), which lists journals impersonated by cloned sites. The section links the checker when the journal matches.
+- **Delisting**: a match against DOAJ's change log of withdrawn journals, shown as "removed from DOAJ on ⟨date⟩: ⟨reason⟩" with the withdrawal date and reason.
+- **Hijacked-journal checker**: a match by ISSN or title against the Retraction Watch Hijacked Journal Checker sheet, which lists journals impersonated by cloned sites. The section links the checker when the journal matches.
 - **Hyperprolific authors**: the share of the journal's recent stored authors whose OpenAlex author profile reports more than 25 works in one year, counted across all venues, not only this journal. A high share does not accuse anyone; authorship patterns that concentrate output in one place are a known integrity risk factor.
 - **Metadata completeness**: the journal's Crossref coverage figures (ORCIDs, affiliations, references, abstracts, current versus backfile), which the Crossref deposits card also shows.
 
-Two related sources are not read. The Web of Science Master Journal List delisting feed requires a login, so the browser cannot watch it. The Retraction Watch retraction database itself (the full CSV behind the Hijacked Journal Checker's parent project) is distributed through a loader that ships separately in the bibliofabric package; until that release lands, the browser computes retraction signals from the stored Crossref checks described above.
+Two related sources are not read. The Web of Science Master Journal List delisting feed requires a login, so the browser cannot watch it. The full Retraction Watch retraction database is not loaded yet; retraction signals come from the stored Crossref checks described above.
 
 ## Caveats and limits
 
