@@ -139,6 +139,12 @@
     "publisherCountries": "Publisher countries",
     "publisherCountriesHint": "Work share by the publisher's country: the ROR record of the canonical publisher where present, else the journal's own OpenAlex country. Top entries plus other.",
     "framing": "Indicators framed after",
-    "framingSource": "Ithaka S+R, “Assessing collections for bibliodiversity” (November 2026)"
+    "framingSource": "Ithaka S+R, “Assessing collections for bibliodiversity” (November 2026)",
+    "typeUnknown": "Unknown",
+    "typeCommercial": "Commercial",
+    "typeSocietyNonprofit": "Society or nonprofit",
+    "typeUniversityPress": "University press",
+    "countryUnknown": "Unknown",
+    "countryOther": "Other"
   }
 }
