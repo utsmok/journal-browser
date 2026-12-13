@@ -20,9 +20,11 @@ const TYPE_KEYS: Record<string, string> = {
   government: "typeGovernment",
 };
 
-/** Shares round to whole percents, smaller ones keep one decimal. */
+/** Shares round to whole percents, smaller ones keep one decimal, and a
+ * nonzero share below that shows as "<0.1%" rather than "0.0%". */
 function pct(share: number): string {
   const v = share * 100;
+  if (v > 0 && v < 0.05) return "<0.1%";
   return v >= 9.5 ? `${Math.round(v)}%` : `${v.toFixed(1)}%`;
 }
 
