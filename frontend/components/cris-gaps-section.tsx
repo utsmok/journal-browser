@@ -12,6 +12,7 @@ import { SourceNote } from "@/components/source-note";
 import { Button } from "@/components/ui/button";
 import { useJournalCrisGaps, useOrgUnitCrisGaps, usePublisherCrisGaps } from "@/hooks/use-api";
 import { useInstitution } from "@/hooks/use-institution";
+import { useSiteMeta } from "@/hooks/use-site-meta";
 import { useYearRange, yearQuery } from "@/hooks/use-year-filter";
 import {
   encodeNamePath,
@@ -53,6 +54,7 @@ export function CrisGapsSection({
   const to = useTranslations("orgunits");
   const tj = useTranslations("journals");
   const inst = useInstitution();
+  const site = useSiteMeta();
   const { year_from, year_to } = useYearRange();
 
   const [expanded, setExpanded] = React.useState(false);
@@ -168,7 +170,7 @@ export function CrisGapsSection({
     : activeQuery.isPending && !data
       ? tc("crisGaps.loading")
       : target.kind === "publisher"
-        ? tp("detail.crisGapsIntro", { count: total })
+        ? tp("detail.crisGapsIntro", { count: total, inst: site.short || inst })
         : target.kind === "orgunit"
           ? to("detail.crisGaps.description", { count: total })
           : `${tj("crisGaps.description", { count: total })} ${tj("crisGaps.matchNote")}`;

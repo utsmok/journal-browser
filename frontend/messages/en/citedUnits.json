@@ -1,4 +1,8 @@
 {
+  "table": {
+    "year": "Citing year",
+    "citingWorks": "Citing works"
+  },
   "picker": {
     "levelLabel": "Org level",
     "unitLabel": "Unit",
@@ -33,7 +37,7 @@
     "share": "Share",
     "shareHint": "The journal's share of this unit's references.",
     "relative": "Relative to the university",
-    "relativeHint": "The share of this unit's references divided by the share of all references of the university.",
+    "relativeHint": "The unit's share of the references, divided by the university's share.",
     "floor": "The relative share shows a dash when the unit cited fewer than 20 references in the selected years, because the comparison with the university is then too noisy."
   },
   "mix": {

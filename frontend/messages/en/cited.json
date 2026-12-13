@@ -1,6 +1,6 @@
 {
   "title": "Cited literature",
-  "intro": "What {inst} researchers cite, by publisher, imprint and journal. Reference counts and shares carry the open access split, so closed citations stand out.",
+  "intro": "What {inst} researchers cite, by publisher, imprint and journal. Reference counts and shares show the open access split, so closed citations stand out.",
   "proxyNote": "A citation is a proxy for reading. It measures demand for access, not confirmed readership.",
   "coverage": {
     "line": "OpenAlex matched {matched} of {pure} {inst} works published from {from} onward. {withRefs} of them list references.",
@@ -12,7 +12,7 @@
     "closed": "Closed only",
     "bronze": "Closed and bronze",
     "green": "Closed, bronze and green",
-    "hint": "Closed works need a subscription to read. Bronze works are free on the publisher's site, and green works are free in a repository. The switch decides which of these count as needing access in every number on this page."
+    "hint": "Closed works need a subscription to read. Bronze works are free on the publisher's site, and green works are free in a repository. The switch sets which of these count as needing access in every number on this page."
   },
   "tabs": {
     "aria": "Cited literature views",
@@ -55,8 +55,8 @@
       "title": "Gaps",
       "question": "Which journals, publishers and books without read access do our researchers cite most, and what would a new agreement cover?",
       "serialTitle": "Journals and proceedings without read access",
-      "serialCaption": "Publishers of serial references that need access and have none, sorted by uncovered references. Open a publisher to see its journals.",
-      "serialEmpty": "No publisher of serial references without read access for these filters.",
+      "serialCaption": "Publishers of serial references that need access but have no read access, sorted by uncovered references. Open a publisher to see its journals.",
+      "serialEmpty": "No publishers of uncovered serial references for these filters.",
       "colPublisher": "Publisher",
       "colPublisherHint": "Top publisher of the serial references without read access; expand a row to see its journals.",
       "colUncovered": "Uncovered references",
@@ -72,21 +72,21 @@
       "readNone": "No read agreement",
       "expandAria": "Show the journals of {name}",
       "journalCol": "Journal",
-      "journalColHint": "Journal of this publisher with the most uncovered references first.",
+      "journalColHint": "Journals of this publisher, most uncovered references first.",
       "journalReadCol": "Read agreement",
       "journalReadColHint": "Read agreement covering the journal, when one exists.",
       "journalReadNone": "No read agreement",
-      "journalsEmpty": "No serial journals without read access for this publisher in the current window.",
-      "journalsCapped": "Showing the {shown} journals with the most uncovered references of {total}.",
+      "journalsEmpty": "No journals without read access for this publisher in the current window.",
+      "journalsCapped": "Showing {shown} of {total} journals, most uncovered references first.",
       "booksTitle": "Books without read access",
       "booksLine": "{needs} book references need access; {uncovered} of them have no read access.",
       "booksNote": "The read register has no e-book rules yet, so this counts every book reference as uncovered.",
       "unattrTitle": "Not attributable to a publisher",
       "unattrLine": "{needs} references need access; {uncovered} of them have no read access.",
-      "unattrExplain": "Repository records cite works whose journal OpenAlex did not resolve, and unknown records carry no publisher lineage in their metadata. Neither can sit under a publisher agreement.",
+      "unattrExplain": "Repository records point to works whose journal OpenAlex did not resolve, and unknown records name no publisher in their metadata. Neither can sit under a publisher agreement.",
       "scenario": {
         "title": "Deal scenario",
-        "intro": "Pick publishers from the list without read access and see how much of the uncovered serial references a deal with them would cover.",
+        "intro": "Pick publishers from the list without read access and see how many uncovered serial references a deal with them would cover.",
         "unitNote": "The scenario counts uncovered serial references and follows the needs-access switch and the counting unit.",
         "quickPickLabel": "Largest publishers without read access",
         "searchLabel": "Search publishers",
@@ -97,13 +97,13 @@
         "removeTitle": "Remove {name}",
         "empty": "No uncovered serial references for these filters.",
         "totalCard": "Uncovered serial references",
-        "excludedSub": "Plus {book} book, {repository} repository and {unknown} unknown references without a publisher, outside this ranking.",
+        "excludedSub": "Plus {book, plural, one {# book} other {# books}}, {repository, plural, one {# repository record} other {# repository records}} and {unknown, plural, one {# unknown record} other {# unknown records}} without a publisher, outside this ranking.",
         "pickedCard": "Publishers picked",
         "pickedCardSub": "{count} publishers carry uncovered references.",
         "coveredCard": "Uncovered references they cover",
         "coveredSub": "{share} of the uncovered serial references; {remaining} stay open.",
         "rankCard": "Rank by uncovered references",
-        "rankSub": "The {share} share is reached after this many publishers.",
+        "rankSub": "After this many publishers, a deal would cover {share} of the uncovered references.",
         "paretoSeries": "Cumulative uncovered share",
         "paretoAria": "Pareto curve of the uncovered serial references over publishers",
         "paretoPicked": "{count} publishers picked, {share} of the uncovered references",
@@ -121,7 +121,7 @@
       "modeCount": "References",
       "yReferences": "References",
       "chartCaptionCount": "Reference counts per year: the open groups, the references that need access split into covered and uncovered, and the references whose status is unknown.",
-      "agePointer": "How old are the works cited in a year? See Explore, Age.",
+      "agePointer": "See the age of the cited works on Explore, Age.",
       "earlier": "{count} references were published before 1990 and sit outside the series.",
       "empty": "No references for these filters.",
       "cards": {
@@ -195,7 +195,7 @@
       "kindReadPublish": "Read and publish",
       "trendAria": "Needs-access references served by {name} per citing year",
       "dealNone": "No publishing deal",
-      "dealsLink": "The rules of every read agreement live on the Deals page, Read tab.",
+      "dealsLink": "The rules of every read agreement are on the Deals page, Read tab.",
       "empty": "No read agreement serves references under these filters."
     },
     "units": {
@@ -245,7 +245,7 @@
       "oaChartAria": "Stacked share of references by open access group per citing year",
       "oaCaption": "Share of all references by open access group per citing year; the areas stack to 100%.",
       "searchPlaceholder": "Add publisher to chart…",
-      "legendHint": "Click a publisher to solo or toggle its line."
+      "legendHint": "Click a publisher to hide or show its line."
     },
     "age": {
       "title": "Age of cited works",
@@ -275,7 +275,7 @@
       "markerLabel": "older than {count, plural, one {# year} other {# years}}",
       "ageName": "Age in years",
       "histAria": "Histogram of {unit} by age of the cited work",
-      "histCaption": "References by the age of the cited work, up to 30 years and older; the counting unit is {unit}. Split by read access: covered by an agreement, uncovered, and references that need no access.",
+      "histCaption": "References by the age of the cited work, with ages over 30 in the last bar; the counting unit is {unit}. Split by read access: covered by an agreement, uncovered, and references that need no access.",
       "pubTitle": "Age per publisher",
       "publisher": "Publisher",
       "publisherHint": "Publisher of the cited works.",
@@ -295,12 +295,12 @@
       "overallTitle": "Overall citation age",
       "windowNeedLabel": "Needs access in threshold window",
       "windowNeedLabelHint": "Share of the references inside the threshold window that need access under the needs-access switch.",
-      "negBucketNote": "Negative ages (<0) reflect preprints or ahead-of-print citations.",
+      "negBucketNote": "Negative ages are preprints or ahead-of-print citations.",
       "medianYLabel": "Years"
     },
     "journals": {
       "title": "Journals & sources",
-      "csvNote": "Every journal of the filter set, without paging.",
+      "csvNote": "Every journal that matches the current filters, not only the page shown.",
       "empty": "No journals match these filters.",
       "nameHead": "Journal",
       "nameHeadHint": "The journal, proceedings, book series or repository the references point to.",
@@ -338,7 +338,7 @@
     },
     "works": {
       "title": "Cited works",
-      "csvNote": "Every cited work of the filter set, not just one page.",
+      "csvNote": "Every cited work that matches the current filters, not only the page shown.",
       "empty": "No cited works match these filters.",
       "titleHead": "Work",
       "titleHeadHint": "The cited work, linked to an open copy or its DOI landing page.",
@@ -362,7 +362,7 @@
       "caption": "The counting unit is {unit}.",
       "authorsNote": "Citing works and citing authors always count distinct {inst} works and authors.",
       "fetchedLabel": "Hide works missing from OpenAlex",
-      "fetchedHint": "Excludes cited works that returned 404 in OpenAlex and have no bibliographic metadata.",
+      "fetchedHint": "Excludes cited works whose OpenAlex record returns 404 and that have no bibliographic metadata.",
       "searchPlaceholder": "Search title or DOI…",
       "inDealHead": "Publishing deal",
       "inDealHeadHint": "The work's publisher sits under a current publishing deal.",
@@ -375,7 +375,7 @@
     },
     "citing": {
       "title": "Citing works",
-      "intro": "The tab lists the university publications behind the filtered references, with their reference counts.",
+      "intro": "The table lists the university publications behind the filtered references, with their reference counts.",
       "coverageTitle": "Harvest coverage",
       "coverageNote": "Works without a reference list in OpenAlex cannot be counted, so each share uses all Pure works as its base.",
       "coverageEmpty": "No coverage rows for these filters.",
@@ -443,7 +443,7 @@
         "worksHead": "Citing works",
         "worksHeadHint": "Distinct university works in the selection that appeared in this journal.",
         "perWorkHead": "References per work",
-        "perWorkHeadHint": "References divided by the journal's citing works, so large and small journals compare.",
+        "perWorkHeadHint": "References divided by the journal's citing works, so large and small journals are comparable.",
         "citedHead": "Cited journals",
         "citedHeadHint": "Distinct journals the citing works of this journal point to.",
         "csvLabel": "Download citing journals (CSV)",
@@ -503,7 +503,7 @@
     "unitLabel": "Counting unit",
     "unknownPublisher": "Unknown publisher",
     "noPublisher": "No publisher",
-    "noPublisherHint": "Repository records (such as PubMed), partly closed, whose journal OpenAlex did not resolve.",
+    "noPublisherHint": "Works on a repository or another non-publisher host (such as PubMed), whose journal OpenAlex did not resolve, so no publisher can hold them.",
     "needDefsPrefix": "Needs access:",
     "units": {
       "references": "references",
@@ -586,12 +586,12 @@
     "notRecorded": "Not recorded",
     "topCapNote": "Showing top {count}",
     "rangeInvalid": "From must be less than or equal to To.",
-    "cleanIncludedChip": "Including retracted works & paratext"
+    "cleanIncludedChip": "Including retracted works and paratext"
   },
   "publishers": {
     "title": "Publishers",
-    "caption": "One row per top publisher of the filtered references. Counts are {unit} and needs access counts {needDef}. A share is the row's part of all filtered {unit}.",
-    "csvNote": "Every publisher row of the current filters, imprint rows included.",
+    "caption": "One row per top publisher of the filtered references. Counts are {unit}, and needs access counts {needDef}. A share is the row's part of all filtered {unit}.",
+    "csvNote": "Every publisher row that matches the current filters, imprint rows included.",
     "expand": "Show imprints of {name}",
     "collapse": "Hide imprints",
     "imprints": "Imprints",
@@ -624,7 +624,7 @@
       "uncoveredHint": "References that need access under the needs-access switch and have no read agreement; the muted percentage is the share of all references.",
       "breadth": "Breadth",
       "breadthHint": "Distinct university works that cite this publisher, with their authors and faculties.",
-      "growthTitle": "Percentage-point change in share between the first two and last two complete citing years"
+      "growthTitle": "Percentage-point change in share between the first two and last two complete citing years."
     },
     "breadthTotal": "{count} citing works in this row",
     "trendAria": "{name}: count per citing year",

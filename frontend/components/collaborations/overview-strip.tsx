@@ -40,7 +40,7 @@ function GeoTrendChart({
             <div
               key={row.year}
               className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1 overflow-hidden"
-              title={`${row.year}: ${row.with_partner.toLocaleString("en")} collab (${row.international.toLocaleString("en")} international, ${row.domestic.toLocaleString("en")} domestic) of ${row.total_works.toLocaleString("en")} ${instShort} works`}
+              title={`${row.year}: ${row.with_partner.toLocaleString("en")} collaborative works (${row.international.toLocaleString("en")} international, ${row.domestic.toLocaleString("en")} domestic) of ${row.total_works.toLocaleString("en")} ${instShort} works`}
             >
               <span className="max-w-full overflow-hidden text-[11px] tabular-nums text-[var(--muted-foreground)]">
                 {row.with_partner > 0 ? row.with_partner.toLocaleString("en") : ""}

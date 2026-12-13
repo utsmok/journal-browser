@@ -157,19 +157,19 @@ function UtAuthorshipCard({ authorship, inst }: { authorship: UtAuthorship; inst
   return (
     <CollapsibleCard
       id="ut-authorship"
-      title={t("detail.authorship")}
+      title={t("detail.authorship", { inst })}
       count={authorship.n_ut_works > 0 ? authorship.n_ut_works : undefined}
       defaultOpen={false}
       compact
       description={
         <p className="text-xs text-[var(--muted-foreground)]">
-          {t("detail.authorshipIntro", { count: authorship.n_ut_works })}
+          {t("detail.authorshipIntro", { count: authorship.n_ut_works, inst })}
         </p>
       }
       contentClassName="space-y-3 text-sm [&_td]:py-1.5 [&_th]:h-8"
     >
       {empty ? (
-        <p className="text-[var(--muted-foreground)]">{t("detail.authorshipEmpty")}</p>
+        <p className="text-[var(--muted-foreground)]">{t("detail.authorshipEmpty", { inst })}</p>
       ) : (
         <>
           {(authorship.faculties.length > 0 || authorship.research_groups.length > 0) && (
@@ -186,14 +186,14 @@ function UtAuthorshipCard({ authorship, inst }: { authorship: UtAuthorship; inst
                     key: "faculties",
                     level: "faculty" as const,
                     heading: t("detail.faculties"),
-                    caption: t("detail.authorshipCaptionFaculty"),
+                    caption: t("detail.authorshipCaptionFaculty", { inst }),
                     rows: authorship.faculties,
                   },
                   {
                     key: "groups",
                     level: "group" as const,
                     heading: t("detail.researchGroups"),
-                    caption: t("detail.authorshipCaptionGroup"),
+                    caption: t("detail.authorshipCaptionGroup", { inst }),
                     rows: authorship.research_groups,
                   },
                 ] as const
@@ -257,7 +257,7 @@ function UtAuthorshipCard({ authorship, inst }: { authorship: UtAuthorship; inst
               bodyClassName="px-2 py-1"
             >
               <Table>
-                <caption className="sr-only">{t("detail.topAuthorsCaption")}</caption>
+                <caption className="sr-only">{t("detail.topAuthorsCaption", { inst })}</caption>
                 <TableHeader>
                   <TableRow>
                     <TableHead>{t("detail.author")}</TableHead>
@@ -618,7 +618,7 @@ export default function PublisherPage() {
             </CollapsibleCard>
           )}
 
-          <UtAuthorshipCard authorship={data.ut_authorship} inst={inst} />
+          <UtAuthorshipCard authorship={data.ut_authorship} inst={site.short || inst} />
 
           {data.ai_policy && <AiPolicyCard policy={data.ai_policy} />}
 

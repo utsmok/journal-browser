@@ -81,6 +81,7 @@ function MiniYearChart({
   formatValue: (value: number) => string;
   ariaLabel: string;
 }) {
+  const t = useTranslations("citedUnits");
   const { lo, hi } = smallMultipleDomain(values);
   const n = years.length;
   const x = (i: number) => ((i + 0.5) / n) * 100;
@@ -146,9 +147,9 @@ function MiniYearChart({
         <caption>{ariaLabel}</caption>
         <thead>
           <tr>
-            <th scope="col">Year</th>
+            <th scope="col">{t("table.year")}</th>
             <th scope="col">{name}</th>
-            <th scope="col">Citing works</th>
+            <th scope="col">{t("table.citingWorks")}</th>
           </tr>
         </thead>
         <tbody>

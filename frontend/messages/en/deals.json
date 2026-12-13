@@ -5,7 +5,7 @@
   },
   "page": {
     "heading": "Open access deals",
-    "intro": "Transformative and read-and-publish agreements that cover {institution} authors. Each entry shows the caps, the conditions, and the workflow."
+    "intro": "Transformative and read-and-publish agreements that cover {institution} authors. Each entry shows its caps, conditions, and workflow."
   },
   "tabs": {
     "ariaLabel": "Deal status",
@@ -104,7 +104,7 @@
     "metaTitle": "{name} contract text"
   },
   "read": {
-    "intro": "Read agreements describe what researchers at {institution} can read. They come from the library budget list and the EZproxy platform list, and they feed only the cited literature page.",
+    "intro": "Read agreements describe what researchers at {institution} can read. They come from the library budget list and the EZproxy platform list, and only the cited literature page uses them.",
     "count": "{count, plural, one {# read agreement} other {# read agreements}}",
     "empty": "No read agreements are registered.",
     "kindReadOnly": "Read only",
@@ -116,7 +116,7 @@
       "manual": "Manual"
     },
     "dealLink": "Publishing deal",
-    "dealLinkTitle": "Jump to the linked publishing deal card.",
+    "dealLinkTitle": "Go to the linked publishing deal.",
     "refsRead": "References read (last three citing years): {count, number}",
     "closedRead": "of which closed: {count, number}",
     "rulesLabel": "Match rules",
