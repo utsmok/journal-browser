@@ -108,9 +108,9 @@ describe("JournalsTab sort headers", () => {
     fireEvent.focus(button);
     const tooltip = screen.getByRole("tooltip");
     expect(tooltip).toHaveTextContent(
-      "References that need access under the needs-access switch and have no read agreement; the muted percentage is the share of all references.",
+      "References that need access under the needs-access switch and have no read agreement. The muted percentage is the share of all references.",
     );
-    expect(tooltip).toHaveTextContent("Sorted Z to A, high to low. Click to reverse.");
+    expect(tooltip).toHaveTextContent("Sorted Z to A, high to low. Select to reverse.");
   });
 
   it("marks the sorted and unsorted columns with aria-sort", () => {

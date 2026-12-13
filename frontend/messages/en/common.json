@@ -306,10 +306,10 @@
   "moreAbout": "More about {label}",
   "sortHead": {
     "sortBy": "Sort by {label}",
-    "sortedAscReverse": "Sorted A to Z, low to high. Click to reverse.",
-    "sortedAscReset": "Sorted A to Z, low to high. Click to reset.",
-    "sortedDescReverse": "Sorted Z to A, high to low. Click to reverse.",
-    "sortedDescReset": "Sorted Z to A, high to low. Click to reset."
+    "sortedAscReverse": "Sorted A to Z, low to high. Select to reverse.",
+    "sortedAscReset": "Sorted A to Z, low to high. Select to reset.",
+    "sortedDescReverse": "Sorted Z to A, high to low. Select to reverse.",
+    "sortedDescReset": "Sorted Z to A, high to low. Select to reset."
   },
   "list": {
     "showLess": "Show less",

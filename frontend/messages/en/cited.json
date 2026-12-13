@@ -245,7 +245,7 @@
       "oaChartAria": "Stacked share of references by open access group per citing year",
       "oaCaption": "Share of all references by open access group per citing year; the areas stack to 100%.",
       "searchPlaceholder": "Add publisher to chart…",
-      "legendHint": "Click a publisher to hide or show its line."
+      "legendHint": "Select a publisher to hide or show its line."
     },
     "age": {
       "title": "Age of cited works",

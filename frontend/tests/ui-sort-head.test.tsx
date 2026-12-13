@@ -59,7 +59,7 @@ describe("SortHead", () => {
     expect(icon).toHaveClass("text-[var(--primary-text)]");
     fireEvent.focus(button);
     expect(screen.getByRole("tooltip")).toHaveTextContent(
-      "Sorted A to Z, low to high. Click to reverse.",
+      "Sorted A to Z, low to high. Select to reverse.",
     );
   });
 
@@ -70,7 +70,7 @@ describe("SortHead", () => {
     expect(icon).toHaveClass("text-[var(--primary-text)]");
     fireEvent.focus(button);
     expect(screen.getByRole("tooltip")).toHaveTextContent(
-      "Sorted Z to A, high to low. Click to reverse.",
+      "Sorted Z to A, high to low. Select to reverse.",
     );
   });
 
@@ -78,7 +78,7 @@ describe("SortHead", () => {
     const { button } = mount({ direction: "asc", natural: "desc" });
     fireEvent.focus(button);
     expect(screen.getByRole("tooltip")).toHaveTextContent(
-      "Sorted A to Z, low to high. Click to reset.",
+      "Sorted A to Z, low to high. Select to reset.",
     );
   });
 
@@ -86,7 +86,7 @@ describe("SortHead", () => {
     const { button } = mount({ direction: "desc", natural: "asc" });
     fireEvent.focus(button);
     expect(screen.getByRole("tooltip")).toHaveTextContent(
-      "Sorted Z to A, high to low. Click to reset.",
+      "Sorted Z to A, high to low. Select to reset.",
     );
   });
 });
