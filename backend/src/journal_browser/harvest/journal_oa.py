@@ -6,12 +6,13 @@ of sampling works per venue over the API, aggregate the stored oa_status
 of works already linked to each journal and store the modal non-green
 status in journals.oa_status_observed. Green is ignored because it
 reflects repository copies, not the venue's model (owner decision
-2026-10-27). Fills NULLs only, so reruns pick up new journals only and
-cost zero API calls.
+2026-10-27). The color is re-derived whenever the stored one no longer
+matches the current work mix (change-driven, not fill-once), so it costs
+zero API calls and never flaps: the modal rule is deterministic over the
+same works.
 """
 
 import logging
-from collections import Counter
 from typing import Any, cast
 
 from sqlalchemy import Table, bindparam, func, select
@@ -20,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import Journal, Work
 from .common import run_harvest
+from .follow import journals_write_lock
 
 logger = logging.getLogger(__name__)
 
@@ -33,60 +35,90 @@ _COLOR_ORDER = ("gold", "diamond", "hybrid", "bronze", "closed", "green")
 _AT_VENUE = ("gold", "diamond", "hybrid", "bronze", "closed")
 
 
-def observed_color(statuses: list[str | None]) -> str | None:
-    """Modal non-green oa_status of the sampled works.
+def observed_color(counts: dict[str, int]) -> str | None:
+    """Modal non-green oa_status from per-status work counts.
 
-    All green / empty samples store 'green' (= venue color unknown); ties
-    and unexpected values resolve deterministically via _COLOR_ORDER.
+    Empty counts (no status-bearing work) give None (= no evidence);
+    counts without a venue status store 'green' (= venue color unknown);
+    ties and unexpected values resolve deterministically via _COLOR_ORDER.
     """
-    counted = Counter(s for s in statuses if s)
-    if not counted:
+    if not counts:
         return None
-    known = [s for s in counted if s in _COLOR_ORDER]
+    known = [s for s in counts if s in _COLOR_ORDER]
     if not known:
         return "green"
-    return max(known, key=lambda s: (counted[s], -_COLOR_ORDER.index(s)))
+    return max(known, key=lambda s: (counts[s], -_COLOR_ORDER.index(s)))
 
 
 async def derive_oa_colors_local(session: AsyncSession) -> dict[str, Any]:
-    """Fill journals.oa_status_observed from stored works; no API calls.
+    """Derive journals.oa_status_observed from stored works; no API calls.
 
     Aggregates oa_status over every stored work linked via
-    works.journal_issn_l and applies the same modal-non-green rule the
-    per-venue API sampler used. Fills NULLs only.
+    works.journal_issn_l, then writes journals whose stored color differs
+    from the current modal color: first fills, plus re-derivations when
+    the work mix moved. The write runs in chunked transactions under the
+    journals write lock, so a full first fill does not block other
+    writers for minutes.
     """
+    write_chunk = 5_000
 
     async def body(ingest: Any) -> dict[str, int]:
-        rows = (
+        counts: dict[str, dict[str, int]] = {}
+        for issn_l, status, n in (
             await session.execute(
-                select(Journal.issn_l, func.array_agg(Work.oa_status))
-                .select_from(Work)
-                .join(Journal, Journal.issn_l == Work.journal_issn_l)
+                select(Work.journal_issn_l, Work.oa_status, func.count())
                 .where(
                     Work.oa_status.is_not(None),
                     Work.journal_issn_l.is_not(None),
-                    Journal.oa_status_observed.is_(None),
+                    # Orphaned ISSNs (journal row gone) have nothing to write.
+                    Work.journal_issn_l.in_(select(Journal.issn_l)),
                 )
-                .group_by(Journal.issn_l)
+                .group_by(Work.journal_issn_l, Work.oa_status)
             )
-        ).all()
-        updates = [
-            {"b_issn_l": issn_l, "b_color": color}
-            for issn_l, statuses in rows
-            if (color := observed_color(list(statuses))) is not None
-        ]
-        if updates:
-            journals_t = cast(Table, Journal.__table__)
+        ).all():
+            # Both columns are filtered non-NULL above.
+            counts.setdefault(cast("str", issn_l), {})[cast("str", status)] = n
+        stored = dict(
+            (
+                await session.execute(
+                    select(Journal.issn_l, Journal.oa_status_observed).where(
+                        Journal.issn_l.in_(counts)
+                    )
+                )
+            ).all()
+        )
+        fills: list[dict[str, Any]] = []
+        rederived = 0
+        for issn_l, mix in counts.items():
+            color = observed_color(mix)
+            prev = stored.get(issn_l)
+            if color is None or prev == color:
+                continue
+            fills.append({"b_issn_l": issn_l, "b_color": color})
+            rederived += prev is not None
+        journals_t = cast(Table, Journal.__table__)
+        written = 0
+        for at in range(0, len(fills), write_chunk):
+            chunk = fills[at : at + write_chunk]
+            await journals_write_lock(session)
             await session.execute(
                 sa_update(journals_t)
                 .values(oa_status_observed=bindparam("b_color"))
                 .where(
                     journals_t.c.issn_l == bindparam("b_issn_l"),
-                    journals_t.c.oa_status_observed.is_(None),
+                    journals_t.c.oa_status_observed.is_distinct_from(bindparam("b_color")),
                 ),
-                updates,
+                chunk,
             )
-        await session.commit()
-        return {"journals_with_works": len(rows), "colored": len(updates)}
+            written += len(chunk)
+            await ingest.commit()
+        stats = {
+            "journals_with_works": len(counts),
+            "colored": written,
+            "rederived": rederived,
+        }
+        if written:
+            logger.info("oa colors: %s", stats)
+        return stats
 
     return await run_harvest(SOURCE, ENTITY_TYPE, FILTER_SET, {"via": "local_works"}, body, session)

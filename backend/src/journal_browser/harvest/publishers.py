@@ -20,9 +20,9 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
-from ..ingest import bump_cache_epoch
 from ..models import OpenalexPublisher, SourceRecord
-from .common import openalex_budget_ok
+from .common import openalex_budget_ok, run_harvest
+from .follow import journals_write_lock
 from .openalex_journals import payload_dict
 
 logger = logging.getLogger(__name__)
@@ -207,48 +207,53 @@ async def harvest_publishers(session: AsyncSession) -> dict[str, int]:
     pipe-filter response land as NULL-lineage rows; those are retried
     once they are older than a week, so an upstream response that
     silently dropped ids cannot poison the cache forever."""
-    # NULL-lineage rows past a week: drop them so they re-enter todo.
-    stale = cast(
-        CursorResult[Any],
-        await session.execute(
-            delete(OpenalexPublisher).where(
-                OpenalexPublisher.lineage.is_(None),
-                OpenalexPublisher.fetched_at < datetime.now(UTC) - timedelta(days=7),
-            )
-        ),
-    )
-    retried = stale.rowcount or 0
-    hosts = await distinct_host_orgs(session)
-    p_ids = sorted({hpk for h in hosts if (hpk := host_pk(h)).startswith("P")})
-    cached = {
-        row.openalex_id: row.fetched_at
-        for row in (await session.execute(select(OpenalexPublisher))).scalars()
-    }
-    ttl_cutoff = datetime.now(UTC) - timedelta(days=CACHE_TTL_DAYS)
-    todo = [p for p in p_ids if p not in cached or cached[p] is None or cached[p] < ttl_cutoff]
-    stats = {
-        "host_orgs": len(hosts),
-        "publisher_ids": len(p_ids),
-        "fetched": 0,
-        "failed": 0,
-        "journals_updated": 0,
-        "retried_stale": retried,
-    }
-    if todo:
-        # Publisher lookups are pipe-filter batches: a list-class, credit-
-        # priced request, so the budget reserve gates each fetch round.
-        if not await openalex_budget_ok("publishers", stats):
-            return stats
-        client_kwargs: dict[str, Any] = {}
-        if api_key := get_settings().openalex_api_key:
-            client_kwargs["api_key"] = api_key
-        async with OpenAlexClient(**client_kwargs) as client:
-            fetched = await cache_publishers(session, client, p_ids, stats)
-        stats["fetched"] = fetched["fetched"]
-        stats["failed"] = fetched["failed"]
-    result = cast(CursorResult[Any], await session.execute(BACKFILL_SQL))
-    stats["journals_updated"] = result.rowcount or 0
-    if stats["journals_updated"]:
-        await bump_cache_epoch(session)
-    logger.info("harvest_publishers: %s", stats)
-    return stats
+
+    async def body(ingest: Any) -> dict[str, int]:
+        # NULL-lineage rows past a week: drop them so they re-enter todo.
+        stale = cast(
+            CursorResult[Any],
+            await session.execute(
+                delete(OpenalexPublisher).where(
+                    OpenalexPublisher.lineage.is_(None),
+                    OpenalexPublisher.fetched_at < datetime.now(UTC) - timedelta(days=7),
+                )
+            ),
+        )
+        retried = stale.rowcount or 0
+        hosts = await distinct_host_orgs(session)
+        p_ids = sorted({hpk for h in hosts if (hpk := host_pk(h)).startswith("P")})
+        cached = {
+            row.openalex_id: row.fetched_at
+            for row in (await session.execute(select(OpenalexPublisher))).scalars()
+        }
+        ttl_cutoff = datetime.now(UTC) - timedelta(days=CACHE_TTL_DAYS)
+        todo = [p for p in p_ids if p not in cached or cached[p] is None or cached[p] < ttl_cutoff]
+        stats = {
+            "host_orgs": len(hosts),
+            "publisher_ids": len(p_ids),
+            "fetched": 0,
+            "failed": 0,
+            "journals_updated": 0,
+            "retried_stale": retried,
+        }
+        if todo:
+            # Publisher lookups are pipe-filter batches: a list-class, credit-
+            # priced request, so the budget reserve gates each fetch round.
+            if not await openalex_budget_ok("publishers", stats):
+                return stats
+            client_kwargs: dict[str, Any] = {}
+            if api_key := get_settings().openalex_api_key:
+                client_kwargs["api_key"] = api_key
+            async with OpenAlexClient(**client_kwargs) as client:
+                fetched = await cache_publishers(session, client, p_ids, stats)
+            stats["fetched"] = fetched["fetched"]
+            stats["failed"] = fetched["failed"]
+        await journals_write_lock(session)
+        result = cast(CursorResult[Any], await session.execute(BACKFILL_SQL))
+        stats["journals_updated"] = result.rowcount or 0
+        logger.info("harvest_publishers: %s", stats)
+        return stats
+
+    # The run close bumps the cache epoch (IngestSession.finish_run), so a
+    # changed publisher_canonical reaches the serving cache.
+    return await run_harvest("openalex", "publishers", "lineage", {}, body, session)

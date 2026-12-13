@@ -1,10 +1,11 @@
-"""Fill journals.oa_status_observed from locally held works — no API calls.
+"""Fill and refresh journals.oa_status_observed from locally held works — no API calls.
 
 Usage: uv run python jobs/harvest_oa_colors.py
 
 Aggregates the stored oa_status of works linked to each journal and
-stores the modal non-green color. Fills NULLs only, so it is resumable
-and cheap to rerun after journal sweeps.
+stores the modal non-green color. Journals whose stored color no longer
+matches the current work mix are re-derived, so reruns stay cheap and
+the color tracks the evidence.
 """
 
 import asyncio

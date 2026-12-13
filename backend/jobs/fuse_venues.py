@@ -8,7 +8,9 @@ from the stored DOAJ columns and the stored OpenAlex source payloads
 DOAJ or OpenAlex input changed since the last fusion stamp are re-fused;
 --full refuses every journal; --issn-l reruns a slice. Each batch runs
 in its own transaction under the journals write lock, so the OpenAlex
-sweep can interleave between batches.
+sweep can interleave between batches. The pass records a harvest run
+(source venue_fusion, entity journal), so the freshness table and the
+cache epoch follow it.
 """
 
 import asyncio
@@ -19,6 +21,7 @@ import logging
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from journal_browser.config import get_settings
+from journal_browser.harvest.common import run_harvest
 from journal_browser.harvest.follow import journals_write_lock
 from journal_browser.harvest.venue_fusion import BATCH, fuse_venues
 
@@ -26,24 +29,34 @@ logger = logging.getLogger(__name__)
 
 
 async def run(session_maker, full: bool, only: list[str] | None) -> dict[str, int]:
-    totals = {"fused": 0, "with_charge_answer": 0, "with_oa_model": 0}
-    after = ""
-    while True:
-        cursor = after
-        async with session_maker() as session, session.begin():
-            await journals_write_lock(session)
-            stats, next_after = await session.run_sync(
-                lambda conn, at=cursor: fuse_venues(
-                    conn, after=at, limit=BATCH, full=full, only=only
+    async def body(ingest) -> dict[str, int]:  # type: ignore[no-untyped-def]
+        totals = {"fused": 0, "with_charge_answer": 0, "with_oa_model": 0}
+        after = ""
+        while True:
+            async with session_maker() as session, session.begin():
+                await journals_write_lock(session)
+                stats, next_after = await session.run_sync(
+                    lambda conn, at=after: fuse_venues(
+                        conn, after=at, limit=BATCH, full=full, only=only
+                    )
                 )
-            )
-        for key, value in stats.items():
-            totals[key] += value
-        if next_after is None:
-            break
-        after = next_after
-        await asyncio.sleep(0)
-    return totals
+            for key, value in stats.items():
+                totals[key] += value
+            if next_after is None:
+                break
+            after = next_after
+            await asyncio.sleep(0)
+        return totals
+
+    async with session_maker() as session:
+        return await run_harvest(
+            "venue_fusion",
+            "journal",
+            "fusion",
+            {"full": full, "only": sorted(only) if only else None},
+            body,
+            session,
+        )
 
 
 async def main(argv: list[str] | None = None) -> int:

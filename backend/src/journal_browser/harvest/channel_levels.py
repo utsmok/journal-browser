@@ -14,6 +14,7 @@ that left a register loses that register's level.
 import logging
 from pathlib import Path
 from typing import Any, cast
+from uuid import uuid4
 
 from bibliofabric.hkdir import HkdirClient, iter_table_csv
 from bibliofabric.hkdir import Journal as HkdirJournal
@@ -23,14 +24,23 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
-from ..ingest import IngestSession
+from ..ingest import IngestSession, store_raw_file
 from ..models import IssnMap, Journal
 from .common import HarvestDataError, normalize_issn
+from .follow import journals_write_lock
 
 logger = logging.getLogger(__name__)
 
 #: massa dump path under the JUFO API base URL (https://jufo-rest.csc.fi).
 JUFO_DUMP_PATH = "v1.1/massa.json.zip"
+#: Full URLs the two landing files are registered under in raw_files.
+JUFO_URL = "https://jufo-rest.csc.fi/v1.1/massa.json.zip"
+HKDIR_URL = "https://kanalregister.hkdir.no/api/krtabeller/bulk-csv?rptNr=851"
+
+#: Journals cleared and restamped per locked transaction: the full-table
+#: replace runs in chunks so other journals writers queue per chunk
+#: instead of behind one whole-table UPDATE.
+CLEAR_CHUNK = 5_000
 
 #: (level, level year, register id) keyed by normalized ISSN.
 JufoIndex = dict[str, tuple[int, int | None, str | None]]
@@ -81,7 +91,9 @@ async def apply_channel_levels(
 ) -> dict[str, int]:
     """Stamp journals from the two ISSN-keyed indexes: every variant ISSN
     resolves through issn_map, the register id rides along for the record
-    links, and journals neither register lists are cleared."""
+    links, and journals neither register lists are cleared. The clear +
+    restamp runs in chunked transactions, each under the journals write
+    lock."""
     if not jufo and not hkdir:
         raise HarvestDataError("channel_levels: both registers parsed empty; refusing to clear")
     # One array parameter: an IN list of every register ISSN (~120k) exceeds
@@ -97,51 +109,55 @@ async def apply_channel_levels(
     resolved: dict[str, list[str]] = {}
     for issn, issn_l in variants:
         resolved.setdefault(issn_l, []).append(issn)
-    rows: list[dict[str, Any]] = []
+    stamps: dict[str, dict[str, Any]] = {}
     for issn_l, issns in sorted(resolved.items()):
         j = next((jufo[i] for i in issns if i in jufo), None)
         h = next((hkdir[i] for i in issns if i in hkdir), None)
-        rows.append(
-            {
-                "il": issn_l,
-                "jl": j[0] if j else None,
-                "jy": j[1] if j else None,
-                "jid": j[2] if j else None,
-                "hl": h[0] if h else None,
-                "hy": h[1] if h else None,
-                "hid": h[2] if h else None,
-            }
-        )
-    # Full replace first, so a journal that left a register loses its level.
+        stamps[issn_l] = {
+            "il": issn_l,
+            "jl": j[0] if j else None,
+            "jy": j[1] if j else None,
+            "jid": j[2] if j else None,
+            "hl": h[0] if h else None,
+            "hy": h[1] if h else None,
+            "hid": h[2] if h else None,
+        }
     # Core-table statements: the ORM's bulk-by-primary-key executemany wants
     # the bind params named after the PK and syncs session objects we do
     # not hold; the harvest writes columns only.
     table = cast("Any", Journal.__table__)
-    await session.execute(
-        update(table).values(
-            jufo_level=None,
-            jufo_level_year=None,
-            jufo_id=None,
-            hkdir_level=None,
-            hkdir_level_year=None,
-            hkdir_id=None,
+    clear_stmt = update(table).values(
+        jufo_level=None,
+        jufo_level_year=None,
+        jufo_id=None,
+        hkdir_level=None,
+        hkdir_level_year=None,
+        hkdir_id=None,
+    )
+    stamp_stmt = (
+        update(table)
+        .where(table.c.issn_l == bindparam("il"))
+        .values(
+            jufo_level=bindparam("jl"),
+            jufo_level_year=bindparam("jy"),
+            jufo_id=bindparam("jid"),
+            hkdir_level=bindparam("hl"),
+            hkdir_level_year=bindparam("hy"),
+            hkdir_id=bindparam("hid"),
         )
     )
-    if rows:
-        stmt = (
-            update(table)
-            .where(table.c.issn_l == bindparam("il"))
-            .values(
-                jufo_level=bindparam("jl"),
-                jufo_level_year=bindparam("jy"),
-                jufo_id=bindparam("jid"),
-                hkdir_level=bindparam("hl"),
-                hkdir_level_year=bindparam("hy"),
-                hkdir_id=bindparam("hid"),
-            )
-        )
-        await session.execute(stmt, rows)
-    matched = sum(1 for r in rows if r["jl"] is not None or r["hl"] is not None)
+    issn_ls = sorted((await session.execute(select(Journal.issn_l))).scalars())
+    for at in range(0, len(issn_ls), CLEAR_CHUNK):
+        chunk = issn_ls[at : at + CLEAR_CHUNK]
+        await journals_write_lock(session)
+        # Clear before the restamp, so a journal that left a register
+        # loses its level.
+        await session.execute(clear_stmt.where(table.c.issn_l.in_(chunk)))
+        rows = [stamps[i] for i in chunk if i in stamps]
+        if rows:
+            await session.execute(stamp_stmt, rows)
+        await session.commit()
+    matched = sum(1 for s in stamps.values() if s["jl"] is not None or s["hl"] is not None)
     logger.info(
         "apply_channel_levels: %d journals stamped (jufo %d, hkdir %d issn variants)",
         matched,
@@ -149,11 +165,43 @@ async def apply_channel_levels(
         len(hkdir),
     )
     return {
-        "journals": len(rows),
+        "journals": len(stamps),
         "matched": matched,
         "jufo_variants": len(jufo),
         "hkdir_variants": len(hkdir),
     }
+
+
+async def _land_download(
+    session: AsyncSession,
+    ingest: IngestSession,
+    kind: str,
+    source_pk: str,
+    url: str,
+    suffix: str,
+    download,
+) -> Path:
+    """Fetch one register file to a temp path and land it verbatim in the
+    content-addressed landing dir, registered in raw_files."""
+    landing = Path(get_settings().landing_dir) / "downloads"
+    landing.mkdir(parents=True, exist_ok=True)
+    tmp = landing / f"channel-levels-{uuid4().hex}{suffix}"
+    try:
+        await download(tmp)
+        data = tmp.read_bytes()
+    finally:
+        tmp.unlink(missing_ok=True)
+    path, _, _ = await store_raw_file(
+        session,
+        "channel_levels",
+        kind,
+        url,
+        data,
+        suffix,
+        source_pk=source_pk,
+        harvest_run_id=ingest.run_id,
+    )
+    return path
 
 
 async def refresh_channel_levels(session: AsyncSession) -> dict[str, Any]:
@@ -162,13 +210,25 @@ async def refresh_channel_levels(session: AsyncSession) -> dict[str, Any]:
     records what happened)."""
     ingest = IngestSession(session)
     await ingest.start_run("channel_levels", "journal", "refresh", {})
-    landing = Path(get_settings().landing_dir) / "channel_levels"
-    landing.mkdir(parents=True, exist_ok=True)
     mailto = get_settings().contact_email or None
-    async with JufoClient(mailto=mailto) as jufo_client:
-        jufo_path = await jufo_client.download(JUFO_DUMP_PATH, landing / "jufo_massa.json.zip")
-    async with HkdirClient(mailto=mailto) as hkdir_client:
-        hkdir_path = await hkdir_client.journals.download_csv(landing / "hkdir_851.csv")
+    jufo_path = await _land_download(
+        session,
+        ingest,
+        "jufo_dump",
+        "massa",
+        JUFO_URL,
+        ".json.zip",
+        lambda dest: _download_jufo(dest, mailto),
+    )
+    hkdir_path = await _land_download(
+        session,
+        ingest,
+        "hkdir_journals",
+        "851",
+        HKDIR_URL,
+        ".csv",
+        lambda dest: _download_hkdir(dest, mailto),
+    )
     jufo = jufo_levels(jufo_path)
     hkdir = hkdir_levels(hkdir_path)
     if not jufo:
@@ -179,3 +239,13 @@ async def refresh_channel_levels(session: AsyncSession) -> dict[str, Any]:
     await ingest.finish_run("completed", dict(stats))
     await session.commit()
     return stats
+
+
+async def _download_jufo(dest: Path, mailto: str | None) -> None:
+    async with JufoClient(mailto=mailto) as jufo_client:
+        await jufo_client.download(JUFO_DUMP_PATH, dest)
+
+
+async def _download_hkdir(dest: Path, mailto: str | None) -> None:
+    async with HkdirClient(mailto=mailto) as hkdir_client:
+        await hkdir_client.journals.download_csv(dest)

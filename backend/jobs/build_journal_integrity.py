@@ -32,8 +32,8 @@ async def main(argv: list[str] | None = None) -> int:
     engine = create_async_engine(get_settings().database_url)
     maker = async_sessionmaker(engine, expire_on_commit=False)
     try:
-        # One transaction: build_integrity holds the journals write lock
-        # (xact-scoped) and the commit publishes the whole table build.
+        # build_integrity records its own harvest run and commits internally;
+        # it writes only journal_integrity and takes no journals write lock.
         async with maker() as session:
             stats = await build_integrity(session, only=args.issn_l)
             await session.commit()

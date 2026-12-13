@@ -608,15 +608,15 @@ async def test_funder_fit_requires_funder_param(fit_api):
 async def test_derive_oa_colors_from_stored_works(db, institution_factory):
     """derive_oa_colors_local fills journals.oa_status_observed from the
     stored works' modal non-green color (ties by fixed priority), stores
-    'green' for all-green venues, never overwrites existing colors, and is
-    a no-op on rerun."""
+    'green' for all-green venues, re-derives a stored color its works no
+    longer support, and is a no-op on rerun."""
     inst = await institution_factory()
     run = HarvestRun(source="test", entity_type="works", config_fingerprint="t")
     db.add_all(
         [
             journal_factory("1111-1111"),  # 3 gold + 1 green -> gold
             journal_factory("2222-2222"),  # green-only -> 'green'
-            journal_factory("3333-3333", oa_status_observed="bronze"),  # never overwritten
+            journal_factory("3333-3333", oa_status_observed="bronze"),  # 1 gold -> rederived
             journal_factory("4444-4444"),  # status-less works only -> stays None
             journal_factory("5555-5555"),  # diamond/gold tie -> priority order
         ]
@@ -652,7 +652,8 @@ async def test_derive_oa_colors_from_stored_works(db, institution_factory):
 
     stats = await derive_oa_colors_local(db)
     await db.commit()
-    assert stats["colored"] == 3
+    assert stats["colored"] == 4
+    assert stats["rederived"] == 1
 
     observed = {
         issn: await db.scalar(select(Journal.oa_status_observed).where(Journal.issn_l == issn))
@@ -661,11 +662,68 @@ async def test_derive_oa_colors_from_stored_works(db, institution_factory):
     assert observed == {
         "1111-1111": "gold",
         "2222-2222": "green",  # all-green evidence = venue color unknown
-        "3333-3333": "bronze",
+        "3333-3333": "gold",  # the works no longer support the stored bronze
         "4444-4444": None,
         "5555-5555": "gold",  # tie resolves by priority, not sample order
     }
-    assert (await derive_oa_colors_local(db))["colored"] == 0
+    rerun = await derive_oa_colors_local(db)
+    assert rerun["colored"] == 0 and rerun["rederived"] == 0
+
+
+@requires_db
+async def test_oa_colors_follow_the_work_mix_without_flapping(db, institution_factory):
+    """A stored color its works no longer support is re-derived; a stored
+    color the current mix still supports is left alone, so reruns do not
+    churn or flap."""
+    inst = await institution_factory()
+    run = HarvestRun(source="test", entity_type="works", config_fingerprint="t2")
+    db.add_all(
+        [
+            journal_factory("6666-6661", oa_status_observed="closed"),  # mix now gold
+            journal_factory("6666-6662", oa_status_observed="gold"),  # mix still gold
+            journal_factory("6666-6663", oa_status_observed="gold"),  # works vanished
+        ]
+    )
+    db.add(run)
+    await db.flush()
+
+    def _work(uuid: str, issn: str, status: str | None) -> Work:
+        return Work(
+            institution_id=inst.id,
+            pure_uuid=uuid,
+            title=f"Work {uuid}",
+            norm_title=f"work {uuid}",
+            year=2021,
+            oa_status=status,
+            journal_issn_l=issn,
+            first_seen_run=run.id,
+            last_seen_run=run.id,
+        )
+
+    db.add_all(
+        [
+            _work("w1", "6666-6661", "gold"),
+            _work("w2", "6666-6661", "gold"),
+            _work("w3", "6666-6662", "gold"),
+            _work("w4", "6666-6662", "closed"),
+        ]
+    )
+    await db.commit()
+
+    stats = await derive_oa_colors_local(db)
+    assert stats["rederived"] == 1
+    observed = {
+        issn: await db.scalar(select(Journal.oa_status_observed).where(Journal.issn_l == issn))
+        for issn in ("6666-6661", "6666-6662", "6666-6663")
+    }
+    assert observed == {
+        "6666-6661": "gold",  # the closed stamp lost to the gold mix
+        "6666-6662": "gold",  # unchanged: the mix still says gold
+        # 6666-6663 keeps its stamp: works gone is not evidence of change
+        "6666-6663": "gold",
+    }
+    rerun = await derive_oa_colors_local(db)
+    assert rerun["colored"] == 0 and rerun["rederived"] == 0
 
 
 # ── Green-route repository matcher ─────────────────────────────────────────

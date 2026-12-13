@@ -51,7 +51,7 @@ from ..publisher_types import (
     jisc_publisher_types,
     publisher_type,
 )
-from .common import paced_single_gets, run_harvest
+from .common import openalex_budget_ok, paced_single_gets, run_harvest
 from .follow import journals_write_lock
 from .openalex_journals import openalex_id_to_pk
 from .wikidata_journals import plain_rows
@@ -348,6 +348,10 @@ async def harvest_journal_host_types(
         hosts = await _hosts(session, pool)
         stats["with_host"] = len(hosts)
         journal_t = cast(Table, Journal.__table__)
+        # OpenAlex publisher/institution batch lookups are pipe-filter
+        # (list-class, priced): stop cleanly at the budget reserve.
+        if hosts and not await openalex_budget_ok("publisher-host-types", stats):
+            return stats
         if hosts:
             client_kwargs: dict[str, Any] = {}
             if get_settings().openalex_api_key:

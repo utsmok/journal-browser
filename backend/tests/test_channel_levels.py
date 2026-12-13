@@ -7,8 +7,10 @@ test touches the network."""
 import csv
 import json
 import zipfile
+from pathlib import Path
 
 import pytest
+from sqlalchemy import select
 
 from conftest import journal_factory, requires_db
 from journal_browser.harvest.channel_levels import (
@@ -17,7 +19,7 @@ from journal_browser.harvest.channel_levels import (
     jufo_levels,
 )
 from journal_browser.harvest.common import HarvestDataError
-from journal_browser.models import IssnMap, Journal
+from journal_browser.models import HarvestRun, IssnMap, Journal
 
 #: DBH table 851 columns in the order the bulk-csv answers them (the real
 #: header carries every Nivå year back to 2004; four cover the rule).
@@ -190,3 +192,80 @@ async def test_apply_channel_levels_stamps_and_replaces(db):
 async def test_apply_channel_levels_refuses_empty_registers(db):
     with pytest.raises(HarvestDataError):
         await apply_channel_levels(db, {}, {})
+
+
+@requires_db
+async def test_refresh_channel_levels_lands_and_registers_the_files(db, monkeypatch):
+    """The two register downloads land content-addressed via store_raw_file
+    and are registered in raw_files (they were previously written to fixed
+    landing paths nobody recorded)."""
+    from journal_browser.harvest import channel_levels as cl
+    from journal_browser.models import RawFile
+
+    db.add_all(
+        [
+            IssnMap(issn="0028-0836", issn_l="0028-0836", source="test"),
+            journal_factory("0028-0836"),
+        ]
+    )
+    await db.commit()
+
+    async def _fake_jufo(dest, mailto):
+        _write_jufo_dump(
+            dest,
+            [
+                {
+                    "Jufo_ID": "55377",
+                    "Level": "2",
+                    "Name": "Nature",
+                    "Type": "Lehti/sarja",
+                    "ISSNL": "0028-0836",
+                }
+            ],
+        )
+
+    async def _fake_hkdir(dest, mailto):
+        with dest.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(HKDIR_COLUMNS)
+            writer.writerow(
+                _hkdir_row(
+                    **{
+                        "Tidsskrift id": "481232",
+                        "Print ISSN": "2332-3205",
+                        "Nivå 2026": "1",
+                    }
+                )
+            )
+
+    monkeypatch.setattr(cl, "_download_jufo", _fake_jufo)
+    monkeypatch.setattr(cl, "_download_hkdir", _fake_hkdir)
+    stats = await cl.refresh_channel_levels(db)
+    await db.commit()
+
+    assert stats["matched"] == 1
+    journal = await db.get(Journal, "0028-0836")
+    assert journal.jufo_level == 2
+    files = (
+        (
+            await db.execute(
+                select(RawFile).where(RawFile.source == "channel_levels").order_by(RawFile.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert [(f.entity_type, f.source_pk, f.url) for f in files] == [
+        ("jufo_dump", "massa", cl.JUFO_URL),
+        ("hkdir_journals", "851", cl.HKDIR_URL),
+    ]
+    for f in files:
+        assert Path(f.path).exists()
+    run = (
+        await db.execute(
+            select(HarvestRun).where(
+                HarvestRun.source == "channel_levels", HarvestRun.status == "completed"
+            )
+        )
+    ).scalar_one()
+    assert run.stats["matched"] == 1

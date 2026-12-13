@@ -37,7 +37,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
 from ..models import OpenalexPublisher, Publisher
-from .common import run_harvest
+from .common import openalex_budget_ok, run_harvest
 from .openalex_journals import payload_dict
 
 logger = logging.getLogger(__name__)
@@ -166,7 +166,9 @@ async def harvest_publisher_ror(
             }
         )
         payloads: dict[str, dict[str, Any] | None] = {}
-        if openalex_ids:
+        # The publisher batch lookups are pipe-filter (list-class, priced):
+        # stop cleanly at the budget reserve, the name path stays free.
+        if openalex_ids and await openalex_budget_ok("publisher-ror", stats):
             client_kwargs: dict[str, Any] = {}
             if settings.openalex_api_key:
                 client_kwargs["api_key"] = settings.openalex_api_key
