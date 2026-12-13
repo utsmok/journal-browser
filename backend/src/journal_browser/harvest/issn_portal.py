@@ -14,20 +14,24 @@ what it learns:
 The Portal also knows cancelled ISSNs (the old identifier of a renamed
 journal) and resolves them through the same cluster. An ISSN the Portal
 does not know, or one whose ISSN-L matches no corpus journal, stays
-flagged with a sharper reason. Reruns only touch rows still flagged, so
-the job is idempotent.
+flagged with a sharper reason. Reruns resolve ISSNs whose answer is
+already stored locally — an issn_map entry, or a Portal record younger
+than PORTAL_ANSWER_TTL_DAYS — without a request, and only ISSNs with
+neither hit the network, so a stable pool stops re-asking every week.
 """
 
 import logging
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from bibliofabric.exceptions import ConfigurationError, NotFoundError
 from bibliofabric.issn import IssnClient
 from sqlalchemy import or_, select, update
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
-from ..models import DealJournal, IssnMap, Journal
+from ..models import DealJournal, IssnMap, Journal, SourceRecord
 from .common import run_harvest
 
 logger = logging.getLogger(__name__)
@@ -48,6 +52,11 @@ REASON_NOT_A_CORPUS_JOURNAL = (
 #: one request per second, so a chunk takes about a minute).
 CHUNK = 100
 
+#: A stored Portal answer younger than this many days is reused without
+#: re-asking; past it the pass probes once more, so a changed Portal
+#: answer (a registered ISSN, a new cluster link) still surfaces.
+PORTAL_ANSWER_TTL_DAYS = 90
+
 
 def _is_cancelled(record: Any) -> bool:
     """True for a cancelled ISSN record: the flat node names the ISSN it
@@ -62,6 +71,24 @@ def _is_cancelled(record: Any) -> bool:
         else getattr(identified, "status", None)
     )
     return status == "cancelled"
+
+
+async def _stored_answers(session: AsyncSession, issns: list[str]) -> dict[str, tuple[Any, Any]]:
+    """Newest stored issn_portal record per ISSN: (payload, harvested_at).
+    A raw node means the last pass resolved the ISSN and kept the Portal's
+    answer; the ``portal`` verdict payload records a bare 404, which the
+    Portal answers without a node."""
+    rows = await session.execute(
+        select(SourceRecord.source_pk, SourceRecord.payload, SourceRecord.harvested_at)
+        .ext(distinct_on(SourceRecord.source_pk))
+        .where(
+            SourceRecord.source == SOURCE,
+            SourceRecord.entity_type == ENTITY,
+            SourceRecord.source_pk.in_(issns),
+        )
+        .order_by(SourceRecord.source_pk, SourceRecord.harvested_at.desc(), SourceRecord.id.desc())
+    )
+    return {pk: (payload, at) for pk, payload, at in rows.all()}
 
 
 async def resolve_issn(client: IssnClient, issn: str) -> tuple[str | None, bool, Any]:
@@ -107,6 +134,7 @@ async def harvest_issn_portal(session: AsyncSession, *, limit: int | None = None
         "invalid_issn": 0,
         "no_link": 0,
         "not_a_corpus_journal": 0,
+        "skipped_known": 0,
         "failed": 0,
     }
 
@@ -127,16 +155,77 @@ async def harvest_issn_portal(session: AsyncSession, *, limit: int | None = None
         stats["selected"] = len(todo)
         if not todo:
             return stats
+        # Stored history first: an ISSN whose mapping is already in
+        # issn_map (this stage wrote it for a not-a-corpus verdict, or
+        # another source mapped it) resolves against the corpus locally,
+        # and a fresh stored Portal answer is reused as-is. Only ISSNs
+        # with neither a mapping nor a fresh answer hit the network.
+        mapped = dict(
+            (
+                await session.execute(
+                    select(IssnMap.issn, IssnMap.issn_l).where(IssnMap.issn.in_(todo))
+                )
+            ).all()
+        )
+        stored = await _stored_answers(session, todo)
+        cutoff = datetime.now(UTC) - timedelta(days=PORTAL_ANSWER_TTL_DAYS)
+        probe: list[str] = []
+        for issn in todo:
+            mapped_l = mapped.get(issn)
+            if mapped_l is not None:
+                # The corpus check reruns so a journal that entered the
+                # corpus since the last pass resolves without the Portal.
+                await _apply_resolution(session, issn, mapped_l, stats)
+                continue
+            payload, answered_at = stored.get(issn, (None, None))
+            if answered_at is not None and answered_at > cutoff:
+                stats["skipped_known"] += 1
+                if isinstance(payload, dict) and payload.get("portal") == "unregistered":
+                    await _flag(session, issn, REASON_UNREGISTERED)
+                else:
+                    # A stored node without a mapping: the last pass
+                    # resolved this ISSN and found no ISSN-L.
+                    await _flag(session, issn, REASON_NO_LINK)
+                continue
+            probe.append(issn)
         contact = settings.contact_email
-        async with IssnClient(mailto=contact or None) as client:
-            for start in range(0, len(todo), CHUNK):
-                chunk = todo[start : start + CHUNK]
-                for issn in chunk:
-                    await _resolve_one(session, client, issn, stats, ingest)
-                await ingest.commit()
+        if probe:
+            async with IssnClient(mailto=contact or None) as client:
+                for start in range(0, len(probe), CHUNK):
+                    chunk = probe[start : start + CHUNK]
+                    for issn in chunk:
+                        await _resolve_one(session, client, issn, stats, ingest)
+                    await ingest.commit()
+        await ingest.commit()
         return stats
 
     return await run_harvest(SOURCE, ENTITY, "needs_curation", {"limit": limit}, body, session)
+
+
+async def _apply_resolution(
+    session: AsyncSession, issn: str, issn_l: str, stats: dict[str, Any]
+) -> None:
+    """Apply one ISSN's ISSN-L to its flagged deal rows: clear the flag
+    when the ISSN-L matches a corpus journal, flag the rest as not a
+    corpus journal. Shared by the Portal path and the local path (the
+    mapping is already in issn_map)."""
+    in_corpus = await session.scalar(
+        select(Journal.issn_l).where(or_(Journal.issn_l == issn_l, Journal.issns.op("?")(issn_l)))
+    )
+    if not in_corpus:
+        stats["not_a_corpus_journal"] += 1
+        await _flag(session, issn, REASON_NOT_A_CORPUS_JOURNAL)
+        return
+    result = await session.execute(
+        update(DealJournal)
+        .where(
+            DealJournal.issn == issn,
+            DealJournal.issn_l.is_(None),
+            DealJournal.needs_curation.is_(True),
+        )
+        .values(issn_l=issn_l, needs_curation=False, needs_curation_reason=None)
+    )
+    stats["resolved"] += int(getattr(result, "rowcount", 0) or 0)
 
 
 async def _resolve_one(
@@ -147,6 +236,9 @@ async def _resolve_one(
         issn_l, cancelled, raw = await resolve_issn(client, issn)
     except NotFoundError:
         stats["unregistered"] += 1
+        # The Portal's 404 has no node; store the verdict itself so the
+        # next passes reuse it instead of re-asking every week.
+        await ingest.ingest_record(issn, {"portal": "unregistered"})
         await _flag(session, issn, REASON_UNREGISTERED)
         return
     except ConfigurationError:
@@ -177,26 +269,7 @@ async def _resolve_one(
     effective_l = existing or issn_l
     if not existing:
         session.add(IssnMap(issn=issn, issn_l=issn_l, source=SOURCE))
-
-    in_corpus = await session.scalar(
-        select(Journal.issn_l).where(
-            or_(Journal.issn_l == effective_l, Journal.issns.op("?")(effective_l))
-        )
-    )
-    if not in_corpus:
-        stats["not_a_corpus_journal"] += 1
-        await _flag(session, issn, REASON_NOT_A_CORPUS_JOURNAL)
-        return
-    result = await session.execute(
-        update(DealJournal)
-        .where(
-            DealJournal.issn == issn,
-            DealJournal.issn_l.is_(None),
-            DealJournal.needs_curation.is_(True),
-        )
-        .values(issn_l=effective_l, needs_curation=False, needs_curation_reason=None)
-    )
-    stats["resolved"] += int(getattr(result, "rowcount", 0) or 0)
+    await _apply_resolution(session, issn, effective_l, stats)
 
 
 async def _flag(session: AsyncSession, issn: str, reason: str) -> None:

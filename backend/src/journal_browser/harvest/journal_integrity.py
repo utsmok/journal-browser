@@ -36,8 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..ingest import IngestSession
 from ..models import DoajWithdrawal, HijackedJournalEntry, JournalIntegrity
-from .common import download_to_landing
-from .follow import journals_write_lock
+from .common import download_to_landing, run_harvest
 
 logger = logging.getLogger(__name__)
 
@@ -170,46 +169,27 @@ async def load_hijacked(session: AsyncSession) -> dict[str, Any]:
     return {"entries": len(rows)}
 
 
-async def load_doaj_withdrawals(session: AsyncSession) -> dict[str, Any]:
-    """Fetch both DOAJ change-log workbooks and full-replace
-    doaj_withdrawals (current tab + frozen historical tab)."""
-    from websources.doaj_changelog.client import HISTORICAL_REF, REF
-    from websources.doaj_changelog.parse import parse_doaj_changelog
-
-    ingest = IngestSession(session)
-    await ingest.start_run(
-        "doaj-withdrawals", "workbook", "load_doaj_withdrawals", {"url": REF.url}
-    )
-    entries: dict[tuple[str, date, str | None], dict[str, Any]] = {}
-    for ref in (REF, HISTORICAL_REF):
-        data = await _landing_fetch(session, ingest, _WebFile("doaj-withdrawals", ref, ".xlsx"))
-        for entry in parse_doaj_changelog(data):
-            entries.setdefault(
-                (entry.issn, entry.withdrawn_on, entry.reason),
-                {
-                    "issn": entry.issn,
-                    "title": entry.title,
-                    "withdrawn_on": entry.withdrawn_on,
-                    "reason": entry.reason,
-                },
-            )
-    rows = sorted(entries.values(), key=lambda r: (r["withdrawn_on"], r["issn"]))
-    await session.execute(delete(DoajWithdrawal))
-    for at in range(0, len(rows), UPSERT_CHUNK):
-        await session.execute(
-            pg_insert(cast("Any", DoajWithdrawal.__table__)).values(rows[at : at + UPSERT_CHUNK])
-        )
-    await ingest.finish_run("completed", {"withdrawals": len(rows)})
-    await session.commit()
-    return {"withdrawals": len(rows)}
-
-
 async def build_integrity(session: AsyncSession, only: list[str] | None = None) -> dict[str, Any]:
+    """Recompute journal_integrity for every journal (or an ISSN-L slice);
+    records the harvest run. The build writes journal_integrity only and
+    holds no journals write lock: streaming journals under the lock
+    serialized every journals writer for minutes without protecting
+    anything."""
+    return await run_harvest(
+        "journal_integrity",
+        "journal",
+        "build",
+        {"only": sorted(only) if only else None},
+        lambda ingest: _build_integrity(session, only),
+        session,
+    )
+
+
+async def _build_integrity(session: AsyncSession, only: list[str] | None) -> dict[str, Any]:
     """Recompute journal_integrity for every journal (or an ISSN-L slice).
 
     One grouped query per signal, then per-journal JSON assembled and
-    chunk-upserted under the journals write lock. Journals with no
-    signal at all get no row."""
+    chunk-upserted. Journals with no signal at all get no row."""
     today = date.today()
     window_start = today.year - RETRACTION_WINDOW_YEARS + 1
     recent_start = today.year - RECENT_AUTHOR_YEARS + 1
@@ -283,7 +263,6 @@ async def build_integrity(session: AsyncSession, only: list[str] | None = None) 
                 "reason": row["reason"],
             }
 
-    await journals_write_lock(session)
     buffer: list[dict[str, Any]] = []
     journals = await session.stream(
         text("SELECT issn_l, issns, title FROM journals ORDER BY issn_l")

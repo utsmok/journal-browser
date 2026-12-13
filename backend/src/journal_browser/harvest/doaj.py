@@ -171,22 +171,32 @@ def issn_index(fields_list: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
 
 async def _apply_batch(
     session: AsyncSession, index: dict[str, dict[str, Any]], journals: list[Any]
-) -> tuple[int, int]:
+) -> tuple[int, int, int]:
     """Denormalize the CSV onto one batch of journals (rows with issn_l,
-    issns, is_oa, is_in_doaj, doaj_in_doaj). Returns (matched, stamped):
-    a journal matches via its issn_l or any variant ISSN; an unmatched OA
-    candidate never swept before is stamped as not listed."""
-    matched: dict[str, dict[str, Any]] = {}
+    issns, is_oa, is_in_doaj, doaj_in_doaj and the doaj_* value columns).
+    Returns (matched, stamped, changed): a journal matches via its issn_l
+    or any variant ISSN; an unmatched OA candidate never swept before is
+    stamped as not listed. A matched journal is rewritten, and
+    doaj_harvested_at re-stamped, only when a doaj value differs from the
+    stored row — an unchanged CSV produces zero row versions, and
+    venue-fusion (which re-fuses rows whose doaj_harvested_at or
+    harvested_at moved) keeps skipping unchanged journals."""
+    matched: dict[str, tuple[Any, dict[str, Any]]] = {}
     not_listed: list[str] = []
     for row in journals:
         fields = next((index[i] for i in (row.issn_l, *(row.issns or ())) if i in index), None)
         if fields is not None:
-            matched[row.issn_l] = fields
+            matched[row.issn_l] = (row, fields)
         elif row.doaj_in_doaj is None and (row.is_oa or row.is_in_doaj):
             not_listed.append(row.issn_l)
     if not matched and not not_listed:
-        return 0, 0
+        return 0, 0, 0
     now = datetime.now(UTC)
+
+    def _value(fields: dict[str, Any], key: str) -> Any:
+        # persistence and subjects pass through `or None` in the params.
+        return fields[key] or None if key in ("persistence", "subjects") else fields[key]
+
     params = [
         {
             "b_issn_l": issn_l,
@@ -204,7 +214,11 @@ async def _apply_batch(
             "b_principles": f["principles"],
             "b_now": now,
         }
-        for issn_l, f in sorted(matched.items())
+        for issn_l, (row, f) in sorted(matched.items())
+        # Change guard: skip rows whose stored doaj columns already hold
+        # exactly these values (including doaj_in_doaj=True).
+        if row.doaj_in_doaj is not True
+        or any(getattr(row, col) != _value(f, key) for col, key in _APPLY_COLUMNS.items())
     ]
     table = cast(Table, Journal.__table__)
     await journals_write_lock(session)
@@ -240,7 +254,25 @@ async def _apply_batch(
         # doaj_apc_max feeds the list price columns; refreshing only this
         # batch keeps the journals write lock short beside the sweep.
         await refresh_apcs(session, sorted(matched))
-    return len(params), len(not_listed)
+    return len(matched), len(not_listed), len(params)
+
+
+#: journals.doaj_* column -> journal_fields key: the values one matched
+#: row writes and the change guard compares before writing.
+_APPLY_COLUMNS = {
+    "doaj_has_apc": "has_apc",
+    "doaj_apc_max": "apc_max",
+    "doaj_apc_currency": "apc_currency",
+    "doaj_homepage_url": "homepage_url",
+    "doaj_licenses": "licenses",
+    "doaj_persistence": "persistence",
+    "doaj_languages": "languages",
+    "doaj_subjects": "subjects",
+    "doaj_oa_start": "oa_start",
+    "doaj_boai": "boai",
+    "doaj_review_process": "review_process",
+    "doaj_principles": "principles",
+}
 
 
 _BATCH_COLUMNS = (
@@ -249,6 +281,7 @@ _BATCH_COLUMNS = (
     Journal.is_oa,
     Journal.is_in_doaj,
     Journal.doaj_in_doaj,
+    *(getattr(Journal, col) for col in _APPLY_COLUMNS),
 )
 
 
@@ -334,11 +367,11 @@ async def harvest_doaj(
         if not fields_list:
             raise HarvestDataError("DOAJ CSV parsed to zero ISSN-bearing rows")
         index = issn_index(fields_list)
-        matched = stamped = 0
+        matched = stamped = changed = 0
         if follow:
             async for batch in follow_batches(session, FOLLOW_STEP, _BATCH_COLUMNS, BATCH, upto):
-                m, s = await _apply_batch(session, index, batch)
-                matched, stamped = matched + m, stamped + s
+                m, s, c = await _apply_batch(session, index, batch)
+                matched, stamped, changed = matched + m, stamped + s, changed + c
         else:
             newest = await latest_seq(session)
             after = ""
@@ -353,8 +386,8 @@ async def harvest_doaj(
                 ).all()
                 if not batch:
                     break
-                m, s = await _apply_batch(session, index, list(batch))
-                matched, stamped = matched + m, stamped + s
+                m, s, c = await _apply_batch(session, index, list(batch))
+                matched, stamped, changed = matched + m, stamped + s, changed + c
                 await session.commit()
                 after = batch[-1].issn_l
             if newest > await watermark(session, FOLLOW_STEP):
@@ -363,6 +396,7 @@ async def harvest_doaj(
             "rows": len(rows),
             "issn_rows": len(fields_list),
             "journals_matched": matched,
+            "journals_changed": changed,
             "stamped_not_listed": stamped,
             "csv_reused": reused,
         }

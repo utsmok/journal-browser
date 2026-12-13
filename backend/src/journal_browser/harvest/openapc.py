@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import get_settings
 from ..harvest.denorm import refresh_apcs
 from ..ingest import IngestSession, store_raw_file
-from ..models import ApcEvidence, JournalApcAggregate, SourceRecord
+from ..models import ApcEvidence, JournalApcAggregate, RawFile, SourceRecord
 from .common import (
     HarvestDataError,
     download_with_retry,
@@ -204,16 +204,21 @@ async def build_evidence(
 
 
 async def _land_release(
-    session: AsyncSession, ingest: IngestSession
-) -> tuple[dict[str, Path], dict[str, Any]]:
-    """Download the pinned Zenodo release and land its five CSVs.
+    session: AsyncSession, ingest: IngestSession, limit: int | None = None
+) -> tuple[dict[str, Path] | None, dict[str, Any]]:
+    """Download the pinned Zenodo release and land its five CSVs, or
+    return (None, facts) when this release is already fully landed and the
+    run is not a --limit smoke run: Zenodo version records are immutable,
+    so the landed record URL pins the file contents. A rerun over an
+    unchanged release then skips the download AND the aggregate/evidence
+    rebuild, while the run itself still closes as completed (freshness).
 
     The archive streams to a temporary file through bibliofabric (its
     pacing and retries), and every CSV member lands content-addressed via
     store_raw_file, so a rerun over an unchanged file touches the stored
     copy instead of duplicating it. Normalization reads those landed
-    copies, never the fetch bytes. Returns (entity_type -> landed path,
-    release facts for the run stats).
+    copies, never the fetch bytes. Returns (entity_type -> landed path or
+    None when skipped, release facts for the run stats).
     """
     settings = get_settings()
     async with OpenapcClient(
@@ -221,6 +226,30 @@ async def _land_release(
         mailto=settings.contact_email or None,
     ) as client:
         release = await client.releases.resolve(version=RELEASE_PIN)
+        record_url = f"https://zenodo.org/records/{release.record_id}"
+        if limit is None:
+            known = set(
+                (
+                    await session.execute(
+                        select(RawFile.entity_type).where(
+                            RawFile.source == SOURCE,
+                            RawFile.url == record_url,
+                            RawFile.entity_type.in_(ENTITIES.values()),
+                        )
+                    )
+                ).scalars()
+            )
+            if known == set(ENTITIES.values()):
+                logger.info(
+                    "openapc: release %s (record %s) already landed; skipping download and rebuild",
+                    release.version,
+                    release.record_id,
+                )
+                return None, {
+                    "release_version": release.version,
+                    "release_record_id": release.record_id,
+                    "files_skipped": len(known),
+                }
         landing = Path(settings.landing_dir) / "downloads"
         landing.mkdir(parents=True, exist_ok=True)
         tmp = landing / f"openapc-{release.record_id}.zip"
@@ -231,7 +260,6 @@ async def _land_release(
                 retries=3,
                 label="openapc/archive",
             )
-            record_url = f"https://zenodo.org/records/{release.record_id}"
             paths: dict[str, Path] = {}
             facts: dict[str, Any] = {
                 "release_version": release.version,
@@ -271,8 +299,14 @@ async def _body(ingest: IngestSession, limit: int | None) -> dict[str, Any]:
 
     # 1. Land the pinned release; normalization re-reads the landed
     # copies, never the fetch bytes.
-    paths, landed = await _land_release(session, ingest)
+    paths, landed = await _land_release(session, ingest, limit)
     stats.update(landed)
+    if paths is None:
+        # The release is byte-identical to what is landed and already
+        # normalized; rebuilding would rewrite identical aggregate and
+        # evidence rows. The run still closes as completed.
+        stats["unchanged_release"] = True
+        return stats
     await ingest.commit()
 
     _REQUIRED_HEADERS: dict[str, set[str]] = {

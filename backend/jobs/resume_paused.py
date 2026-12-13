@@ -20,31 +20,34 @@ import os
 import sys
 from pathlib import Path
 
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from journal_browser.config import get_settings
 from journal_browser.harvest.follow import (
     PLAN_COMMAND_ENV,
     PLAN_STEP_ENV,
     checkpoint,
+    latest_seq,
     pause,
     paused_steps,
     resolve,
     resume_point,
     step_status,
+    watermark,
 )
 from journal_browser.harvest.openalex_journals import SWEEP_STEP
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 
 #: The steps that follow the journals sweep (jobs/bootstrap.py FOLLOWERS),
-#: in an order that respects their reads.
+#: in an order that respects their reads, with the journals.ingest_seq
+#: watermark each one follows (harvest/follow.py).
 FOLLOWER_COMMANDS = [
-    ["jobs/ingest_scimagojr.py", "--follow"],
-    ["jobs/backfill_flags.py", "--follow"],
-    ["jobs/harvest_doaj.py", "--follow"],
-    ["jobs/harvest_ltwa_abbrevs.py", "--follow"],
-    ["jobs/embed_journals.py", "--follow"],
+    (["jobs/ingest_scimagojr.py", "--follow"], "scimagojr"),
+    (["jobs/backfill_flags.py", "--follow"], "flags"),
+    (["jobs/harvest_doaj.py", "--follow"], "doaj"),
+    (["jobs/harvest_ltwa_abbrevs.py", "--follow"], "ltwa-abbrevs"),
+    (["jobs/embed_journals.py", "--follow"], "embeddings"),
 ]
 
 #: Steps that need the complete journal universe (jobs/bootstrap.py runs
@@ -69,6 +72,17 @@ async def run(step: str, command: list[str]) -> bool:
     ok = await proc.wait() == 0
     print(f"resume_paused[{step}]: {'done' if ok else 'FAILED'}", flush=True)
     return ok
+
+
+async def needed_followers(session: AsyncSession) -> list[list[str]]:
+    """The follower commands whose journals watermark lags the newest
+    ingest_seq stamp. A resumed sweep (or delta) that added journal rows
+    leaves pending stamps; a pause that added none (any other paused
+    stage) leaves every follower current, and none is run."""
+    latest = await latest_seq(session)
+    return [
+        command for command, step in FOLLOWER_COMMANDS if await watermark(session, step) < latest
+    ]
 
 
 async def main() -> int:
@@ -105,7 +119,11 @@ async def main() -> int:
                     await resolve(session, step)
                     sweep_finished = sweep_finished or step == SWEEP_STEP
                 await session.commit()
-        for command in FOLLOWER_COMMANDS:
+        # Only followers with pending journal stamps run: a resumed stage
+        # that touched no journals needs none of them.
+        async with maker() as session:
+            followers = await needed_followers(session)
+        for command in followers:
             if not await run("journal-followers", command):
                 failed.append(command[0])
         if sweep_finished:

@@ -160,6 +160,41 @@ def journal_values(payload: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+#: journals columns the journal upserts compare for change: a stored row
+#: matching the payload on all of them is not rewritten; only
+#: openalex_payload_at (the stale-slice "checked at" stamp) advances.
+#: harvested_at and ingest_seq then stay put, so venue-fusion (which
+#: re-fuses rows whose harvested_at or doaj_harvested_at moved) and the
+#: ingest_seq followers stop reprocessing unchanged payloads weekly.
+_JOURNAL_CHANGE_KEYS = (
+    "openalex_id",
+    "title",
+    "publisher_name",
+    "type",
+    "is_oa",
+    "is_in_doaj",
+    "homepage_url",
+    "country_code",
+    "issns",
+    "alternate_titles",
+    "topics",
+    "apc_prices",
+    "summary_stats",
+    "counts_by_year",
+    "works_count",
+    "cited_by_count",
+    "last_active_year",
+    "listed_in",
+    "works_2020_plus",
+    "search_text",
+)
+
+
+def _journal_row_changed(stored: Any, values: dict[str, Any]) -> bool:
+    """True when any compared journals column differs from the payload."""
+    return any(getattr(stored, key) != values[key] for key in _JOURNAL_CHANGE_KEYS)
+
+
 async def _upsert_journal(session: AsyncSession, payload: dict[str, Any]) -> str | None:
     """Normalize one source payload into journals; returns issn_l or None."""
     values = journal_values(payload)
@@ -168,9 +203,14 @@ async def _upsert_journal(session: AsyncSession, payload: dict[str, Any]) -> str
     # Re-key guard (see _upsert_journal_page): an upstream issn_l change
     # must not crash on the openalex_id unique key; keep the stored row and
     # map the variant ISSNs onto it so links keep resolving.
-    stored_issn_l = await session.scalar(
-        select(Journal.issn_l).where(Journal.openalex_id == values["openalex_id"])
-    )
+    stored = (
+        await session.execute(
+            select(Journal.issn_l, *(getattr(Journal, key) for key in _JOURNAL_CHANGE_KEYS)).where(
+                Journal.openalex_id == values["openalex_id"]
+            )
+        )
+    ).first()
+    stored_issn_l = stored.issn_l if stored is not None else None
     if stored_issn_l is not None and stored_issn_l != values["issn_l"]:
         logger.warning(
             "openalex %s: source re-keyed upstream (stored issn_l=%s, payload issn_l=%s); "
@@ -182,12 +222,21 @@ async def _upsert_journal(session: AsyncSession, payload: dict[str, Any]) -> str
         await upsert_issn_map(session, values["issns"], stored_issn_l, SOURCE)
         return stored_issn_l
     await journals_write_lock(session)
-    stamped = {**values, "ingest_seq": JOURNALS_INGEST_SEQ.next_value()}
-    await session.execute(
-        pg_insert(Journal)
-        .values(**stamped)
-        .on_conflict_do_update(index_elements=["issn_l"], set_=stamped)
-    )
+    if stored is not None and not _journal_row_changed(stored, values):
+        # Unchanged payload: advance only the checked stamp so the stale
+        # slice moves past this journal; harvested_at and ingest_seq stay.
+        await session.execute(
+            update(Journal)
+            .where(Journal.issn_l == values["issn_l"])
+            .values(openalex_payload_at=values["openalex_payload_at"])
+        )
+    else:
+        stamped = {**values, "ingest_seq": JOURNALS_INGEST_SEQ.next_value()}
+        await session.execute(
+            pg_insert(Journal)
+            .values(**stamped)
+            .on_conflict_do_update(index_elements=["issn_l"], set_=stamped)
+        )
     await upsert_issn_map(session, values["issns"], values["issn_l"], SOURCE)
     return values["issn_l"]
 
@@ -254,22 +303,43 @@ async def _upsert_journal_page(
         # the re-keyed variant (raw payload stays in source_records).
         existing = (
             await session.execute(
-                select(Journal.issn_l, Journal.openalex_id).where(
-                    Journal.openalex_id.in_([r["openalex_id"] for r in rows])
-                )
+                select(
+                    Journal.issn_l, *(getattr(Journal, key) for key in _JOURNAL_CHANGE_KEYS)
+                ).where(Journal.openalex_id.in_([r["openalex_id"] for r in rows]))
             )
         ).all()
-        keyed_issn: dict[str, str] = {oid: il for il, oid in existing if oid is not None}
+        keyed_issn: dict[str, str] = {
+            row.openalex_id: row.issn_l for row in existing if row.openalex_id is not None
+        }
+        stored_by_issn = {row.issn_l: row for row in existing}
         rows = [r for r in rows if keyed_issn.get(r["openalex_id"]) in (None, r["issn_l"])]
         if rows:
+            changed_rows = []
+            unchanged_issn: list[str] = []
+            for r in rows:
+                stored = stored_by_issn.get(r["issn_l"])
+                if stored is not None and not _journal_row_changed(stored, r):
+                    unchanged_issn.append(r["issn_l"])
+                else:
+                    changed_rows.append(r)
             await journals_write_lock(session)
-            stmt = pg_insert(Journal).values(rows)
-            await session.execute(
-                stmt.on_conflict_do_update(
-                    index_elements=["issn_l"],
-                    set_={k: stmt.excluded[k] for k in rows[0] if k != "issn_l"},
+            if changed_rows:
+                stmt = pg_insert(Journal).values(changed_rows)
+                await session.execute(
+                    stmt.on_conflict_do_update(
+                        index_elements=["issn_l"],
+                        set_={k: stmt.excluded[k] for k in changed_rows[0] if k != "issn_l"},
+                    )
                 )
-            )
+            if unchanged_issn:
+                # Checked stamp only: the stale-slice queue advances, but
+                # harvested_at and ingest_seq stay (no change to fuse or
+                # follow).
+                await session.execute(
+                    update(Journal)
+                    .where(Journal.issn_l.in_(unchanged_issn))
+                    .values(openalex_payload_at=datetime.now(UTC))
+                )
             if stamped_ids is not None:
                 stamped_ids.update(r["openalex_id"] for r in rows if r.get("openalex_id"))
     if issn_rows:

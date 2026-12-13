@@ -416,6 +416,8 @@ RELEASE_BODIES = {
     "bpc": b"",
 }
 RELEASE = OpenapcRelease(record_id=25017716, version="v5.17.2-1-0")
+RELEASE_2 = OpenapcRelease(record_id=25017717, version="v5.18.0-1-0")
+RELEASES = {RELEASE.version: RELEASE, RELEASE_2.version: RELEASE_2}
 
 
 def _release_zip() -> bytes:
@@ -439,8 +441,7 @@ class _StubOpenapcClient:
     async def resolve(
         self, *, version: str | None = None, record_id: int | str | None = None
     ) -> OpenapcRelease:
-        assert version == RELEASE.version, f"unexpected pin {version!r}"
-        return RELEASE
+        return RELEASES[version]
 
     async def download_archive(self, release: OpenapcRelease, dest: str | Path) -> Path:
         Path(dest).write_bytes(_release_zip())
@@ -490,12 +491,13 @@ async def test_openapc_release_landing(db, monkeypatch, tmp_path):
         # The downloaded archive is scratch: only the CSVs stay landed.
         assert not list((tmp_path / "downloads").glob("*.zip"))
 
-        # A rerun over the same release reuses the stored copies.
+        # A rerun over the same release skips download and rebuild; the
+        # run stats say so and raw_files stays at five.
         ingest = IngestSession(db)
         await ingest.start_run("openapc", "apc_row", "all", {})
         stats = await _body(ingest, None)
-        assert stats["files_new"] == 0
-        assert stats["files_known"] == 5
+        assert stats["files_skipped"] == 5
+        assert "files_new" not in stats
         total = (
             await db.execute(
                 select(func.count()).select_from(RawFile).where(RawFile.source == "openapc")
@@ -514,7 +516,12 @@ async def test_openapc_rerun_keeps_evidence_links(db, monkeypatch, tmp_path):
     reset_settings_cache()
     monkeypatch.setattr("journal_browser.harvest.openapc.OpenapcClient", _StubOpenapcClient)
     try:
-        for _ in range(2):  # second run: identical files -> duplicate source_records
+        # The second run bumps the pin (a new Zenodo record), so it really
+        # downloads and rebuilds the evidence while the CSV bytes stay
+        # identical -> duplicate source_records. An unchanged pin would now
+        # skip the rebuild entirely (the release gate).
+        monkeypatch.setattr("journal_browser.harvest.openapc.RELEASE_PIN", RELEASE_2.version)
+        for _ in range(2):
             ingest = IngestSession(db)
             await ingest.start_run("openapc", "apc_row", "all", {})
             await _body(ingest, None)

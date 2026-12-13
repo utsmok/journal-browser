@@ -22,9 +22,11 @@ the publisher its journals resolve to), and JCT never overwrites the
 publisher, status or period of a deal row that openaccess.nl owns.
 """
 
+import hashlib
+import json
 import logging
 import re
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -40,12 +42,21 @@ from bibliofabric.jct import (
 )
 from sqlalchemy import case, func, select, text
 from sqlalchemy import delete as sa_delete
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
 from ..ingest import IngestSession, apply_overrides, store_raw_file
-from ..models import Deal, DealInstitution, DealJournal, Institution, ManualOverride, Publisher
+from ..models import (
+    Deal,
+    DealInstitution,
+    DealJournal,
+    Institution,
+    ManualOverride,
+    Publisher,
+    SourceRecord,
+)
 from .common import (
     download_with_retry,
     normalize_issn,
@@ -132,6 +143,37 @@ def parse_index(rows: list[AgreementIndexEntry]) -> list[dict[str, Any]]:
 def row_issn(row: dict[str, str]) -> str | None:
     """Online ISSN preferred over print; None when neither is ISSN-shaped."""
     return normalize_issn(row.get("ISSN (Online)")) or normalize_issn(row.get("ISSN (Print)"))
+
+
+#: A sheet whose index row is unchanged is re-fetched after this many days
+#: anyway. The index row is the source's change signal (Data URL, End Date,
+#: C/A flag, Last Reviewed), so an unchanged row should mean an unchanged
+#: sheet; the TTL bounds how long a sheet edited without an index bump can
+#: stay hidden.
+SHEET_REFETCH_DAYS = 90
+
+
+def _index_fingerprint(agreement: dict[str, Any]) -> str:
+    """sha256 over the kept index row's content fields. Equal fingerprints
+    mean cOAlition S republished the same index entry, its signal that the
+    agreement (and with it the sheet) is unchanged."""
+    fields = {
+        key: agreement[key]
+        for key in ("esac_id", "end_date", "ca_only", "data_url", "last_reviewed")
+    }
+    return hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()
+
+
+async def _stored_fingerprints(session: AsyncSession) -> dict[str, tuple[str | None, Any]]:
+    """Newest stored jct/agreement payload per ESAC ID as (index
+    fingerprint, harvested_at); pre-gate records carry no fingerprint."""
+    rows = await session.execute(
+        select(SourceRecord.source_pk, SourceRecord.payload, SourceRecord.harvested_at)
+        .ext(distinct_on(SourceRecord.source_pk))
+        .where(SourceRecord.source == "jct", SourceRecord.entity_type == "deal")
+        .order_by(SourceRecord.source_pk, SourceRecord.harvested_at.desc(), SourceRecord.id.desc())
+    )
+    return {pk: ((payload or {}).get("index_fingerprint"), at) for pk, payload, at in rows.all()}
 
 
 #: Columns an agreement sheet must carry.
@@ -486,8 +528,10 @@ async def main(session: AsyncSession, limit: int | None = None) -> dict[str, Any
             # One snapshot of the stored sheets; each agreement's list is judged
             # against it.
             sheets = await load_sheet_publishers(session)
+            stored = await _stored_fingerprints(session)
             stats: dict[str, Any] = {
                 "agreements": 0,
+                "agreements_skipped": 0,
                 "agreements_failed": 0,
                 "failed_downloads": [],
                 "parse_failures": [],
@@ -497,6 +541,18 @@ async def main(session: AsyncSession, limit: int | None = None) -> dict[str, Any
                 "sheets_withheld": [],
             }
             for agreement in agreements:
+                fingerprint = _index_fingerprint(agreement)
+                stored_fp, stored_at = stored.get(agreement["esac_id"], (None, None))
+                if (
+                    stored_fp == fingerprint
+                    and stored_at is not None
+                    and datetime.now(UTC) - stored_at < timedelta(days=SHEET_REFETCH_DAYS)
+                ):
+                    # Unchanged index row: the sheet behind it is unchanged
+                    # by the source's own signal; the stored sheet and the
+                    # deals already hold this content.
+                    stats["agreements_skipped"] += 1
+                    continue
                 sheet_tmp = downloads / f"sheet-{uuid4().hex}.csv"
                 try:
                     await download_with_retry(
@@ -536,6 +592,7 @@ async def main(session: AsyncSession, limit: int | None = None) -> dict[str, Any
                             agreement["esac_id"],
                             payload={
                                 "index_row": agreement["raw"],
+                                "index_fingerprint": fingerprint,
                                 "journals": journals,
                                 "institutions": institutions,
                             },
@@ -586,7 +643,8 @@ async def main(session: AsyncSession, limit: int | None = None) -> dict[str, Any
     )
     print(
         "jct: "
-        f"agreements={stats.get('agreements')} failed={stats.get('agreements_failed')} "
+        f"agreements={stats.get('agreements')} skipped={stats.get('agreements_skipped')} "
+        f"failed={stats.get('agreements_failed')} "
         f"journals={stats.get('journals')} institutions={stats.get('institutions')} "
         f"skipped_no_issn={stats.get('skipped_no_issn')} "
         f"default_deals={stats.get('default_deals')}"
