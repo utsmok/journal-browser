@@ -1,11 +1,16 @@
 from typing import Any
 
-from sqlalchemy import and_, case, exists, func, or_, select
+from sqlalchemy import and_, case, exists, func, or_, select, text
 
 from ...models import Journal, JournalApcAggregate
 from ...vocab import OaType
 
-APC_EXISTS = exists(select(1).where(JournalApcAggregate.issn_l == Journal.issn_l))
+APC_EXISTS = exists(
+    select(1).where(
+        JournalApcAggregate.issn_l == Journal.issn_l,
+        JournalApcAggregate.paid_count > 0,
+    )
+)
 #: OpenAlex "fully open access" venue flag, an OA-evidence source beside
 #: DOAJ membership (2026-10-27): OpenAlex misses DOAJ membership for real
 #: OA journals (e.g. MDPI Water), which used to fall through to
@@ -29,7 +34,10 @@ _OA_EVIDENCE = or_(
 #: doaj_has_apc True stays as a pre-fusion fallback for rows the fusion
 #: job has not stamped yet.
 _OPENAPC_CHARGED = or_(APC_EXISTS, Journal.latest_apc_euro.is_not(None))
-_OPENALEX_PRICE = func.coalesce(func.jsonb_array_length(Journal.apc_prices), 0) > 0
+_OPENALEX_PRICE = and_(
+    func.jsonb_typeof(Journal.apc_prices) == "array",
+    func.jsonb_path_exists(Journal.apc_prices, text("'$[*] ? (@.price > 0)'::jsonpath")),
+)
 _DOAJ_NOT_FREE = Journal.fused_has_apc.is_not(False)
 _CHARGED = or_(
     Journal.fused_has_apc.is_(True),
@@ -93,6 +101,19 @@ def oa_type_case(deal_covered: Any, openaire_diamond: Any) -> Any:
 #: Journal OA-type vocabulary (the OA_TYPE values); the oa_type facet
 #: multi-selects these with OR semantics.
 OA_TYPES = tuple(OaType)
+
+
+def has_positive_openalex_price(apc_prices: Any) -> bool:
+    """True when `apc_prices` holds at least one entry with a positive price."""
+    if not isinstance(apc_prices, list):
+        return False
+    return any(
+        isinstance(entry, dict)
+        and isinstance(entry.get("price"), (int, float))
+        and not isinstance(entry.get("price"), bool)
+        and entry["price"] > 0
+        for entry in apc_prices
+    )
 
 
 def oa_type_value(

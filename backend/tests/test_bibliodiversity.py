@@ -272,24 +272,26 @@ async def test_portfolio_shares_served(biblio_api):
     assert r.status_code == 200
     body = r.json()
     assert body["small_publisher_journals"] == 2
-    # 12 works in the window; 10 of them sit on a store journal, and the
-    # publisher-less subscription journal's 4 leave 6 resolved works.
+    # 12 works in the window; 10 of them sit on a store journal (including the
+    # publisher-less subscription journal whose 4 works have a Jisc type).
     assert body["works"] == 12
-    assert body["venue_works"] == 6
-    assert body["diamond_share"] == pytest.approx(4 / 6)
-    assert body["non_english_share"] == pytest.approx(4 / 6)
-    assert body["unknown_language_share"] == pytest.approx(4 / 6)
-    assert body["small_publisher_share"] == pytest.approx(4 / 6)
+    assert body["venue_works"] == 10
+    assert body["diamond_share"] == pytest.approx(4 / 10)
+    assert body["non_english_share"] == pytest.approx(4 / 10)
+    assert body["unknown_language_share"] == pytest.approx(4 / 10)
+    assert body["small_publisher_share"] == pytest.approx(4 / 10)
     types = {row["value"]: row["share"] for row in body["publisher_types"]}
     assert types == {
-        "society_nonprofit": pytest.approx(4 / 6),
-        "independent": pytest.approx(4 / 6),
-        "commercial": pytest.approx(2 / 6),
+        "society_nonprofit": pytest.approx(4 / 10),
+        "independent": pytest.approx(4 / 10),
+        "commercial": pytest.approx(2 / 10),
     }
+    assert sum(types.values()) == pytest.approx(1.0)
     countries = {row["value"]: row["share"] for row in body["publisher_countries"]}
-    assert countries["NL"] == pytest.approx(4 / 6)
-    assert countries["US"] == pytest.approx(2 / 6)
-    assert countries["unknown"] == pytest.approx(4 / 6)
+    assert countries["NL"] == pytest.approx(4 / 10)
+    assert countries["US"] == pytest.approx(2 / 10)
+    assert countries["unknown"] == pytest.approx(4 / 10)
+    assert sum(countries.values()) == pytest.approx(1.0)
     div = body["subject_diversity"]
     assert div["subfields"] == 2
     assert div["shannon"] == pytest.approx(SHANNON_DIA)

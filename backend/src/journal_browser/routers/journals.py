@@ -997,8 +997,8 @@ async def _build_journal_detail(
     oa_type_val = search_service.oa_type_value(
         journal.is_in_doaj,
         journal.is_oa,
-        bool(aggregates) or journal.latest_apc_euro is not None,
-        bool(journal.apc_prices),
+        any((a.paid_count or 0) > 0 for a in aggregates) or journal.latest_apc_euro is not None,
+        search_service.has_positive_openalex_price(journal.apc_prices),
         bool(deals),
         journal.oa_status_observed,
         doaj_in_doaj=journal.doaj_in_doaj,

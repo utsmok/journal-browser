@@ -5,8 +5,12 @@ import pytest
 from sqlalchemy import select
 
 from conftest import journal_factory, requires_db
-from journal_browser.models import Journal, JournalFlags
-from journal_browser.services.search.classify import oa_type_case, oa_type_value
+from journal_browser.models import Journal, JournalApcAggregate, JournalFlags
+from journal_browser.services.search.classify import (
+    has_positive_openalex_price,
+    oa_type_case,
+    oa_type_value,
+)
 
 PRICE = [{"currency": "EUR", "price": 5000}]
 
@@ -125,3 +129,120 @@ async def test_sql_case_openaire_diamond_flag_needs_oa_evidence(db, institution_
     assert dict(rows.all()) == {
         issn: expected for issn, (_journal, _flags, expected) in zip(issns, FLAGGED, strict=True)
     }
+
+
+def test_has_positive_openalex_price():
+    assert not has_positive_openalex_price(None)
+    assert not has_positive_openalex_price([])
+    assert not has_positive_openalex_price([{"price": 0, "currency": "EUR"}])
+    assert not has_positive_openalex_price([{"price": None, "currency": "USD"}])
+    assert not has_positive_openalex_price([{"price": True, "currency": "USD"}])
+    assert has_positive_openalex_price([{"price": 0, "currency": "EUR"}, {"price": 1200}])
+
+
+@requires_db
+async def test_zero_price_apc_and_unpaid_openapc_stay_diamond(db, institution_factory):
+    """Feedback #11 (1240-1307) & zero-price OpenAlex entries: OpenAPC rows
+    with paid_count=0 and OpenAlex apc_prices=[{price: 0}] must not force
+    a diamond journal to gold in either SQL or Python."""
+    ut = await institution_factory(code="ut")
+    j_unpaid = journal_factory(
+        "1240-1307",
+        is_oa=True,
+        is_in_doaj=True,
+        doaj_in_doaj=True,
+        doaj_has_apc=False,
+        fused_oa_model="diamond",
+        fused_has_apc=False,
+        apc_prices=[{"price": 0, "currency": "EUR"}],
+    )
+    j_zero_oa = journal_factory(
+        "2631-4444",
+        is_oa=True,
+        doaj_in_doaj=False,
+        fused_oa_model="diamond",
+        fused_has_apc=None,
+        apc_prices=[{"price": 0, "currency": "USD"}],
+    )
+    j_paid = journal_factory(
+        "9999-0001",
+        is_oa=True,
+        doaj_in_doaj=True,
+        doaj_has_apc=False,
+        fused_oa_model="diamond",
+        fused_has_apc=False,
+    )
+    db.add_all([j_unpaid, j_zero_oa, j_paid])
+    await db.flush()
+    db.add_all(
+        [
+            JournalApcAggregate(
+                issn_l="1240-1307",
+                period=2017,
+                article_count=16,
+                paid_count=0,
+                zero_count=0,
+                euro_mean=None,
+            ),
+            JournalApcAggregate(
+                issn_l="9999-0001",
+                period=2023,
+                article_count=5,
+                paid_count=5,
+                zero_count=0,
+                euro_mean=1200,
+            ),
+            JournalFlags(institution_id=ut.id, issn_l="1240-1307"),
+            JournalFlags(institution_id=ut.id, issn_l="2631-4444"),
+            JournalFlags(institution_id=ut.id, issn_l="9999-0001"),
+        ]
+    )
+    await db.flush()
+    flags = (
+        select(JournalFlags.issn_l, JournalFlags.deal_covered, JournalFlags.openaire_diamond)
+        .where(JournalFlags.institution_id == ut.id)
+        .subquery()
+    )
+    sql_rows = dict(
+        (
+            await db.execute(
+                select(
+                    Journal.issn_l,
+                    oa_type_case(flags.c.deal_covered, flags.c.openaire_diamond),
+                ).join(flags, flags.c.issn_l == Journal.issn_l)
+            )
+        ).all()
+    )
+    assert sql_rows == {
+        "1240-1307": "diamond",
+        "2631-4444": "diamond",
+        "9999-0001": "gold",
+    }
+    assert (
+        oa_type_value(
+            j_unpaid.is_in_doaj,
+            j_unpaid.is_oa,
+            False,
+            has_positive_openalex_price(j_unpaid.apc_prices),
+            False,
+            doaj_in_doaj=j_unpaid.doaj_in_doaj,
+            doaj_has_apc=j_unpaid.doaj_has_apc,
+            fused_oa_model=j_unpaid.fused_oa_model,
+            fused_has_apc=j_unpaid.fused_has_apc,
+        )
+        == "diamond"
+    )
+    assert (
+        oa_type_value(
+            j_zero_oa.is_in_doaj,
+            j_zero_oa.is_oa,
+            False,
+            has_positive_openalex_price(j_zero_oa.apc_prices),
+            False,
+            doaj_in_doaj=j_zero_oa.doaj_in_doaj,
+            doaj_has_apc=j_zero_oa.doaj_has_apc,
+            fused_oa_model=j_zero_oa.fused_oa_model,
+            fused_has_apc=j_zero_oa.fused_has_apc,
+        )
+        == "diamond"
+    )

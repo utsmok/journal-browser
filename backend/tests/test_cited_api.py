@@ -629,6 +629,39 @@ async def test_publisher_detail(cited_api, client):
     assert data["deals"][0]["id"] > 0
     assert data["deals"][0]["end_year"] == 2026
     assert data["deals"][0]["name"] == "Deal Publisher A"
+    assert data["oa"] == {
+        "diamond": 0,
+        "gold": 2,
+        "hybrid": 0,
+        "bronze": 0,
+        "green": 1,
+        "closed": 0,
+        "unknown": 0,
+    }
+    assert data["needs_access_uncovered"] == 0
+    assert data["in_read"] == 0
+
+    # P2 has two closed references that need access and are not in a deal,
+    # verifying rollup header columns match list-row counts and non-rollup.
+    p2_ref = (await client.get(f"/api/v1/ut/cited/publishers/{P2}")).json()
+    p2_non_rollup = (await client.get(f"/api/v1/ut/cited/publishers/{P2}?q=Cited")).json()
+    assert p2_ref["references"] == 2
+    assert p2_ref["in_deal"] == 0
+    assert p2_ref["needs_access"] == 2
+    assert p2_ref["needs_access_uncovered"] == 2
+    assert p2_ref["in_read"] == 0
+    assert p2_ref["oa"] == {
+        "diamond": 0,
+        "gold": 0,
+        "hybrid": 0,
+        "bronze": 0,
+        "green": 0,
+        "closed": 2,
+        "unknown": 0,
+    }
+    assert p2_non_rollup["oa"] == p2_ref["oa"]
+    assert p2_non_rollup["needs_access_uncovered"] == p2_ref["needs_access_uncovered"]
+    assert p2_non_rollup["in_deal"] == p2_ref["in_deal"]
 
 
 @requires_db

@@ -2,7 +2,7 @@
 
 from ...config import get_settings as get_settings
 from .batch import journals_by_issn
-from .classify import OA_TYPES, oa_type_case, oa_type_value
+from .classify import OA_TYPES, has_positive_openalex_price, oa_type_case, oa_type_value
 from .core import search_journals
 from .cursors import encode_cursor, parse_cursor
 from .facets import facet_counts
@@ -30,6 +30,7 @@ __all__ = [
     "encode_cursor",
     "escape_like",
     "facet_counts",
+    "has_positive_openalex_price",
     "journals_by_issn",
     "normalize_issn",
     "oa_type_case",

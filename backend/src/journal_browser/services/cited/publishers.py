@@ -977,16 +977,7 @@ async def _build_detail(
         header = _rollup_totals_stmt(institution, scoped)
         trend_stmt = _rollup_oa_year_stmt(institution, scoped)
     else:
-        header = select(
-            unit_count(unit, author_joined=join_authors),
-            unit_count(unit, need_condition(scoped), author_joined=join_authors),
-            unit_count(unit, uncovered_need_condition(scoped), author_joined=join_authors),
-            unit_count(unit, _F.deal_id.is_not(None), author_joined=join_authors),
-            *oa_split_counts(unit, author_joined=join_authors),
-            unit_count(unit, _F.read_deal_id.is_not(None), author_joined=join_authors),
-        ).where(*conds)
-        if join_authors:
-            header = _join_authors(header, institution, scoped)
+        header = _totals_stmt(institution, scoped, unit)
         trend_stmt = _oa_year_stmt(institution, scoped, unit)
     # Narrow joins only: cited_works columns shrink to (w_id,
     # source_name) and journals come in per distinct source id, so the
@@ -1258,18 +1249,16 @@ async def _build_detail(
         else:
             current.journals += 1
 
-    in_deal = 0 if is_no_publisher else int(header_row[3] or 0)
+    in_deal = 0 if is_no_publisher else int(header_row[2] or 0)
     needs = int(header_row[1] or 0)
-    uncovered = int(header_row[2] or 0)
-    # The rollup totals and the facts header lay their columns out
-    # differently; in_read sits last in both.
-    in_read = int(header_row[12 if use_rollup else 4 + _OA_N] or 0)
+    uncovered = int(header_row[11] or 0)
+    in_read = int(header_row[12] or 0)
     detail = CitedPublisherDetail(
         publisher_id=_pub_tuple(p_id)[0],
         publisher_name=pub_name,
         references=refs,
         share=_ratio(refs, total),
-        oa=_oa_split(header_row, 4),
+        oa=_oa_split(header_row, 3),
         needs_access=needs,
         needs_access_uncovered=uncovered,
         needs_access_uncovered_share=_ratio(uncovered, refs),

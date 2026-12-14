@@ -40,7 +40,7 @@ from ..publisher_types import (
 )
 from ..queries import work_type_not_excluded
 from ..topics import topic_shares
-from .search.classify import oa_type_value
+from .search.classify import has_positive_openalex_price, oa_type_value
 
 #: A publisher is "small" when fewer than this many journals in the
 #: journals table share its canonical name (`publisher_canonical`, else
@@ -245,7 +245,8 @@ async def portfolio(session: AsyncSession, institution: Institution, years: int)
             (
                 await session.execute(
                     select(JournalApcAggregate.issn_l).where(
-                        JournalApcAggregate.issn_l.in_(venue_issn)
+                        JournalApcAggregate.issn_l.in_(venue_issn),
+                        JournalApcAggregate.paid_count > 0,
                     )
                 )
             ).scalars()
@@ -263,7 +264,7 @@ async def portfolio(session: AsyncSession, institution: Institution, years: int)
             ).scalars()
         )
 
-    diamond = non_english = unknown_language = small_publisher = no_publisher = 0
+    diamond = non_english = unknown_language = small_publisher = unmatched_venue = 0
     pub_types: dict[str, int] = {}
     pub_countries: dict[str, int] = {}
     subfield_mass: dict[str, float] = {}
@@ -274,14 +275,14 @@ async def portfolio(session: AsyncSession, institution: Institution, years: int)
         row = facts.get(issn)
         if row is None:
             # Matched ISSN-L outside the normalized journal store.
-            no_publisher += n
+            unmatched_venue += n
             continue
         j = row
         oa = oa_type_value(
             j.is_in_doaj,
             j.is_oa,
             issn in charged or j.latest_apc_euro is not None,
-            bool(j.apc_prices),
+            has_positive_openalex_price(j.apc_prices),
             bool(row.deal_covered),
             j.oa_status_observed,
             doaj_in_doaj=j.doaj_in_doaj,
@@ -297,11 +298,8 @@ async def portfolio(session: AsyncSession, institution: Institution, years: int)
         elif j.language is None:
             unknown_language += n
         pub_name = j.publisher_canonical or j.publisher_name
-        if pub_name is None:
-            no_publisher += n
-        else:
-            if pub_name not in big_publishers:
-                small_publisher += n
+        if pub_name is not None and pub_name not in big_publishers:
+            small_publisher += n
         type_label = (
             jisc_types.get(issn)
             or host_publisher_type(row.host_ror_types, row.host_wikidata_class)
@@ -319,7 +317,7 @@ async def portfolio(session: AsyncSession, institution: Institution, years: int)
             for label, share in shares.items():
                 subfield_mass[label] = subfield_mass.get(label, 0.0) + n * share
 
-    venue_works = works - venue_counts.get(None, 0) - no_publisher
+    venue_works = works - venue_counts.get(None, 0) - unmatched_venue
     shannon, simpson = diversity(subfield_mass)
     return {
         "window_start": win_from,
