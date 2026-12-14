@@ -121,7 +121,15 @@ export function IntegrityPanel({
           {retr && (
             <>
               <p>
-                <Hint content={t("integrity.rateHint", { short })}>{t("integrity.rateLabel")}</Hint>
+                <Hint
+                  content={t("integrity.rateHint", {
+                    short,
+                    from: String(retr.window_start),
+                    to: String(retr.window_end),
+                  })}
+                >
+                  {t("integrity.rateLabel")}
+                </Hint>
                 {": "}
                 <span className="font-bold tabular-nums">
                   {retr.rate_per_10k != null ? retr.rate_per_10k.toFixed(1) : "—"}
@@ -142,7 +150,7 @@ export function IntegrityPanel({
                         {t("integrity.yearColumn")}
                       </th>
                       <th scope="col" className="py-1 text-right font-semibold">
-                        {t("integrity.worksColumn", { short })}
+                        {t("integrity.worksColumn")}
                       </th>
                       <th scope="col" className="py-1 text-right font-semibold">
                         {t("integrity.flaggedColumn")}
@@ -261,7 +269,6 @@ export function IntegrityPanel({
           <p className="font-semibold">
             <Hint
               content={t("integrity.hyperHint", {
-                short,
                 threshold: prol.threshold_works,
                 from: String(prol.window_start),
                 to: String(prol.window_end),
@@ -272,7 +279,6 @@ export function IntegrityPanel({
           </p>
           <p>
             {t("integrity.hyperText", {
-              short,
               share: Math.round(prol.share * 100),
               count: prol.hyperprolific.toLocaleString("en"),
               total: prol.authors.toLocaleString("en"),

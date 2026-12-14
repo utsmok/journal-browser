@@ -114,17 +114,17 @@ const TOPICS: TopicGuide[] = [
     id: "how-apc",
     title: "APC and publication cost data",
     summary:
-      "Displayed prices combine declared publisher list prices in OpenAlex with actual fees reported by institutions to OpenAPC.",
+      "Displayed prices combine declared publisher list prices in OpenAlex and DOAJ with actual fees reported by institutions to OpenAPC.",
     steps: [
-      "The display checks OpenAlex list prices first, preferring EUR, then USD, then the first listed currency.",
-      "Non-EUR list prices convert to euros at the January 1 ECB exchange rate for the current year.",
-      "If no list price exists, the display shows the observed OpenAPC euro range across the two newest reporting periods.",
-      "Journal detail pages also display DOAJ declared maximum APCs separately with caveats.",
+      "The display checks OpenAlex list prices first, preferring EUR, then USD, then the first listed currency, and converts to euros at the 1 January ECB exchange rate.",
+      "If OpenAlex has no list price, it checks DOAJ's declared maximum APC and converts to euros the same way.",
+      "If no list price exists in OpenAlex or DOAJ, the display shows the observed OpenAPC euro range across the two newest reporting periods.",
+      "Sorting follows that same priority: list prices first (from OpenAlex or DOAJ), then the latest period's OpenAPC euro mean.",
     ],
     details: [
       {
-        label: "Why sorting uses the period maximum",
-        text: "OpenAPC period averages blend multi-article discounts and waivers across institutions. Sorting by the newest period's highest reported price gives a more realistic upper bound for list costs.",
+        label: "Why list prices and OpenAPC fees stay separate",
+        text: "DOAJ records declared maximum prices, while OpenAPC records average paid fees after discounts and waivers. Keeping each source labelled lets readers compare publisher prices with amounts paid.",
       },
     ],
   },
@@ -135,7 +135,7 @@ const TOPICS: TopicGuide[] = [
       "Self-archiving policies come verbatim from the Jisc Open Policy Finder and feed a five-rule funder compliance check.",
     steps: [
       "The harvest fetches publications, policies, publishers, repositories, and 202 funders from Jisc Open Policy Finder by exact ISSN.",
-      "Normalization excludes routes where every fee entry requires payment, removing about 12,000 paid published-version routes.",
+      "Normalisation excludes routes where every fee entry requires payment, removing about 12,000 paid published-version routes.",
       "Each journal receives its freest allowed version, preferring submitted over accepted over published, while prohibition overrides all routes.",
       "Search facets, detail pages, and the journal finder run the same five-rule funder check.",
     ],
@@ -175,7 +175,7 @@ const TOPICS: TopicGuide[] = [
       "A local CPU embedding model matches text to journals on the server without sending data to external AI services.",
     steps: [
       "Each journal is embedded from its cleaned title, its top five OpenAlex topics, and the titles of its three most cited works.",
-      "Search queries and paper abstracts are encoded locally on CPU with bge-small-en-v1.5 and are never logged or stored.",
+      "Search queries and paper abstracts are encoded locally on CPU with an embedding model and are never logged or stored.",
       "PostgreSQL pgvector retrieves the closest journals by cosine similarity.",
       "The journal finder ranks matching journals with fixed bonuses for diamond open access, active deals, gold open access within budget, and funder compliance.",
       "Recommendations skip journals without OpenAlex works in the current or previous year, and journals that no curated source lists: Scimago, DOAJ, an institutional deal, CWTS core, or a national journal list such as JUFO or the Norwegian register.",
@@ -196,7 +196,7 @@ const SAFEGUARDS: [string, string][] = [
   ],
   [
     "Jisc fee-only routes",
-    "About 12,000 published-version routes in Jisc Open Policy Finder require an open access fee. Normalization marks those routes as fee-only so they do not appear as free green open access.",
+    "About 12,000 published-version routes in Jisc Open Policy Finder require an open access fee. Normalisation marks those routes as fee-only so they do not appear as free green open access.",
   ],
   [
     "Pure excluded from its own gap list",

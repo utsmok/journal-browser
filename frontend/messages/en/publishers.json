@@ -178,7 +178,7 @@
   },
   "biblio": {
     "title": "Publishing portfolio",
-    "window": "Pure works {from} to {to}: {resolved} of {total} in journals with a known publisher",
+    "window": "Pure works {from} to {to}: {resolved} of {total} matched to a journal",
     "diamond": {
       "label": "Diamond open access",
       "hint": "Share of works in journals that charge authors nothing, according to DOAJ, this browser's open access type for the journal, or OpenAIRE's diamond flag. These works needed no APC."
@@ -197,7 +197,7 @@
       "value": "Shannon {shannon} · Simpson {simpson} ({count} subfields)"
     },
     "publisherTypes": "Publisher types",
-    "publisherTypesHint": "Share of works by publisher type. The type comes from the journal's publisher in Jisc Open Policy Finder, or else from the publisher's ROR record. Journals in neither source show as unknown.",
+    "publisherTypesHint": "Share of works by publisher type. Type comes from Jisc Open Policy Finder first, then the host organisation in OpenAlex, ROR, and Wikidata, or otherwise the publisher's ROR record. Journals in neither source show as unknown.",
     "publisherCountries": "Publisher countries",
     "publisherCountriesHint": "Share of works by the publisher's country, from the publisher's ROR record or else the journal's OpenAlex country. Shows the largest countries plus other.",
     "framing": "Indicators based on",

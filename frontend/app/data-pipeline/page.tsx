@@ -168,7 +168,15 @@ function Code({ children }: { children: ReactNode }) {
   );
 }
 
-function CallsTable({ head, rows }: { head: string[]; rows: [string, string, string][] }) {
+function CallsTable({
+  head,
+  rows,
+  t,
+}: {
+  head: string[];
+  rows: [string, string, string][];
+  t: (key: string) => string;
+}) {
   return (
     <Card>
       <div className="overflow-x-auto">
@@ -181,11 +189,11 @@ function CallsTable({ head, rows }: { head: string[]; rows: [string, string, str
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.map(([step, request, writes]) => (
-              <TableRow key={step}>
+            {rows.map(([step, request, writes], i) => (
+              <TableRow key={`${step}-${i}`}>
                 <TableCell className="whitespace-nowrap font-mono text-xs">{step}</TableCell>
-                <TableCell>{request}</TableCell>
-                <TableCell className="font-mono text-xs">{writes}</TableCell>
+                <TableCell>{t(request)}</TableCell>
+                <TableCell className="font-mono text-xs">{t(writes)}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -298,6 +306,7 @@ export default async function DataPipelinePage() {
           <CallsTable
             head={[t("calls.headStep"), t("calls.headRequest"), t("calls.headWrites")]}
             rows={OPENALEX_CALLS}
+            t={t}
           />
         </div>
 
@@ -307,6 +316,7 @@ export default async function DataPipelinePage() {
           <CallsTable
             head={[t("calls.headStep"), t("calls.headRequest"), t("calls.headWrites")]}
             rows={CROSSREF_CALLS}
+            t={t}
           />
         </div>
 
@@ -316,6 +326,7 @@ export default async function DataPipelinePage() {
           <CallsTable
             head={[t("calls.headStep"), t("calls.headRequest"), t("calls.headWrites")]}
             rows={RESEARCH_OUTPUT_CALLS}
+            t={t}
           />
         </div>
 
@@ -326,6 +337,7 @@ export default async function DataPipelinePage() {
           <CallsTable
             head={[t("calls.headStep"), t("calls.headRequest"), t("calls.headWrites")]}
             rows={PURE_CALLS}
+            t={t}
           />
         </div>
 
@@ -335,6 +347,7 @@ export default async function DataPipelinePage() {
           <CallsTable
             head={[t("calls.headStep"), t("calls.headRequest"), t("calls.headWrites")]}
             rows={OPENAIRE_CALLS}
+            t={t}
           />
         </div>
 
@@ -345,6 +358,7 @@ export default async function DataPipelinePage() {
           <CallsTable
             head={[t("calls.headStep"), t("calls.headRequest"), t("calls.headWrites")]}
             rows={DEAL_CALLS}
+            t={t}
           />
         </div>
 
@@ -354,6 +368,7 @@ export default async function DataPipelinePage() {
           <CallsTable
             head={[t("calls.headStep"), t("calls.headRequest"), t("calls.headWrites")]}
             rows={REGISTRY_CALLS}
+            t={t}
           />
         </div>
 
@@ -363,6 +378,7 @@ export default async function DataPipelinePage() {
           <CallsTable
             head={[t("calls.headStep"), t("calls.headRequest"), t("calls.headWrites")]}
             rows={CSV_CALLS}
+            t={t}
           />
         </div>
 
@@ -372,6 +388,7 @@ export default async function DataPipelinePage() {
           <CallsTable
             head={[t("calls.headStep"), t("calls.headRequest"), t("calls.headWrites")]}
             rows={JOURNAL_SOURCE_CALLS}
+            t={t}
           />
         </div>
 
@@ -381,6 +398,7 @@ export default async function DataPipelinePage() {
           <CallsTable
             head={[t("calls.headStep"), t("calls.headRequest"), t("calls.headWrites")]}
             rows={WORK_SIGNAL_CALLS}
+            t={t}
           />
         </div>
 

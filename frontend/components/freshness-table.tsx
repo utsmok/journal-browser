@@ -18,6 +18,13 @@ const STATUS_BADGE = { ok: "muted", overdue: "outline", failed: "destructive" } 
 
 function StatusBadge({ status }: { status: FreshnessStatus }) {
   const t = useTranslations("about");
+  if (status === "ok") {
+    return (
+      <span className="text-[var(--muted-foreground)]">
+        {t(`freshness.${STATUS_LABEL[status]}`)}
+      </span>
+    );
+  }
   return (
     <Badge
       variant={STATUS_BADGE[status]}

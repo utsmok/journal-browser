@@ -45,7 +45,7 @@ export function SummaryHeader({
   const cyRange =
     params.filters.cy ??
     (summary?.year_range?.min != null && displayMaxYear !== undefined
-      ? `${summary.year_range.min}–${displayMaxYear}`
+      ? `${summary.year_range.min} to ${displayMaxYear}`
       : "—");
 
   return (

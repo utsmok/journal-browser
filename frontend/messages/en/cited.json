@@ -679,7 +679,7 @@
   },
   "methodology": "Methodology",
   "yearsPartial": "The last citing year is incomplete because {inst} works are still being added.",
-  "explainer": "{citingWorks} {inst} publications ({years}) → {references} references → {citedWorks} distinct cited works across {publishers} publishers.",
+  "explainer": "{citingWorks} {inst} publications ({years}) yielding {references} references to {citedWorks} distinct cited works across {publishers} publishers.",
   "citingWindow": {
     "set": "Citing years: {range}",
     "recent": "Citing years: {range} (default: last three complete years)",

@@ -44,10 +44,10 @@
       "crossref": "DOI metadata used to match the institution's works to their journal.",
       "openaire": "Extra records and open access links for the institution's works.",
       "openalex-authors": "Links between the institution's authors and their publications.",
-      "authors": "The institution's author records, built on this server from the other sources.",
+      "authors": "The institution's author records, built from the harvested sources.",
       "openalex-journals": "Journal records, open access status, and citation metrics.",
       "openalex-oa": "The open access status of each journal, counted from its publications.",
-      "openalex-cited-works": "The works that the institution's publications cite, with publisher, journal, and open access status at the last fetch. The cited literature page uses them.",
+      "openalex-cited-works": "The works that the institution's publications cite, with publisher, journal, and open access status from the latest harvest. The cited literature page uses them.",
       "openalex-funders": "The funders behind each publication.",
       "openaccess-nl": "Deal terms, conditions, and workflow descriptions.",
       "jct": "Journal lists for transformative agreements, one input to the deal register.",
@@ -84,7 +84,7 @@
     "statsWindowFallback": "the institution's data window"
   },
   "privacy": {
-    "note": "This server logs page visits, search queries, and browser errors to find problems. It does not set cookies, and by default it does not store your IP address. The collaboration map loads its background tiles directly from OpenFreeMap (tiles.openfreemap.org), so your browser contacts that service whenever a map is shown."
+    "note": "This browser logs page visits, search queries, and browser errors to find problems, without user accounts or tracking cookies; by default it does not store your IP address. Choosing a publication-year filter saves a local jb-year-range cookie for that preference. The collaboration map loads its background tiles directly from OpenFreeMap (tiles.openfreemap.org), so your browser contacts that service whenever a map is shown."
   },
   "harvests": {
     "heading": "Harvest runs",
@@ -94,7 +94,7 @@
     "columnFilters": "Filter set",
     "columnStatus": "Status",
     "columnFinished": "Finished",
-    "footnote": "Rows for deal sources are historical. The library has maintained the deal register by hand since October 2026.",
+    "footnote": "Deal sources are harvested weekly and combined with manual library curation.",
     "showAll": "Show all {count} runs"
   },
   "licences": {

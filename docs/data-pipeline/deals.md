@@ -55,7 +55,7 @@ Library staff enter these agreements by hand, so each rule refers to a named sou
 
 Several deals have their contract as a PDF on openaccess.nl. The browser converts these PDFs to text so that you can read and search them without downloading the file. When a converted text exists, the deal card and the deal panel on a journal page show a **Contract text** link. The text page shows the contract with its formatting, a link to the original PDF, and the date of conversion. The search box on the deals page also searches the contract texts.
 
-The conversion uses Docling, an open-source PDF converter, and runs as a separate job. Each run downloads every contract PDF and converts only the new and changed ones, so a renewed contract gets a new text. Scanned contracts without a text layer go through text recognition (OCR). A newly published contract appears after the next run.
+A separate background job handles the PDF-to-text conversion. Each run downloads every contract PDF and converts only the new and changed ones, so a renewed contract gets a new text. Scanned contracts without a text layer go through optical character recognition (OCR). A newly published contract appears after the next run.
 
 ## Corrections and limits
 

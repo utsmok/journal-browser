@@ -11,8 +11,9 @@ harvest internals, operations).
   `uv`. Source: `src/journal_browser`; harvest jobs: `jobs/`; tests:
   `tests/`; offline schema dump: `scripts/dump_openapi.py`.
   `backend/src/websources/` holds the fetch and parse modules for the
-  sites that serve HTML pages instead of an API (`openaccessnl`,
-  `oaforward`, `peopleutwente`, `scimago`). Only harvest code imports it; `services`
+  sites and files parsed outside bibliofabric (`aipolicy`,
+  `doaj_changelog`, `hijacked`, `oaforward`, `openaccessnl`,
+  `peopleutwente`, `portico`, `scimago`). Only harvest code imports it; `services`
   and `routers` never do, and `websources` never imports
   `journal_browser`. The contracts live in `[tool.importlinter]` in
   `backend/pyproject.toml` and are checked by `uv run lint-imports`.
@@ -38,7 +39,7 @@ harvest internals, operations).
   `docs/data-pipeline/cited-works.md` (cited literature and deal coverage).
   Also tracked in git (not served): `docs/multi-institute.md` (multi-institution design),
   and the design plans in `docs/plans/` (`compare-journals`, the cited-works
-  series, `implementation-2026-12`, `web-sources-apis`). Internal developer notes live in
+  series, `harvest-clean-slate`, `implementation-2026-12`, `web-sources-apis`). Internal developer notes live in
   gitignored `docs/dev/`. The harvest architecture is documented in
   DEPLOYMENT.md ("What the harvests build").
 - `db/`: the pgvector Postgres image (`db/Dockerfile`) that compose and

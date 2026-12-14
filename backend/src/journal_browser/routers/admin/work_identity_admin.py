@@ -5,9 +5,9 @@ institution, or source) with the work's title joined in. This is the
 in-app half of the loop that used to close only via the curation report
 file. PUT /admin/work-identities flips one row's status; POST
 /admin/work-identities/bulk applies many rows for one reviewer in a
-single transaction. Flips are durable by construction — every harvest
+single transaction. Flips are durable by construction (every harvest
 write is on_conflict_do_nothing, so re-runs never touch an existing
-row — and every actual transition appends a status_changes audit row.
+row), and every actual transition appends a status_changes audit row.
 """
 
 from typing import Any
@@ -107,7 +107,7 @@ async def set_work_identity_status(
 ) -> dict[str, Any]:
     """Flip one work-identity row (institution + source + source_pk).
 
-    Any status flip is allowed — including un-rejecting — because the
+    Any status flip is allowed, including un-rejecting, because the
     review surface has no other undo. A flip writes a status_changes
     audit row; a no-op changes nothing and records nothing.
     """

@@ -341,10 +341,12 @@ search apply the same two filters by default; users can switch each off
 
 ### The websources package and the drop guard
 
-`backend/src/websources/` holds the fetching and parsing for sites we
-read by parsing pages built for people. One subpackage per site, all
-four implemented:
+`backend/src/websources/` holds the fetching and parsing for sites and
+files read outside bibliofabric. Eight subpackages are implemented:
 
+- `aipolicy`: host probes (`robots.txt`, `tdmrep.json`, homepage TDM meta/headers, `ai.txt`) behind `probe_ai_policies`.
+- `doaj_changelog`: DOAJ withdrawn-journals CSV/XLSX parser behind `load_doaj_withdrawals`.
+- `hijacked`: Retraction Watch Hijacked Journal Checker CSV parser behind `load_hijacked_journals`.
 - `openaccessnl`: the openaccess.nl deal pages
   (`scrape_openaccess_nl`).
 - `oaforward`: the OA Forward agreement pages (`ingest_oaforward`).
@@ -354,6 +356,7 @@ four implemented:
   both land apart, and the same parser reads either.
 - `peopleutwente`: the people.utwente.nl profile search, profiles and
   photos behind `harvest_people_utwente`.
+- `portico`: Portico preserved e-journals XLSX holdings parser behind `harvest_preservation`.
 - `scimago`: the SCImago Journal and Country Rank export parser behind
   `ingest_scimagojr`.
 
@@ -368,7 +371,7 @@ The contract for every module:
   It fails the run instead of producing silent empty output.
 - Import-linter enforces the direction: `websources` never imports
   `journal_browser`, and `services` and `routers` never import
-  `websources`, so a request can never end in a scrape. The four site
+  `websources`, so a request can never end in a scrape. The eight site
   modules never import each other (`uv run lint-imports` checks all of
   this).
 
@@ -751,9 +754,11 @@ in `backend/jobs/wave_dag.py` holds the exact dependencies:
 1. `build_openalex_works` and `backfill_parts`. The store rebuild derives
    from the `works_stats` payloads that the weekly source wave's
    `stats:<code>` stage stores, so citation counts can lag up to a week.
-   `backfill_parts` follows it in the same slot: $0 single-entity GETs
+   `backfill_parts` (`--limit 36000`) follows it in the same slot: $0
+   single-entity GETs in 500-parent chunks with a harvest run record
    that fill the part-of chips for OpenAlex Graph v12 payloads, resumable
-   and idempotent.
+   and idempotent (while `build_openalex_works` stamps `"parent_works": []`
+   rows as already checked).
 2. `backfill_pure_authors`, then `harvest_author_orcid`, then author
    resolution: `resolve_author_ids` + `ingest_authors`. The resolver reads
    `openalex_work_authors` and `work_pure_authors`, which the store
@@ -972,12 +977,12 @@ dependencies):
    enrichment block runs `harvest_pure --full-sweep` (the whole data window),
    `harvest_pure --cerif`, `harvest_pure_entities`, `apply_org_edges`, `enrich_works`,
    `harvest_enrich_datacite`, `harvest_preprints` (arXiv title gate plus
-   bioRxiv and medRxiv), and `harvest_research_outputs`. The OpenAIRE block
+   bioRxiv and medRxiv, serialised per `arxiv` group and bounded by
+   `data_window_start` with `--limit 1000`), and `harvest_research_outputs`. The OpenAIRE block
    runs `harvest_openaire`, `derive_openaire_facts`, and
    `harvest_openaire_persons`. `author-sweep` (`resolve_author_ids
-   --sweep-budget 14000`) runs after the CERIF author lists, the org edges
-   and the OpenAIRE works it reads, and after the institution's stats
-   stage (step 3). It sweeps 14,000 of the institution's
+   --sweep-budget 14000`) runs after the CERIF author lists, the org edges,
+   the OpenAIRE works it reads, and every institution's `stats` stage (step 3). It sweeps 14,000 of the institution's
    confirmed OpenAlex authors per run: authors never swept first, then the
    least recently swept. Each 50-author batch records its author ids in
    its run, so a stopped sweep resumes with the authors it did not reach.
@@ -1086,8 +1091,11 @@ the two wave scripts point back to it:
   outranks overdue.
 - A source with several parts is as old as its oldest part. It counts as
   loaded only once every part has succeeded.
-- The nightly wave runs some stages for the default institution only. For
-  the other institutions those sources follow the schedule in `elsewhere`.
+- The nightly wave runs all hosted institutions inside `wave_dag.py`
+  (`nightly_wave` / `source_wave`). Per-year summary snapshots for
+  orgunits, authors, cited works, and collaborations are built by
+  precomputing yearly counts in `cache_store` and slicing the active
+  header year range without scanning raw tables on read.
 - `public=False` keeps a source out of the public table. The admin card
   still lists it. It covers the Jisc Open Policy Finder landing, which
   only feeds the policies step that the table shows.

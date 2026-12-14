@@ -62,7 +62,6 @@ function summaryPreview(text: string): string {
 function DealCard({ deal, archived }: { deal: DealOut; archived?: boolean }) {
   const t = useTranslations("deals");
   const tc = useTranslations("common");
-  const site = useSiteMeta();
   const inst = useInstitution();
   const capNumbers = Object.entries(deal.cap_numbers ?? {}).sort(
     (a, b) => (parseInt(a[0], 10) || 0) - (parseInt(b[0], 10) || 0),
@@ -108,15 +107,6 @@ function DealCard({ deal, archived }: { deal: DealOut; archived?: boolean }) {
       title={
         <>
           {displayPublisherName(deal.publisher_name) || t("card.fallbackTitle", { id: deal.id })}
-          {archived ? (
-            <Hint content={t("card.archiveBadgeTitle")}>
-              <Badge variant="muted">{t("card.archiveBadge")}</Badge>
-            </Hint>
-          ) : (
-            <Hint content={t("card.currentBadgeTitle", { institution: site.name })}>
-              <Badge variant="secondary">{t("card.currentBadge")}</Badge>
-            </Hint>
-          )}
           {capUsageReached && <DealBadge covered capped />}
           {deal.needs_curation &&
             (deal.needs_curation_reason ? (

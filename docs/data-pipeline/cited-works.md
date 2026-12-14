@@ -27,7 +27,7 @@ A citation is one entry in the reference list of a work by the university's rese
 ## Counting
 
 - Counting unit. The switch below the headline numbers sets what every number on the page counts. References count every citation, so a work that five university works cite counts five times. Cited works count each referenced work once.
-- Needs access. A reference needs access when the open access status of the cited work is in the selected levels, which is `closed` by default. You can add `bronze` (free on the publisher's website today, without an open license) and `green` (free in a repository).
+- Needs access. A reference needs access when the open access status of the cited work is in the selected levels, which is `closed` by default. You can add `bronze` (free on the publisher's website today, without an open licence) and `green` (free in a repository).
 - Read access. A current read agreement covers the cited work, so researchers can read it through the library even when it is closed. The read filter selects works with or without read access.
 - Publishing deal. A current publishing deal covers the journal of the cited work. A publishing deal says where researchers can publish open access, not what they can read. The publishing deal filter selects these works.
 - Uncovered gap. A reference that needs access and has no read access. The **Overview** splits the gap by content kind, so that journal content, which a read agreement could cover, stands apart from books and from references without a known publisher.

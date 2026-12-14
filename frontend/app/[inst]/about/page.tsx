@@ -201,12 +201,15 @@ export default function AboutPage() {
                     <span className="text-[var(--muted-foreground)]">
                       {run.entityType} · {run.filterSet}
                     </span>
-                    <Badge
-                      variant={run.status === "completed" ? "muted" : "outline"}
-                      className="ml-auto"
-                    >
-                      {run.status ?? "—"}
-                    </Badge>
+                    {run.status === "completed" ? (
+                      <span className="ml-auto text-xs text-[var(--muted-foreground)]">
+                        {run.status}
+                      </span>
+                    ) : (
+                      <Badge variant="outline" className="ml-auto">
+                        {run.status ?? "—"}
+                      </Badge>
+                    )}
                     <span className="basis-full text-xs tabular-nums text-[var(--muted-foreground)]">
                       {t("harvests.columnFinished")}: {run.finished}
                     </span>
@@ -245,9 +248,11 @@ export default function AboutPage() {
                         <td className="py-1.5 pr-3">{run.entityType}</td>
                         <td className="py-1.5 pr-3">{run.filterSet}</td>
                         <td className="py-1.5 pr-3">
-                          <Badge variant={run.status === "completed" ? "muted" : "outline"}>
-                            {run.status ?? "—"}
-                          </Badge>
+                          {run.status === "completed" ? (
+                            <span className="text-[var(--muted-foreground)]">{run.status}</span>
+                          ) : (
+                            <Badge variant="outline">{run.status ?? "—"}</Badge>
+                          )}
                         </td>
                         <td className="py-1.5 tabular-nums">{run.finished}</td>
                       </tr>

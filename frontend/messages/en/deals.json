@@ -67,10 +67,6 @@
   },
   "card": {
     "fallbackTitle": "Deal {id}",
-    "currentBadge": "Current",
-    "currentBadgeTitle": "This deal is in effect for {institution} authors.",
-    "archiveBadge": "Archive",
-    "archiveBadgeTitle": "This deal is no longer in effect.",
     "curationPending": "Needs staff review",
     "descriptionFallback": "{duration} · {count, plural, one {# journal} other {# journals}}",
     "portalSource": "For ISSNs on a journal list that OpenAlex doesn't know, the ISSN Portal finds the ISSN-L, and the journal link uses it. Cancelled ISSNs, such as the old ISSNs of renamed journals, work the same way. ISSNs that the Portal doesn't know either are marked for staff review.",

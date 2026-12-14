@@ -123,7 +123,7 @@
     "noResultsBody": "Add more subject terms or sentences to your summary, or widen your budget and venue filters.",
     "editManuscript": "Edit paper text",
     "transparencyTitle": "How these recommendations were calculated",
-    "transparencyLead": "The server turns your text into a vector with the bge-small-en-v1.5 model, compares it with the vectors of the journals, and ranks the candidates by the fixed rules below.",
+    "transparencyLead": "The browser turns your text into an embedding vector, compares it with the vectors of the journals, and ranks the candidates by the fixed rules below.",
     "transparencyStats": "{pool} candidate journals, {strict} matching all filters.",
     "transparencyPipelineLink": "Read the full data pipeline documentation",
     "handoffLead": "You can also explore or filter the full journal list.",

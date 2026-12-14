@@ -86,7 +86,7 @@
     "doajTooltip": "Listed in DOAJ, the Directory of Open Access Journals, which lists gold and diamond open access journals",
     "licenseTooltip": "Licence declared in the journal's DOAJ record",
     "listPriceTitle": "Publisher list price for the article processing charge, from OpenAlex or else DOAJ, converted to euros. It is what the publisher asks, not what an institution reported paying.",
-    "citednessTooltip": "2-year mean citedness from OpenAlex. This is the average number of citations that the journal's works from the last two years have received.",
+    "citednessTooltip": "2-year mean citedness from OpenAlex: the average number of citations that the journal's works from the last two years have received.",
     "citednessCellTitle": "2-year mean citedness (OpenAlex)",
     "quartileTooltip": "Scimago quartile.",
     "apcTooltip": "Article processing charge (APC). Where a list price is known, from OpenAlex or else DOAJ, the column shows it in euros. Otherwise it shows the range of amounts that institutions reported paying to OpenAPC, marked as paid.",

@@ -31,7 +31,7 @@ Each number covers everything that matches your filters, so paging and sorting n
 | Share | Shared works divided by all works of the university in the selected years |
 | Partners and works with a partner | The number of different partners, and of works with at least one partner, that match the filters |
 | Circle size on the map | Grows with the logarithm of shared works, so that the largest partners don't shrink the others to dots |
-| Circle color on the map | The partner's organisation type in ROR |
+| Circle colour on the map | The partner's organisation type in ROR |
 | Number in a map cluster | The partners whose circles overlap at the current zoom level. The ring around it shows the mix of organisation types. Partners at the same coordinates stay together at every zoom level and list their members when you select the cluster |
 | Partners in view | The partners inside the visible part of the map, updated as you move and zoom |
 

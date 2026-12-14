@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-13",
+  "generatedAt": "2026-12-14",
   "tables": [
     {
       "name": "ai_policies",
@@ -423,7 +423,7 @@
           "name": "author_orcid_candidates_institution_id_author_pure_uuid_fkey",
           "columns": ["institution_id", "institution_id", "author_pure_uuid", "author_pure_uuid"],
           "toTable": "authors",
-          "toColumns": ["institution_id", "pure_uuid", "pure_uuid", "institution_id"],
+          "toColumns": ["pure_uuid", "institution_id", "pure_uuid", "institution_id"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         },
@@ -608,7 +608,7 @@
           "name": "author_orcid_records_institution_id_author_pure_uuid_fkey",
           "columns": ["institution_id", "institution_id", "author_pure_uuid", "author_pure_uuid"],
           "toTable": "authors",
-          "toColumns": ["institution_id", "pure_uuid", "pure_uuid", "institution_id"],
+          "toColumns": ["pure_uuid", "institution_id", "institution_id", "pure_uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         },
@@ -698,7 +698,7 @@
           "name": "author_orcid_works_institution_id_work_pure_uuid_fkey",
           "columns": ["institution_id", "institution_id", "work_pure_uuid", "work_pure_uuid"],
           "toTable": "works",
-          "toColumns": ["pure_uuid", "institution_id", "institution_id", "pure_uuid"],
+          "toColumns": ["institution_id", "pure_uuid", "institution_id", "pure_uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         }
@@ -745,7 +745,7 @@
           "name": "author_works_institution_id_author_pure_uuid_fkey",
           "columns": ["institution_id", "institution_id", "author_pure_uuid", "author_pure_uuid"],
           "toTable": "authors",
-          "toColumns": ["pure_uuid", "institution_id", "institution_id", "pure_uuid"],
+          "toColumns": ["pure_uuid", "institution_id", "pure_uuid", "institution_id"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         },
@@ -1232,7 +1232,7 @@
           "name": "cited_reference_facts_institution_id_pure_uuid_fkey",
           "columns": ["institution_id", "institution_id", "pure_uuid", "pure_uuid"],
           "toTable": "works",
-          "toColumns": ["pure_uuid", "institution_id", "pure_uuid", "institution_id"],
+          "toColumns": ["institution_id", "pure_uuid", "institution_id", "pure_uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         },
@@ -1913,7 +1913,7 @@
           "name": "citing_work_refs_institution_id_pure_uuid_fkey",
           "columns": ["institution_id", "institution_id", "pure_uuid", "pure_uuid"],
           "toTable": "works",
-          "toColumns": ["pure_uuid", "institution_id", "institution_id", "pure_uuid"],
+          "toColumns": ["pure_uuid", "institution_id", "pure_uuid", "institution_id"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         }
@@ -2835,7 +2835,7 @@
           "name": "updated_at",
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": null
+          "default": "now()"
         }
       ],
       "primaryKey": ["fundref"],
@@ -4775,6 +4775,24 @@
           "type": "integer",
           "nullable": true,
           "default": null
+        },
+        {
+          "name": "host_ror_id",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "host_ror_types",
+          "type": "jsonb",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "host_wikidata_class",
+          "type": "text",
+          "nullable": true,
+          "default": null
         }
       ],
       "primaryKey": ["issn_l"],
@@ -4794,15 +4812,16 @@
           "onDelete": "NO ACTION"
         }
       ],
-      "checks": [],
+      "checks": [
+        {
+          "name": "ck_journals_host_wikidata_class",
+          "definition": "CHECK ((host_wikidata_class = ANY (ARRAY['learned_society'::text, 'scholarly_society'::text, 'professional_association'::text, 'university_press'::text, 'publisher'::text])))"
+        }
+      ],
       "indexes": [
         {
           "name": "ix_journals_doaj_harvested_at",
           "definition": "CREATE INDEX ix_journals_doaj_harvested_at ON public.journals USING btree (doaj_harvested_at)"
-        },
-        {
-          "name": "ix_journals_embedding",
-          "definition": "CREATE INDEX ix_journals_embedding ON public.journals USING hnsw (embedding vector_cosine_ops) WHERE (embedding IS NOT NULL)"
         },
         {
           "name": "ix_journals_embedding_hnsw",
@@ -5171,7 +5190,7 @@
           "name": "openaire_persons_institution_id_author_pure_uuid_fkey",
           "columns": ["institution_id", "institution_id", "author_pure_uuid", "author_pure_uuid"],
           "toTable": "authors",
-          "toColumns": ["pure_uuid", "institution_id", "pure_uuid", "institution_id"],
+          "toColumns": ["pure_uuid", "institution_id", "institution_id", "pure_uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         },
@@ -5417,7 +5436,7 @@
           "name": "fetched_at",
           "type": "timestamp with time zone",
           "nullable": false,
-          "default": null
+          "default": "now()"
         }
       ],
       "primaryKey": ["openalex_id"],
@@ -5887,7 +5906,7 @@
           "name": "people_utwente_person_orgs_institution_id_org_uuid_fkey",
           "columns": ["institution_id", "institution_id", "org_uuid", "org_uuid"],
           "toTable": "pure_orgs",
-          "toColumns": ["institution_id", "uuid", "uuid", "institution_id"],
+          "toColumns": ["institution_id", "uuid", "institution_id", "uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         },
@@ -6016,7 +6035,7 @@
           "name": "people_utwente_persons_institution_id_person_uuid_fkey",
           "columns": ["institution_id", "institution_id", "person_uuid", "person_uuid"],
           "toTable": "pure_persons",
-          "toColumns": ["institution_id", "uuid", "institution_id", "uuid"],
+          "toColumns": ["uuid", "institution_id", "institution_id", "uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         }
@@ -6037,6 +6056,334 @@
           "definition": "CREATE UNIQUE INDEX ux_people_utwente_persons_inst_slug ON public.people_utwente_persons USING btree (institution_id, slug) WHERE (slug IS NOT NULL)"
         }
       ]
+    },
+    {
+      "name": "pg_stat_statements",
+      "kind": "view",
+      "columns": [
+        {
+          "name": "userid",
+          "type": "oid",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "dbid",
+          "type": "oid",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "toplevel",
+          "type": "boolean",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "queryid",
+          "type": "bigint",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "query",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "plans",
+          "type": "bigint",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "total_plan_time",
+          "type": "double precision",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "min_plan_time",
+          "type": "double precision",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "max_plan_time",
+          "type": "double precision",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "mean_plan_time",
+          "type": "double precision",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "stddev_plan_time",
+          "type": "double precision",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "calls",
+          "type": "bigint",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "total_exec_time",
+          "type": "double precision",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "min_exec_time",
+          "type": "double precision",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "max_exec_time",
+          "type": "double precision",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "mean_exec_time",
+          "type": "double precision",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "stddev_exec_time",
+          "type": "double precision",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "rows",
+          "type": "bigint",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "shared_blks_hit",
+          "type": "bigint",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "shared_blks_read",
+          "type": "bigint",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "shared_blks_dirtied",
+          "type": "bigint",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "shared_blks_written",
+          "type": "bigint",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "local_blks_hit",
+          "type": "bigint",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "local_blks_read",
+          "type": "bigint",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "local_blks_dirtied",
+          "type": "bigint",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "local_blks_written",
+          "type": "bigint",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "temp_blks_read",
+          "type": "bigint",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "temp_blks_written",
+          "type": "bigint",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "shared_blk_read_time",
+          "type": "double precision",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "shared_blk_write_time",
+          "type": "double precision",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "local_blk_read_time",
+          "type": "double precision",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "local_blk_write_time",
+          "type": "double precision",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "temp_blk_read_time",
+          "type": "double precision",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "temp_blk_write_time",
+          "type": "double precision",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "wal_records",
+          "type": "bigint",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "wal_fpi",
+          "type": "bigint",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "wal_bytes",
+          "type": "numeric",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "jit_functions",
+          "type": "bigint",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "jit_generation_time",
+          "type": "double precision",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "jit_inlining_count",
+          "type": "bigint",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "jit_inlining_time",
+          "type": "double precision",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "jit_optimization_count",
+          "type": "bigint",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "jit_optimization_time",
+          "type": "double precision",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "jit_emission_count",
+          "type": "bigint",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "jit_emission_time",
+          "type": "double precision",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "jit_deform_count",
+          "type": "bigint",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "jit_deform_time",
+          "type": "double precision",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "stats_since",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "minmax_stats_since",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        }
+      ],
+      "primaryKey": [],
+      "uniques": [],
+      "foreignKeys": [],
+      "checks": [],
+      "indexes": []
+    },
+    {
+      "name": "pg_stat_statements_info",
+      "kind": "view",
+      "columns": [
+        {
+          "name": "dealloc",
+          "type": "bigint",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "stats_reset",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        }
+      ],
+      "primaryKey": [],
+      "uniques": [],
+      "foreignKeys": [],
+      "checks": [],
+      "indexes": []
     },
     {
       "name": "publishers",
@@ -6314,7 +6661,7 @@
           "name": "pure_person_orgs_institution_id_org_uuid_fkey",
           "columns": ["institution_id", "institution_id", "org_uuid", "org_uuid"],
           "toTable": "pure_orgs",
-          "toColumns": ["institution_id", "uuid", "institution_id", "uuid"],
+          "toColumns": ["institution_id", "uuid", "uuid", "institution_id"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         },
@@ -6322,7 +6669,7 @@
           "name": "pure_person_orgs_institution_id_person_uuid_fkey",
           "columns": ["institution_id", "institution_id", "person_uuid", "person_uuid"],
           "toTable": "pure_persons",
-          "toColumns": ["uuid", "institution_id", "uuid", "institution_id"],
+          "toColumns": ["institution_id", "uuid", "uuid", "institution_id"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         }
@@ -6751,7 +7098,7 @@
           "name": "research_output_authors_institution_id_author_pure_uuid_fkey",
           "columns": ["institution_id", "institution_id", "author_pure_uuid", "author_pure_uuid"],
           "toTable": "authors",
-          "toColumns": ["institution_id", "pure_uuid", "institution_id", "pure_uuid"],
+          "toColumns": ["institution_id", "pure_uuid", "pure_uuid", "institution_id"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         },
@@ -7484,7 +7831,7 @@
           "name": "work_funders_institution_id_pure_uuid_fkey",
           "columns": ["institution_id", "institution_id", "pure_uuid", "pure_uuid"],
           "toTable": "works",
-          "toColumns": ["institution_id", "pure_uuid", "institution_id", "pure_uuid"],
+          "toColumns": ["pure_uuid", "institution_id", "pure_uuid", "institution_id"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         }
@@ -7592,7 +7939,7 @@
           "name": "work_identity_work_fkey",
           "columns": ["institution_id", "institution_id", "work_id", "work_id"],
           "toTable": "works",
-          "toColumns": ["institution_id", "pure_uuid", "institution_id", "pure_uuid"],
+          "toColumns": ["pure_uuid", "institution_id", "institution_id", "pure_uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         }
@@ -7710,7 +8057,7 @@
           "name": "work_partners_institution_id_work_pure_uuid_fkey",
           "columns": ["institution_id", "institution_id", "work_pure_uuid", "work_pure_uuid"],
           "toTable": "works",
-          "toColumns": ["pure_uuid", "institution_id", "institution_id", "pure_uuid"],
+          "toColumns": ["institution_id", "pure_uuid", "pure_uuid", "institution_id"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         }
