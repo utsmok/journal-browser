@@ -1179,7 +1179,7 @@
           "admin"
         ],
         "summary": "Set Work Identity Status",
-        "description": "Flip one work-identity row (institution + source + source_pk).\n\nAny status flip is allowed \u2014 including un-rejecting \u2014 because the\nreview surface has no other undo. A flip writes a status_changes\naudit row; a no-op changes nothing and records nothing.",
+        "description": "Flip one work-identity row (institution + source + source_pk).\n\nAny status flip is allowed, including un-rejecting, because the\nreview surface has no other undo. A flip writes a status_changes\naudit row; a no-op changes nothing and records nothing.",
         "operationId": "set_work_identity_status_api_v1_admin_work_identities_put",
         "requestBody": {
           "required": true,

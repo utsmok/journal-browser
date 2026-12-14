@@ -350,7 +350,7 @@ export interface paths {
          * Set Work Identity Status
          * @description Flip one work-identity row (institution + source + source_pk).
          *
-         *     Any status flip is allowed — including un-rejecting — because the
+         *     Any status flip is allowed, including un-rejecting, because the
          *     review surface has no other undo. A flip writes a status_changes
          *     audit row; a no-op changes nothing and records nothing.
          */
