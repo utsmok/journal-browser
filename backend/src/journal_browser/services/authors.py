@@ -6,6 +6,8 @@ window, materialized from counts_by_year — not the institution's works),
 proceedings exclusion and ignore-list apply to every suggestion; the
 oa_type case is shared via search.oa_type_case."""
 
+import asyncio
+from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import case, false, func, literal_column, or_, select, text
@@ -43,7 +45,17 @@ from .authorship import (
     ut_authors_for_authorships,
     ut_roster_by_aids,
 )
-from .cache import FACET_CACHE, SWR_CACHE, cache_fetch, cache_put, swr_fetch, swr_put, swr_schedule
+from .cache import (
+    FACET_CACHE,
+    SNAPSHOT_CACHE,
+    SNAPSHOT_TTL,
+    SWR_CACHE,
+    cache_fetch,
+    cache_put,
+    swr_fetch,
+    swr_put,
+    swr_schedule,
+)
 from .facets import author_facets
 from .search import base_query, escape_like, oa_type_case
 from .work_sources import authorships_by_wid, openalex_only_works_for_author
@@ -52,6 +64,7 @@ from .works_query import (
     author_works_join,
     empty_year_buckets,
     strata_cond,
+    strata_match,
     unit_work_join,
     work_window,
     work_year_window,
@@ -248,6 +261,281 @@ async def search_authors(
     return result
 
 
+_SNAPSHOT_LOCKS: dict[tuple, asyncio.Lock] = {}
+
+
+def _snapshot_lock(key: tuple) -> asyncio.Lock:
+    """orgunits.py/publishers.py twin: one cold build per key."""
+    lock = _SNAPSHOT_LOCKS.get(key)
+    if lock is None:
+        if len(_SNAPSHOT_LOCKS) > 64:
+            for k in [k for k, lk in _SNAPSHOT_LOCKS.items() if not lk.locked()]:
+                _SNAPSHOT_LOCKS.pop(k, None)
+        lock = asyncio.Lock()
+        _SNAPSHOT_LOCKS[key] = lock
+    return lock
+
+
+@dataclass(slots=True)
+class _AuthorSnap:
+    """One author row of the yearly roster snapshot."""
+
+    pure_uuid: str
+    name: str
+    name_lower: str
+    faculty: str | None
+    research_group: str | None
+    institute: str | None
+    orcid: str | None
+    confirmed: bool
+    primary_topic: str | None
+    n_works_all: int
+    last_pub_all: int | None
+
+
+@dataclass(slots=True)
+class _AuthorRoster:
+    """The cached serving set behind every no-q author search: the gated
+    roster rows plus one (author, year) edge-count rollup, so any
+    publication-year range serves from memory."""
+
+    has_any_authors: bool
+    rows: list[_AuthorSnap]
+    yearly: dict[str, list[tuple[int, int]]]
+
+
+async def _build_author_yearly(
+    session: AsyncSession, institution_id: int, require_confirmed: bool
+) -> _AuthorRoster:
+    """Two statements replace the seven a no-q pass ran: the gated roster
+    and one (author, year) GROUP BY over the stored work edges. The edge
+    population is the SQL path's scoped subquery exactly (unit_work_join,
+    no retired/type gates — the denormalized Author columns carry those),
+    so summing any range reproduces its count/max aggregates."""
+    roster = await session.scalar(
+        select(func.count()).select_from(Author).where(Author.institution_id == institution_id)
+    )
+    if not roster:
+        return _AuthorRoster(False, [], {})
+    base = [Author.institution_id == institution_id]
+    if require_confirmed:
+        base.append(Author.confirmed.is_(True))
+    rows = [
+        _AuthorSnap(
+            pure_uuid=a.pure_uuid,
+            name=a.name,
+            name_lower=a.name.lower(),
+            faculty=a.faculty,
+            research_group=a.research_group,
+            institute=a.institute,
+            orcid=a.orcid,
+            confirmed=a.confirmed,
+            primary_topic=a.primary_topic,
+            n_works_all=a.n_works,
+            last_pub_all=a.last_pub_year,
+        )
+        for a in (await session.scalars(select(Author).where(*base))).all()
+    ]
+    yearly: dict[str, list[tuple[int, int]]] = {}
+    for r in (
+        await session.execute(
+            select(AuthorWork.author_pure_uuid, Work.year, func.count().label("n"))
+            .select_from(AuthorWork)
+            .join(Work, unit_work_join(institution_id))
+            .where(AuthorWork.institution_id == institution_id, Work.year.is_not(None))
+            .group_by(AuthorWork.author_pure_uuid, Work.year)
+        )
+    ).all():
+        yearly.setdefault(r.author_pure_uuid, []).append((r.year, r.n))
+    return _AuthorRoster(True, rows, yearly)
+
+
+async def _author_yearly_snapshot(
+    session: AsyncSession, institution_id: int, require_confirmed: bool
+) -> _AuthorRoster:
+    """The cached roster snapshot (`authors_yearly_v1`, SNAPSHOT_TTL +
+    harvest-epoch bump, one cold build per key)."""
+    cache_key = (
+        "authors_yearly_v1",
+        institution_id,
+        require_confirmed,
+        await cache_epoch(session),
+    )
+    hit = await cache_fetch(SNAPSHOT_CACHE, cache_key, SNAPSHOT_TTL)
+    if hit is not None:
+        return hit
+    async with _snapshot_lock(cache_key):
+        hit = await cache_fetch(SNAPSHOT_CACHE, cache_key, SNAPSHOT_TTL)
+        if hit is not None:
+            return hit
+        snap = await _build_author_yearly(session, institution_id, require_confirmed)
+        cache_put(SNAPSHOT_CACHE, cache_key, snap)
+        return snap
+
+
+def _works_bucket(n: int) -> str | None:
+    """works_expr twin: 0 works falls out of the facet (None)."""
+    if n >= 50:
+        return "50+"
+    if n >= 20:
+        return "20-49"
+    if n >= 5:
+        return "5-19"
+    if n >= 1:
+        return "1-4"
+    return None
+
+
+def _last_pub_match(last: int | None, values: list[str]) -> bool:
+    """_last_pub_cond twin: inclusive bounds, 'none' matches the NULL
+    column, unknown values match nothing."""
+    for value in values:
+        if value == "none" and last is None:
+            return True
+        bounds = _LAST_PUB_BOUNDS.get(value)
+        if bounds and last is not None and bounds[0] <= last <= bounds[1]:
+            return True
+    return False
+
+
+def _last_pub_bucket(last: int | None) -> str | None:
+    """last_pub_expr twin: years past 2026 fold into "2025-2026", years
+    before 2020 fall out of the facet (None)."""
+    if last is None:
+        return "none"
+    if last >= 2025:
+        return "2025-2026"
+    if last >= 2022:
+        return "2022-2024"
+    if last >= 2020:
+        return "2020-2021"
+    return None
+
+
+def _search_authors_from_snapshot(
+    snap: _AuthorRoster,
+    *,
+    faculty: list[str] | None,
+    org: list[str] | None,
+    has_orcid: str | None,
+    works: list[str] | None,
+    last_pub: list[str] | None,
+    topic: list[str] | None,
+    sort: str,
+    offset: int,
+    limit: int,
+    year_range: tuple[int, int] | None,
+) -> dict[str, Any]:
+    """`_search_authors` twin over the cached roster snapshot: the same
+    filters (one matcher per active dimension, unknown facet values match
+    nothing), the same drop-own-dimension facets over (-count, value),
+    the same four sorts with the lower(name), pure_uuid tiebreaks, and
+    the same offset/limit page. The works/last-pub columns swap to the
+    year-scoped edge aggregates whenever a range is active, exactly like
+    the SQL path's scoped subquery."""
+    if not snap.has_any_authors:
+        return {"enabled": False, "total": 0, "items": [], "facets": {}, "q_match": "name"}
+    yearly = snap.yearly
+    if year_range is None:
+        scoped = [(a, a.n_works_all, a.last_pub_all) for a in snap.rows]
+    else:
+        lo, hi = year_range
+        scoped = []
+        for a in snap.rows:
+            total_n = 0
+            last_y: int | None = None
+            for y, n in yearly.get(a.pure_uuid, ()):
+                if lo <= y <= hi:
+                    total_n += n
+                    if last_y is None or y > last_y:
+                        last_y = y
+            scoped.append((a, total_n, last_y))
+
+    faculty_set = set(faculty) if faculty else None
+    org_set = set(org) if org else None
+    topic_set = set(topic) if topic else None
+
+    def matches(a: _AuthorSnap, n: int, last: int | None, skip: str | None = None) -> bool:
+        if skip != "faculty" and faculty_set is not None and a.faculty not in faculty_set:
+            return False
+        if skip != "org" and org_set is not None and a.research_group not in org_set:
+            return False
+        if skip != "topic" and topic_set is not None and a.primary_topic not in topic_set:
+            return False
+        if skip != "works" and works and not strata_match(n, works):
+            return False
+        if skip != "last_pub" and last_pub and not _last_pub_match(last, last_pub):
+            return False
+        if skip != "has_orcid" and has_orcid:
+            if has_orcid == "yes":
+                return a.orcid is not None
+            if has_orcid == "no":
+                return a.orcid is None
+            return False
+        return True
+
+    matched = [row for row in scoped if matches(*row)]
+    buckets = {
+        "faculty": lambda a, _n, _last: a.faculty,
+        "org": lambda a, _n, _last: a.research_group,
+        "works": lambda _a, n, _last: _works_bucket(n),
+        "last_pub": lambda _a, _n, last: _last_pub_bucket(last),
+        "topic": lambda a, _n, _last: a.primary_topic,
+    }
+    facets: dict[str, Any] = {}
+    for dim, bucket_of in buckets.items():
+        counts: dict[str, int] = {}
+        for row in scoped:
+            value = bucket_of(*row)
+            if value is None or not matches(*row, skip=dim):
+                continue
+            counts[value] = counts.get(value, 0) + 1
+        facets[dim] = [
+            {"value": value, "count": n}
+            for value, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        ]
+    if sort == "name_asc":
+        ranked = sorted(matched, key=lambda r: (r[0].name_lower, r[0].pure_uuid))
+    elif sort == "name_desc":
+        ranked = sorted(matched, key=lambda r: r[0].pure_uuid)
+        ranked.sort(key=lambda r: r[0].name_lower, reverse=True)
+    elif sort == "last_pub_desc":
+        ranked = sorted(
+            matched,
+            key=lambda r: (
+                r[2] is None,
+                -(r[2] or 0),
+                r[0].name_lower,
+                r[0].pure_uuid,
+            ),
+        )
+    else:
+        ranked = sorted(matched, key=lambda r: (-r[1], r[0].name_lower, r[0].pure_uuid))
+    return {
+        "enabled": True,
+        "total": len(matched),
+        "offset": offset,
+        "sort": sort,
+        "q_match": "name",
+        "items": [
+            {
+                "pure_uuid": a.pure_uuid,
+                "name": a.name,
+                "faculty": a.faculty,
+                "research_group": a.research_group,
+                "institute": a.institute,
+                "n_works": n,
+                "orcid": a.orcid,
+                "confirmed": a.confirmed,
+                "last_pub_year": last,
+                "primary_topic": a.primary_topic,
+            }
+            for a, n, last in ranked[offset : offset + min(limit, MAX_LIMIT)]
+        ],
+        "facets": facets,
+    }
+
+
 async def _author_search(
     session: AsyncSession,
     institution_id: int,
@@ -273,7 +561,25 @@ async def _author_search(
     research_group, so "philosophy" surfaces the authors working on
     philosophy or sitting in the Philosophy group. Each response carries
     q_match: the field that produced the results ("name", "topic" or
-    "group"), which the UI turns into a label."""
+    "group"), which the UI turns into a label.
+
+    Without a q the whole pass serves from the cached yearly roster
+    snapshot (`_search_authors_from_snapshot`); the SQL path below stays
+    for every q search."""
+    if not (q and q.strip()):
+        return _search_authors_from_snapshot(
+            await _author_yearly_snapshot(session, institution_id, require_confirmed),
+            faculty=faculty,
+            org=org,
+            has_orcid=has_orcid,
+            works=works,
+            last_pub=last_pub,
+            topic=topic,
+            sort=sort,
+            offset=offset,
+            limit=limit,
+            year_range=year_range,
+        )
     result = await _search_authors(
         session,
         institution_id,

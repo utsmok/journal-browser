@@ -1,10 +1,12 @@
 """Cited-works summary endpoint and harvest coverage snapshot."""
 
+import dataclasses
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import Any
 
-from sqlalchemy import and_, distinct, func, select
+from sqlalchemy import BigInteger, and_, distinct, func, literal, select
+from sqlalchemy import cast as sql_cast
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...config import get_settings
@@ -17,6 +19,8 @@ from ...models import (
     CitedWorkUnit,
     CitingWorkRef,
     Institution,
+    Journal,
+    OpenalexPublisher,
     Work,
     WorkIdentity,
     WorkReference,
@@ -30,8 +34,9 @@ from ...schemas import (
     CitedTotals,
     CitedUnit,
     CitedYearRange,
+    FacetCount,
 )
-from ..cache import FACET_CACHE, SNAPSHOT_TTL, cache_build, cache_build_stale
+from ..cache import FACET_CACHE, SNAPSHOT_CACHE, SNAPSHOT_TTL, cache_build, cache_build_stale
 from ..concurrency import together
 from . import facets as cited_facets
 from .common import _F, _join_authors, _oa_split, _ratio, _rollup_totals_stmt, _totals_stmt
@@ -220,6 +225,461 @@ async def _unit_coverage(
     ).one()
     total = int(row[0] or 0)
     return _ratio(row[1], total) if total else None
+
+
+#: A bigint bitmask spans 62 years; wider citing-year windows stay on the
+#: direct SQL path.
+_MAX_MASK_SPAN = 61
+
+#: The facet dims served from the rollup, in FACETS order.
+_ROLLUP_FACET_DIMS = (
+    "pub",
+    "imprint",
+    "stype",
+    "wtype",
+    "oa",
+    "lic",
+    "field",
+    "deal",
+    "read",
+    "lang",
+    "ctype",
+)
+
+
+def _is_default_cited_summary(filters: CitedFilters, unit: str) -> bool:
+    """True when `unit` is references and every filter except year_range is
+    at its default, so the summary can be sliced from the per-year index."""
+    return (
+        unit == "references"
+        and filters.level == "faculty"
+        and filters.units is None
+        and filters.kinds is None
+        and filters.ctypes is None
+        and filters.pubs is None
+        and filters.imprints is None
+        and filters.sources is None
+        and filters.stypes is None
+        and filters.wtypes is None
+        and filters.pub_years is None
+        and filters.ages is None
+        and filters.oa is None
+        and filters.lics is None
+        and filters.fields is None
+        and filters.deal is None
+        and filters.read is None
+        and filters.langs is None
+        and filters.clean
+        and filters.own == "include"
+        and filters.need == ("closed",)
+        and not filters.fetched
+    )
+
+
+@dataclasses.dataclass(slots=True)
+class _YearlySummaryIndex:
+    """Per-citing-year aggregates behind the default summary request, built
+    once per harvest epoch. Distinct counts ride as year bitmasks so a
+    cited work, author or publisher cited in several years deduplicates
+    exactly like COUNT(DISTINCT) over the sliced range."""
+
+    base_year: int
+    min_year: int
+    max_year: int
+    #: year -> the exact 13 columns of _rollup_totals_stmt.
+    totals: dict[int, tuple[int, ...]]
+    #: year -> kind ("unknown" for NULL) -> (references, needs, covered).
+    access: dict[int, dict[str, tuple[int, int, int]]]
+    #: year -> distinct citing works.
+    citing_works: dict[int, int]
+    #: (year bitmask since base_year, cited works / authors / publishers).
+    cited_work_masks: list[tuple[int, int]]
+    citing_author_masks: list[tuple[int, int]]
+    publisher_masks: list[tuple[int, int]]
+    #: dim -> year -> [(value, label, references)] for the 11 rollup facets.
+    rollup_facets: dict[str, dict[int, list[tuple[str, str, int]]]]
+    #: year -> [(unit, references)].
+    units: dict[int, list[tuple[str, int]]]
+    #: year -> [(source id or "none", the cited work's source_name (the
+    #: src facet splits a source by it when no journal title exists),
+    #: references)].
+    src: dict[int, list[tuple[str, str | None, int]]]
+
+
+def _mask_expr(year_column: Any, base_year: int) -> Any:
+    """One bigint bit per citing year, bit_or-able in SQL."""
+    return sql_cast(literal(1), BigInteger).op("<<")(year_column - base_year)
+
+
+async def _yearly_summary_index(
+    session: AsyncSession, institution: Institution
+) -> _YearlySummaryIndex | None:
+    """The index for `institution`, or None without facts (or when the
+    citing-year span outgrows the bitmask); built once per harvest epoch
+    under the cache's single-flight lock."""
+    epoch = await cache_epoch(session)
+    return await cache_build(
+        SNAPSHOT_CACHE,
+        ("cited_summary_yearly_v1", institution.id, epoch),
+        SNAPSHOT_TTL,
+        lambda: _build_yearly_summary_index(session, institution),
+    )
+
+
+async def _build_yearly_summary_index(
+    session: AsyncSession, institution: Institution
+) -> _YearlySummaryIndex | None:
+    r = CitedReferenceRollup
+    min_year, max_year = (
+        await session.execute(
+            select(func.min(_F.citing_year), func.max(_F.citing_year)).where(
+                _F.institution_id == institution.id
+            )
+        )
+    ).one()
+    if min_year is None or max_year is None or int(max_year) - int(min_year) > _MAX_MASK_SPAN:
+        return None
+    base = int(min_year)
+    all_filters = CitedFilters(year_range=(base, int(max_year)))
+    fact_conds = conditions(institution, all_filters)
+    rollup_conds = rollup_conditions(institution, all_filters)
+
+    async def q_totals(own: AsyncSession) -> dict[int, tuple[int, ...]]:
+        stmt = (
+            _rollup_totals_stmt(institution, all_filters)
+            .add_columns(r.citing_year)
+            .group_by(r.citing_year)
+        )
+        rows = await own.execute(stmt)
+        return {int(row[-1]): tuple(int(v or 0) for v in row[:-1]) for row in rows}
+
+    async def q_access(own: AsyncSession) -> dict[int, dict[str, tuple[int, int, int]]]:
+        stmt = (
+            select(
+                r.kind,
+                r.citing_year,
+                rollup_count(),
+                rollup_count(rollup_need_condition(all_filters)),
+                rollup_count(rollup_covered_need_condition(all_filters)),
+            )
+            .where(*rollup_conds)
+            .group_by(r.kind, r.citing_year)
+        )
+        out: dict[int, dict[str, tuple[int, int, int]]] = {}
+        for kind, year, refs, needs, covered in await own.execute(stmt):
+            out.setdefault(int(year), {})["unknown" if kind is None else str(kind)] = (
+                int(refs or 0),
+                int(needs or 0),
+                int(covered or 0),
+            )
+        return out
+
+    async def q_citing_works(own: AsyncSession) -> dict[int, int]:
+        stmt = (
+            select(_F.citing_year, func.count(distinct(_F.pure_uuid)))
+            .where(*fact_conds)
+            .group_by(_F.citing_year)
+        )
+        return {int(year): int(count) for year, count in await own.execute(stmt)}
+
+    async def _mask_counts(own: AsyncSession, grouped: Any) -> list[tuple[int, int]]:
+        m = grouped.subquery()
+        rows = await own.execute(select(m.c.mask, func.count()).group_by(m.c.mask))
+        return [(int(mask), int(count)) for mask, count in rows]
+
+    async def q_cited_work_masks(own: AsyncSession) -> list[tuple[int, int]]:
+        grouped = (
+            select(func.bit_or(_mask_expr(_F.citing_year, base)).label("mask"))
+            .where(*fact_conds)
+            .group_by(func.coalesce(_F.resolved_w_id, _F.cited_w_id))
+        )
+        return await _mask_counts(own, grouped)
+
+    async def q_citing_author_masks(own: AsyncSession) -> list[tuple[int, int]]:
+        facts = select(_F.pure_uuid, _F.citing_year).where(*fact_conds).distinct().subquery()
+        grouped = (
+            select(func.bit_or(_mask_expr(facts.c.citing_year, base)).label("mask"))
+            .select_from(facts)
+            .join(
+                AuthorWork,
+                and_(
+                    AuthorWork.institution_id == institution.id,
+                    AuthorWork.work_pure_uuid == facts.c.pure_uuid,
+                ),
+            )
+            .join(
+                Author,
+                and_(
+                    Author.institution_id == AuthorWork.institution_id,
+                    Author.pure_uuid == AuthorWork.author_pure_uuid,
+                    *(
+                        [Author.confirmed.is_(True)]
+                        if institution.require_confirmed_affiliation
+                        else []
+                    ),
+                ),
+            )
+            .group_by(Author.pure_uuid)
+        )
+        return await _mask_counts(own, grouped)
+
+    async def q_publisher_masks(own: AsyncSession) -> list[tuple[int, int]]:
+        grouped = (
+            select(func.bit_or(_mask_expr(r.citing_year, base)).label("mask"))
+            .where(
+                *rollup_conds,
+                r.top_publisher_id.is_not(None),
+                r.top_publisher_id != NO_PUBLISHER_ID,
+            )
+            .group_by(r.top_publisher_id)
+        )
+        return await _mask_counts(own, grouped)
+
+    def q_rollup_facet(dim: str):
+        async def run(own: AsyncSession) -> dict[int, list[tuple[str, str, int]]]:
+            value = func.coalesce(cited_facets._rollup_value_expr(dim), "none")
+            label = cited_facets._rollup_label_expr(dim, value)
+            stmt = select(
+                r.citing_year,
+                value.label("value"),
+                label.label("label"),
+                func.sum(r.ref_count),
+            ).select_from(r)
+            if dim == "pub":
+                stmt = stmt.outerjoin(
+                    OpenalexPublisher, OpenalexPublisher.openalex_id == r.top_publisher_id
+                )
+            elif dim == "imprint":
+                stmt = stmt.outerjoin(
+                    OpenalexPublisher, OpenalexPublisher.openalex_id == r.host_org_id
+                )
+            out: dict[int, list[tuple[str, str, int]]] = {}
+            rows = await own.execute(
+                stmt.where(*rollup_conditions(institution, all_filters, drop=dim)).group_by(
+                    r.citing_year, value, label
+                )
+            )
+            for year, row_value, row_label, count in rows:
+                out.setdefault(int(year), []).append(
+                    (str(row_value), str(row_label), int(count or 0))
+                )
+            return out
+
+        return run
+
+    async def q_units(own: AsyncSession) -> dict[int, list[tuple[str, int]]]:
+        pairs = cited_facets._units_pairs_sq(institution, all_filters)
+        uval = func.coalesce(pairs.c.uv, "none")
+        stmt = (
+            select(_F.citing_year, uval.label("value"), func.count())
+            .select_from(_F)
+            .outerjoin(pairs, pairs.c.pure_uuid == _F.pure_uuid)
+            .where(*conditions(institution, all_filters, drop="units"))
+            .group_by(_F.citing_year, uval)
+        )
+        out: dict[int, list[tuple[str, int]]] = {}
+        for year, value, count in await own.execute(stmt):
+            out.setdefault(int(year), []).append((str(value), int(count)))
+        return out
+
+    async def q_src(own: AsyncSession) -> dict[int, list[tuple[str, str | None, int]]]:
+        """(year, source id, cited-work source_name) counts. The source
+        name rides along because the src facet groups by (value, label)
+        and splits a source across labels when no journal title exists."""
+        cw = cited_facets._cw_name_sq()
+        value = func.coalesce(_F.source_id, "none")
+        stmt = (
+            select(
+                _F.citing_year,
+                value.label("value"),
+                cw.c.source_name.label("cw_name"),
+                func.count(),
+            )
+            .select_from(_F)
+            .outerjoin(cw, cw.c.w_id == _F.cited_w_id)
+            .where(*fact_conds)
+            .group_by(_F.citing_year, value, cw.c.source_name)
+        )
+        out: dict[int, list[tuple[str, str | None, int]]] = {}
+        for year, row_value, row_name, count in await own.execute(stmt):
+            out.setdefault(int(year), []).append(
+                (str(row_value), None if row_name is None else str(row_name), int(count))
+            )
+        return out
+
+    (
+        totals,
+        access,
+        citing_works,
+        cited_work_masks,
+        citing_author_masks,
+        publisher_masks,
+        *facet_maps,
+        units,
+        src,
+    ) = await together(
+        session,
+        [
+            q_totals,
+            q_access,
+            q_citing_works,
+            q_cited_work_masks,
+            q_citing_author_masks,
+            q_publisher_masks,
+            *(q_rollup_facet(dim) for dim in _ROLLUP_FACET_DIMS),
+            q_units,
+            q_src,
+        ],
+    )
+    return _YearlySummaryIndex(
+        base_year=base,
+        min_year=base,
+        max_year=int(max_year),
+        totals=totals,
+        access=access,
+        citing_works=citing_works,
+        cited_work_masks=cited_work_masks,
+        citing_author_masks=citing_author_masks,
+        publisher_masks=publisher_masks,
+        rollup_facets=dict(zip(_ROLLUP_FACET_DIMS, facet_maps, strict=True)),
+        units=units,
+        src=src,
+    )
+
+
+def _facets_from_counts(rows: list[tuple[str, str, int]]) -> list[FacetCount]:
+    """facet_counts() on pre-counted (value, label, references) rows: count
+    descending, value ascending, top FACET_CAP, then one entry per label."""
+    out: list[FacetCount] = []
+    seen: set[str] = set()
+    ranked = sorted(rows, key=lambda row: (-row[2], row[0]))[: cited_facets.FACET_CAP]
+    for value, label, count in ranked:
+        if label in seen:
+            continue
+        seen.add(label)
+        out.append(FacetCount(value=value, label=label, count=count))
+    return out
+
+
+async def _journal_titles(session: AsyncSession, ids: list[str]) -> dict[str, str]:
+    """Journal titles for the given source ids, skipping titles that are
+    NULL (they fall through to the cited-work name in the facet SQL)."""
+    return {
+        str(source_id): str(title)
+        for source_id, title in await session.execute(
+            select(Journal.openalex_id, Journal.title).where(Journal.openalex_id.in_(ids))
+        )
+        if title is not None
+    }
+
+
+async def _summary_from_yearly_index(
+    session: AsyncSession,
+    institution: Institution,
+    filters: CitedFilters,
+    unit: CitedUnit,
+) -> dict[str, Any] | None:
+    """The default summary sliced out of the per-year index, or None when
+    the institution has no usable index. Empty or inverted ranges come back
+    as all zeros with the real year range, like _summary_rest."""
+    index = await _yearly_summary_index(session, institution)
+    if index is None:
+        return None
+    lo, hi = filters.year_range
+    start = max(lo, index.base_year)
+    end = min(hi, index.max_year)
+    years = list(range(start, end + 1)) if start <= end else []
+    year_mask = 0
+    for year in years:
+        year_mask |= 1 << (year - index.base_year)
+
+    totals = [0] * 13
+    for year in years:
+        row = index.totals.get(year)
+        if row is not None:
+            for column, value in enumerate(row):
+                totals[column] += value
+
+    cited_works = sum(count for mask, count in index.cited_work_masks if mask & year_mask)
+    publishers = sum(count for mask, count in index.publisher_masks if mask & year_mask)
+    citing_authors = sum(count for mask, count in index.citing_author_masks if mask & year_mask)
+    citing_works = sum(index.citing_works.get(year, 0) for year in years)
+
+    per_kind: dict[str, tuple[int, int, int]] = {}
+    for year in years:
+        for kind, counts in index.access.get(year, {}).items():
+            refs, needs, covered = per_kind.get(kind, (0, 0, 0))
+            per_kind[kind] = (refs + counts[0], needs + counts[1], covered + counts[2])
+    access = _access_kinds(
+        [(None if kind == "unknown" else kind, *counts) for kind, counts in per_kind.items()]
+    )
+
+    facets: dict[str, list[FacetCount]] = {}
+    for dim, per_year in index.rollup_facets.items():
+        merged: dict[tuple[str, str], int] = {}
+        for year in years:
+            for value, label, count in per_year.get(year, ()):
+                merged[(value, label)] = merged.get((value, label), 0) + count
+        facets[dim] = _facets_from_counts(
+            [(value, label, count) for (value, label), count in merged.items()]
+        )
+    units: dict[str, int] = {}
+    for year in years:
+        for value, count in index.units.get(year, ()):
+            units[value] = units.get(value, 0) + count
+    facets["units"] = _facets_from_counts([(value, value, count) for value, count in units.items()])
+    sources: dict[str, int] = {}
+    by_cw_name: dict[str, dict[str | None, int]] = {}
+    for year in years:
+        for value, cw_name, count in index.src.get(year, ()):
+            sources[value] = sources.get(value, 0) + count
+            names = by_cw_name.setdefault(value, {})
+            names[cw_name] = names.get(cw_name, 0) + count
+    ranked = sorted(sources.items(), key=lambda item: (-item[1], item[0]))[: cited_facets.FACET_CAP]
+    # Labels follow the facet SQL's coalesce(journal title, cited-work
+    # name, value); only the journal lookup hits the database, for the
+    # top sources only.
+    titles = await _journal_titles(session, [value for value, _ in ranked if value != "none"])
+    entries: list[tuple[str, str, int]] = []
+    for value, count in ranked:
+        title = titles.get(value)
+        if value != "none" and title is not None:
+            entries.append((value, title, count))
+            continue
+        for cw_name, name_count in by_cw_name[value].items():
+            entries.append((value, cw_name if cw_name is not None else value, name_count))
+    facets["src"] = _facets_from_counts(entries)
+
+    count = totals[0]
+    needs_access_covered = totals[10]
+    needs_access_uncovered = totals[11]
+    in_read = totals[12]
+    return {
+        "totals": CitedTotals(
+            unit=unit,
+            count=count,
+            cited_works=cited_works,
+            citing_works=citing_works,
+            needs_access=totals[1],
+            needs_access_share=_ratio(totals[1], count),
+            needs_access_covered=needs_access_covered,
+            needs_access_uncovered=needs_access_uncovered,
+            needs_access_uncovered_share=_ratio(needs_access_uncovered, count),
+            in_deal=totals[2],
+            in_deal_share=_ratio(totals[2], count),
+            in_read=in_read,
+            in_read_share=_ratio(in_read, count),
+            oa=_oa_split(totals, 3),
+            citing_authors=citing_authors,
+            publishers=publishers,
+        ),
+        "year_range": CitedYearRange(
+            min=index.min_year, max=index.max_year, complete_max=last_complete_citing_year()
+        ),
+        "facets": CitedFacets(**facets),
+        "access": access,
+        "unit_coverage": None,
+    }
 
 
 def _access_stmt(institution: Institution, filters: CitedFilters, unit: str):
@@ -441,10 +901,18 @@ async def summary(
         SNAPSHOT_TTL,
         _coverage_factory(institution.id),
     )
+
+    async def build_parts() -> dict[str, Any]:
+        if _is_default_cited_summary(filters, unit):
+            fast = await _summary_from_yearly_index(session, institution, filters, unit)
+            if fast is not None:
+                return fast
+        return await _summary_rest(session, institution, filters, unit)
+
     parts = await cache_build(
         FACET_CACHE,
         ("cited_summary_rest", institution.id, filters, unit, last_complete_citing_year(), epoch),
         SNAPSHOT_TTL,
-        lambda: _summary_rest(session, institution, filters, unit),
+        build_parts,
     )
     return CitedSummaryResponse(coverage=coverage, **parts)

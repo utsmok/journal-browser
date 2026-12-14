@@ -8,13 +8,13 @@ pattern: one cached per-institution snapshot of unit aggregates
 in Python over the name-keyed rows; per-item topic distributions stay a
 query-time GROUP BY for exactly the paged units. Unit membership is the
 non-empty grouping column; works/APC/deal rollups bound to the
-institution's data window. An explicit publication-year range recomputes
-the works-derived columns (works, deal-covered works, authors with
-in-range work) at query time — same edge population and author gates as
-the snapshot, data window replaced by the clamped range — while the
-roster and attribute columns stay snapshot."""
+institution's data window. An explicit publication-year range slices the
+cached per-year works walk (`_yearly_unit_walk`) to the clamped range in
+Python — same edge population and author gates as the snapshot — while
+the roster and attribute columns stay snapshot."""
 
 import asyncio
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
@@ -163,136 +163,216 @@ def _any_unit_named() -> Any:
 _LEVEL_KEYS: tuple[tuple[str, int], ...] = (("faculty", 0), ("group", 1), ("institute", 2))
 
 
-async def _unit_walk_counts(
-    session: AsyncSession, institution: Institution, year_range: tuple[int, int] | None
-) -> tuple[dict[str, dict[str, tuple[int, int, int]]], dict[str, dict[str, tuple[float, int]]]]:
-    """Works-derived unit columns for every level from one batched walk.
+@dataclass(slots=True)
+class _YearlyUnitWalk:
+    """One full-window works walk for every level, split by year.
 
-    Five small statements replace the GROUPING SETS join walk: the unit
-    roster (authors), the member edges (author_works), the surviving
-    works' attributes in one index-only scan with pure_uuid = ANY (the
-    covering index serves retired/year/type/journal/doi), the deal
-    covered journals, and the best APC evidence row per DOI. The
-    aggregation mirrors the per-level SQL exactly: n_authors sums the
-    edges per (unit, work), deal_works counts works whose journal flag
-    is set, and the APC rollup counts non-null euros over (unit, doi)
-    pairs (latest evidence row per DOI, period desc nulls last, id
-    desc).
+    by_year maps level -> unit key -> year -> (n_works, deal_works) over
+    that year's distinct works, author_masks maps level -> unit key ->
+    bitmask -> distinct authors (bit `year - base_year` set when the
+    author has >= 1 qualifying work in the unit that year), apcs holds
+    the full-window APC rollups. Strictly additive across years: a Work
+    has one year, so a range slice can sum the per-year buckets without
+    double counting."""
 
-    Returns (counts, apcs): counts maps level -> unit key ->
-    (n_authors, n_works, deal_works); apcs maps level -> unit key ->
-    (apc_euro_total, apc_n)."""
-    iid = institution.id
-    author_rows = (
-        await session.execute(
-            select(Author.pure_uuid, Author.faculty, Author.research_group, Author.institute).where(
-                *_author_base(iid, institution.require_confirmed_affiliation),
-                _any_unit_named(),
-            )
-        )
-    ).all()
-    authors: dict[str, tuple[Any, Any, Any]] = {
-        r.pure_uuid: (r.faculty, r.research_group, r.institute) for r in author_rows
-    }
-    empty = ({lv: {} for lv, _ in _LEVEL_KEYS}, {lv: {} for lv, _ in _LEVEL_KEYS})
-    if not authors:
-        return empty
-    edges = (
-        await session.execute(
-            select(AuthorWork.author_pure_uuid, AuthorWork.work_pure_uuid)
-            .join(
-                Author,
-                (Author.institution_id == iid) & (Author.pure_uuid == AuthorWork.author_pure_uuid),
-            )
-            .where(
-                AuthorWork.institution_id == iid,
-                *_author_base(iid, institution.require_confirmed_affiliation),
-                _any_unit_named(),
-            )
-        )
-    ).all()
-    work_ids = sorted({r.work_pure_uuid for r in edges})
-    if not work_ids:
-        return empty
-    work_rows = (
-        await session.execute(
-            select(Work.pure_uuid, Work.journal_issn_l, Work.doi_normalized).where(
-                Work.institution_id == iid,
-                Work.pure_uuid == func.any(bindparam("wids", work_ids, ARRAY(SqlText))),
-                Work.retired_at.is_(None),
-                *work_year_window(institution, year_range),
-                work_type_not_excluded(Work.work_type),
-            )
-        )
-    ).all()
-    works: dict[str, tuple[Any, Any]] = {
-        r.pure_uuid: (r.journal_issn_l, r.doi_normalized) for r in work_rows
-    }
-    deal_issns = set(
-        await session.scalars(
-            select(JournalFlags.issn_l).where(
-                JournalFlags.institution_id == iid,
-                JournalFlags.deal_covered.is_(True),
-            )
-        )
+    base_year: int
+    max_year: int
+    by_year: dict[str, dict[str, dict[int, tuple[int, int]]]]
+    author_masks: dict[str, dict[str, dict[int, int]]]
+    apcs: dict[str, dict[str, tuple[float, int]]]
+
+
+def _empty_walk() -> _YearlyUnitWalk:
+    return _YearlyUnitWalk(
+        0,
+        -1,
+        {lv: {} for lv, _ in _LEVEL_KEYS},
+        {lv: {} for lv, _ in _LEVEL_KEYS},
+        {lv: {} for lv, _ in _LEVEL_KEYS},
     )
-    evidence = {
-        r.doi: r.euro
-        for r in (
+
+
+async def _yearly_unit_walk(session: AsyncSession, institution: Institution) -> _YearlyUnitWalk:
+    """The cached per-year works walk for one institution
+    (`orgunits_yearly_v1`, SNAPSHOT_TTL + harvest-epoch bump, one build
+    per key via `_snapshot_lock`).
+
+    The batched walk's five small statements run once with
+    `year_range=None` and `Work.year` added to the works SELECT; the
+    single edge loop buckets the distinct works and per-author year
+    bitmasks per (level, unit) and rolls up the APC evidence exactly as
+    the old per-range walk did. Every publication-year range is then a
+    Python slice (`_slice_walk_counts`), so one walk serves them all."""
+    cache_key = ("orgunits_yearly_v1", institution.id, await cache_epoch(session))
+    hit = await cache_fetch(SNAPSHOT_CACHE, cache_key, SNAPSHOT_TTL)
+    if hit is not None:
+        return hit
+    async with _snapshot_lock(cache_key):
+        hit = await cache_fetch(SNAPSHOT_CACHE, cache_key, SNAPSHOT_TTL)
+        if hit is not None:
+            return hit
+        iid = institution.id
+        author_rows = (
             await session.execute(
-                select(ApcEvidence.doi, ApcEvidence.euro)
-                .where(
-                    ApcEvidence.institution_id == iid,
-                    ApcEvidence.doi.is_not(None),
-                )
-                .ext(distinct_on(ApcEvidence.doi))
-                .order_by(
-                    ApcEvidence.doi,
-                    ApcEvidence.period.desc().nulls_last(),
-                    ApcEvidence.id.desc(),
+                select(
+                    Author.pure_uuid, Author.faculty, Author.research_group, Author.institute
+                ).where(
+                    *_author_base(iid, institution.require_confirmed_affiliation),
+                    _any_unit_named(),
                 )
             )
         ).all()
-    }
-    #: per level: unit key -> work uuid -> deal flag (True once any edge's
-    #: journal is deal covered); plus the distinct edge authors per unit
-    acc: dict[str, dict[str, dict[str, bool]]] = {lv: {} for lv, _ in _LEVEL_KEYS}
-    seen: dict[str, dict[str, set[str]]] = {lv: {} for lv, _ in _LEVEL_KEYS}
-    #: per level: unit key -> doi -> best euro (set only when evidence exists)
-    apc_pairs: dict[str, dict[str, dict[str, Any]]] = {lv: {} for lv, _ in _LEVEL_KEYS}
-    for row in edges:
-        work = works.get(row.work_pure_uuid)
-        if work is None:
-            continue
-        issn, doi = work
-        deal = issn in deal_issns
-        unit_keys = authors[row.author_pure_uuid]
-        for level, idx in _LEVEL_KEYS:
-            key = unit_keys[idx]
-            if not key:
-                continue
-            bucket = acc[level].setdefault(key, {})
-            bucket[row.work_pure_uuid] = bucket.get(row.work_pure_uuid, False) or deal
-            seen[level].setdefault(key, set()).add(row.author_pure_uuid)
-            if doi is not None and doi in evidence:
-                apc_pairs[level].setdefault(key, {}).setdefault(doi, evidence[doi])
-    counts: dict[str, dict[str, tuple[int, int, int]]] = {}
-    apcs: dict[str, dict[str, tuple[float, int]]] = {}
-    for level, _ in _LEVEL_KEYS:
-        counts[level] = {
-            key: (
-                len(seen[level][key]),
-                len(bucket),
-                sum(1 for flag in bucket.values() if flag),
-            )
-            for key, bucket in acc[level].items()
+        authors: dict[str, tuple[Any, Any, Any]] = {
+            r.pure_uuid: (r.faculty, r.research_group, r.institute) for r in author_rows
         }
-        apcs[level] = {}
-        for key, dois in apc_pairs[level].items():
-            euros = list(dois.values())
-            total = sum((e for e in euros if e is not None), Decimal(0))
-            apcs[level][key] = (float(total), sum(1 for e in euros if e is not None))
-    return counts, apcs
+        if not authors:
+            walk = _empty_walk()
+            cache_put(SNAPSHOT_CACHE, cache_key, walk)
+            return walk
+        edges = (
+            await session.execute(
+                select(AuthorWork.author_pure_uuid, AuthorWork.work_pure_uuid)
+                .join(
+                    Author,
+                    (Author.institution_id == iid)
+                    & (Author.pure_uuid == AuthorWork.author_pure_uuid),
+                )
+                .where(
+                    AuthorWork.institution_id == iid,
+                    *_author_base(iid, institution.require_confirmed_affiliation),
+                    _any_unit_named(),
+                )
+            )
+        ).all()
+        work_ids = sorted({r.work_pure_uuid for r in edges})
+        if not work_ids:
+            walk = _empty_walk()
+            cache_put(SNAPSHOT_CACHE, cache_key, walk)
+            return walk
+        work_rows = (
+            await session.execute(
+                select(Work.pure_uuid, Work.journal_issn_l, Work.doi_normalized, Work.year).where(
+                    Work.institution_id == iid,
+                    Work.pure_uuid == func.any(bindparam("wids", work_ids, ARRAY(SqlText))),
+                    Work.retired_at.is_(None),
+                    *work_year_window(institution, None),
+                    work_type_not_excluded(Work.work_type),
+                )
+            )
+        ).all()
+        if not work_rows:
+            walk = _empty_walk()
+            cache_put(SNAPSHOT_CACHE, cache_key, walk)
+            return walk
+        works: dict[str, tuple[Any, Any, int]] = {
+            r.pure_uuid: (r.journal_issn_l, r.doi_normalized, r.year) for r in work_rows
+        }
+        deal_issns = set(
+            await session.scalars(
+                select(JournalFlags.issn_l).where(
+                    JournalFlags.institution_id == iid,
+                    JournalFlags.deal_covered.is_(True),
+                )
+            )
+        )
+        evidence = {
+            r.doi: r.euro
+            for r in (
+                await session.execute(
+                    select(ApcEvidence.doi, ApcEvidence.euro)
+                    .where(
+                        ApcEvidence.institution_id == iid,
+                        ApcEvidence.doi.is_not(None),
+                    )
+                    .ext(distinct_on(ApcEvidence.doi))
+                    .order_by(
+                        ApcEvidence.doi,
+                        ApcEvidence.period.desc().nulls_last(),
+                        ApcEvidence.id.desc(),
+                    )
+                )
+            ).all()
+        }
+        base_year = min(r.year for r in work_rows)
+        max_year = max(r.year for r in work_rows)
+        #: per level: unit key -> year -> work uuid -> deal flag (True once
+        #: any edge's journal is deal covered); per-author year bitmasks;
+        #: unit key -> doi -> best euro (set only when evidence exists)
+        acc: dict[str, dict[str, dict[int, dict[str, bool]]]] = {lv: {} for lv, _ in _LEVEL_KEYS}
+        author_bits: dict[str, dict[str, dict[str, int]]] = {lv: {} for lv, _ in _LEVEL_KEYS}
+        apc_pairs: dict[str, dict[str, dict[str, Any]]] = {lv: {} for lv, _ in _LEVEL_KEYS}
+        for row in edges:
+            work = works.get(row.work_pure_uuid)
+            if work is None:
+                continue
+            issn, doi, year = work
+            deal = issn in deal_issns
+            unit_keys = authors[row.author_pure_uuid]
+            for level, idx in _LEVEL_KEYS:
+                key = unit_keys[idx]
+                if not key:
+                    continue
+                year_bucket = acc[level].setdefault(key, {}).setdefault(year, {})
+                year_bucket[row.work_pure_uuid] = year_bucket.get(row.work_pure_uuid, False) or deal
+                bits = author_bits[level].setdefault(key, {})
+                bits[row.author_pure_uuid] = bits.get(row.author_pure_uuid, 0) | 1 << (
+                    year - base_year
+                )
+                if doi is not None and doi in evidence:
+                    apc_pairs[level].setdefault(key, {}).setdefault(doi, evidence[doi])
+        by_year: dict[str, dict[str, dict[int, tuple[int, int]]]] = {}
+        author_masks: dict[str, dict[str, dict[int, int]]] = {}
+        for level, _ in _LEVEL_KEYS:
+            by_year[level] = {
+                key: {
+                    year: (len(bucket), sum(1 for flag in bucket.values() if flag))
+                    for year, bucket in years.items()
+                }
+                for key, years in acc[level].items()
+            }
+            author_masks[level] = {
+                key: dict(Counter(bits.values())) for key, bits in author_bits[level].items()
+            }
+        apcs: dict[str, dict[str, tuple[float, int]]] = {}
+        for level, _ in _LEVEL_KEYS:
+            apcs[level] = {}
+            for key, dois in apc_pairs[level].items():
+                euros = list(dois.values())
+                total = sum((e for e in euros if e is not None), Decimal(0))
+                apcs[level][key] = (float(total), sum(1 for e in euros if e is not None))
+        walk = _YearlyUnitWalk(base_year, max_year, by_year, author_masks, apcs)
+        cache_put(SNAPSHOT_CACHE, cache_key, walk)
+        return walk
+
+
+def _slice_walk_counts(
+    walk: _YearlyUnitWalk, year_range: tuple[int, int] | None
+) -> dict[str, dict[str, tuple[int, int, int]]]:
+    """The walk's works-derived columns inside the clamped range (the
+    full walk window when `year_range` is None): counts maps level ->
+    unit key -> (n_authors, n_works, deal_works), and units without
+    in-range works are left out so callers default them to zero."""
+    lo, hi = (walk.base_year, walk.max_year) if year_range is None else year_range
+    clamped_lo = max(lo, walk.base_year)
+    clamped_hi = min(hi, walk.max_year)
+    if clamped_lo > clamped_hi:
+        return {lv: {} for lv, _ in _LEVEL_KEYS}
+    range_mask = ((1 << (clamped_hi - clamped_lo + 1)) - 1) << (clamped_lo - walk.base_year)
+    counts: dict[str, dict[str, tuple[int, int, int]]] = {}
+    for level, _ in _LEVEL_KEYS:
+        level_counts: dict[str, tuple[int, int, int]] = {}
+        for key, years in walk.by_year[level].items():
+            n_works = sum(nw for y, (nw, _) in years.items() if clamped_lo <= y <= clamped_hi)
+            deal_works = sum(dw for y, (_, dw) in years.items() if clamped_lo <= y <= clamped_hi)
+            n_authors = sum(
+                cnt
+                for mask, cnt in walk.author_masks.get(level, {}).get(key, {}).items()
+                if mask & range_mask
+            )
+            if n_works > 0 or n_authors > 0:
+                level_counts[key] = (n_authors, n_works, deal_works)
+        counts[level] = level_counts
+    return counts
 
 
 def _item(row: Any, level: str, topics: list[dict[str, Any]]) -> dict[str, Any]:
@@ -387,9 +467,9 @@ def _level_of(row: Any) -> str | None:
 async def _snapshot(session: AsyncSession, institution: Institution) -> dict[str, dict[str, _Unit]]:
     """Per-level unit roster for one institution, cached until the next
     harvest bump or 24h (publishers-snapshot pattern). Five read-only
-    statements run concurrently: the three authors-table attribute
-    queries, the works/deal/author counts walk and the APC rollup walk
-    (each walk serves all three levels via one GROUPING SETS scan)."""
+    statements: the three authors-table attribute queries and the cached
+    per-year works walk, whose full-window slice fills the works-derived
+    columns and whose APC rollups serve all three levels at once."""
     cache_key = (
         "orgunits_snap",
         institution.id,
@@ -406,7 +486,8 @@ async def _snapshot(session: AsyncSession, institution: Institution) -> dict[str
         for level in LEVELS:
             for r in (await session.execute(select(_unit_attr_rows(institution, level)))).all():
                 snap[level][r.name] = _unit_from_attrs(r, level)
-        counts_by_level, apcs_by_level = await _unit_walk_counts(session, institution, None)
+        walk = await _yearly_unit_walk(session, institution)
+        counts_by_level = _slice_walk_counts(walk, None)
         for level in LEVELS:
             for name, (n_authors, n_works, deal_works) in counts_by_level[level].items():
                 unit = snap[level].get(name)
@@ -417,7 +498,7 @@ async def _snapshot(session: AsyncSession, institution: Institution) -> dict[str
                 unit.n_authors = n_authors
                 unit.n_works = n_works
                 unit.deal_works = deal_works
-            for name, (euro_total, apc_n) in apcs_by_level[level].items():
+            for name, (euro_total, apc_n) in walk.apcs[level].items():
                 unit = snap[level].get(name)
                 if unit is None:
                     continue
@@ -435,28 +516,18 @@ async def _scoped_units(
     units: dict[str, _Unit],
 ) -> dict[str, _Unit]:
     """The snapshot roster with the works-derived columns (n_authors,
-    n_works, deal_works) computed over the author-work edges inside the
+    n_works, deal_works) sliced from the cached per-year walk to the
     clamped range, or the whole data window when `year_range` is None
-    (the snapshot counts already are that walk, so no query runs).
+    (the snapshot counts already are that slice, so no extra work runs).
     Attribute columns (faculty, group count, APC rollups) keep the
     snapshot values and units without in-range works stay listed at zero
-    (the authors-list convention). Cached in SNAPSHOT_CACHE keyed by
-    institution, harvest epoch, and range; the walk serves all levels at
-    once, so one cache entry covers every caller."""
+    (the authors-list convention)."""
     if year_range is None:
-        counts_by_level = None
+        scoped = {name: (u.n_authors, u.n_works, u.deal_works) for name, u in units.items()}
     else:
-        cache_key = ("orgunits_counts", institution.id, await cache_epoch(session), year_range)
-        counts_by_level = await cache_fetch(SNAPSHOT_CACHE, cache_key, 3600)
-        if counts_by_level is None:
-            full_counts, _apcs = await _unit_walk_counts(session, institution, year_range)
-            counts_by_level = full_counts
-            cache_put(SNAPSHOT_CACHE, cache_key, counts_by_level)
-    scoped = (
-        counts_by_level[level]
-        if counts_by_level is not None
-        else {name: (u.n_authors, u.n_works, u.deal_works) for name, u in units.items()}
-    )
+        scoped = _slice_walk_counts(await _yearly_unit_walk(session, institution), year_range)[
+            level
+        ]
     out: dict[str, _Unit] = {}
     for name, u in units.items():
         counts = scoped.get(name)

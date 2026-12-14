@@ -306,35 +306,90 @@ def _gate_params(institution_id: int, wlo: int, whi: int) -> dict[str, Any]:
     }
 
 
+async def _ut_work_counts_yearly(
+    session: AsyncSession, institution: Institution
+) -> dict[str, dict[int, int]]:
+    """Gated UT works per raw work_funders funder id per year over the
+    institution's full data window. Each work has exactly one year, so
+    COUNT(DISTINCT pure_uuid) is strictly additive across years and any
+    range folds exactly from this one cached query."""
+    cache_key = ("funder_work_counts_yearly_v1", institution.id, await cache_epoch(session))
+    hit = await cache_fetch(SNAPSHOT_CACHE, cache_key, SNAPSHOT_TTL)
+    if hit is not None:
+        return hit
+    rows = await session.execute(
+        text(
+            "select wf.funder_openalex_id, w.year, count(distinct wf.pure_uuid) as n"
+            " from work_funders wf"
+            + _WORKS_JOIN_SQL
+            + " where wf.institution_id = :i group by 1, 2"
+        ),
+        _gate_params(institution.id, *_window_bounds(institution, None)),
+    )
+    out: dict[str, dict[int, int]] = {}
+    for fid, year, n in rows:
+        by_year = out.setdefault(str(fid), {})
+        by_year[int(year)] = int(n)
+    cache_put(SNAPSHOT_CACHE, cache_key, out)
+    return out
+
+
 async def ut_work_counts(
     session: AsyncSession, institution: Institution, year_range: tuple[int, int] | None = None
 ) -> dict[str, int]:
-    """Gated UT works per bare funder id. Every count joins works with the
-    shared gates (not retired, journal-output types, data window), so the
-    funder numbers describe the same population as every sibling works
-    count; year_range None keeps the institution's default window. Keys
-    are bare OpenAlex ids (no https://openalex.org/ prefix); work_funders
-    stores whatever the grants payload carried, so normalize both sides.
+    """Gated UT works per bare funder id, folded from the per-year index
+    (_ut_work_counts_yearly) over the requested years: distinct counts
+    are additive across years because each work has exactly one year.
+    year_range None keeps the institution's default window. Keys are bare
+    OpenAlex ids (no https://openalex.org/ prefix); work_funders stores
+    whatever the grants payload carried, so normalize both sides.
     The counts stay per id for the display-twin pick only — the served
     n_ut_works comes from ut_funder_work_counts, which dedupes works
     across a funder's twin-id set."""
     if not await _work_funders_ready(session):
         return {}
-    cache_key = ("funder_work_counts", institution.id, await cache_epoch(session), year_range)
-    hit = await cache_fetch(SNAPSHOT_CACHE, cache_key, 3600)
+    yearly = await _ut_work_counts_yearly(session, institution)
+    lo, hi = _window_bounds(institution, year_range)
+    out: dict[str, int] = {}
+    for fid, by_year in yearly.items():
+        bare = str(fid).rsplit("/", 1)[-1]
+        n = sum(count for year, count in by_year.items() if lo <= year <= hi)
+        if n:
+            out[bare] = out.get(bare, 0) + n
+    return out
+
+
+async def _ut_funder_work_counts_yearly(
+    session: AsyncSession, institution: Institution, pairs: list[tuple[int, str]]
+) -> dict[int, dict[int, int]]:
+    """Distinct gated UT works per canon funder id per year across its
+    twin-id set (one work crediting two twins of the same funder counts
+    once per year); additive across years like _ut_work_counts_yearly."""
+    cache_key = (
+        "funder_union_counts_yearly_v1",
+        institution.id,
+        await cache_epoch(session),
+        digest(pairs),
+    )
+    hit = await cache_fetch(SNAPSHOT_CACHE, cache_key, SNAPSHOT_TTL)
     if hit is not None:
         return hit
+    params = _gate_params(institution.id, *_window_bounds(institution, None))
+    params["fids"] = [fid for fid, _ in pairs]
+    params["bares"] = [bare for _, bare in pairs]
     rows = await session.execute(
         text(
-            "select wf.funder_openalex_id, count(distinct wf.pure_uuid) as n"
-            " from work_funders wf" + _WORKS_JOIN_SQL + " where wf.institution_id = :i group by 1"
+            "select m.fid, w.year, count(distinct wf.pure_uuid) as n"
+            " from work_funders wf"
+            + _WORKS_JOIN_SQL
+            + " join unnest(cast(:fids as int[]), cast(:bares as text[])) as m(fid, bare)"
+            " on wf.funder_openalex_id = m.bare where wf.institution_id = :i group by 1, 2"
         ),
-        _gate_params(institution.id, *_window_bounds(institution, year_range)),
+        params,
     )
-    out: dict[str, int] = {}
-    for fid, n in rows:
-        bare = str(fid).rsplit("/", 1)[-1]
-        out[bare] = out.get(bare, 0) + int(n)
+    out: dict[int, dict[int, int]] = {}
+    for fid, year, n in rows:
+        out.setdefault(int(fid), {})[int(year)] = int(n)
     cache_put(SNAPSHOT_CACHE, cache_key, out)
     return out
 
@@ -345,41 +400,25 @@ async def ut_funder_work_counts(
     bare_ids_by_funder: dict[int, set[str]],
     year_range: tuple[int, int] | None = None,
 ) -> dict[int, int]:
-    """Distinct gated UT works per canon funder across its twin-id set:
-    one work crediting two funding-stream twins of the same funder counts
-    once (the per-id sum would double it — NWO's twin ids differed by 75
-    works). Funders with no matching works stay out of the result;
-    callers default to 0."""
+    """Distinct gated UT works per canon funder across its twin-id set,
+    folded from the per-year index over the requested years: one work
+    crediting two funding-stream twins of the same funder counts once
+    (the per-id sum would double it — NWO's twin ids differed by 75
+    works), and no work spans two years, so per-year distinct counts sum
+    to the range's distinct count. Funders with no matching works stay
+    out of the result; callers default to 0."""
     if not await _work_funders_ready(session):
         return {}
     pairs = [(fid, bare) for fid, ids in bare_ids_by_funder.items() for bare in sorted(ids)]
     if not pairs:
         return {}
-    cache_key = (
-        "funder_union_counts",
-        institution.id,
-        await cache_epoch(session),
-        year_range,
-        digest(pairs),
-    )
-    hit = await cache_fetch(SNAPSHOT_CACHE, cache_key, 3600)
-    if hit is not None:
-        return hit
-    params = _gate_params(institution.id, *_window_bounds(institution, year_range))
-    params["fids"] = [fid for fid, _ in pairs]
-    params["bares"] = [bare for _, bare in pairs]
-    rows = await session.execute(
-        text(
-            "select m.fid, count(distinct wf.pure_uuid) as n"
-            " from work_funders wf"
-            + _WORKS_JOIN_SQL
-            + " join unnest(cast(:fids as int[]), cast(:bares as text[])) as m(fid, bare)"
-            " on wf.funder_openalex_id = m.bare where wf.institution_id = :i group by m.fid"
-        ),
-        params,
-    )
-    out = {int(fid): int(n) for fid, n in rows}
-    cache_put(SNAPSHOT_CACHE, cache_key, out)
+    yearly = await _ut_funder_work_counts_yearly(session, institution, pairs)
+    lo, hi = _window_bounds(institution, year_range)
+    out: dict[int, int] = {}
+    for fid, by_year in yearly.items():
+        n = sum(count for year, count in by_year.items() if lo <= year <= hi)
+        if n:
+            out[fid] = n
     return out
 
 

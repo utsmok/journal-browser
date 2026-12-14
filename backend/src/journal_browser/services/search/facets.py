@@ -7,11 +7,18 @@ from sqlalchemy import exc as sa_exc
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...models import Journal, JournalScopeTag
+from ...models import InstitutionWorksStats, Journal, JournalScopeTag
 from ...queries import cache_epoch
 from ...vocab import GreenOa
 from .. import funder_fit as funder_fit_mod
-from ..cache import FACET_CACHE, cache_fetch, cache_put, digest
+from ..cache import (
+    FACET_CACHE,
+    SNAPSHOT_CACHE,
+    SNAPSHOT_TTL,
+    cache_fetch,
+    cache_put,
+    digest,
+)
 from ..concurrency import together
 from .classify import OA_TYPES
 from .query import BaseQueryFilters, as_filter_list, base_query
@@ -27,6 +34,82 @@ def oa_facet(counts: dict[str, int] | None) -> dict[str, int]:
     order); values the filtered set never observed stay absent."""
     src = counts or {}
     return {t.value: src[t.value] for t in OA_TYPES if src.get(t.value)}
+
+
+#: Filter params that must sit at their default for the per-year fast
+#: paths; q (falsy) and deal ("any") are checked separately.
+_FAST_NULL_FILTERS = (
+    "deal_id",
+    "oa",
+    "doaj",
+    "quartile",
+    "topic",
+    "publisher",
+    "has_apc",
+    "oa_types",
+    "green_oa",
+    "pub_type",
+    "languages",
+    "license",
+    "scope_tag",
+    "preserved",
+    "funder_fit_value",
+)
+
+
+def default_explorer(params: dict[str, Any], *, has_works: bool = False) -> bool:
+    """True when no search filter is active beyond the publication-year
+    range and the eligibility toggles (and, untoggled, has_works): the
+    filtered base is the bare corpus, which the per-year indexes answer
+    directly (works facet, page-1 top-N)."""
+    if params.get("q") or params.get("deal", "any") != "any":
+        return False
+    keys = _FAST_NULL_FILTERS + (("has_works",) if has_works else ())
+    return all(params.get(k) is None for k in keys)
+
+
+async def yearly_journal_works(
+    session: AsyncSession, institution_id: int, *, active: bool = True, vouched: bool = True
+) -> dict[str, list[tuple[int, int]]]:
+    """In-range works per eligible journal per year: the pure_canon stats
+    rows (works_count > 0) of the base_query population, one list of
+    (year, count) per issn_l (~7k issns on the live corpus). Cached like
+    the snapshots: the works facet and the institution_works top-N of any
+    year range fold from it instead of a per-range SQL pass."""
+    from journal_browser.services import search
+
+    key = (
+        "journals_yearly_works_v1",
+        institution_id,
+        digest(sorted(search.get_settings().ignored_issns)),
+        await cache_epoch(session),
+        active,
+        vouched,
+    )
+    hit = await cache_fetch(SNAPSHOT_CACHE, key, SNAPSHOT_TTL)
+    if hit is not None:
+        return hit
+    eligible = base_query(institution_id=institution_id, active=active, vouched=vouched).subquery()
+    rows = (
+        await session.execute(
+            select(
+                InstitutionWorksStats.issn_l,
+                InstitutionWorksStats.year,
+                InstitutionWorksStats.works_count,
+            )
+            .join(eligible, eligible.c.issn_l == InstitutionWorksStats.issn_l)
+            .where(
+                InstitutionWorksStats.institution_id == institution_id,
+                InstitutionWorksStats.source == "pure_canon",
+                InstitutionWorksStats.works_count > 0,
+            )
+        )
+    ).all()
+    out: dict[str, list[tuple[int, int]]] = {}
+    for issn, year, count in rows:
+        out.setdefault(issn, []).append((year, count))
+    cache_put(SNAPSHOT_CACHE, key, out)
+    return out
 
 
 def _filtered_sig(p: dict[str, Any]) -> tuple:
@@ -110,10 +193,21 @@ async def filtered_total(
     """The number of journals `filters` (base_query's parameters) pass,
     cached like their facet set: a page turn without facets used to count
     the whole base every time (0.7 s) for a number the harvest epoch
-    already fixes."""
-    key, ttl = await _facet_key(session, {**filters, "funder_struct": funder_struct}, "total")
+    already fixes. With has_works inactive the count is range-free (the
+    year range narrows rows only through has_works), so it shares the
+    landing-view cache entries."""
+    if filters.get("has_works") is None and filters.get("year_from") is not None:
+        filters = {**filters, "year_from": None, "year_to": None}
+    params = {**filters, "funder_struct": funder_struct}
+    key, ttl = await _facet_key(session, params, "total")
     hit = await cache_fetch(FACET_CACHE, key, ttl)
     if hit is None:
+        # The facets pass over the same filters starts from this count,
+        # so a warm facet entry answers without a second count query.
+        fkey, fttl = await _facet_key(session, params, "facets")
+        faceted = await cache_fetch(FACET_CACHE, fkey, fttl)
+        if faceted is not None:
+            return int(faceted[1])
         hit = (
             await session.scalar(select(func.count()).select_from(base_query(**filters).subquery()))
         ) or 0
@@ -172,6 +266,22 @@ async def facet_counts(
     hit = await cache_fetch(FACET_CACHE, cache_key, ttl)
     if hit is not None:
         return hit
+    if year_from is not None and has_works is None and default_explorer(params):
+        # With has_works inactive the range changes exactly one facet:
+        # works. Serve the rest from the unscoped entry (built and cached
+        # by the landing view) and derive works_true from the per-year
+        # index — a few ms instead of a 1.4 s aggregate pass per range.
+        unscoped_params: dict[str, Any] = {**params, "year_from": None, "year_to": None}
+        unscoped, total = await facet_counts(session, **unscoped_params)
+        idx = await yearly_journal_works(session, institution_id, active=active, vouched=vouched)
+        hi = year_to if year_to is not None else 9999
+        works_true = sum(
+            1 for yrs in idx.values() if any(year_from <= y <= hi and c > 0 for y, c in yrs)
+        )
+        facets = dict(unscoped)
+        facets["works"] = {"true": works_true, "false": total - works_true}
+        cache_put(FACET_CACHE, cache_key, (facets, total))
+        return facets, total
     defaults: BaseQueryFilters = {
         "institution_id": institution_id,
         "q": q,

@@ -125,6 +125,10 @@ def _browse_requests(last5: tuple[int, int] | None) -> list[str]:
                 f"journals?{years}&sort=institution_works&limit=40&include_facets=false",
                 f"publishers?include_facets=true&{years}",
                 f"orgunits?level=faculty&include_facets=true&{years}",
+                f"authors?{years}",
+                f"funders?offset=0&limit=50&{years}",
+                f"collaborations?offset=0&limit=25&include_credits=false&{years}",
+                f"collaborations/map?{years}",
             ]
         ),
     ]

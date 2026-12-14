@@ -352,11 +352,11 @@ async def test_lazy_cris_gaps_and_scoped_unit_cache(client, db, institution_fact
     assert gaps_journal["openalex_only"]["total"] == 2
     assert gaps_journal["chapter_rollup"]["chapters_total"] == 1
 
-    # A year-scoped orgunit search populates SNAPSHOT_CACHE with the walk
-    # counts for every level (one entry per range).
+    # A year-scoped orgunit search populates SNAPSHOT_CACHE with the per-year
+    # walk once per institution; any range slices from it without re-walking.
     SNAPSHOT_CACHE.clear()
     await search_orgunits(db, institution=inst, level="faculty", year_range=(2022, 2024))
-    assert any(k[0] == "orgunits_counts" for k in SNAPSHOT_CACHE)
+    assert any(k[0] == "orgunits_yearly_v1" for k in SNAPSHOT_CACHE)
 
 
 @requires_db

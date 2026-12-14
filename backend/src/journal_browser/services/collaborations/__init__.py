@@ -15,6 +15,7 @@ links are deduplicated per (work, canonical partner) before any count runs.
 import csv
 import io
 from collections.abc import AsyncIterator, Sequence
+from types import SimpleNamespace
 from typing import Any
 
 from fastapi.responses import Response
@@ -27,10 +28,12 @@ from ...queries import cache_epoch
 from ...schemas import (
     CollaborationDetailResponse,
     CollaborationFacets,
+    CollaborationFunder,
     CollaborationLink,
     CollaborationMapPoint,
     CollaborationMapResponse,
     CollaborationPartner,
+    CollaborationProject,
     CollaborationRelation,
     CollaborationSearchResponse,
     CollaborationWork,
@@ -60,14 +63,16 @@ from ..collaborations_detail import (
 from ..concurrency import together
 from ..csv_export import csv_cells, csv_response, csv_stream, safe_filename
 from ..export_cache import export_hit, export_keep, export_key
-from .facets import _credit_lists, _Credits, _summary
+from .facets import _credit_lists, _Credits, _facet_counts, _jisc_id, _summary
 from .filters import (
     _ORG_TYPES,
     _PARTNER_CSV,
+    _SORTS,
     _TREND_CSV,
     _WORK_CSV,
     AUTHOR_CAP,
     DETAIL_LIST_CAP,
+    FACET_CAP,
     ITEM_LIST_CAP,
     RECENT_WORKS,
     CollaborationFilters,
@@ -87,6 +92,11 @@ from .filters import (
     _works_stmt,
 )
 from .filters import _valid_project_code as _valid_project_code
+from .yearly import (
+    YearlyCollabSnapshot,
+    _is_default_collab_filters,
+    _yearly_collab_snapshot,
+)
 
 __all__ = [
     "CollaborationFilters",
@@ -233,7 +243,7 @@ async def _linked(session: AsyncSession, institution: Institution, ror: str) -> 
         return True
     rolled = await session.scalar(
         select(WorkPartner.work_pure_uuid)
-        .join(PartnerInstitution, PartnerInstitution.ror == WorkPartner.partner_ror)
+        .join(PartnerInstitution, PartnerInstitution.rollup_ror == WorkPartner.partner_ror)
         .where(
             WorkPartner.institution_id == institution.id,
             PartnerInstitution.rollup_ror == ror,
@@ -241,6 +251,233 @@ async def _linked(session: AsyncSession, institution: Institution, ror: str) -> 
         .limit(1)
     )
     return rolled is not None
+
+
+def _slice_bounds(year_range: tuple[int, int] | None) -> tuple[int, int]:
+    """The slice window of a year range; everything when there is none."""
+    return year_range if year_range is not None else (-(10**9), 10**9)
+
+
+def _partner_totals(snapshot: YearlyCollabSnapshot, lo: int, hi: int) -> dict[str, list[Any]]:
+    """Per-partner aggregates over the snapshot rows inside [lo, hi]: works,
+    corresponding_works, home_corresponding_works, authorships, oa_works,
+    closed_works, raw sources."""
+    agg: dict[str, list[Any]] = {}
+    for ror, year, works, corr, home, auth, oa, closed, sources in snapshot.partner_years:
+        if year < lo or year > hi:
+            continue
+        row: list[Any] | None = agg.get(ror)
+        if row is None:
+            row = [0, 0, 0, 0, 0, 0, set()]
+            agg[ror] = row
+        row[0] += works
+        row[1] += corr
+        row[2] += home
+        row[3] += auth
+        row[4] += oa
+        row[5] += closed
+        row[6].update(sources)
+    return agg
+
+
+def _yearly_partner_row(ror: str, snapshot: YearlyCollabSnapshot, totals: list[Any]) -> Any:
+    """The row shape _partner and _map_row read, built from the snapshot."""
+    name, org_type, country, city, lat, lng, parent_ror, parent_name, in_ror = (
+        snapshot.partners_meta[ror]
+    )
+    works, corr, home, auth, oa, closed, sources = totals
+    return SimpleNamespace(
+        ror=ror,
+        name=name if name is not None else ror,
+        org_type=org_type,
+        country_code=country,
+        city=city,
+        lat=lat,
+        lng=lng,
+        parent_ror=parent_ror,
+        parent_name=parent_name,
+        in_ror=in_ror,
+        works=works,
+        corresponding_works=corr,
+        home_corresponding_works=home,
+        authorships=auth,
+        oa_works=oa,
+        closed_works=closed,
+        sources=_sources(sources),
+        # _ordered sorts the raw ratio, not the rounded oa_share.
+        oa_share=oa / works if works else None,
+    )
+
+
+def _sorted_yearly_rows(rows: list[Any], sort: str, direction: str | None) -> list[Any]:
+    """_ordered's exact tiebreaker chain as stable passes: ror, name,
+    works (when the tie column), then the primary key with nulls last."""
+    primary, tie = _SORTS[sort]
+    descending = (primary != "name") if direction is None else direction == "desc"
+    rows.sort(key=lambda row: (row.name or "", row.ror))
+    if tie == "works":
+        rows.sort(key=lambda row: row.works, reverse=True)
+    if primary == "oa_share":
+
+        def share_key(row: Any) -> tuple[int, float]:
+            if row.oa_share is None:
+                return (1, 0.0)
+            return (0, -row.oa_share) if descending else (0, row.oa_share)
+
+        rows.sort(key=share_key)
+    else:
+        rows.sort(key=lambda row: getattr(row, primary), reverse=descending)
+    return rows
+
+
+def _credit_facets_from_years(
+    snapshot: YearlyCollabSnapshot, lo: int, hi: int, jisc_map: dict[str, int]
+) -> tuple[list[CollaborationFunder], list[CollaborationProject]]:
+    """_credit_facet's rows merged across [lo, hi]: maxima of the per-year
+    maxima, summed counts, unioned payloads, then the exact sort and cap."""
+    out: list[Any] = []
+    for dimension in ("funder", "project"):
+        merged: dict[str, list[Any]] = {}
+        for year, key, name_oa, name_any, code, acronym, count, sources in snapshot.credit_years[
+            dimension
+        ]:
+            if year < lo or year > hi:
+                continue
+            row: list[Any] | None = merged.get(key)
+            if row is None:
+                row = [None, None, None, None, 0, set()]
+                merged[key] = row
+            for slot, value in zip(range(4), (name_oa, name_any, code, acronym), strict=True):
+                if value is not None and (row[slot] is None or value > row[slot]):
+                    row[slot] = value
+            row[4] += count
+            row[5].update(sources)
+        rows = sorted(
+            (
+                SimpleNamespace(
+                    key=key,
+                    name=row[0] if row[0] is not None else row[1],
+                    code=row[2],
+                    acronym=row[3],
+                    count=row[4],
+                    sources=row[5],
+                )
+                for key, row in merged.items()
+            ),
+            key=lambda row: (-row.count, row.name or "", row.key),
+        )[:FACET_CAP]
+        if dimension == "funder":
+            out.append(
+                [
+                    CollaborationFunder(
+                        key=row.key,
+                        name=row.name or row.key,
+                        sources=sorted(row.sources),
+                        works=row.count,
+                        jisc_funder_id=_jisc_id(row.key, jisc_map),
+                    )
+                    for row in rows
+                ]
+            )
+        else:
+            out.append(
+                [
+                    CollaborationProject(
+                        key=row.key,
+                        code=row.code,
+                        acronym=row.acronym,
+                        funder=row.name,
+                        source="openaire" if "openaire" in row.sources else "openalex",
+                        sources=sorted(row.sources),
+                        works=row.count,
+                    )
+                    for row in rows
+                ]
+            )
+    return out[0], out[1]
+
+
+def _search_response_from_years(
+    snapshot: YearlyCollabSnapshot,
+    filters: CollaborationFilters,
+    *,
+    sort: str,
+    direction: str | None,
+    offset: int,
+    limit: int,
+    include_facets: bool,
+    deal_rors: frozenset[str],
+    merged_counts: dict[str, int],
+    jisc_map: dict[str, int],
+) -> CollaborationSearchResponse:
+    """search_collaborations' response sliced out of the snapshot; exact
+    parity with the SQL path is covered by test_collab_cited_yearly.py."""
+    lo, hi = _slice_bounds(filters.year_range)
+    agg = _partner_totals(snapshot, lo, hi)
+    rows = _sorted_yearly_rows(
+        [_yearly_partner_row(ror, snapshot, totals) for ror, totals in agg.items()],
+        sort,
+        direction,
+    )
+    trend = [year for year in snapshot.trend if lo <= year.year <= hi]
+    work_years = [year for year in snapshot.work_years if lo <= year <= hi]
+    by_source: dict[str, int] = {"openalex": 0, "openaire": 0}
+    for year, counts in snapshot.by_source_years.items():
+        if lo <= year <= hi:
+            for source, count in counts.items():
+                by_source[_payload(source)] += count
+    total_works = sum(year.total_works for year in trend)
+    no_credits = _Credits([], [])
+    facets_dict: dict[str, Any] | None = None
+    if include_facets:
+        facets: dict[str, Any] = {}
+        for dim, per_year in snapshot.facets_years.items():
+            counts: dict[str, int] = {}
+            for year, year_rows in per_year.items():
+                if lo <= year <= hi:
+                    for value, count in year_rows:
+                        counts[value] = counts.get(value, 0) + count
+            facets[dim] = _facet_counts(list(counts.items()))
+        # Without a source filter the facet equals the by_source counts.
+        facets["source"] = _facet_counts(
+            sorted(by_source.items(), key=lambda item: (-item[1], item[0]))
+        )
+        facets["funder"], facets["project"] = _credit_facets_from_years(snapshot, lo, hi, jisc_map)
+        facets_dict = facets
+    return CollaborationSearchResponse(
+        items=[
+            _partner(
+                row,
+                total_works,
+                no_credits,
+                deal_rors=deal_rors,
+                merged_counts=merged_counts,
+                rollup=filters.rollup,
+            )
+            for row in rows[offset : offset + limit]
+        ],
+        total_partners=len(agg),
+        total_works=total_works,
+        works_with_partner=sum(year.with_partner for year in trend),
+        domestic_works=sum(year.domestic for year in trend),
+        international_works=sum(year.international for year in trend),
+        oa_works=sum(sum(getattr(year, f"oa_{st}") for st in OA_OPEN_STATUSES) for year in trend),
+        closed_works=sum(year.oa_closed for year in trend),
+        works_by_source={"openalex": by_source["openalex"], "openaire": by_source["openaire"]},
+        year_from=work_years[0] if work_years else None,
+        year_to=work_years[-1] if work_years else None,
+        trend=trend,
+        facets=CollaborationFacets(**facets_dict) if facets_dict is not None else None,
+    )
+
+
+def _map_body_from_years(snapshot: YearlyCollabSnapshot, year_range: tuple[int, int] | None) -> str:
+    """_map_body's JSON text sliced out of the snapshot, ror-ascending."""
+    lo, hi = _slice_bounds(year_range)
+    agg = _partner_totals(snapshot, lo, hi)
+    rows = [_yearly_partner_row(ror, snapshot, totals) for ror, totals in sorted(agg.items())]
+    items = [_map_row(row) for row in rows if row.lat is not None and row.lng is not None]
+    return CollaborationMapResponse(items=items, unmapped=len(rows) - len(items)).model_dump_json()
 
 
 async def search_collaborations(
@@ -277,6 +514,24 @@ async def search_collaborations(
     deal_rors = await _shared_deal_rors(session, institution)
     merged_counts = await _merged_counts(session) if filters.rollup else {}
     jisc_map = await _jisc_funder_map(session) if (include_facets or include_credits) else {}
+    if _is_default_collab_filters(filters) and not include_credits:
+        # A custom year range with default filters slices the per-year
+        # snapshot instead of re-running the whole partner rollup.
+        snapshot = await _yearly_collab_snapshot(session, institution, deal_rors, jisc_map)
+        response = _search_response_from_years(
+            snapshot,
+            filters,
+            sort=sort,
+            direction=direction,
+            offset=offset,
+            limit=limit,
+            include_facets=include_facets,
+            deal_rors=deal_rors,
+            merged_counts=merged_counts,
+            jisc_map=jisc_map,
+        )
+        cache_put(FACET_CACHE, key, response)
+        return response
     selected = _selected(institution, filters, deal_rors=deal_rors)
     summary = await _summary(
         session,
@@ -339,7 +594,11 @@ async def collaboration_map(
     key = ("collab_map", institution.id, *_collab_filters_key(filters), epoch)
     body = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
     if body is None:
-        deal_rors = await _shared_deal_rors(session, institution)
+        deal_rors = (
+            frozenset()
+            if _is_default_collab_filters(filters)
+            else await _shared_deal_rors(session, institution)
+        )
         body = await _map_body(session, institution, filters, deal_rors)
         cache_put(FACET_CACHE, key, body)
     return Response(content=body, media_type="application/json")
@@ -351,6 +610,9 @@ async def _map_body(
     filters: CollaborationFilters,
     deal_rors: frozenset[str],
 ) -> str:
+    if _is_default_collab_filters(filters):
+        snapshot = await _yearly_collab_snapshot(session, institution, frozenset(), {})
+        return _map_body_from_years(snapshot, filters.year_range)
     per_partner = _per_partner(_selected(institution, filters, deal_rors=deal_rors)).subquery()
     # Ordered by ror: the body text is cached verbatim and the grouped query
     # this replaced also came out ror-ascending, so item order is unchanged.

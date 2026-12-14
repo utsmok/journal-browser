@@ -32,6 +32,12 @@ class PublisherRow:
     labels_lower: frozenset[str]
     # Sub-brand publisher_names in the group, lower-cased for q matching.
     members_lower: frozenset[str]
+    # The labels a zero-mass year range could surface (every label of a
+    # positive-count journal plus a zero-count journal's first label), 5
+    # lexicographically smallest: the padding pool that keeps the sliced
+    # year snapshots' (publishers._slice_snapshot) zero-mass tie-breaking
+    # identical to the SQL ORDER BY m DESC, label ASC.
+    fallback_labels: tuple[str, ...] = ()
 
 
 def others(conds: dict, own: str) -> list:

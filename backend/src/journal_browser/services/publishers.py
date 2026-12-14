@@ -102,6 +102,27 @@ def grouping_key() -> Any:
     return func.coalesce(func.nullif(Journal.publisher_canonical, ""), Journal.publisher_name)
 
 
+def _browsable_where() -> list[Any]:
+    """The browsable cutoffs of the snapshot's rows population (mirrors
+    search.base_query; owner decision 2026-11-04): journals above the
+    window cutoff, plus other venue types with at least one institution
+    work. Shared by the snapshot query and the per-year index so both
+    aggregate exactly the same journals."""
+    J, F = Journal, JournalFlags
+    ignored = get_settings().ignored_issns
+    return [
+        or_(
+            and_(J.type == "journal", F.works_window_plus > 3),
+            and_(J.type.is_not(None), J.type != "journal", F.works_count > 0),
+        ),
+        J.issn_l.is_not(None),
+        F.browse_excluded.is_not(True),
+        J.publisher_name.is_not(None),
+        J.publisher_name != "",
+        *([J.issn_l.not_in(sorted(set(ignored)))] if ignored else []),
+    ]
+
+
 def _snapshot_query(institution_id: int, years: tuple[int, int] | None = None) -> Any:
     """One statement: browsable join -> per-publisher aggregates + topic
     mass (count-share weighted per journal, topic_mass semantics) + topic
@@ -115,7 +136,6 @@ def _snapshot_query(institution_id: int, years: tuple[int, int] | None = None) -
     unfiltered; everything downstream of `works` (n_works, works sort,
     has_works facet, topic weighting) flows from the swap."""
     J, F = Journal, JournalFlags
-    ignored = get_settings().ignored_issns
     # Year-scoped per-journal works; journals without in-range stats rows
     # keep their zero (outer join), matching the denormalized column.
     yearly = None
@@ -153,20 +173,7 @@ def _snapshot_query(institution_id: int, years: tuple[int, int] | None = None) -
     ).join(F, (F.institution_id == institution_id) & (F.issn_l == J.issn_l))
     if yearly is not None:
         query = query.outerjoin(yearly, yearly.c.issn_l == J.issn_l)
-    rows = query.where(
-        # Browsable cutoffs mirror search.base_query (owner decision
-        # 2026-11-04): journals above the window cutoff, plus other venue
-        # types with at least one institution work.
-        or_(
-            and_(J.type == "journal", F.works_window_plus > 3),
-            and_(J.type.is_not(None), J.type != "journal", F.works_count > 0),
-        ),
-        J.issn_l.is_not(None),
-        F.browse_excluded.is_not(True),
-        J.publisher_name.is_not(None),
-        J.publisher_name != "",
-        *([J.issn_l.not_in(sorted(set(ignored)))] if ignored else []),
-    ).cte("rows")
+    rows = query.where(*_browsable_where()).cte("rows")
     agg = (
         select(
             rows.c.name,
@@ -290,18 +297,209 @@ def _snapshot_query(institution_id: int, years: tuple[int, int] | None = None) -
         .group_by(rows.c.name)
         .subquery()
     )
+    # Labels that can carry a zero mass (exactly the mass CTE's
+    # vocabulary: every label of a positive-count journal, plus a
+    # zero-count journal's first label). A zero-works year range surfaces
+    # the lexicographically smallest of them as 0.0 topics, so the sliced
+    # snapshots (_slice_snapshot) pad their top 5 from this pool and
+    # tie-break exactly like the SQL ORDER BY m DESC, label ASC.
+    flabels = (
+        select(weighted.c.name, weighted.c.label.label("lab"))
+        .where(weighted.c.total > 0)
+        .union_all(
+            select(weighted.c.name, weighted.c.first_label.label("lab")).where(
+                (weighted.c.total <= 0) & (weighted.c.rn == 1)
+            )
+        )
+        .subquery()
+    )
+    fallback = (
+        select(
+            flabels.c.name,
+            func.jsonb_agg(func.distinct(flabels.c.lab)).cast(JSONB).label("fallback"),
+        )
+        .group_by(flabels.c.name)
+        .subquery()
+    )
     return (
         select(
             agg,
             func.coalesce(topics5.c.topics, text("'{}'::jsonb")).label("topics"),
             func.coalesce(labels.c.labels, text("'[]'::jsonb")).label("labels"),
             func.coalesce(members.c.members, text("'[]'::jsonb")).label("members"),
+            func.coalesce(fallback.c.fallback, text("'[]'::jsonb")).label("fallback"),
         )
         .select_from(agg)
         .outerjoin(topics5, topics5.c.name == agg.c.name)
         .outerjoin(labels, labels.c.name == agg.c.name)
         .outerjoin(members, members.c.name == agg.c.name)
+        .outerjoin(fallback, fallback.c.name == agg.c.name)
     )
+
+
+#: Year-sliced snapshots live in memory only: a slice shares the base
+#: snapshot's big frozensets, but persisting another dict[str,
+#: PublisherRow] per requested range would write ~35 MB blobs into
+#: cache_store per range. Bounded LRU so long-running processes stay flat.
+_YEAR_SNAP_MEM: dict[tuple, dict[str, PublisherRow]] = {}
+_YEAR_SNAP_MAX = 16
+
+
+def _year_snap_get(key: tuple) -> dict[str, PublisherRow] | None:
+    """The cached year slice, refreshed as most recently used."""
+    snap = _YEAR_SNAP_MEM.get(key)
+    if snap is not None:
+        _YEAR_SNAP_MEM[key] = _YEAR_SNAP_MEM.pop(key)
+    return snap
+
+
+def _year_snap_put(key: tuple, snap: dict[str, PublisherRow]) -> None:
+    _YEAR_SNAP_MEM[key] = snap
+    while len(_YEAR_SNAP_MEM) > _YEAR_SNAP_MAX:
+        _YEAR_SNAP_MEM.pop(next(iter(_YEAR_SNAP_MEM)))
+
+
+async def _yearly_index(
+    session: AsyncSession, institution_id: int
+) -> tuple[dict[str, dict[int, int]], dict[str, dict[int, dict[str, float]]]]:
+    """(publisher -> year -> works) and (publisher -> year -> positive
+    topic mass) over the browsable journals that have pure_canon stats
+    rows — the rest keep works 0 in every range and need no per-year
+    data (~7k journals, ~22k stat rows on the live corpus). The topic
+    split reuses _snapshot_query's weighting per journal and year
+    (works * count / journal total; zero-count journals pile all works on
+    their first label), so folding a range's yearly masses adds up to the
+    same per-label sums the SQL snapshot aggregates in one pass.
+    Cached like the snapshot: two small dicts, JSON-encodable."""
+    key = (
+        "publishers_yearly_v1",
+        institution_id,
+        digest(sorted(get_settings().ignored_issns)),
+        await cache_epoch(session),
+    )
+    hit = await cache_fetch(SNAPSHOT_CACHE, key, SNAPSHOT_TTL)
+    if hit is not None:
+        return hit
+    async with _snapshot_lock(key):
+        hit = await cache_fetch(SNAPSHOT_CACHE, key, SNAPSHOT_TTL)
+        if hit is not None:
+            return hit
+        J = Journal
+        # One row per journal that has at least one stats row (DISTINCT
+        # collapses the stats join): its grouping key and topic entries.
+        journals: dict[str, tuple[str, list[tuple[str, float, int]], float]] = {}
+        for r in (
+            await session.execute(
+                select(J.issn_l, grouping_key().label("name"), J.topics)
+                .join(
+                    JournalFlags,
+                    (JournalFlags.institution_id == institution_id)
+                    & (JournalFlags.issn_l == J.issn_l),
+                )
+                .join(
+                    InstitutionWorksStats,
+                    (InstitutionWorksStats.institution_id == institution_id)
+                    & (InstitutionWorksStats.issn_l == J.issn_l)
+                    & (InstitutionWorksStats.source == "pure_canon"),
+                )
+                .where(*_browsable_where())
+                .distinct()
+            )
+        ).all():
+            entries: list[tuple[str, float, int]] = []
+            for i, topic in enumerate(r.topics or ()):
+                dn = topic.get("display_name")
+                if dn is None:
+                    continue
+                entries.append((topic.get("subfield") or dn, float(topic.get("count") or 0), i))
+            j_total = sum(cnt for _lab, cnt, _i in entries)
+            journals[r.issn_l] = (r.name, entries, j_total)
+        stats = (
+            await session.execute(
+                select(
+                    InstitutionWorksStats.issn_l,
+                    InstitutionWorksStats.year,
+                    InstitutionWorksStats.works_count,
+                ).where(
+                    InstitutionWorksStats.institution_id == institution_id,
+                    InstitutionWorksStats.source == "pure_canon",
+                )
+            )
+        ).all()
+        yearly_works: dict[str, dict[int, int]] = {}
+        yearly_topics: dict[str, dict[int, dict[str, float]]] = {}
+        for issn, year, count in stats:
+            info = journals.get(issn)
+            if info is None:
+                continue  # not browsable: the snapshot never lists it
+            name, entries, j_total = info
+            works = yearly_works.setdefault(name, {})
+            works[year] = works.get(year, 0) + count
+            if not count:
+                continue  # only zero masses; the slice pads from fallback
+            bucket = yearly_topics.setdefault(name, {}).setdefault(year, {})
+            if j_total > 0:
+                # Same expression order as the SQL weighting (multiply,
+                # then divide by the journal's total count).
+                for label, cnt, _i in entries:
+                    if cnt:
+                        bucket[label] = bucket.get(label, 0.0) + count * cnt / j_total
+            elif entries:
+                # Zero-count journals put all works on the first entry's
+                # label (topic_mass semantics).
+                label = min(entries, key=lambda e: e[2])[0]
+                bucket[label] = bucket.get(label, 0.0) + count
+        cache_put(SNAPSHOT_CACHE, key, (yearly_works, yearly_topics))
+        return yearly_works, yearly_topics
+
+
+def _slice_snapshot(
+    base: dict[str, PublisherRow],
+    yearly: tuple[dict[str, dict[int, int]], dict[str, dict[int, dict[str, float]]]],
+    years: tuple[int, int],
+) -> dict[str, PublisherRow]:
+    """Range snapshot sliced from the base one: n_works folds the yearly
+    works over lo..hi and topics re-rank the folded yearly masses. Every
+    other attribute is range-free, so the rows share the base snapshot's
+    references. Labels with a zero folded mass pad from the base row's
+    fallback_labels (its 5 smallest cover every tie the SQL massagg could
+    break at m=0), keeping the top 5 identical to _snapshot_query."""
+    lo, hi = years
+    yearly_works, yearly_topics = yearly
+    snap: dict[str, PublisherRow] = {}
+    for p in base.values():
+        n_works = sum(n for y, n in (yearly_works.get(p.name) or {}).items() if lo <= y <= hi)
+        mass: dict[str, float] = {}
+        for y, by_label in (yearly_topics.get(p.name) or {}).items():
+            if lo <= y <= hi:
+                for lab, m in by_label.items():
+                    mass[lab] = mass.get(lab, 0.0) + m
+        for lab in p.fallback_labels:
+            if len(mass) >= TOPICS_PER_DETAIL:
+                break
+            if lab not in mass:
+                mass[lab] = 0.0
+        topics = [
+            {"name": lab, "n": n}
+            for lab, n in sorted(mass.items(), key=lambda kv: (-kv[1], kv[0]))[:TOPICS_PER_DETAIL]
+        ]
+        snap[p.name] = PublisherRow(
+            name=p.name,
+            n_journals=p.n_journals,
+            n_works=n_works,
+            deal_journals=p.deal_journals,
+            oa_counts=p.oa_counts,
+            quartile_counts=p.quartile_counts,
+            apc_journals=p.apc_journals,
+            eur_min=p.eur_min,
+            eur_max=p.eur_max,
+            topics=topics,
+            labels=p.labels,
+            labels_lower=p.labels_lower,
+            members_lower=p.members_lower,
+            fallback_labels=p.fallback_labels,
+        )
+    return snap
 
 
 _SNAPSHOT_LOCKS: dict[tuple, asyncio.Lock] = {}
@@ -322,16 +520,30 @@ async def _snapshot(
     session: AsyncSession, institution_id: int, years: tuple[int, int] | None = None
 ) -> dict[str, PublisherRow]:
     """Publisher aggregation for one institution, cached until the next
-    harvest bump or 24h. An active publication-year range joins the key
-    (search.facets convention): the year-scoped swap runs at query time,
-    so year-scoped snapshots cache separately from the denormalized one."""
-    cache_key = (
-        "publishers_snap",
-        institution_id,
-        digest(sorted(get_settings().ignored_issns)),
-        await cache_epoch(session),
-        years,
-    )
+    harvest bump or 24h. Without a year range the base snapshot comes
+    from one cached SQL pass (publishers_snap_v2). With an active
+    publication-year range the base snapshot is sliced by the per-year
+    index (_yearly_index): n_works, the works sort, the has_works facet
+    and the topic masses fold over the range, everything else shares the
+    base rows. The slice caches in memory only — the base snapshot plus
+    one small index rebuild any range in milliseconds."""
+    ign = digest(sorted(get_settings().ignored_issns))
+    epoch = await cache_epoch(session)
+    if years is not None:
+        mem_key = (institution_id, ign, epoch, years)
+        hit = _year_snap_get(mem_key)
+        if hit is not None:
+            return hit
+        async with _snapshot_lock(mem_key):
+            hit = _year_snap_get(mem_key)
+            if hit is not None:
+                return hit
+            base = await _snapshot(session, institution_id, None)
+            yearly = await _yearly_index(session, institution_id)
+            snap = _slice_snapshot(base, yearly, years)
+            _year_snap_put(mem_key, snap)
+            return snap
+    cache_key = ("publishers_snap_v2", institution_id, ign, epoch, None)
     hit = await cache_fetch(SNAPSHOT_CACHE, cache_key, SNAPSHOT_TTL)
     if hit is not None:
         return hit
@@ -346,7 +558,7 @@ async def _snapshot(
             warnings.filterwarnings(
                 "ignore", message=".*cartesian product.*", category=sa_exc.SAWarning
             )
-            result = await session.execute(_snapshot_query(institution_id, years))
+            result = await session.execute(_snapshot_query(institution_id))
         for r in result.all():
             topics = sorted(
                 ({"name": name, "n": float(n)} for name, n in (r.topics or {}).items()),
@@ -367,6 +579,7 @@ async def _snapshot(
                 labels=labels,
                 labels_lower=frozenset(lab.lower() for lab in labels),
                 members_lower=frozenset(m.lower() for m in (r.members or ())),
+                fallback_labels=tuple(sorted(set(r.fallback or ()))[:TOPICS_PER_DETAIL]),
             )
         cache_put(SNAPSHOT_CACHE, cache_key, snap)
         return snap
@@ -517,7 +730,21 @@ async def search_publishers(
     items = [_item(p, p.topics[:TOPICS_PER_ITEM]) for p in page]
     facets: dict[str, dict[str, int]] = {}
     if include_facets:
-        facets = await _facets(session, institution_id, years, q, filters, q_base, preds)
+        if years is not None and has_works is None:
+            # Every publisher facet except has_works reads year-free
+            # columns, so the unscoped cache entry stays exact for any
+            # filter combination; only its has_works pair is recomputed
+            # over the year-scoped snapshot (~1 ms instead of an 85 ms
+            # second facet pass per new range).
+            base_snap = await _snapshot(session, institution_id, None)
+            unscoped = [p for p in base_snap.values() if q_lower is None or q_hit(p, q_lower)]
+            facets = dict(await _facets(session, institution_id, None, q, filters, unscoped, preds))
+            facets["has_works"] = {
+                "true": sum(1 for p in matches if p.n_works > 0),
+                "false": sum(1 for p in matches if p.n_works == 0),
+            }
+        else:
+            facets = await _facets(session, institution_id, years, q, filters, q_base, preds)
     return {"items": items, "total": len(matches), "facets": facets}
 
 
