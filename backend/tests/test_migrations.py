@@ -84,8 +84,8 @@ async def test_upgrade_head_down_base_up_head(mig_db):
 @requires_db
 async def test_host_types_migration_up_and_one_step_down(mig_db):
     """0036 adds the host-typing columns with the class check, and
-    downgrade -1 removes exactly them (the acceptance gate for the new
-    columns)."""
+    downgrading to 0035 removes exactly them (the acceptance gate for the
+    new columns)."""
     _name, url = mig_db
     await _alembic(command.upgrade, "head")
     conn = await asyncpg.connect(url.replace("+asyncpg", ""))
@@ -110,13 +110,47 @@ async def test_host_types_migration_up_and_one_step_down(mig_db):
         )
     await conn.close()
 
-    await _alembic(command.downgrade, "-1")
+    await _alembic(command.downgrade, "0035_journal_scope_tags")
     conn = await asyncpg.connect(url.replace("+asyncpg", ""))
     rows = await conn.fetch(
         "select column_name from information_schema.columns"
         " where table_name = 'journals' and column_name like 'host_%'"
     )
     assert rows == []
+    await conn.close()
+    await _alembic(command.upgrade, "head")
+
+
+@requires_db
+async def test_server_default_timestamps_migration_up_and_down(mig_db):
+    """0037 gives funder_ror_map.updated_at and openalex_publishers.fetched_at
+    the now() default their models declare (0033 created the columns
+    without it), and downgrading to 0036 drops exactly those defaults."""
+    _name, url = mig_db
+    defaults = (
+        "select table_name || '.' || column_name, column_default"
+        " from information_schema.columns where (table_name, column_name) in"
+        " (('funder_ror_map', 'updated_at'), ('openalex_publishers', 'fetched_at'))"
+    )
+    await _alembic(command.upgrade, "head")
+    conn = await asyncpg.connect(url.replace("+asyncpg", ""))
+    await conn.execute(
+        "insert into funder_ror_map (fundref, ror, name) values ('100009795', '04ad7pn51', 't')"
+    )
+    assert await conn.fetchval("select updated_at is not null from funder_ror_map")
+    assert {r[0]: r[1] for r in await conn.fetch(defaults)} == {
+        "funder_ror_map.updated_at": "now()",
+        "openalex_publishers.fetched_at": "now()",
+    }
+    await conn.close()
+
+    await _alembic(command.downgrade, "0036_journal_host_types")
+    conn = await asyncpg.connect(url.replace("+asyncpg", ""))
+    assert all(r["column_default"] is None for r in await conn.fetch(defaults))
+    with pytest.raises(asyncpg.exceptions.NotNullViolationError):
+        await conn.execute(
+            "insert into funder_ror_map (fundref, ror, name) values ('100009796', '04ad7pn51', 't')"
+        )
     await conn.close()
     await _alembic(command.upgrade, "head")
 
