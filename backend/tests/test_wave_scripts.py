@@ -580,15 +580,16 @@ def test_source_wave_runs_the_new_weekly_stages(sandbox):
     ):
         assert job in jobs
     # Stage order: journals after the deal seeds it reads and before the
-    # reconcile; the sweep after the OpenAIRE works it reads and before the
-    # stats; normalize after the JISC landing.
+    # reconcile; the sweep after the OpenAIRE works it reads and after the
+    # stats, which takes the day's OpenAlex credits first; normalize after
+    # the JISC landing.
     journals = "jobs/harvest_journals.py --refresh-stale"
     sweep = "jobs/resolve_author_ids.py --institution ut --sweep-budget 14000"
     assert jobs.index(journals) > jobs.index("jobs/ingest_oaforward.py")
     assert jobs.index(journals) < jobs.index("jobs/reconcile.py")
     assert jobs.index("jobs/normalize_jisc.py") > jobs.index("jobs/harvest_jisc.py")
     assert jobs.index("jobs/harvest_openaire.py --institution ut") < jobs.index(sweep)
-    assert jobs.index(sweep) < jobs.index("jobs/harvest_stats.py --institution ut")
+    assert jobs.index("jobs/harvest_stats.py --institution ut") < jobs.index(sweep)
 
 
 def test_refresh_wave_no_longer_runs_the_cited_works_stage(sandbox):

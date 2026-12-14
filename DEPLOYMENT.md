@@ -976,14 +976,18 @@ dependencies):
    runs `harvest_openaire`, `derive_openaire_facts`, and
    `harvest_openaire_persons`. `author-sweep` (`resolve_author_ids
    --sweep-budget 14000`) runs after the CERIF author lists, the org edges
-   and the OpenAIRE works it reads. It sweeps 14,000 of the institution's
+   and the OpenAIRE works it reads, and after the institution's stats
+   stage (step 3). It sweeps 14,000 of the institution's
    confirmed OpenAlex authors per run: authors never swept first, then the
    least recently swept. Each 50-author batch records its author ids in
    its run, so a stopped sweep resumes with the authors it did not reach.
 3. `backfill_flags` once (works_2020_plus / last_active_year recompute over
    the fresh corpus), then `harvest_stats --institution` per institution
    (needs that institution's enrichment, OpenAIRE and facts stages and
-   `flags`, and runs after its author sweep).
+   `flags`). It runs before that institution's author sweep: both spend
+   the same daily OpenAlex credits, the sweep spends them down to the
+   reserve, and a stopped sweep resumes next week where a skipped stats
+   listing would leave citation counts unchanged for another week.
 4. `prune-source-records` (`prune_source_records.py --apply`) deletes the
    stored source-record versions that no table points at any more, so
    `source_records` does not grow back (see "source_records retention").

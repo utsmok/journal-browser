@@ -203,13 +203,26 @@ def source_stages(codes: list[str]) -> list[Stage]:
                 needs=f"openaire:{c}",
                 minutes=1,
             ),
+            # Stats reads the fresh flags. It runs before the institution's
+            # author sweep: both draw the same daily OpenAlex credits, the
+            # sweep spends them down to the reserve, and a stopped sweep
+            # resumes next week where a skipped stats listing would leave
+            # citation counts unchanged.
+            _s(
+                f"stats:{c}",
+                "harvest_stats.py --institution " + c,
+                needs=f"enrich:{c},openaire:{c},openaire-facts:{c},flags",
+                groups="openalex,heavy",
+                minutes=15,
+            ),
             # The weekly rotating works sweep plus full identity resolution:
             # reads the fresh CERIF author lists, org tree and OpenAIRE works.
+            # It runs after stats:<c>, which takes the day's OpenAlex credits first.
             _s(
                 f"author-sweep:{c}",
                 f"resolve_author_ids.py --institution {c} --sweep-budget 14000",
                 needs=f"enrich:{c}",
-                after=f"pure-cerif:{c},org-edges:{c},openaire:{c}",
+                after=f"pure-cerif:{c},org-edges:{c},openaire:{c},stats:{c}",
                 groups="openalex,heavy",
                 minutes=480,
             ),
@@ -229,18 +242,6 @@ def source_stages(codes: list[str]) -> list[Stage]:
             minutes=40,
         )
     )
-    # Stats folds in the swept works and the fresh flags.
-    for c in codes:
-        stages.append(
-            _s(
-                f"stats:{c}",
-                "harvest_stats.py --institution " + c,
-                needs=f"enrich:{c},openaire:{c},openaire-facts:{c},flags",
-                after=f"author-sweep:{c}",
-                groups="openalex,heavy",
-                minutes=15,
-            )
-        )
     # Last: drop the payload versions this wave superseded.
     stages.append(
         _s(
