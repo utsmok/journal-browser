@@ -93,7 +93,6 @@ x-backend-env: &backend-env
   # a deployment that must change answers at once (DEPLOYMENT.md, Response
   # caches). Leave empty otherwise.
   JB_CACHE_STORE_RESET: ${JB_CACHE_STORE_RESET:-}
-  JB_SKIP_EMBEDDING_WARMUP: ${JB_SKIP_EMBEDDING_WARMUP:-}
   # Admin-editable settings overlay, seeded by the entrypoint on first
   # boot (see backend/settings.yaml.example and DEPLOYMENT.md).
   JB_SETTINGS_YAML: /app/state/settings.yaml

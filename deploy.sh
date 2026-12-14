@@ -16,6 +16,8 @@
 # stack").
 set -eu
 cd "$(dirname "$0")"
+# Never inherit dev/CI warmup suppression into a live deploy.
+unset JB_SKIP_EMBEDDING_WARMUP
 
 with_db=0
 force_scheduler=0
