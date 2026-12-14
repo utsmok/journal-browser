@@ -108,7 +108,7 @@ export default function AuthorPage() {
     setWorkPage(1);
     setGapPage(1);
     setOpenSimilar({});
-  }, [authorId]);
+  }, [authorId, year_from, year_to]);
 
   if (isPending)
     return (
@@ -163,7 +163,15 @@ export default function AuthorPage() {
     ...(partners.length > 0 ? [{ id: "partners", label: t("sections.partners") }] : []),
     ...(works.length > 0 ? [{ id: "publications", label: t("sections.publications") }] : []),
     ...(data.openalex_only.available
-      ? [{ id: "openalex-only", label: t("sections.notInPure") }]
+      ? [
+          {
+            id: "openalex-only",
+            label:
+              data.openalex_only.total > 0
+                ? `${t("sections.notInPure")} (${data.openalex_only.total.toLocaleString("en")})`
+                : t("sections.notInPure"),
+          },
+        ]
       : []),
     ...(outputs.length > 0
       ? [{ id: "research-outputs", label: t("sections.researchOutputs") }]
@@ -278,6 +286,25 @@ export default function AuthorPage() {
                     <WorksGlyph />
                   </DataIcon>
                 ),
+                sub:
+                  data.openalex_only.available && data.openalex_only.total > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        window.dispatchEvent(
+                          new CustomEvent("jb-open-section", { detail: "openalex-only" }),
+                        );
+                        document
+                          .getElementById("openalex-only")
+                          ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                      }}
+                      className="text-left text-[var(--primary-text)] underline-offset-2 hover:underline"
+                    >
+                      {t("detail.kpiOpenalexOnlySub", {
+                        count: data.openalex_only.total,
+                      })}
+                    </button>
+                  ) : undefined,
               },
               {
                 label: t("detail.kpiOaShare"),
@@ -556,11 +583,27 @@ export default function AuthorPage() {
               contentClassName="space-y-3 text-sm [&_td]:py-1.5 [&_th]:h-8"
               description={
                 <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                  {data.openalex_only_count != null && (
+                  {data.openalex_only_count != null && data.openalex_only_count > 0 && (
                     <p className="text-xs text-[var(--muted-foreground)]">
-                      {t("cards.publicationsIntro", {
+                      {t.rich("cards.publicationsIntro", {
                         count: data.openalex_only_count,
                         section: t("sections.notInPure"),
+                        link: (chunks) => (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              window.dispatchEvent(
+                                new CustomEvent("jb-open-section", { detail: "openalex-only" }),
+                              );
+                              document
+                                .getElementById("openalex-only")
+                                ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                            }}
+                            className="text-[var(--primary-text)] underline-offset-2 hover:underline"
+                          >
+                            {chunks}
+                          </button>
+                        ),
                       })}
                     </p>
                   )}
@@ -660,7 +703,7 @@ export default function AuthorPage() {
               id="openalex-only"
               title={t("cards.notInPure")}
               count={data.openalex_only.total}
-              defaultOpen={false}
+              defaultOpen={works.length === 0 && data.openalex_only.total > 0}
               compact
               description={
                 <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -668,7 +711,7 @@ export default function AuthorPage() {
                     {t("gap.found", {
                       count: data.openalex_only.total,
                       missing: data.openalex_only.likely_missing,
-                    })}{" "}
+                    })}
                     {gapShownTotal > gapEntries.length &&
                       ` ${t("gap.showing", { count: gapEntries.length })}`}
                   </p>

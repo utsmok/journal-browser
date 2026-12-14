@@ -664,7 +664,21 @@ export default function DealsPageClient({ initialTab = "current" }: { initialTab
           <p className="mb-4 max-w-2xl text-sm text-[var(--muted-foreground)]">
             {t("read.intro", { institution: site.short })}
           </p>
-          <ReadDealsSection />
+          <ReadDealsSection
+            onOpenPublishingDeal={(dealId) => {
+              setTab("current");
+              clearAll();
+              window.setTimeout(() => {
+                window.dispatchEvent(
+                  new CustomEvent("jb-open-section", { detail: `deal-${dealId}` }),
+                );
+                document.getElementById(`deal-${dealId}`)?.scrollIntoView({
+                  behavior: "smooth",
+                  block: "start",
+                });
+              }, 50);
+            }}
+          />
         </div>
       ) : (
         <FilterLayout

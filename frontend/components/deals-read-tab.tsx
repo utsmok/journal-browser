@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Hint } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
+import { LoadingBar } from "@/components/loading-bar";
 import { ListSkeletonRows } from "@/components/states";
 import { useInstitution } from "@/hooks/use-institution";
 import { useReadDeals } from "@/hooks/use-api";
@@ -36,7 +37,13 @@ function ruleLine(rule: ReadDealRuleOut): string {
   return parts.join(" · ");
 }
 
-function ReadDealCard({ deal }: { deal: ReadDealOut }) {
+function ReadDealCard({
+  deal,
+  onOpenPublishingDeal,
+}: {
+  deal: ReadDealOut;
+  onOpenPublishingDeal?: (dealId: number) => void;
+}) {
   const t = useTranslations("deals");
   const inst = useInstitution();
   const period =
@@ -66,12 +73,22 @@ function ReadDealCard({ deal }: { deal: ReadDealOut }) {
           )}
           {deal.deal_id != null && (
             <Hint content={t("read.dealLinkTitle")}>
-              <a
-                href={`#deal-${deal.deal_id}`}
-                className="text-xs font-normal text-[var(--primary-text)] underline-offset-2 hover:underline"
-              >
-                {t("read.dealLink")}
-              </a>
+              {onOpenPublishingDeal ? (
+                <button
+                  type="button"
+                  onClick={() => onOpenPublishingDeal(deal.deal_id as number)}
+                  className="text-xs font-normal text-[var(--primary-text)] underline-offset-2 hover:underline"
+                >
+                  {t("read.dealLink")}
+                </button>
+              ) : (
+                <a
+                  href={`#deal-${deal.deal_id}`}
+                  className="text-xs font-normal text-[var(--primary-text)] underline-offset-2 hover:underline"
+                >
+                  {t("read.dealLink")}
+                </a>
+              )}
             </Hint>
           )}
         </>
@@ -123,7 +140,11 @@ function ReadDealCard({ deal }: { deal: ReadDealOut }) {
 /** The Read tab of the deals page: every read agreement of the
  * institution, with its own search box and sort. The publishing facets
  * (eligibility, caps, cost, curation) do not apply here. */
-export function ReadDealsSection() {
+export function ReadDealsSection({
+  onOpenPublishingDeal,
+}: {
+  onOpenPublishingDeal?: (dealId: number) => void;
+} = {}) {
   const t = useTranslations("deals");
   const tc = useTranslations("common");
   const deals = useReadDeals();
@@ -165,7 +186,8 @@ export function ReadDealsSection() {
           className="max-w-md flex-1"
         />
       </div>
-      <Card>
+      <Card className="relative overflow-hidden">
+        <LoadingBar active={deals.isFetching && !deals.isPending} />
         <CardContent className="pt-5">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
             <p className="text-sm text-[var(--muted-foreground)]">
@@ -210,7 +232,11 @@ export function ReadDealsSection() {
           ) : (
             <div className="grid gap-4 lg:grid-cols-2">
               {filtered.map((deal) => (
-                <ReadDealCard key={deal.id} deal={deal} />
+                <ReadDealCard
+                  key={deal.id}
+                  deal={deal}
+                  onOpenPublishingDeal={onOpenPublishingDeal}
+                />
               ))}
             </div>
           )}

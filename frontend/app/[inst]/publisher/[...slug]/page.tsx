@@ -53,7 +53,7 @@ function dealConditionsUrl(deal: DealOut): string | null {
   return links[0]?.url ?? deal.contract_url ?? null;
 }
 
-function DealRow({ deal }: { deal: DealOut }) {
+function DealRow({ deal, inst }: { deal: DealOut; inst: string }) {
   const t = useTranslations("publishers");
   const tc = useTranslations("common");
   const conditionsUrl = dealConditionsUrl(deal);
@@ -78,6 +78,14 @@ function DealRow({ deal }: { deal: DealOut }) {
           <span className="text-xs text-[var(--muted-foreground)]">
             {t("detail.correspondingOnly")}
           </span>
+        )}
+        {deal.contract_text_at && (
+          <Link
+            href={`/${inst}/deals/${deal.id}/contract`}
+            className="inline-flex min-h-11 min-w-11 items-center gap-1 text-xs text-[var(--primary-text)] underline-offset-2 hover:underline min-[1024px]:min-h-0 min-[1024px]:min-w-0"
+          >
+            {t("detail.contractText")}
+          </Link>
         )}
         {conditionsUrl && (
           <a
@@ -147,7 +155,15 @@ function PublisherBreakdowns({ publisher }: { publisher: PublisherListItem }) {
 type UtAuthorship = PublisherDetailResponse["ut_authorship"];
 type UtAuthorRow = UtAuthorship["top_authors"][number];
 
-function UtAuthorshipCard({ authorship, inst }: { authorship: UtAuthorship; inst: string }) {
+function UtAuthorshipCard({
+  authorship,
+  inst,
+  short,
+}: {
+  authorship: UtAuthorship;
+  inst: string;
+  short: string;
+}) {
   const t = useTranslations("publishers");
   const [showAll, setShowAll] = React.useState<Record<string, boolean>>({});
   const empty =
@@ -157,19 +173,21 @@ function UtAuthorshipCard({ authorship, inst }: { authorship: UtAuthorship; inst
   return (
     <CollapsibleCard
       id="ut-authorship"
-      title={t("detail.authorship", { inst })}
+      title={t("detail.authorship", { inst: short })}
       count={authorship.n_ut_works > 0 ? authorship.n_ut_works : undefined}
       defaultOpen={false}
       compact
       description={
         <p className="text-xs text-[var(--muted-foreground)]">
-          {t("detail.authorshipIntro", { count: authorship.n_ut_works, inst })}
+          {t("detail.authorshipIntro", { count: authorship.n_ut_works, inst: short })}
         </p>
       }
       contentClassName="space-y-3 text-sm [&_td]:py-1.5 [&_th]:h-8"
     >
       {empty ? (
-        <p className="text-[var(--muted-foreground)]">{t("detail.authorshipEmpty", { inst })}</p>
+        <p className="text-[var(--muted-foreground)]">
+          {t("detail.authorshipEmpty", { inst: short })}
+        </p>
       ) : (
         <>
           {(authorship.faculties.length > 0 || authorship.research_groups.length > 0) && (
@@ -186,14 +204,14 @@ function UtAuthorshipCard({ authorship, inst }: { authorship: UtAuthorship; inst
                     key: "faculties",
                     level: "faculty" as const,
                     heading: t("detail.faculties"),
-                    caption: t("detail.authorshipCaptionFaculty", { inst }),
+                    caption: t("detail.authorshipCaptionFaculty", { inst: short }),
                     rows: authorship.faculties,
                   },
                   {
                     key: "groups",
                     level: "group" as const,
                     heading: t("detail.researchGroups"),
-                    caption: t("detail.authorshipCaptionGroup", { inst }),
+                    caption: t("detail.authorshipCaptionGroup", { inst: short }),
                     rows: authorship.research_groups,
                   },
                 ] as const
@@ -257,7 +275,9 @@ function UtAuthorshipCard({ authorship, inst }: { authorship: UtAuthorship; inst
               bodyClassName="px-2 py-1"
             >
               <Table>
-                <caption className="sr-only">{t("detail.topAuthorsCaption", { inst })}</caption>
+                <caption className="sr-only">
+                  {t("detail.topAuthorsCaption", { inst: short })}
+                </caption>
                 <TableHeader>
                   <TableRow>
                     <TableHead>{t("detail.author")}</TableHead>
@@ -328,7 +348,7 @@ export default function PublisherPage() {
   const [journalPage, setJournalPage] = React.useState(1);
   React.useEffect(() => {
     setJournalPage(1);
-  }, [name]);
+  }, [name, year_from, year_to]);
 
   if (isPending)
     return (
@@ -369,6 +389,7 @@ export default function PublisherPage() {
       : []),
     ...(journals.length > 0 ? [{ id: "journals", label: t("detail.navJournals") }] : []),
     { id: "ut-authorship", label: t("detail.navAuthorship", { inst: site.short }) },
+    ...(data.ai_policy ? [{ id: "ai-policy", label: t("detail.navAiPolicy") }] : []),
     ...(data.openalex_only.available ? [{ id: "cris-gaps", label: t("detail.navCrisGaps") }] : []),
   ];
 
@@ -516,7 +537,7 @@ export default function PublisherPage() {
               {deals.length > 0 && (
                 <ul className="divide-y divide-[var(--border)]">
                   {deals.map((deal) => (
-                    <DealRow key={deal.id} deal={deal} />
+                    <DealRow key={deal.id} deal={deal} inst={inst} />
                   ))}
                 </ul>
               )}
@@ -618,7 +639,11 @@ export default function PublisherPage() {
             </CollapsibleCard>
           )}
 
-          <UtAuthorshipCard authorship={data.ut_authorship} inst={site.short || inst} />
+          <UtAuthorshipCard
+            authorship={data.ut_authorship}
+            inst={inst}
+            short={site.short || inst}
+          />
 
           {data.ai_policy && <AiPolicyCard policy={data.ai_policy} />}
 

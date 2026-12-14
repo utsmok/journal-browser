@@ -11,6 +11,7 @@ type ContractRoute = { params: Promise<{ inst: string; dealId: string }> };
 /** The contract document, shared by this metadata and the page's server
  * render (React's request cache makes it one fetch). */
 function loadContract(inst: string, dealId: string) {
+  if (!/^\d+$/.test(dealId)) return Promise.resolve(null);
   return fetchOrNotFound<ContractTextOut>(contractTextRequest(inst, Number(dealId)));
 }
 

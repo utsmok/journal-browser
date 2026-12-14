@@ -63,6 +63,7 @@ export function YearFilterProvider({
       // storage unavailable: the cookie from the server render still applies
     }
     if (Object.keys(saved).length > 0) {
+      setStored((prev) => (JSON.stringify(prev) === JSON.stringify(saved) ? prev : saved));
       if (JSON.stringify(local) !== JSON.stringify(saved)) {
         try {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));

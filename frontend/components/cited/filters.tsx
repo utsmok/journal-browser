@@ -663,9 +663,11 @@ export function CitedFilters({
                 >
                   <span>{opt.label}</span>
                   <span className="shrink-0 tabular-nums opacity-85">
-                    {(facets?.deal.find((f) => f.value === opt.value)?.count ?? 0).toLocaleString(
-                      "en",
-                    )}
+                    {facets
+                      ? (facets.deal.find((f) => f.value === opt.value)?.count ?? 0).toLocaleString(
+                          "en",
+                        )
+                      : "—"}
                   </span>
                 </button>
               );
@@ -712,9 +714,11 @@ export function CitedFilters({
                 >
                   <span>{opt.label}</span>
                   <span className="shrink-0 tabular-nums opacity-85">
-                    {(facets?.read.find((f) => f.value === opt.value)?.count ?? 0).toLocaleString(
-                      "en",
-                    )}
+                    {facets
+                      ? (facets.read.find((f) => f.value === opt.value)?.count ?? 0).toLocaleString(
+                          "en",
+                        )
+                      : "—"}
                   </span>
                 </button>
               );

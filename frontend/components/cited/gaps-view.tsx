@@ -322,10 +322,12 @@ export function GapsView({
           <CardContent className="pt-6">
             <h3 className="text-sm font-semibold">{t("tabs.gaps.booksTitle")}</h3>
             <p className="mt-1.5 text-sm">
-              {t("tabs.gaps.booksLine", {
-                needs: formatInt(book.needs_access),
-                uncovered: formatInt(book.uncovered),
-              })}
+              {summary
+                ? t("tabs.gaps.booksLine", {
+                    needs: formatInt(book.needs_access),
+                    uncovered: formatInt(book.uncovered),
+                  })
+                : "—"}
             </p>
             <p className="mt-1.5 text-xs text-[var(--muted-foreground)]">
               {t("tabs.gaps.booksNote")}
@@ -336,10 +338,12 @@ export function GapsView({
           <CardContent className="pt-6">
             <h3 className="text-sm font-semibold">{t("tabs.gaps.unattrTitle")}</h3>
             <p className="mt-1.5 text-sm">
-              {t("tabs.gaps.unattrLine", {
-                needs: formatInt(notAttributableNeeds),
-                uncovered: formatInt(repository.uncovered + unknown.uncovered),
-              })}
+              {summary
+                ? t("tabs.gaps.unattrLine", {
+                    needs: formatInt(notAttributableNeeds),
+                    uncovered: formatInt(repository.uncovered + unknown.uncovered),
+                  })
+                : "—"}
             </p>
             <p className="mt-1.5 text-xs text-[var(--muted-foreground)]">
               {t("tabs.gaps.unattrExplain")}

@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 
 import { InfoTip } from "@/components/ui/hint";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useBibliodiversity } from "@/hooks/use-api";
 import { errorMessage } from "@/lib/api";
@@ -82,18 +83,38 @@ function ShareRow({ label, hint, value }: { label: string; hint: string; value: 
 export function BibliodiversityCard() {
   const t = useTranslations("publishers");
   const tc = useTranslations("common");
-  const { data, isPending, isError, error } = useBibliodiversity();
+  const { data, isPending, isError, error, refetch } = useBibliodiversity();
 
-  if (isError) {
+  if (isPending) {
     return (
       <Card className="mb-6">
-        <CardContent className="pt-5 text-sm text-[var(--muted-foreground)]">
-          {errorMessage(tc, error)}
+        <CardContent className="space-y-3 pt-5" aria-busy="true">
+          <div className="h-4 w-48 animate-pulse rounded bg-[var(--muted)]" />
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="h-12 animate-pulse rounded bg-[var(--muted)]" />
+            <div className="h-12 animate-pulse rounded bg-[var(--muted)]" />
+            <div className="h-12 animate-pulse rounded bg-[var(--muted)]" />
+            <div className="h-12 animate-pulse rounded bg-[var(--muted)]" />
+          </div>
         </CardContent>
       </Card>
     );
   }
-  if (isPending || !data || data.venue_works === 0) return null;
+  if (isError) {
+    return (
+      <Card className="mb-6">
+        <CardContent className="flex flex-wrap items-center justify-between gap-3 pt-5 text-sm">
+          <p role="alert" className="text-[var(--destructive)]">
+            {errorMessage(tc, error)}
+          </p>
+          <Button type="button" variant="outline" size="sm" onClick={() => refetch()}>
+            {t("results.retry")}
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
+  if (!data || data.venue_works === 0) return null;
 
   const div = data.subject_diversity;
   return (

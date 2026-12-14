@@ -90,6 +90,7 @@
     "pagerGap": "entries",
     "pagerOutputs": "datasets and software",
     "kpiWorks": "Works",
+    "kpiOpenalexOnlySub": "+{count, number} in OpenAlex only",
     "kpiOaShare": "Open access",
     "kpiJournals": "Journals",
     "kpiTopics": "Topics",
@@ -133,7 +134,7 @@
     "alternatives": "Alternatives to paywalled journals",
     "alternativesIntro": "Each entry lists a paywalled journal this author published in, with the most similar open access journals below it.",
     "notInPure": "Found in OpenAlex but not linked in Pure",
-    "publicationsIntro": "OpenAlex found {count, plural, one {# more work} other {# more works}} that Pure does not link to this author. They are listed under “{section}” below.",
+    "publicationsIntro": "OpenAlex found {count, plural, one {# more work} other {# more works}} that Pure does not link to this author. See <link>{section}</link> below.",
     "publicationsCapped": "Showing the {count} most recent publications.",
     "researchOutputs": "Datasets and software"
   },
@@ -162,7 +163,7 @@
     "partnersCaption": "Top external organisations this researcher co-publishes with"
   },
   "gap": {
-    "found": "OpenAlex attributes {count, plural, one {# work} other {# works}} to this author, and {missing, plural, one {# is} other {# are}} not linked in Pure.",
+    "found": "OpenAlex lists {count, plural, one {# work} other {# works}} attributed to this author that are not linked in Pure ({missing, plural, one {# unreviewed} other {# unreviewed}}).",
     "showing": "Showing the {count, plural, one {# most recent entry} other {# most recent entries}}.",
     "none": "None found. Every OpenAlex work attributed to this author has a record in Pure."
   }

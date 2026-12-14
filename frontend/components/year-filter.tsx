@@ -47,6 +47,9 @@ export function YearFilterControl() {
   const { setRange } = useYearRange();
   const { start, end } = useYearBounds();
   const [customOpen, setCustomOpen] = React.useState(false);
+  React.useEffect(() => {
+    setCustomOpen(false);
+  }, [inst]);
   if (!inst || !mounted) return null;
 
   const preset = customOpen ? "custom" : !active ? "all" : isLast5 ? "last5" : "custom";
@@ -73,6 +76,12 @@ export function YearFilterControl() {
 
   const displayFrom = active?.from ?? fromYear;
   const displayTo = active?.to ?? toYear;
+  const fromYears = years.includes(displayFrom)
+    ? years
+    : [...new Set([displayFrom, ...years])].sort((a, b) => b - a);
+  const toYears = years.includes(displayTo)
+    ? years
+    : [...new Set([displayTo, ...years])].sort((a, b) => b - a);
 
   return (
     <div
@@ -121,7 +130,7 @@ export function YearFilterControl() {
             value={displayFrom}
             onChange={(event) => setCustom(Number(event.target.value), displayTo)}
           >
-            {years.map((y) => (
+            {fromYears.map((y) => (
               <option key={y} value={y}>
                 {y}
               </option>
@@ -136,7 +145,7 @@ export function YearFilterControl() {
             value={displayTo}
             onChange={(event) => setCustom(displayFrom, Number(event.target.value))}
           >
-            {years.map((y) => (
+            {toYears.map((y) => (
               <option key={y} value={y}>
                 {y}
               </option>

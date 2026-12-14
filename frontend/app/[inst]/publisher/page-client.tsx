@@ -400,7 +400,7 @@ function PublishersView() {
       ? [
           {
             id: "q",
-            label: `Search: “${q}”`,
+            label: tc("activeFilters.searchChip", { query: q }),
             onRemove: () => {
               lastCommittedQ.current = "";
               setInput("");
@@ -636,7 +636,7 @@ function PublishersView() {
                     >
                       <Link
                         href={`/${inst}/publisher/${encodeNamePath(p.name)}`}
-                        className="font-medium text-[var(--foreground)] underline-offset-2 hover:text-[var(--primary-text)] hover:underline"
+                        className="inline-flex min-h-11 items-center font-medium text-[var(--foreground)] underline-offset-2 hover:text-[var(--primary-text)] hover:underline"
                       >
                         {displayPublisherName(p.name)}
                       </Link>

@@ -22,7 +22,7 @@ import { DetailSummaryPanel, type DetailStatItem } from "@/components/detail-sum
 import { DealPanel } from "@/components/journal/deal-panel";
 import { FunderFitCard } from "@/components/journal/funder-fit-card";
 import { CrossrefCard } from "@/components/journal/crossref-card";
-import { AiPolicyCard } from "@/components/journal/ai-policy-card";
+import { AiPolicyCard, aiPolicyHasFacts } from "@/components/journal/ai-policy-card";
 import { DoajProfileCard } from "@/components/journal/doaj-profile-card";
 import { IntegrityPanel } from "@/components/journal/integrity-panel";
 import { PreservationCard } from "@/components/journal/preservation-card";
@@ -121,7 +121,7 @@ function JournalPageInner() {
   // Any integrity signal to show (mirrors IntegrityPanel's empty check).
   const integritySignals =
     data.integrity?.retractions != null ||
-    data.integrity?.hyperprolific != null ||
+    (data.integrity?.hyperprolific != null && data.integrity.hyperprolific.authors > 0) ||
     data.integrity?.hijacked != null ||
     data.integrity?.doaj_withdrawal != null ||
     data.doaj_principles != null ||
@@ -259,21 +259,33 @@ function JournalPageInner() {
     },
     // National register publication levels, one tile per register that
     // lists the journal; the hint names the register and links its record.
-    ...(data.channel_levels ?? []).map((cl) => ({
-      label: cl.registry === "jufo" ? t("header.kpiJufo") : t("header.kpiHkdir"),
-      value: cl.level,
-      hint: (
-        <>
-          {cl.registry === "jufo" ? t("header.kpiJufoHint") : t("header.kpiHkdirHint")}{" "}
-          {cl.url && (
-            <External href={cl.url}>
-              {cl.registry === "jufo" ? t("header.kpiJufoRecord") : t("header.kpiHkdirRecord")}
-            </External>
-          )}
-        </>
-      ),
-      sub: cl.year != null ? String(cl.year) : undefined,
-    })),
+    ...(data.channel_levels ?? []).flatMap((cl) => {
+      const meta = {
+        jufo: {
+          label: "header.kpiJufo",
+          hint: "header.kpiJufoHint",
+          record: "header.kpiJufoRecord",
+        },
+        hkdir: {
+          label: "header.kpiHkdir",
+          hint: "header.kpiHkdirHint",
+          record: "header.kpiHkdirRecord",
+        },
+      }[cl.registry];
+      if (!meta) return [];
+      return [
+        {
+          label: t(meta.label),
+          value: cl.level,
+          hint: (
+            <>
+              {t(meta.hint)} {cl.url && <External href={cl.url}>{t(meta.record)}</External>}
+            </>
+          ),
+          sub: cl.year != null ? String(cl.year) : undefined,
+        },
+      ];
+    }),
   ];
 
   const trendSubtitle =
@@ -302,6 +314,8 @@ function JournalPageInner() {
     ...(hasApc ? [{ id: "apc", label: t("apc.title"), hint: t("apc.hint") }] : []),
     ...(!similarEmpty ? [{ id: "similar", label: t("similar.title") }] : []),
     ...(neighbourMap ? [{ id: "map", label: t("map.title") }] : []),
+    ...(aiPolicyHasFacts(data.ai_policy) ? [{ id: "ai-policy", label: t("aiPolicy.title") }] : []),
+    { id: "preservation", label: t("preservation.title") },
     { id: "metrics", label: t("metrics.title") },
     ...(integritySignals ? [{ id: "integrity", label: t("integrity.title") }] : []),
     { id: "ut-authorship", label: t("utAuthorship.title", { short: site.short }) },
@@ -319,6 +333,7 @@ function JournalPageInner() {
     day: "numeric",
     month: "long",
     year: "numeric",
+    timeZone: "UTC",
   });
   const citation = t("citation.template", {
     title: journal.title ?? journal.issn_l,
@@ -358,12 +373,16 @@ function JournalPageInner() {
   // badge in the header, so only the four facts without a tile appear.
   const bib = data.bibliodiversity;
   const biblioFacts: React.ReactNode[] = [];
-  const langName =
-    bib?.language != null
-      ? // Intl language names keep the page off the search namespace's
-        // 180-entry language table.
-        (new Intl.DisplayNames(["en"], { type: "language" }).of(bib.language) ?? bib.language)
-      : null;
+  const langName = (() => {
+    if (bib?.language == null) return null;
+    try {
+      // Intl language names keep the page off the search namespace's
+      // 180-entry language table.
+      return new Intl.DisplayNames(["en"], { type: "language" }).of(bib.language) ?? bib.language;
+    } catch {
+      return bib.language;
+    }
+  })();
   if (langName) {
     biblioFacts.push(
       <Hint key="lang" content={t("biblio.languageHint")}>

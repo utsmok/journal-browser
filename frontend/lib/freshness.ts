@@ -116,6 +116,14 @@ export const SOURCE_INFO: Record<string, SourceInfo> = {
   "issn-ltwa": { name: "ISSN LTWA", harvest: "issn_ltwa", url: "https://www.issn.org" },
   "issn-portal": { name: "ISSN Portal", harvest: "issn_portal", url: "https://portal.issn.org" },
   "ai-policies": { name: "AI and TDM policies", harvest: "aipolicy", url: "" },
+  preservation: { name: "Preservation", harvest: "preservation", url: "" },
+  "publisher-host-types": {
+    name: "Publisher host types",
+    harvest: "publisher_host_types",
+    url: "",
+  },
+  "org-edges": { name: "Organisation parent edges", harvest: "org_edges", url: "" },
+  "journal-embeddings": { name: "Journal embeddings", harvest: "journal_embeddings", url: "" },
   // Derivations from stored data; only the admin card lists them.
   "openalex-publishers": {
     name: "OpenAlex publisher lineage",

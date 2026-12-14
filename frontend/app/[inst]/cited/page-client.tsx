@@ -113,6 +113,12 @@ function buildChips(
       });
     }
   }
+  if (f.cy)
+    chips.push({
+      id: "cy",
+      label: `${t("filters.cy")}: ${f.cy}`,
+      onRemove: () => setFilter({ cy: undefined }),
+    });
   if (f.py)
     chips.push({
       id: "py",
@@ -162,6 +168,7 @@ function activeFilterCount(p: CitedParams): number {
   const f = p.filters;
   return (
     CITED_MULTI_KEYS.reduce((n, key) => (key === "need" ? n : n + (f[key]?.length ?? 0)), 0) +
+    (f.cy ? 1 : 0) +
     (f.py ? 1 : 0) +
     (f.age ? 1 : 0) +
     (f.level && (f.units?.length ?? 0) > 0 ? 1 : 0) +
@@ -259,30 +266,28 @@ function CitedPageInner() {
       })
     : "";
 
-  // The checkbox moves the page-owned range with the switch: an end at
-  // the last complete year becomes the current year when ticked, and
-  // back again when cleared; a range equal to the view's default window
-  // never lands in the URL.
+  // When the user explicitly pinned a `cy` range, toggling partial-year
+  // inclusion shifts an endpoint at `completeMax` -> `currentYear` and back.
+  // When `cy` is unset (the view default or the header year lens applies),
+  // only toggle `partial` so the header year filter stays in control.
   const onIncludeIncomplete = (on: boolean) => {
     const f = params.filters;
     let cy = f.cy;
     if (on) {
-      if (!cy && !lensCy && defaultCy) cy = defaultCy;
       if (cy && rangeEnd(cy) === completeMax && !lensCy) cy = withEnd(cy, currentYear);
       update({ filters: { ...f, cy, partial: true } });
     } else {
       if (cy && rangeEnd(cy) === currentYear) cy = withEnd(cy, completeMax);
-      // Compare with the complete-years default: `defaultCy` still follows
-      // the partial flag this clear is about to remove.
       const completeDefault = defaultCitingWindow(params.tab, completeMax);
       if (cy && cy === completeDefault && !lensCy) cy = undefined;
       update({ filters: { ...f, cy, partial: undefined } });
     }
   };
+  const activeEndYear = rangeEnd(fetchFilters.cy) ?? year_to;
   const pre2020 =
-    year_to !== undefined &&
+    activeEndYear !== undefined &&
     summary.data?.coverage.from_year != null &&
-    year_to < summary.data.coverage.from_year;
+    activeEndYear < summary.data.coverage.from_year;
 
   // Drop the view options of the tab we leave, so URLs never carry dead
   // parameters. `pick` belongs to the trend view.

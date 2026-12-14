@@ -50,7 +50,7 @@ export function SummaryHeader({
 
   return (
     <div className="mt-3">
-      {totals && (
+      {totals ? (
         <p
           className={`max-w-prose text-sm text-[var(--foreground)] transition-opacity duration-150 ${
             updating ? "opacity-75" : ""
@@ -67,9 +67,11 @@ export function SummaryHeader({
             publishers: formatInt(totals.publishers),
           })}
         </p>
+      ) : (
+        <div aria-hidden className="h-5 max-w-xl animate-pulse rounded bg-[var(--muted)]" />
       )}
       <p className="mt-1 max-w-prose text-sm text-[var(--muted-foreground)]">{t("proxyNote")}</p>
-      {coverage && (
+      {coverage ? (
         <p className="mt-1 max-w-prose text-xs text-[var(--muted-foreground)]">
           {t("coverage.line", {
             matched: formatInt(coverage.matched_works),
@@ -86,6 +88,8 @@ export function SummaryHeader({
                 total: formatInt(coverage.cited_total),
               })}
         </p>
+      ) : (
+        <div aria-hidden className="mt-1 h-4 max-w-lg animate-pulse rounded bg-[var(--muted)]" />
       )}
       {provisional && (
         <p

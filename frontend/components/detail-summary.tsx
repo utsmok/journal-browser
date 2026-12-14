@@ -7,7 +7,7 @@ import * as React from "react";
 import { OaTrend } from "@/components/oa-trend";
 import { TopicChipList, type TopicChipItem } from "@/components/topic-chips";
 import { Card } from "@/components/ui/card";
-import { Hint } from "@/components/ui/hint";
+import { Hint, InfoTip } from "@/components/ui/hint";
 import type { StatsYear } from "@/lib/api";
 
 export type DetailStatItem = {
@@ -88,9 +88,16 @@ export function DetailSummaryPanel({
             <dt className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--muted-foreground)]">
               {item.icon}
               {item.hint ? (
-                <Hint content={item.hint}>
-                  <span className="truncate">{item.label}</span>
-                </Hint>
+                typeof item.hint === "string" ? (
+                  <Hint content={item.hint}>
+                    <span className="truncate">{item.label}</span>
+                  </Hint>
+                ) : (
+                  <>
+                    <span className="truncate">{item.label}</span>
+                    <InfoTip label={item.label} content={item.hint} />
+                  </>
+                )
               ) : (
                 <span className="truncate">{item.label}</span>
               )}

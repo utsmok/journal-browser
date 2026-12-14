@@ -533,6 +533,7 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
       has_works: undefined,
       green_oa: undefined,
       funder_fit: undefined,
+      scope_tag: undefined,
       oa_type: undefined,
       pub_type: undefined,
       language: undefined,

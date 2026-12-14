@@ -65,7 +65,7 @@
       "arxiv": "arXiv preprints matched by title, which staff use to check whether two records are the same work.",
       "rxiv": "Links from bioRxiv and medRxiv preprints to the published articles.",
       "zenodo": "Zenodo datasets and software crediting the institution.",
-      "scholexplorer": "Links between the institution's papers and datasets or software.",
+      "scholix": "Links between the institution's papers and datasets or software.",
       "openalex-awards": "OpenAlex grant and award records matching institutional funders.",
       "opencitations": "Open citation counts for DOIs missing from OpenAlex.",
       "crossref-retractions": "Retraction notices from Crossref for works that OpenAlex marks as retracted.",
@@ -75,6 +75,9 @@
       "crossref-journals": "Crossref DOI counts per year, and the share of records with complete metadata.",
       "ai-policies": "How each publisher's website treats AI crawlers and text and data mining: robots.txt agent rules and Content-Usage lines, TDMRep reservations, RSL licence links, and ai.txt.",
       "preservation": "Which archives hold each journal's content: the Portico holdings file, the journal's DOAJ preservation entry, and the archives publishers declare on their Crossref deposits.",
+      "publisher-host-types": "Publisher organisation types resolved from OpenAlex host organisations, ROR, and Wikidata when no curated publisher row exists.",
+      "org-edges": "Curated parent links between research groups and faculties where Pure leaves a unit unattached.",
+      "journal-embeddings": "Semantic vector index built from journal titles and topics for semantic search.",
       "issn-ltwa": "ISSN List of Title Word Abbreviations, used to abbreviate journal titles."
     },
     "statsWindow": "Publication statistics cover works published in {window} or later. The search lists journals with more than 3 publications in that window.",

@@ -296,19 +296,33 @@ function PartnersPageInner() {
         />
 
         <MobileDisclosure label={t("overview.toggle")} className="mb-6" lazy>
-          {list.data && (
+          {list.isPending ? (
+            <ListSkeletonRows rows={3} />
+          ) : list.isError ? (
             <div
-              className={
-                list.isFetching && !list.isPending
-                  ? "opacity-75 transition-opacity duration-150"
-                  : "transition-opacity duration-150"
-              }
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius)] border border-[var(--border)] p-4 text-sm"
             >
-              <CollaborationOverview
-                data={list.data}
-                trendCsvHref={collaborationTrendCsvHref(inst, params)}
-              />
+              <p className="text-[var(--destructive)]">{errorMessage(tc, list.error)}</p>
+              <Button variant="outline" size="sm" onClick={() => list.refetch()}>
+                {t("search.retry")}
+              </Button>
             </div>
+          ) : (
+            list.data && (
+              <div
+                className={
+                  list.isFetching && !list.isPending
+                    ? "opacity-75 transition-opacity duration-150"
+                    : "transition-opacity duration-150"
+                }
+              >
+                <CollaborationOverview
+                  data={list.data}
+                  trendCsvHref={collaborationTrendCsvHref(inst, params)}
+                />
+              </div>
+            )
           )}
 
           <section aria-labelledby="partners-map-title" className="mt-6">
@@ -318,12 +332,15 @@ function PartnersPageInner() {
             <div className="relative mt-2 overflow-hidden rounded-[var(--radius)] border border-[var(--border)] bg-[var(--muted)]">
               <LoadingBar active={map.isFetching && !map.isPending} />
               {map.isError ? (
-                <p
+                <div
                   role="alert"
-                  className="flex h-[22rem] items-center justify-center px-6 text-center text-sm text-[var(--destructive)] sm:h-[26rem]"
+                  className="flex h-[22rem] flex-col items-center justify-center gap-3 px-6 text-center text-sm sm:h-[26rem]"
                 >
-                  {errorMessage(tc, map.error)}
-                </p>
+                  <p className="text-[var(--destructive)]">{errorMessage(tc, map.error)}</p>
+                  <Button variant="outline" size="sm" onClick={() => map.refetch()}>
+                    {t("search.retry")}
+                  </Button>
+                </div>
               ) : (
                 <PartnerMap
                   points={map.data?.items ?? []}

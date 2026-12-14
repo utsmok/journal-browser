@@ -269,7 +269,7 @@ function OrgUnitsView() {
       ? [
           {
             id: "q",
-            label: `Search: “${q}”`,
+            label: tc("activeFilters.searchChip", { query: q }),
             onRemove: () => {
               lastCommittedQ.current = "";
               setInput("");
@@ -504,7 +504,7 @@ function OrgUnitsView() {
                     >
                       <Link
                         href={unitHref(u)}
-                        className="font-medium text-[var(--foreground)] underline-offset-2 hover:text-[var(--primary-text)] hover:underline"
+                        className="inline-flex min-h-11 items-center font-medium text-[var(--foreground)] underline-offset-2 hover:text-[var(--primary-text)] hover:underline"
                       >
                         {u.name}
                       </Link>
@@ -681,7 +681,8 @@ function OrgUnitsView() {
  * group, not a faculty). */
 function CrossLevelMatches({ inst, q, level }: { inst: string; q: string; level: OrgUnitLevel }) {
   const t = useTranslations("orgunits");
-  const { data } = useOrgUnits({ level, q, include_facets: false, limit: 3 });
+  const { year_from, year_to } = useYearRange();
+  const { data } = useOrgUnits({ level, q, include_facets: false, limit: 3, year_from, year_to });
   if (!data || data.total === 0) return null;
   return (
     <div>

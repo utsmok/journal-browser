@@ -8,6 +8,21 @@ import type { components } from "@/lib/api-types";
 
 type AiPolicy = components["schemas"]["AiPolicyOut"];
 
+export function aiPolicyHasFacts(policy: AiPolicy | null | undefined): boolean {
+  if (!policy) return false;
+  const bots = [policy.gptbot, policy.ccbot, policy.google_extended, policy.claudebot].filter(
+    (verdict) => verdict != null,
+  );
+  const usage = policy.content_usage.filter((entry) => entry.path == null);
+  return (
+    bots.length > 0 ||
+    usage.length > 0 ||
+    policy.rsl_license_url != null ||
+    policy.tdm_reservation != null ||
+    policy.ai_txt_present
+  );
+}
+
 /** The journal's (or its publisher platform's) AI-training and
  * text-mining disclosures: robots.txt verdicts for the AI crawlers,
  * the aipref Content-Usage lines, TDMRep, RSL and ai.txt. Rendered
@@ -25,13 +40,7 @@ export function AiPolicyCard({ policy }: { policy: AiPolicy }) {
   const blocked = bots.filter(([, verdict]) => verdict === "disallow").map(([bot]) => bot);
   const allowed = bots.filter(([, verdict]) => verdict === "allow").map(([bot]) => bot);
   const usage = policy.content_usage.filter((entry) => entry.path == null);
-  const hasFacts =
-    bots.length > 0 ||
-    policy.content_usage.length > 0 ||
-    policy.rsl_license_url != null ||
-    policy.tdm_reservation != null ||
-    policy.ai_txt_present;
-  if (!hasFacts) return null;
+  if (!aiPolicyHasFacts(policy)) return null;
 
   return (
     <CollapsibleCard
@@ -55,9 +64,26 @@ export function AiPolicyCard({ policy }: { policy: AiPolicy }) {
                 </span>
               )}
               {blocked.length > 0 && allowed.length > 0 && "; "}
-              {allowed.length > 0 &&
-                t("allows", { bots: allowed.map((bot) => t(`bot.${bot}`)).join(", ") })}
-              {blocked.length === 0 && allowed.length === 0 && t("noRules")}
+              {allowed.length > 0 && (
+                <span>
+                  {blocked.length === 0 && (
+                    <>
+                      <External href={policy.robots_txt_url} className="min-h-0">
+                        robots.txt
+                      </External>{" "}
+                    </>
+                  )}
+                  {t("allows", { bots: allowed.map((bot) => t(`bot.${bot}`)).join(", ") })}
+                </span>
+              )}
+              {blocked.length === 0 && allowed.length === 0 && (
+                <span>
+                  <External href={policy.robots_txt_url} className="min-h-0">
+                    robots.txt
+                  </External>{" "}
+                  {t("noRules")}
+                </span>
+              )}
             </dd>
           </>
         )}

@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { CollapsibleCard } from "@/components/collapsible-card";
 import { External } from "@/components/journal/shared";
 import { SourceNote } from "@/components/source-note";
-import { Hint } from "@/components/ui/hint";
+import { InfoTip } from "@/components/ui/hint";
 import type { Attribution, JournalDetailResponse } from "@/lib/api";
 
 type PreservationBlock = JournalDetailResponse["preservation"];
@@ -91,16 +91,16 @@ export function PreservationCard({
           ))}
         </dl>
       ) : (
-        <p className="text-xs text-[var(--muted-foreground)]">
-          <Hint
+        <p className="inline-flex items-center gap-1 text-xs text-[var(--muted-foreground)]">
+          <span>{t("none")}</span>
+          <InfoTip
+            label={t("title")}
             content={t.rich("noneHint", {
               study: (chunks) => (
                 <External href="https://doi.org/10.1002/asi.24460">{chunks}</External>
               ),
             })}
-          >
-            {t("none")}
-          </Hint>
+          />
         </p>
       )}
       <div className="border-t border-[var(--border)] pt-3">

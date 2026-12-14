@@ -291,7 +291,7 @@ function AuthorsView() {
       ? [
           {
             id: "q",
-            label: `Search: “${q}”`,
+            label: tc("activeFilters.searchChip", { query: q }),
             onRemove: () => {
               lastCommittedQ.current = "";
               setInput("");
@@ -515,7 +515,7 @@ function AuthorsView() {
                       >
                         <Link
                           href={`/${inst}/author/${a.pure_uuid}`}
-                          className="font-medium text-[var(--foreground)] underline-offset-2 hover:text-[var(--primary-text)] hover:underline"
+                          className="inline-flex min-h-11 items-center font-medium text-[var(--foreground)] underline-offset-2 hover:text-[var(--primary-text)] hover:underline"
                         >
                           {a.name}
                         </Link>

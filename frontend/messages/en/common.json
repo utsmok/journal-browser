@@ -301,7 +301,8 @@
   "activeFilters": {
     "label": "Active filters",
     "clearAll": "Clear all",
-    "remove": "Remove filter"
+    "remove": "Remove filter",
+    "searchChip": "Search: “{query}”"
   },
   "moreAbout": "More about {label}",
   "sortHead": {
