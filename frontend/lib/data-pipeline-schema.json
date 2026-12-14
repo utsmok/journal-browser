@@ -527,7 +527,7 @@
           "name": "author_orcid_employments_institution_id_author_pure_uuid_fkey",
           "columns": ["institution_id", "institution_id", "author_pure_uuid", "author_pure_uuid"],
           "toTable": "authors",
-          "toColumns": ["institution_id", "pure_uuid", "pure_uuid", "institution_id"],
+          "toColumns": ["pure_uuid", "institution_id", "institution_id", "pure_uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         },
@@ -608,7 +608,7 @@
           "name": "author_orcid_records_institution_id_author_pure_uuid_fkey",
           "columns": ["institution_id", "institution_id", "author_pure_uuid", "author_pure_uuid"],
           "toTable": "authors",
-          "toColumns": ["pure_uuid", "institution_id", "institution_id", "pure_uuid"],
+          "toColumns": ["institution_id", "pure_uuid", "pure_uuid", "institution_id"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         },
@@ -682,7 +682,7 @@
           "name": "author_orcid_works_institution_id_author_pure_uuid_fkey",
           "columns": ["institution_id", "institution_id", "author_pure_uuid", "author_pure_uuid"],
           "toTable": "authors",
-          "toColumns": ["institution_id", "pure_uuid", "institution_id", "pure_uuid"],
+          "toColumns": ["pure_uuid", "institution_id", "institution_id", "pure_uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         },
@@ -745,7 +745,7 @@
           "name": "author_works_institution_id_author_pure_uuid_fkey",
           "columns": ["institution_id", "institution_id", "author_pure_uuid", "author_pure_uuid"],
           "toTable": "authors",
-          "toColumns": ["pure_uuid", "institution_id", "pure_uuid", "institution_id"],
+          "toColumns": ["pure_uuid", "institution_id", "institution_id", "pure_uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         },
@@ -1232,7 +1232,7 @@
           "name": "cited_reference_facts_institution_id_pure_uuid_fkey",
           "columns": ["institution_id", "institution_id", "pure_uuid", "pure_uuid"],
           "toTable": "works",
-          "toColumns": ["institution_id", "pure_uuid", "institution_id", "pure_uuid"],
+          "toColumns": ["pure_uuid", "institution_id", "institution_id", "pure_uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         },
@@ -2461,7 +2461,7 @@
         {
           "name": "updated_at",
           "type": "timestamp with time zone",
-          "nullable": true,
+          "nullable": false,
           "default": "now()"
         }
       ],
@@ -2546,13 +2546,13 @@
         {
           "name": "created_at",
           "type": "timestamp with time zone",
-          "nullable": true,
+          "nullable": false,
           "default": "now()"
         },
         {
           "name": "updated_at",
           "type": "timestamp with time zone",
-          "nullable": true,
+          "nullable": false,
           "default": "now()"
         }
       ],
@@ -5190,7 +5190,7 @@
           "name": "openaire_persons_institution_id_author_pure_uuid_fkey",
           "columns": ["institution_id", "institution_id", "author_pure_uuid", "author_pure_uuid"],
           "toTable": "authors",
-          "toColumns": ["pure_uuid", "institution_id", "institution_id", "pure_uuid"],
+          "toColumns": ["institution_id", "pure_uuid", "institution_id", "pure_uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         },
@@ -5903,10 +5903,18 @@
       "uniques": [],
       "foreignKeys": [
         {
+          "name": "fk_people_utwente_person_orgs_institution_id",
+          "columns": ["institution_id"],
+          "toTable": "institutions",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        },
+        {
           "name": "people_utwente_person_orgs_institution_id_org_uuid_fkey",
           "columns": ["institution_id", "institution_id", "org_uuid", "org_uuid"],
           "toTable": "pure_orgs",
-          "toColumns": ["institution_id", "uuid", "institution_id", "uuid"],
+          "toColumns": ["uuid", "institution_id", "uuid", "institution_id"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         },
@@ -5914,7 +5922,7 @@
           "name": "people_utwente_person_orgs_institution_id_person_uuid_fkey",
           "columns": ["institution_id", "institution_id", "person_uuid", "person_uuid"],
           "toTable": "pure_persons",
-          "toColumns": ["uuid", "institution_id", "uuid", "institution_id"],
+          "toColumns": ["institution_id", "uuid", "uuid", "institution_id"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         }
@@ -6032,10 +6040,18 @@
       "uniques": [],
       "foreignKeys": [
         {
+          "name": "fk_people_utwente_persons_institution_id",
+          "columns": ["institution_id"],
+          "toTable": "institutions",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        },
+        {
           "name": "people_utwente_persons_institution_id_person_uuid_fkey",
           "columns": ["institution_id", "institution_id", "person_uuid", "person_uuid"],
           "toTable": "pure_persons",
-          "toColumns": ["uuid", "institution_id", "institution_id", "uuid"],
+          "toColumns": ["institution_id", "uuid", "uuid", "institution_id"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         }
@@ -6533,7 +6549,7 @@
           "name": "pure_org_parents_institution_id_org_uuid_fkey",
           "columns": ["institution_id", "institution_id", "org_uuid", "org_uuid"],
           "toTable": "pure_orgs",
-          "toColumns": ["institution_id", "uuid", "uuid", "institution_id"],
+          "toColumns": ["uuid", "institution_id", "uuid", "institution_id"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         }
@@ -6658,10 +6674,18 @@
       "uniques": [],
       "foreignKeys": [
         {
+          "name": "fk_pure_person_orgs_institution_id",
+          "columns": ["institution_id"],
+          "toTable": "institutions",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        },
+        {
           "name": "pure_person_orgs_institution_id_org_uuid_fkey",
           "columns": ["institution_id", "institution_id", "org_uuid", "org_uuid"],
           "toTable": "pure_orgs",
-          "toColumns": ["institution_id", "uuid", "uuid", "institution_id"],
+          "toColumns": ["institution_id", "uuid", "institution_id", "uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         },
@@ -6669,7 +6693,7 @@
           "name": "pure_person_orgs_institution_id_person_uuid_fkey",
           "columns": ["institution_id", "institution_id", "person_uuid", "person_uuid"],
           "toTable": "pure_persons",
-          "toColumns": ["institution_id", "uuid", "uuid", "institution_id"],
+          "toColumns": ["uuid", "institution_id", "uuid", "institution_id"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         }
@@ -7098,7 +7122,7 @@
           "name": "research_output_authors_institution_id_author_pure_uuid_fkey",
           "columns": ["institution_id", "institution_id", "author_pure_uuid", "author_pure_uuid"],
           "toTable": "authors",
-          "toColumns": ["institution_id", "pure_uuid", "pure_uuid", "institution_id"],
+          "toColumns": ["pure_uuid", "institution_id", "pure_uuid", "institution_id"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         },
@@ -7429,7 +7453,7 @@
         {
           "name": "changed_at",
           "type": "timestamp with time zone",
-          "nullable": true,
+          "nullable": false,
           "default": "now()"
         }
       ],
@@ -8057,7 +8081,7 @@
           "name": "work_partners_institution_id_work_pure_uuid_fkey",
           "columns": ["institution_id", "institution_id", "work_pure_uuid", "work_pure_uuid"],
           "toTable": "works",
-          "toColumns": ["institution_id", "pure_uuid", "pure_uuid", "institution_id"],
+          "toColumns": ["pure_uuid", "institution_id", "institution_id", "pure_uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         }
@@ -8265,7 +8289,7 @@
           "name": "work_research_links_institution_id_work_pure_uuid_fkey",
           "columns": ["institution_id", "institution_id", "work_pure_uuid", "work_pure_uuid"],
           "toTable": "works",
-          "toColumns": ["institution_id", "pure_uuid", "pure_uuid", "institution_id"],
+          "toColumns": ["pure_uuid", "institution_id", "pure_uuid", "institution_id"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         },
