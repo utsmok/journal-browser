@@ -249,26 +249,28 @@ _ROLLUP_FACET_DIMS = (
 
 def _is_default_cited_summary(filters: CitedFilters, unit: str) -> bool:
     """True when `unit` is references and every filter except year_range is
-    at its default, so the summary can be sliced from the per-year index."""
+    at its default, so the summary can be sliced from the per-year index.
+    Checks emptiness rather than `is None` because the HTTP router builds
+    unset multi-value filters as empty tuples."""
     return (
         unit == "references"
         and filters.level == "faculty"
-        and filters.units is None
-        and filters.kinds is None
-        and filters.ctypes is None
-        and filters.pubs is None
-        and filters.imprints is None
-        and filters.sources is None
-        and filters.stypes is None
-        and filters.wtypes is None
+        and not filters.units
+        and not filters.kinds
+        and not filters.ctypes
+        and not filters.pubs
+        and not filters.imprints
+        and not filters.sources
+        and not filters.stypes
+        and not filters.wtypes
         and filters.pub_years is None
         and filters.ages is None
-        and filters.oa is None
-        and filters.lics is None
-        and filters.fields is None
+        and not filters.oa
+        and not filters.lics
+        and not filters.fields
         and filters.deal is None
         and filters.read is None
-        and filters.langs is None
+        and not filters.langs
         and filters.clean
         and filters.own == "include"
         and filters.need == ("closed",)

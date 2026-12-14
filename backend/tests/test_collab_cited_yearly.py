@@ -876,3 +876,18 @@ async def test_cited_facets_match_sql_values(db, cited_yearly, monkeypatch):
         PUB9: 1,
         "none": 5,
     }
+
+
+def test_cited_default_summary_accepts_router_empty_tuples():
+    """routers/cited.py builds unset multi-select filters as empty tuples
+    rather than None; the fast-path gate must accept both shapes."""
+    from journal_browser.models import Institution
+    from journal_browser.routers.cited import cited_filters
+    from journal_browser.services.cited.summary import _is_default_cited_summary
+
+    inst = Institution(code="ut", name="UT")
+    router_default = cited_filters(institution=inst, cy="2021-2023")
+    assert _is_default_cited_summary(router_default, "references")
+    assert not _is_default_cited_summary(router_default, "cited")
+    filtered = cited_filters(institution=inst, cy="2021-2023", oa=["gold"])
+    assert not _is_default_cited_summary(filtered, "references")
