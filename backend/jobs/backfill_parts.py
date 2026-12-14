@@ -41,6 +41,7 @@ from journal_browser.harvest.common import (
     openalex_budget_ok,
     paced_single_gets,
     resolve_institution,
+    run_harvest,
 )
 from journal_browser.harvest.enrich import (
     FETCH_CHUNK,
@@ -57,6 +58,9 @@ MAX_PARENTS = 10
 # Registry rows per upsert statement (asyncpg caps statements at 32,767
 # binds; a row has 5 columns).
 UPSERT_CHUNK = 2_000
+
+# Parent W-ids fetched per paced burst before checkpointing to DB.
+PARENT_FETCH_CHUNK = 500
 
 # One executemany UPDATE per fetched chunk: fetched parent data for
 # matched DOIs, empty standalone facts for 404 misses — both stamped
@@ -109,6 +113,7 @@ async def backfill_dois(
             OpenalexWork.parts_checked_at.is_(None),
         )
         .distinct()
+        .order_by(OpenalexWork.institution_id, OpenalexWork.doi_normalized)
     )
     if institution_id is not None:
         query = query.where(OpenalexWork.institution_id == institution_id)
@@ -233,64 +238,77 @@ async def backfill_parents(session: AsyncSession, institution_id: int | None) ->
     client_kwargs: dict[str, Any] = {}
     if api_key := get_settings().openalex_api_key:
         client_kwargs["api_key"] = api_key
+    parent_ids = sorted(institutions_by_parent)
     async with OpenAlexClient(**client_kwargs) as client:
-        payloads, failed = await paced_single_gets(
-            client.works.get,
-            sorted(institutions_by_parent),
-        )
-    if failed:
-        stats["parents_failed"] = len(failed)
-        logger.warning(
-            "parts backfill: %d/%d parent lookups failed (first: %r); "
-            "skipped, the next run retries them",
-            len(failed),
-            len(institutions_by_parent),
-            next(iter(failed.values())),
-        )
-    rows = []
-    for pid, work in payloads.items():
-        if work is None:
-            continue  # failed (retried next run) or 404 (no such parent)
-        stats["parents_fetched"] += 1
-        values = {
-            "doi_normalized": normalize_doi(getattr(work, "doi", None)),
-            "title": (getattr(work, "display_name", None) or "").strip() or None,
-            "work_type": getattr(work, "type", None),
-        }
-        for iid in sorted(institutions_by_parent[pid]):
-            rows.append({"institution_id": iid, "parent_w_id": pid, **values})
-            stats["parents_stored"] += 1
-    for at in range(0, len(rows), UPSERT_CHUNK):
-        stmt = pg_insert(cast(Table, OpenalexWorkParent.__table__)).values(
-            rows[at : at + UPSERT_CHUNK]
-        )
-        await session.execute(
-            stmt.on_conflict_do_update(
-                index_elements=[
-                    OpenalexWorkParent.institution_id,
-                    OpenalexWorkParent.parent_w_id,
-                ],
-                set_={
-                    "doi_normalized": stmt.excluded.doi_normalized,
-                    "title": stmt.excluded.title,
-                    "work_type": stmt.excluded.work_type,
-                    "updated_at": text("now()"),
-                },
-            )
-        )
-    if rows:
-        await session.commit()
+        for at in range(0, len(parent_ids), PARENT_FETCH_CHUNK):
+            chunk_ids = parent_ids[at : at + PARENT_FETCH_CHUNK]
+            payloads, failed = await paced_single_gets(client.works.get, chunk_ids)
+            if failed:
+                stats["parents_failed"] += len(failed)
+                logger.warning(
+                    "parts backfill: %d/%d parent lookups failed this chunk (first: %r); "
+                    "skipped, the next run retries them",
+                    len(failed),
+                    len(chunk_ids),
+                    next(iter(failed.values())),
+                )
+            rows = []
+            for pid, work in payloads.items():
+                if work is None:
+                    continue  # failed (retried next run) or 404 (no such parent)
+                stats["parents_fetched"] += 1
+                values = {
+                    "doi_normalized": normalize_doi(getattr(work, "doi", None)),
+                    "title": (getattr(work, "display_name", None) or "").strip() or None,
+                    "work_type": getattr(work, "type", None),
+                }
+                for iid in sorted(institutions_by_parent[pid]):
+                    rows.append({"institution_id": iid, "parent_w_id": pid, **values})
+                    stats["parents_stored"] += 1
+            for row_at in range(0, len(rows), UPSERT_CHUNK):
+                stmt = pg_insert(cast(Table, OpenalexWorkParent.__table__)).values(
+                    rows[row_at : row_at + UPSERT_CHUNK]
+                )
+                await session.execute(
+                    stmt.on_conflict_do_update(
+                        index_elements=[
+                            OpenalexWorkParent.institution_id,
+                            OpenalexWorkParent.parent_w_id,
+                        ],
+                        set_={
+                            "doi_normalized": stmt.excluded.doi_normalized,
+                            "title": stmt.excluded.title,
+                            "work_type": stmt.excluded.work_type,
+                            "updated_at": text("now()"),
+                        },
+                    )
+                )
+            if rows:
+                await session.commit()
     return stats
 
 
 async def backfill_parts(
     session: AsyncSession, institution_id: int | None, limit: int | None
-) -> dict[str, int]:
+) -> dict[str, Any]:
     """One run: the per-DOI parts backfill, then the parent registry pass
     (always — it no-ops when every parent is registered)."""
-    stats = await backfill_dois(session, institution_id, limit)
-    stats.update(await backfill_parents(session, institution_id))
-    return stats
+
+    async def _body(ingest: Any) -> dict[str, Any]:
+        stats = await backfill_dois(ingest.session, institution_id, limit)
+        stats.update(await backfill_parents(ingest.session, institution_id))
+        return stats
+
+    config = {"institution_id": institution_id, "limit": limit}
+    return await run_harvest(
+        "openalex",
+        "work_parts",
+        "backfill",
+        config,
+        _body,
+        session,
+        institution_id=institution_id,
+    )
 
 
 async def main(session: AsyncSession, institution_id: int | None, limit: int | None) -> None:

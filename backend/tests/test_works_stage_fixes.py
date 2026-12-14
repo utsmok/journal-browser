@@ -42,6 +42,9 @@ from journal_browser.models import (
     WorkPartner,
     WorkPureAuthor,
 )
+from journal_browser.models import (
+    OpenalexWork as OpenalexWorkRow,
+)
 from journal_browser.queries import bump_cache_epoch, cache_epoch
 
 OAI_NS = "http://www.openarchives.org/OAI/2.0/"
@@ -904,3 +907,60 @@ async def test_bump_cache_epoch_helper_exists(db):
     """Guard for the epoch helpers these tests lean on."""
     await bump_cache_epoch(db)
     assert await cache_epoch(db) is not None
+
+
+@requires_db
+async def test_rebuild_openalex_works_stamps_graph_v12_empty_parent_works(db, institution_factory):
+    """Graph v12 payloads carry an explicit empty ``parent_works: []`` list;
+    the projection must stamp ``parts_checked_at`` so backfill_parts skips them."""
+    inst = await institution_factory(code="ut")
+    run = await _run(db, "openalex", "works_stats", inst)
+    _land(
+        db,
+        run,
+        "openalex",
+        "works_stats",
+        "W-V12",
+        {
+            "id": "https://openalex.org/W-V12",
+            "doi": "https://doi.org/10.0.0/v12",
+            "display_name": "V12 Work",
+            "publication_year": 2024,
+            "type": "article",
+            "open_access": {"oa_status": "gold"},
+            "primary_location": {"source": {"id": "https://openalex.org/S1"}},
+            "authorships": [],
+            "parent_works": [],
+            "cited_by_count": 0,
+        },
+    )
+    _land(
+        db,
+        run,
+        "openalex",
+        "works_stats",
+        "W-LEGACY",
+        {
+            "id": "https://openalex.org/W-LEGACY",
+            "doi": "https://doi.org/10.0.0/legacy",
+            "display_name": "Legacy Work",
+            "publication_year": 2024,
+            "type": "article",
+            "open_access": {"oa_status": "gold"},
+            "primary_location": {"source": {"id": "https://openalex.org/S1"}},
+            "authorships": [],
+            "cited_by_count": 0,
+        },
+    )
+    await db.commit()
+    await rebuild_openalex_works(db, inst)
+    rows = {
+        r.w_id: r
+        for r in (
+            await db.execute(
+                select(OpenalexWorkRow).where(OpenalexWorkRow.institution_id == inst.id)
+            )
+        ).scalars()
+    }
+    assert rows["W-V12"].parts_checked_at is not None
+    assert rows["W-LEGACY"].parts_checked_at is None

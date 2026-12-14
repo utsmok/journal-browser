@@ -27,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import get_settings
 from ..ingest import IngestSession
 from ..models import OpenalexWork, Work, WorkFunder, WorkIdentity
-from .common import openalex_budget_ok
+from .common import openalex_budget_ok, openalex_work_payload
 from .enrich import fetch_works_by_doi, newest_stored_work_payloads
 
 logger = logging.getLogger(__name__)
@@ -235,7 +235,8 @@ async def harvest_work_funders(session: AsyncSession, *, ttl_days: int = 30) -> 
             to_fetch: list[str] = []
             for doi in by_doi:
                 for wid in wids_by_doi.get(doi, ()):
-                    if (entry := stored.get(wid)) and _usable_stored(entry[0], entry[1]):
+                    bare = wid.rsplit("/", 1)[-1]
+                    if (entry := stored.get(bare)) and _usable_stored(entry[0], entry[1]):
                         reuse[doi] = entry[0]
                         break
                 else:
@@ -262,7 +263,7 @@ async def harvest_work_funders(session: AsyncSession, *, ttl_days: int = 30) -> 
                     continue
                 await ingest.ingest_record(
                     str(getattr(award_payload, "id", "") or f"doi:{doi}"),
-                    award_payload.model_dump(mode="json"),
+                    openalex_work_payload(award_payload),
                 )
                 for w in by_doi.get(doi, ()):
                     work_rows = grants_rows(

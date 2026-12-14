@@ -42,6 +42,7 @@ from bibliofabric.openalex import OpenAlexClient
 from bibliofabric.ror import RorClient
 from bibliofabric.wikidata import WikidataClient, WikidataSettings
 from sqlalchemy import Table, and_, bindparam, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
@@ -202,13 +203,12 @@ async def _hosts(session: AsyncSession, pool: list[Any]) -> dict[str, str]:
                 ),
             )
             .where(Journal.issn_l.in_([r.issn_l for r in pool]))
-            .order_by(Journal.issn_l, SourceRecord.harvested_at.desc())
+            .ext(distinct_on(Journal.issn_l))
+            .order_by(Journal.issn_l, SourceRecord.harvested_at.desc(), SourceRecord.id.desc())
         )
     ).all()
     hosts: dict[str, str] = {}
     for issn, host in rows:
-        if issn in hosts:
-            continue
         bare = openalex_id_to_pk(host) if host else None
         if bare:
             hosts[issn] = bare
@@ -275,7 +275,9 @@ async def _resolve(
     institutions: dict[str, Any] = {}
     if i_ids:
         _index_entities(
-            await oa.institutions.batch_get(i_ids, select=["id", "display_name", "ror", "type"]),
+            await oa.institutions.batch_get(
+                i_ids, select=["id", "display_name", "ror", "type", "ids"]
+            ),
             institutions,
         )
 
@@ -290,7 +292,8 @@ async def _resolve(
                 stats["hosts_without_entity"] = stats.get("hosts_without_entity", 0) + 1
                 continue
             ror_url = getattr(inst, "ror", None) or None
-            chosen[issn] = (ror_url, entity_qid(inst), None if ror_url else [inst.type])
+            fallback = None if ror_url else ([inst.type] if inst.type else None)
+            chosen[issn] = (ror_url, entity_qid(inst), fallback)
         else:
             entity = entities.get(host)
             if entity is None:
@@ -307,8 +310,10 @@ async def _resolve(
 
     ror_ids = sorted({url for url, _, _ in chosen.values() if url})
     records: dict[str, Any | None] = {}
+    failed_rors: set[str] = set()
     if ror_ids:
         records, failed = await paced_single_gets(lambda url: ror.organizations.get(url), ror_ids)
+        failed_rors = set(failed)
         stats["ror_resolved"] = sum(1 for r in records.values() if r is not None)
         stats["ror_missing"] = sum(1 for r in records.values() if r is None)
         if failed:
@@ -322,6 +327,9 @@ async def _resolve(
 
     out: dict[str, tuple[str | None, list[str] | None, str | None]] = {}
     for issn, (ror_url, qid, fallback_types) in chosen.items():
+        if ror_url and ror_url in failed_rors:
+            # Leave failed ROR lookups unresolved so the next run retries them.
+            continue
         record = records.get(ror_url) if ror_url else None
         types = (list(record.types or []) if record is not None else None) or fallback_types
         class_ = wikidata_class(labels.get(qid)) if qid else None

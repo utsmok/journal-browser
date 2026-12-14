@@ -33,7 +33,6 @@ from bibliofabric.exceptions import (
 from bibliofabric.ids import is_doi
 from bibliofabric.openalex import Work as OpenAlexWork
 from sqlalchemy import exists, func, select
-from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -301,29 +300,32 @@ WORK_PAYLOAD_ENTITIES = ("work", "works_stats")
 async def newest_stored_work_payloads(
     session: AsyncSession, wids: Sequence[str]
 ) -> dict[str, tuple[dict[str, Any], datetime]]:
-    """Newest stored OpenAlex work payload per W-id across both entity
-    types ({source_pk: (payload, harvested_at)}). Shared by the stages
-    that need a work payload (enrich, work_funders): they check the age
-    and the fields they need themselves before trusting a payload.
-    """
-    if not wids:
+    """Newest stored OpenAlex work payload per bare W-id across both entity
+    types ({bare_wid: (payload, harvested_at)}). Shared by stages that need a
+    work payload (enrich, work_funders); looks up both bare ('W...') and full
+    URL ('https://openalex.org/W...') spellings and keeps the newest copy."""
+    bare_wids = {w.rsplit("/", 1)[-1] for w in wids if w}
+    if not bare_wids:
         return {}
+    lookup_pks = bare_wids | {f"https://openalex.org/{b}" for b in bare_wids}
     stmt = (
         select(SourceRecord.source_pk, SourceRecord.payload, SourceRecord.harvested_at)
         .where(
             SourceRecord.source == "openalex",
             SourceRecord.entity_type.in_(WORK_PAYLOAD_ENTITIES),
-            SourceRecord.source_pk.in_(wids),
+            SourceRecord.source_pk.in_(lookup_pks),
         )
-        .ext(distinct_on(SourceRecord.source_pk))
         .order_by(
-            SourceRecord.source_pk,
             SourceRecord.harvested_at.desc(),
             SourceRecord.id.desc(),
         )
     )
     rows = (await session.execute(stmt)).all()
-    return {row.source_pk: (row.payload, row.harvested_at) for row in rows}
+    out: dict[str, tuple[dict[str, Any], datetime]] = {}
+    for row in rows:
+        bare = row.source_pk.rsplit("/", 1)[-1]
+        out.setdefault(bare, (row.payload, row.harvested_at))
+    return out
 
 
 async def _works_for_refresh(
@@ -439,7 +441,8 @@ async def enrich_openalex(
             reused: dict[str, OpenAlexWork] = {}
             to_fetch: list[str] = []
             for doi in chunk:
-                entry = stored.get(wid) if (wid := doi_wid.get(doi)) else None
+                bare_wid = wid.rsplit("/", 1)[-1] if (wid := doi_wid.get(doi)) else None
+                entry = stored.get(bare_wid) if bare_wid else None
                 if (
                     entry is not None
                     and entry[1] >= cutoff
@@ -502,13 +505,6 @@ async def enrich_openalex(
                     stats["journal_fk_skipped"] = stats.get("journal_fk_skipped", 0) + 1
                 for name, value in fields.items():
                     setattr(ut, name, value)
-                if doi not in reused:
-                    # Reused payloads are already stored (under the other
-                    # entity type); only fetched ones get a copy here.
-                    await ingest.ingest_record(
-                        str(getattr(work, "id", "") or f"doi:{doi}"),
-                        openalex_work_payload(work),
-                    )
                 await _confirm_identity(
                     session,
                     institution_id=institution_id,

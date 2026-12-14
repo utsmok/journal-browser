@@ -76,18 +76,25 @@ _DOAJ_ARCHIVE_NAMES = {
 #: so it rides ix_source_records_lookup.
 _CROSSREF_ARCHIVES_SQL = text(
     """
-    WITH work_issn AS (
-        SELECT DISTINCT sr.id, im.issn_l
+    WITH latest_cr AS (
+        SELECT DISTINCT ON (sr.source_pk) sr.id, sr.payload
         FROM source_records sr
+        WHERE sr.source = 'crossref' AND sr.entity_type = 'work'
+        ORDER BY sr.source_pk, sr.harvested_at DESC, sr.id DESC
+    ),
+    work_issn AS (
+        SELECT DISTINCT sr.id, im.issn_l
+        FROM latest_cr sr
         CROSS JOIN LATERAL jsonb_array_elements_text(sr.payload->'issn') AS i(value)
         JOIN issn_map im ON im.issn = i.value
-        WHERE sr.source = 'crossref' AND sr.entity_type = 'work'
+        WHERE jsonb_typeof(sr.payload->'issn') = 'array'
+          AND jsonb_typeof(sr.payload->'archive') = 'array'
     ),
     work_archive AS (
         SELECT wi.issn_l, a.value AS archive,
                (sr.payload->'issued'->'date_parts'->0->>0)::int AS year
         FROM work_issn wi
-        JOIN source_records sr ON sr.id = wi.id
+        JOIN latest_cr sr ON sr.id = wi.id
         CROSS JOIN LATERAL jsonb_array_elements_text(sr.payload->'archive') AS a(value)
         WHERE (sr.payload->'issued'->'date_parts'->0->>0) ~ '^[0-9]{4}'
     )
@@ -180,7 +187,6 @@ async def _portico_entries(
                 label=f"{SOURCE}/portico",
             )
         data = tmp.read_bytes()
-        rows = parse_holdings(data)
     finally:
         tmp.unlink(missing_ok=True)
     await store_raw_file(
@@ -193,6 +199,7 @@ async def _portico_entries(
         source_pk=PORTICO_URL,
         harvest_run_id=ingest.run_id,
     )
+    rows = parse_holdings(data)
     return portico_entries(rows, journals, issn_map)
 
 

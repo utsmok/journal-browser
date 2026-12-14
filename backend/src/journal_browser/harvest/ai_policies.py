@@ -31,7 +31,6 @@ from typing import Any, cast
 
 import httpx
 from sqlalchemy import bindparam, select
-from sqlalchemy import delete as sa_delete
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -68,7 +67,9 @@ class HostUniverse:
     journal_hosts: set[str] = field(default_factory=set)
 
     def all_hosts(self) -> list[str]:
-        return sorted(set(self.publisher_hosts.values()) | self.journal_hosts)
+        platforms = sorted(set(self.publisher_hosts.values()))
+        journal_only = sorted(self.journal_hosts - set(platforms))
+        return [*platforms, *journal_only]
 
 
 def derive_hosts(rows) -> HostUniverse:
@@ -81,7 +82,6 @@ def derive_hosts(rows) -> HostUniverse:
     """
     universe = HostUniverse()
     counts: dict[int, Counter[str]] = {}
-    journal_host: dict[int | None, str] = {}
     for publisher_id, homepage_url, doaj_homepage_url in rows:
         host = registrable_host(doaj_homepage_url or homepage_url)
         if not host:
@@ -90,13 +90,12 @@ def derive_hosts(rows) -> HostUniverse:
             universe.journal_hosts.add(host)
             continue
         counts.setdefault(publisher_id, Counter())[host] += 1
-        journal_host[publisher_id] = host
     for publisher_id, counter in counts.items():
         best = min(counter.items(), key=lambda kv: (-kv[1], kv[0]))[0]
         universe.publisher_hosts[publisher_id] = best
-        own = journal_host.get(publisher_id)
-        if own is not None and own != best:
-            universe.journal_hosts.add(own)
+        for host in counter:
+            if host != best:
+                universe.journal_hosts.add(host)
     return universe
 
 
@@ -201,25 +200,36 @@ async def _probe_all(
     return probes
 
 
+def _clean_nul(value: Any) -> Any:
+    if isinstance(value, str):
+        return value.replace("\x00", "")
+    if isinstance(value, list):
+        return [_clean_nul(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _clean_nul(v) for k, v in value.items()}
+    return value
+
+
 def _probe_values(probe) -> dict[str, Any]:
     bots = probe.robots_bots
+    now = datetime.now(UTC)
     return {
-        "host": probe.host,
-        "gptbot": bots.get("gptbot"),
-        "ccbot": bots.get("ccbot"),
-        "google_extended": bots.get("google-extended"),
-        "claudebot": bots.get("claudebot"),
-        "star": bots.get("*"),
-        "content_usage": probe.content_usage or None,
-        "rsl_license_url": probe.rsl_license_url,
-        "tdm_reservation": probe.tdm_reservation,
-        "tdm_policy_url": probe.tdm_policy_url,
-        "tdm_source": probe.tdm_source,
+        "host": _clean_nul(probe.host),
+        "gptbot": _clean_nul(bots.get("gptbot")),
+        "ccbot": _clean_nul(bots.get("ccbot")),
+        "google_extended": _clean_nul(bots.get("google-extended")),
+        "claudebot": _clean_nul(bots.get("claudebot")),
+        "star": _clean_nul(bots.get("*")),
+        "content_usage": _clean_nul(probe.content_usage) or None,
+        "rsl_license_url": _clean_nul(probe.rsl_license_url),
+        "tdm_reservation": _clean_nul(probe.tdm_reservation),
+        "tdm_policy_url": _clean_nul(probe.tdm_policy_url),
+        "tdm_source": _clean_nul(probe.tdm_source),
         "ai_txt_present": probe.ai_txt_present or None,
-        "ai_txt_summary": probe.ai_txt_summary,
+        "ai_txt_summary": _clean_nul(probe.ai_txt_summary),
         "http_statuses": probe.http_statuses or None,
-        "error": probe.error,
-        "fetched_at": datetime.now(UTC),
+        "error": _clean_nul(probe.error),
+        "fetched_at": now,
     }
 
 
@@ -276,21 +286,19 @@ async def probe_ai_policies(
                 host_delay=host_delay,
             )
             errors += sum(1 for p in probes if p.error)
+            batch: list[dict[str, Any]] = []
             for probe in sorted(probes, key=lambda p: p.host):
+                batch.append(_probe_values(probe))
                 if probe.has_facts or probe.error:
-                    values = _probe_values(probe)
-                    stmt = (
-                        pg_insert(AiPolicy)
-                        .values(**values)
-                        .on_conflict_do_update(index_elements=[AiPolicy.host], set_=values)
-                    )
-                    await session.execute(stmt)
                     written += 1
                 else:
-                    # Nothing answered at all: an old row's answer is gone,
-                    # so drop it instead of serving stale facts forever.
-                    await session.execute(sa_delete(AiPolicy).where(AiPolicy.host == probe.host))
                     cleared += 1
+            if batch:
+                stmt = pg_insert(AiPolicy).values(batch)
+                update_cols = {k: getattr(stmt.excluded, k) for k in batch[0] if k != "host"}
+                await session.execute(
+                    stmt.on_conflict_do_update(index_elements=[AiPolicy.host], set_=update_cols)
+                )
             await ingest.commit()
         return {
             "hosts_total": len(hosts),

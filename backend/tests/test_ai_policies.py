@@ -100,7 +100,8 @@ async def test_probe_ai_policies_is_weekly_idempotent(db, monkeypatch):
     assert calls == []  # probed seconds ago: within the 7-day window
     assert stats["hosts_due"] == 0
 
-    # max_age_days=0 forces the reprobe, and a vanished answer clears the row.
+    # max_age_days=0 forces the reprobe, and a vanished answer clears the fact
+    # columns while keeping fetched_at stamped for the weekly TTL window.
     async def empty_probe(host, fetch):
         return _probe(host)  # nothing answered at all
 
@@ -108,7 +109,20 @@ async def test_probe_ai_policies_is_weekly_idempotent(db, monkeypatch):
     stats = await probe_ai_policies(db, host_delay=0, max_age_days=0)
     assert stats["rows_cleared"] == 1
     assert stats["rows_written"] == 0
-    assert await db.get(AiPolicy, "wiley.com") is None
+    await db.commit()
+    cleared_row = await db.get(AiPolicy, "wiley.com")
+    assert cleared_row is not None
+    assert cleared_row.gptbot is None
+    assert cleared_row.fetched_at is not None
+
+    # A normal rerun must respect the TTL of the empty probe and skip re-probing.
+    from journal_browser.services.detail_enrichment import ai_policy_for_host
+
+    assert await ai_policy_for_host(db, "wiley.com") is None
+    calls.clear()
+    stats = await probe_ai_policies(db, host_delay=0)
+    assert calls == []
+    assert stats["hosts_due"] == 0
 
 
 @requires_db
@@ -150,3 +164,19 @@ async def test_ai_policy_for_journal_prefers_own_host(db):
     assert served is not None
     assert served.host == "ownjournal.org"
     assert served.tdm_reservation == "open"
+
+
+@requires_db
+async def test_ai_policy_for_journal_falls_back_when_own_host_is_empty_ttl_row(db):
+    from journal_browser.models import Journal
+    from journal_browser.services.detail_enrichment import ai_policy_for_journal
+
+    db.add(journal_factory("7777-7777", homepage_url="https://quietjournal.org"))
+    db.add(AiPolicy(host="quietjournal.org"))  # empty TTL stamp with no facts
+    db.add(AiPolicy(host="springer.com", ccbot="disallow"))
+    await db.commit()
+    journal = await db.get(Journal, "7777-7777")
+    served = await ai_policy_for_journal(db, journal, "springer.com")
+    assert served is not None
+    assert served.host == "springer.com"
+    assert served.ccbot == "disallow"

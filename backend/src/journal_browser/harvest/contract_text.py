@@ -21,12 +21,14 @@ import logging
 import re
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from typing import Any
 
 import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import Deal
+from .common import run_harvest
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +44,8 @@ def _visible_chars(markdown: str) -> int:
     """Non-whitespace characters outside image placeholders: a scanned page
     converts to little but `<!-- image -->` comments, which must not count
     as a text layer."""
-    return len(re.sub(r"<!--.*?-->", "", markdown, flags=re.DOTALL).split())
+    cleaned = re.sub(r"<!--.*?-->", "", markdown, flags=re.DOTALL)
+    return len(re.sub(r"\s+", "", cleaned))
 
 
 Fetch = Callable[[str], Awaitable[bytes]]
@@ -60,6 +63,9 @@ async def download_pdf(url: str) -> bytes:
         return resp.content
 
 
+_CONVERTERS: dict[bool, Any] = {}
+
+
 def convert_pdf(data: bytes) -> str:
     """PDF bytes to Markdown with Docling on CPU. OCR stays off unless the
     first pass found no text layer. Loads Docling inside the call: the
@@ -68,13 +74,17 @@ def convert_pdf(data: bytes) -> str:
     from docling.datamodel.pipeline_options import PdfPipelineOptions
     from docling.document_converter import DocumentConverter, PdfFormatOption
 
-    def _converter(*, ocr: bool) -> DocumentConverter:
-        opts = PdfPipelineOptions()
-        opts.do_ocr = ocr
-        return DocumentConverter(
-            allowed_formats=[InputFormat.PDF],
-            format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=opts)},
-        )
+    def _converter(*, ocr: bool) -> Any:
+        conv = _CONVERTERS.get(ocr)
+        if conv is None:
+            opts = PdfPipelineOptions()
+            opts.do_ocr = ocr
+            conv = DocumentConverter(
+                allowed_formats=[InputFormat.PDF],
+                format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=opts)},
+            )
+            _CONVERTERS[ocr] = conv
+        return conv
 
     def _pdf() -> DocumentStream:
         return DocumentStream(name="contract.pdf", stream=io.BytesIO(data))
@@ -100,48 +110,62 @@ async def harvest_contract_text(
 ) -> dict[str, int]:
     """Download, hash, and convert every deal contract PDF. Commits after
     each deal: a run over 60 contracts must resume where it stopped."""
-    fetch = fetch or download_pdf
-    convert = convert or convert_pdf
-    deals = (
-        (
-            await session.execute(
-                select(Deal).where(Deal.contract_url.is_not(None)).order_by(Deal.id)
+    fetch_fn = fetch or download_pdf
+    convert_fn = convert or convert_pdf
+
+    async def _body(_ingest: Any) -> dict[str, Any]:
+        deals = (
+            (
+                await session.execute(
+                    select(Deal).where(Deal.contract_url.is_not(None)).order_by(Deal.id)
+                )
             )
+            .scalars()
+            .all()
         )
-        .scalars()
-        .all()
+        if limit is not None:
+            deals = deals[:limit]
+        stats = {"scanned": 0, "unchanged": 0, "converted": 0, "failed": 0}
+        for deal in deals:
+            stats["scanned"] += 1
+            assert deal.contract_url is not None  # narrowed by the select
+            try:
+                data = await fetch_fn(deal.contract_url)
+            except Exception as exc:
+                _stamp_error(deal, exc)
+                await session.commit()
+                stats["failed"] += 1
+                logger.warning("contract fetch failed deal=%s: %s", deal.id, exc)
+                continue
+            sha = hashlib.sha256(data).hexdigest()
+            if deal.contract_text is not None and deal.contract_text_sha256 == sha:
+                if deal.contract_text_error is not None:
+                    deal.contract_text_error = None
+                    await session.commit()
+                stats["unchanged"] += 1
+                continue
+            try:
+                markdown = await asyncio.to_thread(convert_fn, data)
+            except Exception as exc:
+                _stamp_error(deal, exc)
+                await session.commit()
+                stats["failed"] += 1
+                logger.warning("contract conversion failed deal=%s: %s", deal.id, exc)
+                continue
+            deal.contract_text = markdown
+            deal.contract_text_sha256 = sha
+            deal.contract_text_at = datetime.now(UTC)
+            deal.contract_text_error = None
+            await session.commit()
+            stats["converted"] += 1
+            logger.info("contract text stored deal=%s sha=%s", deal.id, sha[:12])
+        return stats
+
+    return await run_harvest(
+        "contract_text",
+        "deal",
+        "extract",
+        {"limit": limit},
+        _body,
+        session,
     )
-    if limit is not None:
-        deals = deals[:limit]
-    stats = {"scanned": 0, "unchanged": 0, "converted": 0, "failed": 0}
-    for deal in deals:
-        stats["scanned"] += 1
-        assert deal.contract_url is not None  # narrowed by the select
-        try:
-            data = await fetch(deal.contract_url)
-        except Exception as exc:
-            _stamp_error(deal, exc)
-            await session.commit()
-            stats["failed"] += 1
-            logger.warning("contract fetch failed deal=%s: %s", deal.id, exc)
-            continue
-        sha = hashlib.sha256(data).hexdigest()
-        if deal.contract_text is not None and deal.contract_text_sha256 == sha:
-            stats["unchanged"] += 1
-            continue
-        try:
-            markdown = await asyncio.to_thread(convert, data)
-        except Exception as exc:
-            _stamp_error(deal, exc)
-            await session.commit()
-            stats["failed"] += 1
-            logger.warning("contract conversion failed deal=%s: %s", deal.id, exc)
-            continue
-        deal.contract_text = markdown
-        deal.contract_text_sha256 = sha
-        deal.contract_text_at = datetime.now(UTC)
-        deal.contract_text_error = None
-        await session.commit()
-        stats["converted"] += 1
-        logger.info("contract text stored deal=%s sha=%s", deal.id, sha[:12])
-    return stats

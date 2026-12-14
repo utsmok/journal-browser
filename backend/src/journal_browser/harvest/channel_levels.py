@@ -26,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import get_settings
 from ..ingest import IngestSession, store_raw_file
 from ..models import IssnMap, Journal
-from .common import HarvestDataError, normalize_issn
+from .common import HarvestDataError, normalize_issn, run_harvest
 from .follow import journals_write_lock
 
 logger = logging.getLogger(__name__)
@@ -103,7 +103,7 @@ async def apply_channel_levels(
             select(IssnMap.issn, IssnMap.issn_l).where(
                 IssnMap.issn == any_(bindparam("issns", type_=ARRAY(TEXT)))
             ),
-            {"issns": [*jufo, *hkdir]},
+            {"issns": list({*jufo, *hkdir})},
         )
     ).all()
     resolved: dict[str, list[str]] = {}
@@ -208,37 +208,36 @@ async def refresh_channel_levels(session: AsyncSession) -> dict[str, Any]:
     """Download both registers, parse, stamp journals. Fails by naming the
     step when either download or parse comes back empty (the runs table
     records what happened)."""
-    ingest = IngestSession(session)
-    await ingest.start_run("channel_levels", "journal", "refresh", {})
-    mailto = get_settings().contact_email or None
-    jufo_path = await _land_download(
-        session,
-        ingest,
-        "jufo_dump",
-        "massa",
-        JUFO_URL,
-        ".json.zip",
-        lambda dest: _download_jufo(dest, mailto),
-    )
-    hkdir_path = await _land_download(
-        session,
-        ingest,
-        "hkdir_journals",
-        "851",
-        HKDIR_URL,
-        ".csv",
-        lambda dest: _download_hkdir(dest, mailto),
-    )
-    jufo = jufo_levels(jufo_path)
-    hkdir = hkdir_levels(hkdir_path)
-    if not jufo:
-        raise HarvestDataError("channel_levels: jufo dump parsed empty")
-    if not hkdir:
-        raise HarvestDataError("channel_levels: hkdir table parsed empty")
-    stats = await apply_channel_levels(session, jufo, hkdir)
-    await ingest.finish_run("completed", dict(stats))
-    await session.commit()
-    return stats
+
+    async def _body(ingest: IngestSession) -> dict[str, Any]:
+        mailto = get_settings().contact_email or None
+        jufo_path = await _land_download(
+            session,
+            ingest,
+            "jufo_dump",
+            "massa",
+            JUFO_URL,
+            ".json.zip",
+            lambda dest: _download_jufo(dest, mailto),
+        )
+        hkdir_path = await _land_download(
+            session,
+            ingest,
+            "hkdir_journals",
+            "851",
+            HKDIR_URL,
+            ".csv",
+            lambda dest: _download_hkdir(dest, mailto),
+        )
+        jufo = jufo_levels(jufo_path)
+        hkdir = hkdir_levels(hkdir_path)
+        if not jufo:
+            raise HarvestDataError("channel_levels: jufo dump parsed empty")
+        if not hkdir:
+            raise HarvestDataError("channel_levels: hkdir table parsed empty")
+        return await apply_channel_levels(session, jufo, hkdir)
+
+    return await run_harvest("channel_levels", "journal", "refresh", {}, _body, session)
 
 
 async def _download_jufo(dest: Path, mailto: str | None) -> None:

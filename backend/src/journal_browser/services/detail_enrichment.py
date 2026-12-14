@@ -537,11 +537,25 @@ async def openaire_info(
 
 async def ai_policy_for_host(session: AsyncSession, host: str | None) -> AiPolicyOut | None:
     """The probed AI/TDM policy row of one host, as the API serves it;
-    None when no probe row exists."""
+    None when no probe row or no policy facts exist."""
     if not host:
         return None
     row = await session.scalar(select(AiPolicy).where(AiPolicy.host == host))
-    if row is None:
+    if row is None or not any(
+        (
+            row.gptbot,
+            row.ccbot,
+            row.google_extended,
+            row.claudebot,
+            row.star,
+            row.rsl_license_url,
+            row.tdm_reservation,
+            row.tdm_policy_url,
+            row.ai_txt_summary,
+            row.content_usage,
+            row.ai_txt_present,
+        )
+    ):
         return None
     return AiPolicyOut(
         host=row.host,

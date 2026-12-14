@@ -17,11 +17,15 @@ from pathlib import Path
 import asyncpg
 import pytest
 from alembic import command
+from alembic.autogenerate import compare_metadata
 from alembic.config import Config
+from alembic.migration import MigrationContext
+from sqlalchemy import CheckConstraint, text
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from conftest import ADMIN_URL, requires_db
 from journal_browser.config import reset_settings_cache
-from journal_browser.models import WORK_IDENTITY_UQ
+from journal_browser.models import WORK_IDENTITY_UQ, Base
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
@@ -477,3 +481,103 @@ async def test_cited_works_round_trip(mig_db):
         }
     finally:
         await conn.close()
+
+
+@requires_db
+async def test_0038_reconcile_schema_drift_round_trip(mig_db):
+    """0038 enforces NOT NULL timestamps and cascade FKs and downgrades cleanly."""
+    _name, url = mig_db
+    await _alembic(command.upgrade, "head")
+    conn = await asyncpg.connect(url.replace("+asyncpg", ""))
+    try:
+        nullables = {
+            (r["table_name"], r["column_name"]): r["is_nullable"]
+            for r in await conn.fetch(
+                "SELECT table_name, column_name, is_nullable FROM information_schema.columns "
+                "WHERE table_schema = 'public' AND ("
+                "(table_name = 'doc_edits' AND column_name = 'updated_at') OR "
+                "(table_name = 'feedback_items' AND "
+                "column_name IN ('created_at', 'updated_at')) OR "
+                "(table_name = 'status_changes' AND column_name = 'changed_at'))"
+            )
+        }
+        assert all(v == "NO" for v in nullables.values()) and len(nullables) == 4
+        fks = {
+            r["conname"]
+            for r in await conn.fetch(
+                "SELECT conname FROM pg_constraint WHERE contype = 'f' "
+                "AND connamespace = 'public'::regnamespace"
+            )
+        }
+        assert {
+            "fk_people_utwente_persons_institution_id",
+            "fk_people_utwente_person_orgs_institution_id",
+            "fk_pure_person_orgs_institution_id",
+        } <= fks
+    finally:
+        await conn.close()
+
+    await _alembic(command.downgrade, "0037_server_default_timestamps")
+    conn = await asyncpg.connect(url.replace("+asyncpg", ""))
+    try:
+        fks = {
+            r["conname"]
+            for r in await conn.fetch(
+                "SELECT conname FROM pg_constraint WHERE contype = 'f' "
+                "AND connamespace = 'public'::regnamespace"
+            )
+        }
+        assert not (
+            {
+                "fk_people_utwente_persons_institution_id",
+                "fk_people_utwente_person_orgs_institution_id",
+                "fk_pure_person_orgs_institution_id",
+            }
+            & fks
+        )
+    finally:
+        await conn.close()
+
+    await _alembic(command.upgrade, "head")
+
+
+@requires_db
+async def test_models_match_migrations_schema(mig_db):
+    """Alembic head schema matches SQLAlchemy ORM models (excluding manual SQL indexes)."""
+    _name, url = mig_db
+    await _alembic(command.upgrade, "head")
+    engine = create_async_engine(url)
+    try:
+        async with engine.connect() as conn:
+
+            def _cmp(sync_conn):
+                mc = MigrationContext.configure(
+                    sync_conn, opts={"compare_type": True, "compare_server_default": True}
+                )
+                return [
+                    d
+                    for d in compare_metadata(mc, Base.metadata)
+                    if not (isinstance(d, tuple) and d[0] == "remove_index")
+                ]
+
+            diffs = await conn.run_sync(_cmp)
+            assert diffs == []
+            db_checks = set(
+                (
+                    await conn.execute(
+                        text(
+                            "SELECT conrelid::regclass::text, conname FROM pg_constraint "
+                            "WHERE contype = 'c' AND connamespace = 'public'::regnamespace"
+                        )
+                    )
+                ).all()
+            )
+            model_checks = {
+                (t.name, c.name)
+                for t in Base.metadata.tables.values()
+                for c in t.constraints
+                if isinstance(c, CheckConstraint) and c.name
+            }
+            assert db_checks == model_checks
+    finally:
+        await engine.dispose()

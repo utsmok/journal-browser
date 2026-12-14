@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import get_settings
 from ..harvest.denorm import refresh_apcs
 from ..ingest import IngestSession, store_raw_file
-from ..models import ApcEvidence, JournalApcAggregate, RawFile, SourceRecord
+from ..models import ApcEvidence, HarvestRun, JournalApcAggregate, RawFile, SourceRecord
 from .common import (
     HarvestDataError,
     download_with_retry,
@@ -228,6 +228,16 @@ async def _land_release(
         release = await client.releases.resolve(version=RELEASE_PIN)
         record_url = f"https://zenodo.org/records/{release.record_id}"
         if limit is None:
+            completed_release = await session.scalar(
+                select(HarvestRun.id)
+                .where(
+                    HarvestRun.source == SOURCE,
+                    HarvestRun.entity_type == "apc_csv",
+                    HarvestRun.status == "completed",
+                    HarvestRun.stats["release_record_id"].astext == str(release.record_id),
+                )
+                .limit(1)
+            )
             known = set(
                 (
                     await session.execute(
@@ -239,7 +249,7 @@ async def _land_release(
                     )
                 ).scalars()
             )
-            if known == set(ENTITIES.values()):
+            if completed_release is not None and known == set(ENTITIES.values()):
                 logger.info(
                     "openapc: release %s (record %s) already landed; skipping download and rebuild",
                     release.version,

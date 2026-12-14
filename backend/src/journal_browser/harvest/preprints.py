@@ -19,16 +19,18 @@ candidate for human review, per the work_identity conventions.
 
 import asyncio
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
-from sqlalchemy import exists, func, select
+from bibliofabric.arxiv import clause as arxiv_clause
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..ingest import IngestSession
-from ..models import WORK_IDENTITY_UQ, Work, WorkIdentity
+from ..models import WORK_IDENTITY_UQ, Institution, Work, WorkIdentity
 from .common import run_harvest
 
 logger = logging.getLogger(__name__)
@@ -92,14 +94,21 @@ async def _retry_rate_limited[T](
 
 def _works_for_arxiv(session: AsyncSession, institution_id: int, limit: int | None):
     """DOI-less article and preprint works with no arxiv row yet, newest
-    first, so a capped run (the weekly wave passes --limit) resolves
-    recent output before the older backlog."""
+    first, bounded by the institution's data_window_start, so a capped run
+    (the weekly wave passes --limit) resolves recent output first."""
     return (
         select(Work)
+        .join(Institution, Institution.id == Work.institution_id)
         .where(
             Work.institution_id == institution_id,
             Work.doi_normalized.is_(None),
             Work.work_type.in_(ARXIV_WORK_TYPES),
+            Work.title.is_not(None),
+            func.btrim(Work.title) != "",
+            or_(
+                Institution.data_window_start.is_(None),
+                Work.year >= Institution.data_window_start,
+            ),
             ~exists(
                 select(WorkIdentity.id).where(
                     WorkIdentity.institution_id == institution_id,
@@ -132,9 +141,12 @@ def _works_for_rxiv(session: AsyncSession, institution_id: int, limit: int | Non
     )
 
 
-def _ti_query(title: str) -> str:
+def _ti_query(title: str | None) -> str | None:
     """arXiv field query for one title; embedded quotes break the phrase."""
-    return f'ti:"{title.strip().replace(chr(34), "")}"'
+    cleaned = re.sub(r"\s+", " ", (title or "").replace('"', "")).strip()
+    if not cleaned:
+        return None
+    return arxiv_clause("ti", cleaned)
 
 
 async def _similarity(session: AsyncSession, a: str | None, b: str) -> float:
@@ -199,7 +211,7 @@ async def _arxiv_pass(
 ) -> dict[str, int]:
     """Title-search arXiv for DOI-less works; strict gate, candidates only."""
     from bibliofabric.arxiv import ArxivClient
-    from bibliofabric.exceptions import NotFoundError
+    from bibliofabric.exceptions import NotFoundError, RateLimitError
 
     async def body(ingest: IngestSession) -> dict[str, Any]:
         s = ingest.session
@@ -212,12 +224,29 @@ async def _arxiv_pass(
             "search_misses": 0,
             "already_linked": 0,
             "rate_limit_waits": 0,
+            "rate_limited_stop": 0,
         }
         mailto = _contact_email()
         async with ArxivClient(mailto=mailto) as client:
             for n, work in enumerate(works, start=1):
+                title_query = _ti_query(work.title)
+                if not title_query:
+                    stats["no_match"] += 1
+                    await _link_identity(
+                        s,
+                        institution_id=institution_id,
+                        work=work,
+                        source=ARXIV,
+                        source_pk=f"none:{work.pure_uuid}",
+                        status="missing",
+                        matched_by=MATCHED_BY,
+                        confidence=None,
+                        note="empty title after sanitization",
+                    )
+                    if n % 5 == 0:
+                        await ingest.commit()
+                    continue
                 try:
-                    title_query = _ti_query(work.title)
                     entries = await _retry_rate_limited(
                         lambda title_query=title_query: client.query.search(
                             query=title_query, page_size=ARXIV_PAGE_SIZE
@@ -225,8 +254,30 @@ async def _arxiv_pass(
                         stats=stats,
                         what=f"arxiv:{work.pure_uuid}",
                     )
+                except RateLimitError:
+                    logger.warning(
+                        "arxiv:%s: persistent rate limit after retries; "
+                        "checkpointing and stopping pass",
+                        work.pure_uuid,
+                    )
+                    stats["rate_limited_stop"] = 1
+                    await ingest.commit()
+                    break
                 except NotFoundError:
                     stats["search_misses"] += 1
+                    await _link_identity(
+                        s,
+                        institution_id=institution_id,
+                        work=work,
+                        source=ARXIV,
+                        source_pk=f"none:{work.pure_uuid}",
+                        status="missing",
+                        matched_by=MATCHED_BY,
+                        confidence=None,
+                        note="arxiv search returned not found",
+                    )
+                    if n % 5 == 0:
+                        await ingest.commit()
                     continue
                 best, best_score = None, 0.0
                 for entry in entries:
@@ -246,32 +297,41 @@ async def _arxiv_pass(
                         confidence=None,
                         note=f"no arxiv title match >= {TITLE_GATE:.2f} (best {best_score:.2f})",
                     )
-                    if n % 25 == 0:
-                        await ingest.commit()
-                    continue
-                note = None
-                if best.doi:
-                    stats["with_published_doi"] += 1
-                    note = f"published_doi={best.doi}"
-                linked = await _link_identity(
-                    s,
-                    institution_id=institution_id,
-                    work=work,
-                    source=ARXIV,
-                    source_pk=f"arxiv:{best.arxiv_id}",
-                    status="candidate",
-                    matched_by=MATCHED_BY,
-                    confidence=round(best_score, 3),
-                    note=note,
-                )
-                if linked:
-                    stats["matched"] += 1
-                    await ingest.ingest_record(
-                        f"arxiv:{best.arxiv_id}", best.model_dump(mode="json")
-                    )
                 else:
-                    stats["already_linked"] += 1
-                if n % 25 == 0:
+                    note = None
+                    if best.doi:
+                        stats["with_published_doi"] += 1
+                        note = f"published_doi={best.doi}"
+                    linked = await _link_identity(
+                        s,
+                        institution_id=institution_id,
+                        work=work,
+                        source=ARXIV,
+                        source_pk=f"arxiv:{best.arxiv_id}",
+                        status="candidate",
+                        matched_by=MATCHED_BY,
+                        confidence=round(best_score, 3),
+                        note=note,
+                    )
+                    if linked:
+                        stats["matched"] += 1
+                        await ingest.ingest_record(
+                            f"arxiv:{best.arxiv_id}", best.model_dump(mode="json")
+                        )
+                    else:
+                        stats["already_linked"] += 1
+                        await _link_identity(
+                            s,
+                            institution_id=institution_id,
+                            work=work,
+                            source=ARXIV,
+                            source_pk=f"none:{work.pure_uuid}",
+                            status="missing",
+                            matched_by=MATCHED_BY,
+                            confidence=None,
+                            note=f"duplicate of linked arxiv:{best.arxiv_id}",
+                        )
+                if n % 5 == 0:
                     await ingest.commit()
         return stats
 
@@ -342,32 +402,32 @@ async def _rxiv_pass(
                         confidence=None,
                         note=miss,
                     )
-                    if n % 25 == 0:
-                        await ingest.commit()
-                    continue
-                link = links[0]
-                note = None
-                if getattr(link, "published_doi", None):
-                    note = (
-                        f"published_doi={link.published_doi} "
-                        f"journal={getattr(link, 'published_journal', None)}"
-                    )
-                linked = await _link_identity(
-                    s,
-                    institution_id=institution_id,
-                    work=work,
-                    source=RXIV,
-                    source_pk=f"doi:{doi}",
-                    status="confirmed",
-                    matched_by="doi",
-                    confidence=1.0,
-                    note=note,
-                )
-                if linked:
-                    stats["confirmed"] += 1
-                    await ingest.ingest_record(f"doi:{doi}", link.model_dump(mode="json"))
                 else:
-                    stats["already_linked"] += 1
+                    link = links[0]
+                    note = None
+                    if getattr(link, "published_doi", None):
+                        note = (
+                            f"published_doi={link.published_doi} "
+                            f"journal={getattr(link, 'published_journal', None)}"
+                        )
+                    linked = await _link_identity(
+                        s,
+                        institution_id=institution_id,
+                        work=work,
+                        source=RXIV,
+                        source_pk=f"doi:{doi}",
+                        status="confirmed",
+                        matched_by="doi",
+                        confidence=1.0,
+                        note=note,
+                    )
+                    if linked:
+                        stats["confirmed"] += 1
+                        await ingest.ingest_record(f"doi:{doi}", link.model_dump(mode="json"))
+                    else:
+                        stats["already_linked"] += 1
+                if n % 25 == 0:
+                    await ingest.commit()
         return stats
 
     return await run_harvest(

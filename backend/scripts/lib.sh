@@ -277,6 +277,7 @@ wave_run() {
     # skipped, 2 for a bad command line.
     shopt -s lastpipe
     exec 4>&1
+    local rc=0
     uv run --no-dev python jobs/wave_dag.py "$WAVE" "$@" 3>&1 1>&4 4>&- |
         while read -r event name rest; do
             case "$event" in
@@ -299,7 +300,9 @@ wave_run() {
                     wave_state
                     ;;
             esac
-        done
+        done || rc=$?
+    exec 4>&-
+    return "$rc"
 }
 
 reap_orphans() {

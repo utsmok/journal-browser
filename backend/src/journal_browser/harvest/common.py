@@ -50,7 +50,11 @@ def openalex_work_payload(work: Any) -> dict[str, Any]:
     the payload, and so the source_records content hash, identical to the
     pre-0.10 dumps: an extra null key would store a new version of every
     work on the next refresh."""
-    return work.model_dump(mode="json", exclude={"rerank_score"})
+    try:
+        return work.model_dump(mode="json", exclude={"rerank_score"})
+    except TypeError:
+        dumped = work.model_dump(mode="json")
+        return {k: v for k, v in dumped.items() if k != "rerank_score"}
 
 
 async def record_validation_failures(

@@ -133,6 +133,7 @@ def source_stages(codes: list[str]) -> list[Stage]:
             minutes=2,
         ),
     ]
+    stats_all = ",".join(f"stats:{other}" for other in codes)
     for c in codes:
         oai = f"pure-oai:{c}"
         stages += [
@@ -182,6 +183,7 @@ def source_stages(codes: list[str]) -> list[Stage]:
                 f"preprints:{c}",
                 f"harvest_preprints.py --institution {c} --limit 1000",
                 needs=f"pure:{c}",
+                groups="arxiv",
                 minutes=4,
             ),
             _s(
@@ -215,17 +217,6 @@ def source_stages(codes: list[str]) -> list[Stage]:
                 groups="openalex,heavy",
                 minutes=15,
             ),
-            # The weekly rotating works sweep plus full identity resolution:
-            # reads the fresh CERIF author lists, org tree and OpenAIRE works.
-            # It runs after stats:<c>, which takes the day's OpenAlex credits first.
-            _s(
-                f"author-sweep:{c}",
-                f"resolve_author_ids.py --institution {c} --sweep-budget 14000",
-                needs=f"enrich:{c}",
-                after=f"pure-cerif:{c},org-edges:{c},openaire:{c},stats:{c}",
-                groups="openalex,heavy",
-                minutes=480,
-            ),
             _s(
                 f"openaire-persons:{c}",
                 "harvest_openaire_persons.py --institution " + c,
@@ -233,6 +224,19 @@ def source_stages(codes: list[str]) -> list[Stage]:
                 minutes=1,
             ),
         ]
+    # Emit author-sweep stages after all stats:* stages so cross-institution
+    # after=stats_all ordering satisfies check_order(stages).
+    for c in codes:
+        stages.append(
+            _s(
+                f"author-sweep:{c}",
+                f"resolve_author_ids.py --institution {c} --sweep-budget 14000",
+                needs=f"enrich:{c}",
+                after=f"pure-cerif:{c},org-edges:{c},openaire:{c},{stats_all}",
+                groups="openalex,heavy",
+                minutes=480,
+            )
+        )
     # Per-DOI Europe PMC full-text sweep over every institution's DOIs.
     stages.append(
         _s(
@@ -270,12 +274,12 @@ def refresh_stages() -> list[Stage]:
             "build_openalex_works",
             "build_openalex_works.py",
             after=first,
-            groups="heavy",
+            groups="heavy,works",
             minutes=5,
         ),
         _s(
             "backfill_parts",
-            "backfill_parts.py",
+            "backfill_parts.py --limit 36000",
             needs="build_openalex_works",
             groups="openalex",
             minutes=2,
@@ -302,7 +306,7 @@ def refresh_stages() -> list[Stage]:
             "harvest_work_funders",
             "harvest_work_funders.py",
             after=first,
-            groups="openalex",
+            groups="openalex,works",
             minutes=5,
         ),
         _s(
@@ -342,7 +346,7 @@ def refresh_stages() -> list[Stage]:
         ),
         # Scholexplorer links: a paced backlog (about one request per
         # second); each checked work is stamped, so the run is resumable.
-        _s("harvest_scholix", "harvest_scholix.py", after=first, minutes=42),
+        _s("harvest_scholix", "harvest_scholix.py", after=first, groups="works", minutes=42),
         _s(
             "harvest_work_citations",
             "harvest_work_citations.py",
@@ -367,6 +371,7 @@ def refresh_stages() -> list[Stage]:
             "harvest_publisher_ror",
             "harvest_publisher_ror.py",
             needs="harvest_publishers",
+            groups="openalex",
             minutes=1,
         ),
         # Host typing for journals with no publisher row: after
@@ -451,9 +456,19 @@ async def run_stage(st: Stage) -> bool:
         limit=1 << 22,
     )
     assert proc.stdout is not None
-    async for raw in proc.stdout:
-        print(f"[{st.name}] {raw.decode(errors='replace').rstrip()}", flush=True)
-    return await proc.wait() == 0
+    try:
+        async for raw in proc.stdout:
+            print(f"[{st.name}] {raw.decode(errors='replace').rstrip()}", flush=True)
+        return await proc.wait() == 0
+    except BaseException:
+        if proc.returncode is None:
+            proc.terminate()
+            try:
+                await asyncio.wait_for(proc.wait(), 5)
+            except TimeoutError:
+                proc.kill()
+                await proc.wait()
+        raise
 
 
 async def run(stages: list[Stage], start: int, limit: int) -> int:
@@ -515,7 +530,7 @@ async def run(stages: list[Stage], start: int, limit: int) -> int:
                 bad.add(st.name)
                 print(f"== {st.name}: FAILED", flush=True)
                 events("fail", st.name)
-        resume = next((s.name for s in stages[start:] if s.name not in done), "-")
+        resume = next((s.name for s in stages[start:] if s.name in bad or s.name not in done), "-")
         if resume != last_resume:
             events("resume", resume)
             last_resume = resume

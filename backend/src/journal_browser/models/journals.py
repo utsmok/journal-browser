@@ -5,6 +5,7 @@ from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     Computed,
     ForeignKey,
     Integer,
@@ -249,6 +250,15 @@ class Journal(Base):
         JSONB(none_as_null=True), nullable=True
     )
     host_wikidata_class: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(
+            "host_wikidata_class = ANY (ARRAY['learned_society'::text, "
+            "'scholarly_society'::text, 'professional_association'::text, "
+            "'university_press'::text, 'publisher'::text])",
+            name="ck_journals_host_wikidata_class",
+        ),
+    )
 
 
 class ScimagojrMetric(Base):

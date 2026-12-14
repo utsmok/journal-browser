@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from conftest import requires_db
 from journal_browser.harvest.contract_text import harvest_contract_text
-from journal_browser.models import Deal, DealInstitution, Institution, Publisher
+from journal_browser.models import Deal, DealInstitution, HarvestRun, Institution, Publisher
 
 A_PDF = b"%PDF-1.4 fake cambridge scan"
 B_PDF = b"%PDF-1.4 fake springer agreement"
@@ -41,7 +41,16 @@ async def test_new_deals_convert_and_store_all_columns(db):
         fetch=lambda url: _url_to_bytes(url),
         convert=lambda data: A_MD,
     )
-    assert stats == {"scanned": 1, "unchanged": 0, "converted": 1, "failed": 0}
+    assert {k: stats[k] for k in ("scanned", "unchanged", "converted", "failed")} == {
+        "scanned": 1,
+        "unchanged": 0,
+        "converted": 1,
+        "failed": 0,
+    }
+    run = (
+        await db.execute(select(HarvestRun).where(HarvestRun.source == "contract_text"))
+    ).scalar_one()
+    assert run.status == "completed"
     fresh = (await db.execute(select(Deal))).scalar_one()
     assert fresh.contract_text == A_MD
     assert fresh.contract_text_sha256 == hashlib.sha256(A_PDF).hexdigest()
@@ -85,14 +94,23 @@ async def test_unchanged_pdf_skips_conversion(db):
     )
     await db.flush()
 
+    deal.contract_text_error = "ConnectionError: transient prior failure"
+    await db.flush()
+
     def _fail(_data: bytes) -> str:
         raise AssertionError("converter must not run for an unchanged PDF")
 
     stats = await harvest_contract_text(db, fetch=_url_to_bytes, convert=_fail)
-    assert stats == {"scanned": 1, "unchanged": 1, "converted": 0, "failed": 0}
+    assert {k: stats[k] for k in ("scanned", "unchanged", "converted", "failed")} == {
+        "scanned": 1,
+        "unchanged": 1,
+        "converted": 0,
+        "failed": 0,
+    }
     await db.refresh(deal)
     assert deal.contract_text == A_MD
     assert deal.contract_text_at == converted_at
+    assert deal.contract_text_error is None
 
 
 @requires_db

@@ -25,7 +25,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from journal_browser.config import get_settings
-from journal_browser.harvest.common import download_to_landing, run_harvest
+from journal_browser.harvest.common import HarvestDataError, download_to_landing, run_harvest
 from journal_browser.ingest import IngestSession
 from journal_browser.models import DoajWithdrawal, HarvestState, RawFile
 from websources.doaj_changelog.client import HISTORICAL_REF, REF
@@ -132,6 +132,10 @@ async def _body(ingest: IngestSession) -> dict[str, Any]:
                 },
             )
     rows = sorted(entries.values(), key=lambda r: (r["withdrawn_on"], r["issn"]))
+    if not rows:
+        raise HarvestDataError(
+            "doaj-withdrawals: workbooks parsed to zero entries; refusing to clear"
+        )
     await session.execute(delete(DoajWithdrawal))
     for at in range(0, len(rows), UPSERT_CHUNK):
         await session.execute(

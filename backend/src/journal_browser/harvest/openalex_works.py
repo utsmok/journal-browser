@@ -277,7 +277,8 @@ async def rebuild_openalex_works(session: AsyncSession, institution: Institution
             if (filter_set or "").startswith(AUTHOR_SWEEP_PREFIX):
                 row["source"] = AUTHOR_SWEEP_PREFIX
                 author_sweep_rows += 1
-            if row["parent_works"]:
+            has_parts_field = "parent_works" in payload and payload.get("parent_works") is not None
+            if row["parent_works"] or has_parts_field:
                 row["parts_checked_at"] = checked_now
                 prior_part_rows.pop(w_id, None)
                 prior_checked_only.pop(w_id, None)

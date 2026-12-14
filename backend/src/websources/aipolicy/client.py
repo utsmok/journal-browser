@@ -84,7 +84,11 @@ async def probe_host(host: str, fetch: Fetcher) -> HostProbe:
         elif policy and not probe.tdm_policy_url:
             probe.tdm_policy_url = policy
         if probe.tdm_reservation is None:
-            html_head = homepage.body[:HOMEPAGE_SCAN_BYTES].decode("utf-8", errors="replace")
+            html_head = (
+                homepage.body[:HOMEPAGE_SCAN_BYTES]
+                .decode("utf-8", errors="replace")
+                .replace("\x00", "")
+            )
             reservation, policy = parse_tdm_meta(html_head)
             if reservation is not None:
                 probe.tdm_reservation, probe.tdm_policy_url = reservation, policy

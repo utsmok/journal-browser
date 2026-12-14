@@ -73,11 +73,17 @@ _RETRACTIONS_SQL = text(
 #: lower-cases them.
 _HYPERPROLIFIC_SQL = text(
     """
-    WITH prol AS (
-        SELECT DISTINCT lower(sr.source_pk) AS aid
-        FROM source_records sr, jsonb_array_elements(sr.payload->'counts_by_year') e
-        WHERE sr.source = 'openalex'
-          AND sr.entity_type = 'authors'
+    WITH latest_authors AS (
+        SELECT DISTINCT ON (sr.source_pk) sr.source_pk, sr.payload
+        FROM source_records sr
+        WHERE sr.source = 'openalex' AND sr.entity_type = 'authors'
+        ORDER BY sr.source_pk, sr.harvested_at DESC, sr.id DESC
+    ),
+    prol AS (
+        SELECT DISTINCT lower(la.source_pk) AS aid
+        FROM latest_authors la
+        CROSS JOIN LATERAL jsonb_array_elements(la.payload->'counts_by_year') e
+        WHERE jsonb_typeof(la.payload->'counts_by_year') = 'array'
           AND (e->>'works_count')::int > :threshold
     )
     SELECT w.venue_issn_l AS issn,
@@ -142,31 +148,37 @@ async def load_hijacked(session: AsyncSession) -> dict[str, Any]:
     from websources.hijacked.client import REF
     from websources.hijacked.parse import parse_hijacked_sheet
 
-    ingest = IngestSession(session)
-    await ingest.start_run("hijacked-journals", "sheet", "load_hijacked", {"url": REF.url})
-    data = await _landing_fetch(session, ingest, _WebFile("hijacked-journals", REF, ".csv"))
-    entries = parse_hijacked_sheet(data)
-    await session.execute(delete(HijackedJournalEntry))
-    rows = [
-        {
-            "load_seq": seq,
-            "title": entry.title,
-            "url": entry.url,
-            "issn": entry.issn,
-            "original_title": entry.original_title,
-            "original_issn": entry.original_issn,
-        }
-        for seq, entry in enumerate(entries)
-    ]
-    for at in range(0, len(rows), UPSERT_CHUNK):
-        await session.execute(
-            pg_insert(cast("Any", HijackedJournalEntry.__table__)).values(
-                rows[at : at + UPSERT_CHUNK]
+    async def _body(ingest: IngestSession) -> dict[str, Any]:
+        data = await _landing_fetch(session, ingest, _WebFile("hijacked-journals", REF, ".csv"))
+        entries = parse_hijacked_sheet(data)
+        await session.execute(delete(HijackedJournalEntry))
+        rows = [
+            {
+                "load_seq": seq,
+                "title": entry.title,
+                "url": entry.url,
+                "issn": entry.issn,
+                "original_title": entry.original_title,
+                "original_issn": entry.original_issn,
+            }
+            for seq, entry in enumerate(entries)
+        ]
+        for at in range(0, len(rows), UPSERT_CHUNK):
+            await session.execute(
+                pg_insert(cast("Any", HijackedJournalEntry.__table__)).values(
+                    rows[at : at + UPSERT_CHUNK]
+                )
             )
-        )
-    await ingest.finish_run("completed", {"entries": len(rows)})
-    await session.commit()
-    return {"entries": len(rows)}
+        return {"entries": len(rows)}
+
+    return await run_harvest(
+        "hijacked-journals",
+        "sheet",
+        "load_hijacked",
+        {"url": REF.url},
+        _body,
+        session,
+    )
 
 
 async def build_integrity(session: AsyncSession, only: list[str] | None = None) -> dict[str, Any]:
@@ -190,6 +202,7 @@ async def _build_integrity(session: AsyncSession, only: list[str] | None) -> dic
 
     One grouped query per signal, then per-journal JSON assembled and
     chunk-upserted. Journals with no signal at all get no row."""
+    only_set = set(only) if only else None
     today = date.today()
     window_start = today.year - RETRACTION_WINDOW_YEARS + 1
     recent_start = today.year - RECENT_AUTHOR_YEARS + 1
@@ -264,12 +277,13 @@ async def _build_integrity(session: AsyncSession, only: list[str] | None) -> dic
             }
 
     buffer: list[dict[str, Any]] = []
+    written_issns: set[str] = set()
     journals = await session.stream(
         text("SELECT issn_l, issns, title FROM journals ORDER BY issn_l")
     )
     async for j_issn_l, j_issns, j_title in journals:
         stats["journals_scanned"] += 1
-        if only and j_issn_l not in only:
+        if only_set is not None and j_issn_l not in only_set:
             continue
         issns = (j_issn_l, *(j_issns or ()))
         retr = retractions.get(j_issn_l)
@@ -304,6 +318,7 @@ async def _build_integrity(session: AsyncSession, only: list[str] | None) -> dic
         stats["with_hyperprolific"] += prol is not None
         stats["with_hijacked"] += hijack is not None
         stats["with_doaj_withdrawal"] += withdrawal is not None
+        written_issns.add(j_issn_l)
         buffer.append(
             {
                 "issn_l": j_issn_l,
@@ -319,6 +334,13 @@ async def _build_integrity(session: AsyncSession, only: list[str] | None) -> dic
             buffer = []
     if buffer:
         stats["rows_written"] += await _upsert_integrity(session, buffer)
+    if only_set is None:
+        if written_issns:
+            await session.execute(
+                delete(JournalIntegrity).where(JournalIntegrity.issn_l.notin_(written_issns))
+            )
+        else:
+            await session.execute(delete(JournalIntegrity))
     return stats
 
 

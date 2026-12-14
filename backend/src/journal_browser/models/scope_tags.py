@@ -10,7 +10,7 @@ through services/search (services/search/facets.py, filter-panel.tsx).
 
 from datetime import datetime
 
-from sqlalchemy import Float, ForeignKey, String, Text
+from sqlalchemy import CheckConstraint, Float, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base, _tstamp
@@ -20,6 +20,9 @@ class JournalScopeTag(Base):
     """Zero-shot scope label for one journal, from the pilot's shipped set."""
 
     __tablename__ = "journal_scope_tags"
+    __table_args__ = (
+        CheckConstraint("score >= 0 AND score <= 1", name="ck_journal_scope_tags_score_range"),
+    )
 
     issn_l: Mapped[str] = mapped_column(
         String(9),

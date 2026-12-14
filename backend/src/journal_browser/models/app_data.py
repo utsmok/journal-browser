@@ -8,6 +8,7 @@ from sqlalchemy import (
     Index,
     Integer,
     LargeBinary,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -26,8 +27,9 @@ class CacheEpoch(Base):
     (IngestSession.finish_run) and by the denorm refreshes."""
 
     __tablename__ = "cache_epoch"
+    __table_args__ = (CheckConstraint("id = 1", name="cache_epoch_single_row"),)
 
-    id: Mapped[int] = mapped_column(primary_key=True)
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, server_default=text("1"))
     bumped_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), server_default=text("now()")
     )

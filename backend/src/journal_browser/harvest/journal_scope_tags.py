@@ -15,9 +15,10 @@ stored DOAJ subjects/keywords.
 """
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import Journal, JournalScopeTag
@@ -69,27 +70,40 @@ def scope_text(title: str, topics: Any, doaj_subjects: Any) -> str:
     return ". ".join(p for p in parts if p)[:1500]
 
 
-async def write_scores(session: AsyncSession, rows: list[tuple[str, str, float]]) -> int:
-    """Replace the whole tag set with `rows` ((issn_l, label, score)).
+async def write_scores(
+    session: AsyncSession,
+    rows: list[tuple[str, str, float]],
+    *,
+    issns: list[str] | None = None,
+) -> int:
+    """Replace the tag set with ``rows`` ((issn_l, label, score)).
 
-    Idempotency core of the job: the table is rewritten in one
-    transaction, so a rerun yields exactly the new scores and rows whose
-    label no longer ships disappear with the delete. Returns the number
-    of rows written.
+    When ``issns`` is given (a `--limit` slice), only those journals are
+    cleared before re-inserting, so existing tags on untouched journals
+    survive; when omitted, the full table is replaced in one transaction.
+    Returns the number of rows written.
     """
-    await session.execute(delete(JournalScopeTag))
+    if issns is not None:
+        if issns:
+            await session.execute(delete(JournalScopeTag).where(JournalScopeTag.issn_l.in_(issns)))
+    else:
+        await session.execute(delete(JournalScopeTag))
     now = datetime.now(UTC)
-    session.add_all(
-        JournalScopeTag(
-            issn_l=issn,
-            label=label,
-            score=score,
-            model=MODEL_NAME,
-            model_revision=MODEL_REVISION,
-            tagged_at=now,
-        )
+    payloads = [
+        {
+            "issn_l": issn,
+            "label": label,
+            "score": score,
+            "model": MODEL_NAME,
+            "model_revision": MODEL_REVISION,
+            "tagged_at": now,
+        }
         for issn, label, score in rows
-    )
+    ]
+    for at in range(0, len(payloads), 2000):
+        await session.execute(
+            pg_insert(cast(Any, JournalScopeTag.__table__)).values(payloads[at : at + 2000])
+        )
     return len(rows)
 
 
@@ -157,7 +171,11 @@ async def tag_journals(
                 score = scores.get(label, 0.0)
                 if score >= threshold:
                     rows.append((journal.issn_l, label, score))
-        written = await write_scores(session, rows)
+        written = await write_scores(
+            session,
+            rows,
+            issns=[j.issn_l for j in journals] if limit is not None else None,
+        )
     except Exception as exc:
         raise RuntimeError(f"tag_journals: {step} failed: {exc}") from exc
     return {
