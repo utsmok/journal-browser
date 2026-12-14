@@ -495,13 +495,17 @@ async def search_collaborations(
     """The full list page, cached per filters, paging and harvest epoch.
     The summary alone was cached before; the partner rows still rebuilt the
     whole rollup on every warm request (~800 ms)."""
+    primary, _ = _SORTS[sort]
+    resolved_dir = (
+        direction if filters.q else (direction or ("asc" if primary == "name" else "desc"))
+    )
     epoch = await cache_epoch(session)
     key = (
         "collab_search",
         institution.id,
         _collab_filters_key(filters),
         sort,
-        direction,
+        resolved_dir,
         offset,
         limit,
         include_facets,

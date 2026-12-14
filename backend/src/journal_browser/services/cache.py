@@ -31,6 +31,7 @@ import sys
 import time
 from collections import defaultdict
 from collections.abc import Awaitable, Callable, Coroutine
+from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -378,6 +379,7 @@ async def truncate_store() -> None:
     for key in list(_stale_keys):
         FACET_CACHE.pop(key, None)
         SNAPSHOT_CACHE.pop(key, None)
+        SWR_CACHE.pop(key, None)
     _stale_keys.clear()
     for store in (FACET_CACHE, SNAPSHOT_CACHE, SWR_CACHE):
         for key, entry in store.items():
@@ -476,6 +478,20 @@ def mark_revalidating(*, max_age_s: float | None = None) -> None:
     _revalidating.set(True)
     _stale_flag.set([False])
     _max_age_override.set(max_age_s)
+
+
+@contextmanager
+def revalidating_scope(*, max_age_s: float | None = None):
+    """Scoped mark_revalidating() that restores the caller's contextvars on exit."""
+    t_rev = _revalidating.set(True)
+    t_flag = _stale_flag.set([False])
+    t_age = _max_age_override.set(max_age_s)
+    try:
+        yield
+    finally:
+        _revalidating.reset(t_rev)
+        _stale_flag.reset(t_flag)
+        _max_age_override.reset(t_age)
 
 
 def schedule_revalidation(key: tuple, rerun: Callable[[], Awaitable[None]]) -> bool:
@@ -875,7 +891,16 @@ async def _write(store: dict, key: tuple, value: Any, held: Any) -> None:
         # Not serializable (a closure, an ORM instance): memory-only.
         logger.debug("cache store: %s %r cannot be serialized", name, key[:2])
         return
-    if len(payload) > STORE_MAX_ENTRY_BYTES or engine is None or name is None:
+    if len(payload) > STORE_MAX_ENTRY_BYTES:
+        logger.warning(
+            "cache store: %s %r exceeds STORE_MAX_ENTRY_BYTES (%d > %d); skipping DB mirror",
+            name,
+            key[:2],
+            len(payload),
+            STORE_MAX_ENTRY_BYTES,
+        )
+        return
+    if engine is None or name is None:
         return
     key_text = _key_text(key)
     try:
@@ -1009,8 +1034,12 @@ async def _fetch(store: dict, key: tuple, max_age_seconds: float) -> tuple[Any, 
     hit = store.get(key)
     if hit is not None:
         age = time.monotonic() - hit.stamp
-        if age >= effective_max_age:
+        if age >= max_age_seconds:
             store.pop(key, None)
+        elif age >= effective_max_age:
+            # Periodic refresh: skip hitting this entry in the warmer so it
+            # rebuilds, but leave it in RAM so concurrent visitors still hit it.
+            return None
         else:
             # Refresh as most recent so eviction keeps hot pages.
             del store[key]
@@ -1190,6 +1219,8 @@ def schedule_rebuild(store: dict, key: tuple, build: Callable[[], Awaitable[Any]
         mark_revalidating()
         try:
             async with _get_rebuild_sem():
+                if key in _building:
+                    return
                 await _build_once(store, key, build)
         except Exception:
             logger.warning("cache rebuild failed for %r", key[:2], exc_info=True)

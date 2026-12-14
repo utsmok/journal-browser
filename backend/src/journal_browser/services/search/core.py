@@ -94,13 +94,16 @@ async def search_journals(
         # (tests/test_admin_deals.py) live, like base_query.
         from journal_browser.services import search
 
+        resolved_dir = dir or (
+            "asc" if sort in ("title", "publisher", "quartile", "topic") else "desc"
+        )
         page1_key = (
             "journals_page1_v1",
             institution_id,
             digest(sorted(search.get_settings().ignored_issns)),
             await cache_epoch(session),
             sort,
-            dir,
+            resolved_dir,
             limit,
             include_facets,
             year_from,

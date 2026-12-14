@@ -293,8 +293,15 @@ async def _yearly_unit_walk(session: AsyncSession, institution: Institution) -> 
                 )
             ).all()
         }
-        base_year = min(r.year for r in work_rows)
-        max_year = max(r.year for r in work_rows)
+        valid_years = [r.year for r in work_rows if 1900 <= r.year <= 2100]
+        if not valid_years:
+            walk = _empty_walk()
+            cache_put(SNAPSHOT_CACHE, cache_key, walk)
+            return walk
+        base_year = min(valid_years)
+        max_year = max(valid_years)
+        if max_year - base_year > 62:
+            base_year = max(base_year, max_year - 62)
         #: per level: unit key -> year -> work uuid -> deal flag (True once
         #: any edge's journal is deal covered); per-author year bitmasks;
         #: unit key -> doi -> best euro (set only when evidence exists)
@@ -306,6 +313,8 @@ async def _yearly_unit_walk(session: AsyncSession, institution: Institution) -> 
             if work is None:
                 continue
             issn, doi, year = work
+            if year < base_year or year > max_year:
+                continue
             deal = issn in deal_issns
             unit_keys = authors[row.author_pure_uuid]
             for level, idx in _LEVEL_KEYS:
@@ -400,6 +409,8 @@ async def _unit_topics(
     top: int,
 ) -> dict[str, list[dict[str, Any]]]:
     """Author-count topic distribution per unit (authors.primary_topic)."""
+    if names is not None and not names:
+        return {}
     key = unit_key(level)
     conds = [*_author_base(iid, require_confirmed), Author.primary_topic.is_not(None)]
     if names:

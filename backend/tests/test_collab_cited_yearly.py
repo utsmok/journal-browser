@@ -891,3 +891,28 @@ def test_cited_default_summary_accepts_router_empty_tuples():
     assert not _is_default_cited_summary(router_default, "cited")
     filtered = cited_filters(institution=inst, cy="2021-2023", oa=["gold"])
     assert not _is_default_cited_summary(filtered, "references")
+
+
+@requires_db
+async def test_cited_src_facet_splits_none_sources_parity(db, cited_yearly, monkeypatch):
+    """When multiple source_id=None rows carry distinct CitedWork.source_name
+    labels, the yearly summary index must split and rank them identically to SQL."""
+    ut = cited_yearly
+    cw_a = CitedWork(w_id="W9001", source_id=None, source_name="Book Series Alpha")
+    cw_b = CitedWork(w_id="W9002", source_id=None, source_name="Proceedings Beta")
+    db.add_all([cw_a, cw_b])
+    await db.flush()
+    db.add_all(
+        [
+            _fact(ut.id, "w1", "W9001", 2022, 2020, source_id=None, oa_status="closed"),
+            _fact(ut.id, "w2", "W9001", 2022, 2020, source_id=None, oa_status="closed"),
+            _fact(ut.id, "w3", "W9002", 2023, 2020, source_id=None, oa_status="closed"),
+        ]
+    )
+    await _rebuild_rollup(db, ut.id)
+    await db.commit()
+
+    body = await _cited_parity(db, ut, monkeypatch, CitedFilters(year_range=(2022, 2023)))
+    src_counts = [(f.value, f.label, f.count) for f in body.facets.src]
+    assert ("none", "Book Series Alpha", 2) in src_counts
+    assert ("none", "Proceedings Beta", 1) in src_counts

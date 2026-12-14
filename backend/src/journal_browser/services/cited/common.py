@@ -40,6 +40,7 @@ from .filters import (
     OA_GROUPS,
     CitedFilters,
     author_joins,
+    can_use_rollup,
     conditions,
     covered_need_condition,
     need_condition,
@@ -53,6 +54,17 @@ from .filters import (
     uncovered_need_condition,
     unit_count,
 )
+
+
+def _pid_cond(col: Any, pids: list[str | None]) -> Any:
+    real_pids = [p for p in pids if p is not None]
+    has_none = any(p is None for p in pids)
+    if real_pids and has_none:
+        return or_(col.in_(real_pids), col.is_(None))
+    if real_pids:
+        return col.in_(real_pids)
+    return col.is_(None)
+
 
 #: The facts table, under its short name in every statement.
 _F = CitedReferenceFact
@@ -342,16 +354,23 @@ def _series_year_stmt(
     return stmt.group_by(*([] if dimension is None else [dimension]), _F.citing_year)
 
 
-def _imprint_stmts(institution: Institution, filters: CitedFilters, unit: str) -> list[Any]:
+def _imprint_stmts(
+    institution: Institution,
+    filters: CitedFilters,
+    unit: str,
+    *,
+    pids: list[str | None] | None = None,
+) -> list[Any]:
     """Per (publisher, imprint) aggregates for the list rows, as two
     statements: one for facts with a real top publisher (no cited_works
-    lookup needed) and one for the unknown-publisher facts, whose name
-    comes from the cited work's source. Columns in each: 0 pid, 1 imprint
-    id, 2 name, 3 refs, 4 needs, 5.. OA. The cited_works join stays in
-    the unknown-publisher statement only: it is one row per work (w_id is
-    the key), but the 320 MB table is expensive to hash-build and the
-    other facts never need it."""
+    lookup needed; rollup-backed when `can_use_rollup` holds) and one for
+    the unknown-publisher facts, whose name comes from the cited work's
+    source. Columns in each: 0 pid, 1 imprint id, 2 name, 3 refs, 4 needs,
+    5.. OA."""
+    if pids is not None and not pids:
+        return []
     join_authors = unit == "authors"
+    use_rollup = can_use_rollup(filters, unit)
     cw = _cw_name_sq()
     counts = [
         unit_count(unit, author_joined=join_authors),
@@ -360,6 +379,26 @@ def _imprint_stmts(institution: Institution, filters: CitedFilters, unit: str) -
     ]
 
     def _build(unknown: bool) -> Any:
+        if not unknown and use_rollup:
+            r_col = CitedReferenceRollup
+            r_pub_cond = and_(
+                r_col.top_publisher_id != NO_PUBLISHER_ID, r_col.top_publisher_id.is_not(None)
+            )
+            r_iname = func.coalesce(OpenalexPublisher.display_name, r_col.host_org_name)
+            r_counts = [
+                rollup_count(),
+                rollup_count(rollup_need_condition(filters)),
+                *rollup_oa_split_counts(),
+            ]
+            r_conds = [*rollup_conditions(institution, filters), r_pub_cond]
+            if pids is not None:
+                r_conds.append(_pid_cond(r_col.top_publisher_id, pids))
+            return (
+                select(r_col.top_publisher_id, r_col.host_org_id, r_iname, *r_counts)
+                .where(*r_conds)
+                .outerjoin(OpenalexPublisher, OpenalexPublisher.openalex_id == r_col.host_org_id)
+                .group_by(r_col.top_publisher_id, r_col.host_org_id, r_iname)
+            )
         # Facts with a NULL top publisher belong to the unknown side:
         # `pid != 'no-publisher'` is not true for them, so statement A
         # would silently drop the whole NULL bundle without the OR.
@@ -376,10 +415,10 @@ def _imprint_stmts(institution: Institution, filters: CitedFilters, unit: str) -
             if not unknown
             else _imprint_name_expr(cw.c.source_name)
         )
-        stmt = select(_F.top_publisher_id, _F.host_org_id, iname, *counts).where(
-            *conditions(institution, filters),
-            pub_cond,
-        )
+        f_conds = [*conditions(institution, filters), pub_cond]
+        if pids is not None:
+            f_conds.append(_pid_cond(_F.top_publisher_id, pids))
+        stmt = select(_F.top_publisher_id, _F.host_org_id, iname, *counts).where(*f_conds)
         stmt = stmt.outerjoin(OpenalexPublisher, OpenalexPublisher.openalex_id == _F.host_org_id)
         if unknown:
             stmt = stmt.outerjoin(cw, cw.c.w_id == _F.cited_w_id)
@@ -387,15 +426,52 @@ def _imprint_stmts(institution: Institution, filters: CitedFilters, unit: str) -
             stmt = _join_authors(stmt, institution, filters)
         return stmt.group_by(_F.top_publisher_id, _F.host_org_id, iname)
 
-    return [_build(False), _build(True)]
+    out = [_build(False)]
+    if pids is None or any(p in (NO_PUBLISHER_ID, None) for p in pids):
+        out.append(_build(True))
+    return out
 
 
 async def _journal_deal_rows(
-    session: AsyncSession, institution: Institution, filters: CitedFilters, *, drop: str | None
+    session: AsyncSession,
+    institution: Institution,
+    filters: CitedFilters,
+    *,
+    drop: str | None,
+    issns: list[str] | None = None,
 ) -> list[Any]:
     """(issn_l, deal_id, name, consortium, status, start_year, end_year)
-    per current deal covering a journal of the filtered facts. Names come
-    from the deal's publisher, as the deals register shows them."""
+    per current deal covering a journal of the filtered facts (or restricted
+    to `issns` when provided). Names come from the deal's publisher."""
+    if issns is not None:
+        if not issns:
+            return []
+        issn_col = DealJournal.issn_l
+        stmt = (
+            select(
+                issn_col,
+                Deal.id,
+                Publisher.name,
+                Deal.consortium,
+                Deal.status,
+                Deal.start_year,
+                Deal.end_year,
+            )
+            .select_from(DealJournal)
+            .join(Deal, Deal.id == DealJournal.deal_id)
+            .join(DealInstitution, DealInstitution.deal_id == Deal.id)
+            .outerjoin(Publisher, Publisher.id == Deal.publisher_id)
+            .where(
+                DealJournal.issn_l.in_(issns),
+                Deal.status == "current",
+                DealJournal.excluded.is_(False),
+                DealInstitution.institution_id == institution.id,
+                dj_scope(institution.id),
+            )
+            .order_by(issn_col, Deal.id)
+        )
+        return list((await session.execute(stmt)).all())
+
     issn_sq = select(_F.journal_issn_l).where(
         *conditions(institution, filters, drop=drop), _F.journal_issn_l.is_not(None)
     )
@@ -534,13 +610,18 @@ def _distinct_facts_count_stmt(group_col: Any, value_col: Any, conds: list[Any])
     return select(sq.c[0], func.count()).group_by(sq.c[0])
 
 
-def _publisher_breadth_stmt(institution: Institution, filters: CitedFilters) -> Any:
+def _publisher_breadth_stmt(
+    institution: Institution, filters: CitedFilters, *, pids: list[str | None] | None = None
+) -> Any:
     """Per top publisher: distinct citing authors, then distinct work-level
     units (cited_work_units) at the filter's level; works without a unit
     at that level stay uncounted in the unit column."""
+    fact_conds = [*conditions(institution, filters)]
+    if pids is not None:
+        fact_conds.append(_pid_cond(_F.top_publisher_id, pids))
     facts_sq = (
         select(_F.top_publisher_id, _F.pure_uuid, _F.institution_id)
-        .where(*conditions(institution, filters))
+        .where(*fact_conds)
         .group_by(_F.top_publisher_id, _F.pure_uuid, _F.institution_id)
         .offset(0)
     ).subquery()

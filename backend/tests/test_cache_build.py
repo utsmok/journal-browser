@@ -241,3 +241,36 @@ async def test_stale_served_propagates_across_asyncio_gather(memory_only) -> Non
     await asyncio.gather(_child())
     assert cache.stale_served() is True
     cache._stale_keys.discard(KEY)
+
+
+async def test_schedule_rebuild_skips_when_foreground_build_starts_first(
+    memory_only, monkeypatch
+) -> None:
+    """If a foreground cache_build starts while schedule_rebuild is queued behind
+    the rebuild semaphore, schedule_rebuild must not overwrite _building[key]."""
+    sem = asyncio.Semaphore(1)
+    await sem.acquire()
+    monkeypatch.setattr(cache, "_get_rebuild_sem", lambda: sem)
+
+    bg_calls = 0
+
+    async def _bg() -> Any:
+        nonlocal bg_calls
+        bg_calls += 1
+        return "bg"
+
+    assert cache.schedule_rebuild(STORE, KEY, _bg) is True
+    await asyncio.sleep(0)
+
+    fg = _Builder(value="fg")
+    fg_task = asyncio.create_task(cache.cache_build(STORE, KEY, TTL, fg))
+    await asyncio.wait_for(fg.started.wait(), timeout=5)
+
+    sem.release()
+    await asyncio.sleep(0)
+    fg.release.set()
+
+    assert await asyncio.wait_for(fg_task, timeout=5) == "fg"
+    await asyncio.wait_for(asyncio.gather(*list(cache._rebuilds.values())), timeout=5)
+    assert bg_calls == 0
+    assert STORE[KEY].value == "fg"

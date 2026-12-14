@@ -403,3 +403,19 @@ async def test_author_snapshot_empty_institution(db, yearly_api, institution_fac
         db, ut.id, None, 25, True, year_range=(2023, 2026)
     )
     assert scoped["enabled"] is True and scoped["total"] == 6
+
+
+@requires_db
+async def test_orgunits_empty_page_topics_skips_unfiltered_scan(db, yearly_api):
+    ut = await _inst(db, yearly_api.id)
+    assert await orgunits_service._unit_topics(db, ut.id, "faculty", True, [], 3) == {}
+    empty_page = await orgunits_service.search_orgunits(
+        db,
+        institution=ut,
+        level="faculty",
+        offset=10_000,
+        limit=25,
+        include_facets=True,
+        year_range=(2021, 2022),
+    )
+    assert empty_page["items"] == []

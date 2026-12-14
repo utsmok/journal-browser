@@ -19,7 +19,6 @@ from ...models import (
     CitedWorkUnit,
     CitingWorkRef,
     Institution,
-    Journal,
     OpenalexPublisher,
     Work,
     WorkIdentity,
@@ -302,10 +301,8 @@ class _YearlySummaryIndex:
     rollup_facets: dict[str, dict[int, list[tuple[str, str, int]]]]
     #: year -> [(unit, references)].
     units: dict[int, list[tuple[str, int]]]
-    #: year -> [(source id or "none", the cited work's source_name (the
-    #: src facet splits a source by it when no journal title exists),
-    #: references)].
-    src: dict[int, list[tuple[str, str | None, int]]]
+    #: year -> [(source id or "none", label, references)].
+    src: dict[int, list[tuple[str, str, int]]]
 
 
 def _mask_expr(year_column: Any, base_year: int) -> Any:
@@ -322,7 +319,7 @@ async def _yearly_summary_index(
     epoch = await cache_epoch(session)
     return await cache_build(
         SNAPSHOT_CACHE,
-        ("cited_summary_yearly_v1", institution.id, epoch),
+        ("cited_summary_yearly_v2", institution.id, epoch),
         SNAPSHOT_TTL,
         lambda: _build_yearly_summary_index(session, institution),
     )
@@ -484,29 +481,29 @@ async def _build_yearly_summary_index(
             out.setdefault(int(year), []).append((str(value), int(count)))
         return out
 
-    async def q_src(own: AsyncSession) -> dict[int, list[tuple[str, str | None, int]]]:
-        """(year, source id, cited-work source_name) counts. The source
-        name rides along because the src facet groups by (value, label)
-        and splits a source across labels when no journal title exists."""
+    async def q_src(own: AsyncSession) -> dict[int, list[tuple[str, str, int]]]:
+        """(year, source id, resolved label, references) matching
+        cited_facets' coalesce(journal title, cited-work name, value)."""
         cw = cited_facets._cw_name_sq()
+        jn = cited_facets._journal_title_sq(fact_conds)
         value = func.coalesce(_F.source_id, "none")
+        label = func.coalesce(jn.c.title, cw.c.source_name, value)
         stmt = (
             select(
                 _F.citing_year,
                 value.label("value"),
-                cw.c.source_name.label("cw_name"),
+                label.label("label"),
                 func.count(),
             )
             .select_from(_F)
+            .outerjoin(jn, jn.c.openalex_id == _F.source_id)
             .outerjoin(cw, cw.c.w_id == _F.cited_w_id)
             .where(*fact_conds)
-            .group_by(_F.citing_year, value, cw.c.source_name)
+            .group_by(_F.citing_year, value, label)
         )
-        out: dict[int, list[tuple[str, str | None, int]]] = {}
-        for year, row_value, row_name, count in await own.execute(stmt):
-            out.setdefault(int(year), []).append(
-                (str(row_value), None if row_name is None else str(row_name), int(count))
-            )
+        out: dict[int, list[tuple[str, str, int]]] = {}
+        for year, row_value, row_label, count in await own.execute(stmt):
+            out.setdefault(int(year), []).append((str(row_value), str(row_label), int(count)))
         return out
 
     (
@@ -554,25 +551,13 @@ def _facets_from_counts(rows: list[tuple[str, str, int]]) -> list[FacetCount]:
     descending, value ascending, top FACET_CAP, then one entry per label."""
     out: list[FacetCount] = []
     seen: set[str] = set()
-    ranked = sorted(rows, key=lambda row: (-row[2], row[0]))[: cited_facets.FACET_CAP]
+    ranked = sorted(rows, key=lambda row: (-row[2], row[0], row[1]))[: cited_facets.FACET_CAP]
     for value, label, count in ranked:
         if label in seen:
             continue
         seen.add(label)
         out.append(FacetCount(value=value, label=label, count=count))
     return out
-
-
-async def _journal_titles(session: AsyncSession, ids: list[str]) -> dict[str, str]:
-    """Journal titles for the given source ids, skipping titles that are
-    NULL (they fall through to the cited-work name in the facet SQL)."""
-    return {
-        str(source_id): str(title)
-        for source_id, title in await session.execute(
-            select(Journal.openalex_id, Journal.title).where(Journal.openalex_id.in_(ids))
-        )
-        if title is not None
-    }
 
 
 async def _summary_from_yearly_index(
@@ -630,27 +615,13 @@ async def _summary_from_yearly_index(
         for value, count in index.units.get(year, ()):
             units[value] = units.get(value, 0) + count
     facets["units"] = _facets_from_counts([(value, value, count) for value, count in units.items()])
-    sources: dict[str, int] = {}
-    by_cw_name: dict[str, dict[str | None, int]] = {}
+    merged_src: dict[tuple[str, str], int] = {}
     for year in years:
-        for value, cw_name, count in index.src.get(year, ()):
-            sources[value] = sources.get(value, 0) + count
-            names = by_cw_name.setdefault(value, {})
-            names[cw_name] = names.get(cw_name, 0) + count
-    ranked = sorted(sources.items(), key=lambda item: (-item[1], item[0]))[: cited_facets.FACET_CAP]
-    # Labels follow the facet SQL's coalesce(journal title, cited-work
-    # name, value); only the journal lookup hits the database, for the
-    # top sources only.
-    titles = await _journal_titles(session, [value for value, _ in ranked if value != "none"])
-    entries: list[tuple[str, str, int]] = []
-    for value, count in ranked:
-        title = titles.get(value)
-        if value != "none" and title is not None:
-            entries.append((value, title, count))
-            continue
-        for cw_name, name_count in by_cw_name[value].items():
-            entries.append((value, cw_name if cw_name is not None else value, name_count))
-    facets["src"] = _facets_from_counts(entries)
+        for value, label, count in index.src.get(year, ()):
+            merged_src[(value, label)] = merged_src.get((value, label), 0) + count
+    facets["src"] = _facets_from_counts(
+        [(value, label, count) for (value, label), count in merged_src.items()]
+    )
 
     count = totals[0]
     needs_access_covered = totals[10]

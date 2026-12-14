@@ -328,8 +328,9 @@ async def _ut_work_counts_yearly(
     )
     out: dict[str, dict[int, int]] = {}
     for fid, year, n in rows:
-        by_year = out.setdefault(str(fid), {})
-        by_year[int(year)] = int(n)
+        bare = str(fid).rsplit("/", 1)[-1]
+        by_year = out.setdefault(bare, {})
+        by_year[int(year)] = by_year.get(int(year), 0) + int(n)
     cache_put(SNAPSHOT_CACHE, cache_key, out)
     return out
 
@@ -409,7 +410,7 @@ async def ut_funder_work_counts(
     out of the result; callers default to 0."""
     if not await _work_funders_ready(session):
         return {}
-    pairs = [(fid, bare) for fid, ids in bare_ids_by_funder.items() for bare in sorted(ids)]
+    pairs = [(fid, bare) for fid, ids in sorted(bare_ids_by_funder.items()) for bare in sorted(ids)]
     if not pairs:
         return {}
     yearly = await _ut_funder_work_counts_yearly(session, institution, pairs)

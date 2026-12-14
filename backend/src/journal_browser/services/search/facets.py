@@ -42,17 +42,20 @@ _FAST_NULL_FILTERS = (
     "deal_id",
     "oa",
     "doaj",
+    "has_apc",
+    "preserved",
+)
+
+_FAST_EMPTY_FILTERS = (
     "quartile",
     "topic",
     "publisher",
-    "has_apc",
     "oa_types",
     "green_oa",
     "pub_type",
     "languages",
     "license",
     "scope_tag",
-    "preserved",
     "funder_fit_value",
 )
 
@@ -64,8 +67,10 @@ def default_explorer(params: dict[str, Any], *, has_works: bool = False) -> bool
     directly (works facet, page-1 top-N)."""
     if params.get("q") or params.get("deal", "any") != "any":
         return False
-    keys = _FAST_NULL_FILTERS + (("has_works",) if has_works else ())
-    return all(params.get(k) is None for k in keys)
+    null_keys = _FAST_NULL_FILTERS + (("has_works",) if has_works else ())
+    return all(params.get(k) is None for k in null_keys) and all(
+        not params.get(k) for k in _FAST_EMPTY_FILTERS
+    )
 
 
 async def yearly_journal_works(

@@ -288,3 +288,12 @@ async def test_request_id_logged_before_context_reset(client, ut, caplog) -> Non
     matching = [r for r in caplog.records if "/api/v1/healthz" in r.getMessage()]
     assert matching
     assert getattr(matching[-1], "request_id", None) == "warm-check-1"
+
+
+@requires_db
+async def test_warm_pass_resets_revalidating_contextvars(client, ut) -> None:
+    cache._revalidating.set(False)
+    cache._max_age_override.set(None)
+    await warm_pass(app, max_age_s=60.0)
+    assert cache._revalidating.get() is False
+    assert cache._max_age_override.get() is None

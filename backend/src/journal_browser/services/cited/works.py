@@ -251,6 +251,7 @@ async def works(
         filters = replace(filters, fetched=True)
     q_clean = q.strip() if q else None
     q_clean = q_clean or None
+    resolved_dir = direction or "desc"
     epoch = await cache_epoch(session)
     key = (
         "cited_works",
@@ -258,7 +259,7 @@ async def works(
         filters,
         unit,
         sort,
-        direction,
+        resolved_dir,
         offset,
         limit,
         q_clean,

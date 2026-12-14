@@ -468,3 +468,29 @@ async def test_get_from_another_build_is_rerun_in_the_background(
         cache.SNAPSHOT_CACHE.clear()
         cache._stale_keys.clear()
         await cache.disable_store()
+
+
+async def test_max_age_override_keeps_entry_in_ram_while_missing_for_warmer(monkeypatch):
+    """Periodic refresh (max_age_s override) must return None to the warmer
+    without popping the still-valid RAM entry that concurrent visitors read."""
+    key = ("override_keep", 1)
+    cache.FACET_CACHE.clear()
+    cache.cache_put(cache.FACET_CACHE, key, {"v": 1})
+    cache.FACET_CACHE[key] = cache.FACET_CACHE[key]._replace(
+        stamp=cache.FACET_CACHE[key].stamp - 120.0
+    )
+    with cache.revalidating_scope(max_age_s=60.0):
+        assert await cache.cache_fetch(cache.FACET_CACHE, key, 3600.0) is None
+    assert key in cache.FACET_CACHE
+    assert await cache.cache_fetch(cache.FACET_CACHE, key, 3600.0) == {"v": 1}
+    cache.FACET_CACHE.clear()
+
+
+@requires_db
+async def test_truncate_store_clears_stale_swr_entries(store):
+    key = ("swr_stale", 1)
+    cache.swr_put(cache.SWR_CACHE, key, "epoch", {"v": 1})
+    cache.mark_stale(key)
+    await cache.truncate_store()
+    assert key not in cache.SWR_CACHE
+    assert key not in cache._stale_keys

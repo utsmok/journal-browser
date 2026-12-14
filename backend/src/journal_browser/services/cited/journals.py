@@ -43,6 +43,8 @@ from .common import (
     _order_journals,
     _publisher_name_expr,
     _ratio,
+    _rollup_totals_stmt,
+    _rollup_year_stmt,
     _rows_sq,
     _series_year_stmt,
     _totals_stmt,
@@ -54,6 +56,7 @@ from .filters import (
     OA_GROUPS,
     CitedFilters,
     author_joins,
+    can_use_rollup,
     conditions,
     need_condition,
     oa_split_counts,
@@ -215,13 +218,20 @@ async def _lean_journals_bundle(
     key = ("cited_journals_lean", institution.id, filters, unit, epoch)
 
     async def _build() -> _LeanJournalsDoc:
+        use_rollup = can_use_rollup(filters, unit)
+
         async def _q_agg(own: AsyncSession) -> list[Any]:
             return list(
                 (await own.execute(_lean_journal_agg_stmt(institution, filters, unit))).all()
             )
 
         async def _q_total(own: AsyncSession) -> Any:
-            return (await own.execute(_totals_stmt(institution, filters, unit))).one()
+            stmt = (
+                _rollup_totals_stmt(institution, filters)
+                if use_rollup
+                else _totals_stmt(institution, filters, unit)
+            )
+            return (await own.execute(stmt)).one()
 
         agg_rows, totals = await together(
             session,
@@ -238,9 +248,12 @@ async def _lean_journals_bundle(
                     await session.execute(_lean_journal_agg_stmt(institution, inst_filters, unit))
                 ).all()
             }
-            inst_total = int(
-                (await session.execute(_totals_stmt(institution, inst_filters, unit))).one()[0] or 0
+            inst_stmt = (
+                _rollup_totals_stmt(institution, inst_filters)
+                if can_use_rollup(inst_filters, unit)
+                else _totals_stmt(institution, inst_filters, unit)
             )
+            inst_total = int((await session.execute(inst_stmt)).one()[0] or 0)
         rows: list[dict[str, Any]] = []
         for row in agg_rows:
             refs = int(row[5] or 0)
@@ -394,6 +407,9 @@ async def _enrich_page_journals(
         return {r[0]: r[1] for r in (await own.execute(stmt)).all()}
 
     async def _q_years(own: AsyncSession) -> dict[int, int]:
+        if can_use_rollup(filters, unit):
+            rows = await own.execute(_rollup_year_stmt(institution, filters))
+            return {int(year): int(n or 0) for year, n in rows}
         return await _year_totals(own, institution, filters, unit)
 
     async def _q_series(own: AsyncSession) -> dict[str, dict[int, int]]:
@@ -404,8 +420,9 @@ async def _enrich_page_journals(
         return per
 
     async def _q_deals(own: AsyncSession) -> dict[str, list[Any]]:
+        page_issns = [r["journal_issn_l"] for r in page_rows if r.get("journal_issn_l")]
         per: dict[str, list[Any]] = defaultdict(list)
-        for row in await _journal_deal_rows(own, institution, filters, drop=None):
+        for row in await _journal_deal_rows(own, institution, filters, drop=None, issns=page_issns):
             per[row[0]].append(row)
         return per
 
@@ -717,6 +734,7 @@ async def journals(
     built page is kept in the SWR cache per (unit, sort, direction,
     offset, limit): the aggregates are shared across visitors, so repeat
     views of the same tab cost a cache read, not ten facts queries."""
+    resolved_dir = direction or ("asc" if sort == "name" else "desc")
     epoch = await cache_epoch(session)
     key = (
         "cited_journals_page",
@@ -724,7 +742,7 @@ async def journals(
         filters,
         unit,
         sort,
-        direction,
+        resolved_dir,
         offset,
         limit,
         epoch,

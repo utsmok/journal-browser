@@ -34,7 +34,7 @@ from .logging_setup import REQUEST_ID_HEADER, new_request_id
 from .models import Author, Institution
 from .routers.cited import cited_filters
 from .services import orgunits, publishers
-from .services.cache import inserted, mark_revalidating
+from .services.cache import inserted, revalidating_scope
 from .services.cited.cocitation import cocitation_sources
 from .services.cited.filters import last_complete_citing_year
 from .services.search import semantic_index
@@ -331,15 +331,19 @@ async def warm_pass(app: ASGIApp, *, max_age_s: float | None = None) -> WarmRepo
     report.institutions = [institution.code or "" for institution in institutions]
     # A pass builds with the running code. Entries the previous
     # deployment built are otherwise served and rebuilt in the background.
-    mark_revalidating(max_age_s=max_age_s)
     # No timeout: a cold build is the work.
     transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(
-        transport=transport, base_url="http://warm", timeout=None
-    ) as client:
-        await _step(report, "/api/v1/institutions", lambda: _get(client, "/api/v1/institutions"))
-        for institution in institutions:
-            await _warm_institution(client, report, institution, maker)
+    with revalidating_scope(max_age_s=max_age_s):
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://warm", timeout=None
+        ) as client:
+            await _step(
+                report,
+                "/api/v1/institutions",
+                lambda: _get(client, "/api/v1/institutions"),
+            )
+            for institution in institutions:
+                await _warm_institution(client, report, institution, maker)
     report.duration_s = time.monotonic() - started
     entries, size = inserted()
     report.built = (entries - written[0], size - written[1])
