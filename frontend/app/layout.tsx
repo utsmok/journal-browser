@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Inter, Montserrat } from "next/font/google";
 import { getTranslations } from "next-intl/server";
+import { cookies } from "next/headers";
 import "./globals.css";
 
 import { SiteFooter } from "@/components/site-footer";
@@ -18,6 +19,7 @@ import { qk } from "@/lib/query-keys";
 import { requestInst } from "@/lib/request-path";
 import { fetchForRender, fetchInstitutions } from "@/lib/server-fetch";
 import { SITE_URL } from "@/lib/site-url";
+import { YEAR_RANGE_COOKIE, parseStoredYearRanges } from "@/lib/year-range-cookie";
 import { Providers } from "./providers";
 
 const inter = Inter({
@@ -98,6 +100,10 @@ function SiteHeader() {
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const inst = await requestInst();
+  // The saved publication-year lens rides on a cookie, so the first client
+  // render fetches with the visitor's span instead of a wasted unscoped one
+  // (see YearFilterProvider for the localStorage back-compat path).
+  const initialYearRanges = parseStoredYearRanges((await cookies()).get(YEAR_RANGE_COOKIE)?.value);
   const [t, institutions, freshness] = await Promise.all([
     getTranslations("common"),
     fetchInstitutions(),
@@ -115,7 +121,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         >
           {t("skipToContent")}
         </a>
-        <Providers siteFallback={SITE_FALLBACK}>
+        <Providers siteFallback={SITE_FALLBACK} initialYearRanges={initialYearRanges}>
           {/* Seeded above the header: the shell reads the institution
               directory and the institution's freshness (site meta, footer
               update notice), and a boundary below it would hydrate after

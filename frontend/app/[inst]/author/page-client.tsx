@@ -247,10 +247,10 @@ function AuthorsView() {
       key: "works",
       label: t("filters.publications"),
       defaultOpen: true,
-      values: (facets?.works ?? []).map((b) => ({
-        value: b.value,
-        count: b.count,
-        label: worksLabels[b.value] ?? b.value,
+      values: (["1-4", "5-19", "20-49", "50+"] as const).map((value) => ({
+        value,
+        count: facets?.works?.find((b) => b.value === value)?.count,
+        label: worksLabels[value],
       })),
       activeValues: selected.works,
     },
@@ -258,10 +258,10 @@ function AuthorsView() {
       key: "last_pub",
       label: t("filters.lastPublication"),
       defaultOpen: true,
-      values: (facets?.last_pub ?? []).map((b) => ({
-        value: b.value,
-        count: b.count,
-        label: lastPubLabels[b.value] ?? b.value,
+      values: (["2025-2026", "2022-2024", "2020-2021", "none"] as const).map((value) => ({
+        value,
+        count: facets?.last_pub?.find((b) => b.value === value)?.count,
+        label: lastPubLabels[value],
       })),
       activeValues: selected.last_pub,
     },
@@ -381,6 +381,7 @@ function AuthorsView() {
           <FacetGroupList
             groups={groups}
             onToggle={toggleFacet}
+            loading={isPending}
             updating={isFetching && !isPending}
           />
         }
@@ -388,7 +389,7 @@ function AuthorsView() {
         onReset={clearFilters}
         resetTitle={t("list.resetTitle")}
         updating={isFetching && !isPending}
-        disabled={disabled || data == null || !hasVisibleGroups(groups)}
+        disabled={disabled || !hasVisibleGroups(groups, isPending)}
       >
         {!disabled && (
           <ActiveFiltersBar

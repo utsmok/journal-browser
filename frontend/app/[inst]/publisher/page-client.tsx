@@ -69,6 +69,15 @@ const DEAL_KEYS: Record<string, string> = {
   none: "facets.dealNone",
 };
 
+// Fixed option keys per facet dimension, exactly the buckets the backend's
+// publisher_facets emits. The sidebar keeps its shape before the list
+// arrives: every option renders with a pending count instead of the whole
+// group vanishing (the journal page's FilterPanel does the same).
+const OA_TYPE_OPTIONS = ["gold", "diamond", "hybrid", "generic", "subscription"] as const;
+const DEAL_OPTIONS = ["covered", "not_covered"] as const;
+const QUARTILE_OPTIONS = ["Q1", "Q2", "Q3", "Q4"] as const;
+const SIZE_OPTIONS = ["1", "2-4", "5-9", "10+"] as const;
+
 /** Matches the journal page's sort-select styling. */
 const SELECT_CLASS =
   "h-9 w-full rounded-[var(--radius)] border border-[var(--input)] bg-[var(--card)] px-2 min-[768px]:w-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2";
@@ -314,54 +323,65 @@ function PublishersView() {
       key: "oa_type",
       label: t("facets.openAccess"),
       defaultOpen: true,
-      values: facetValues(facets?.oa_type, oaTypes, (v) =>
-        v in OA_TYPE_KEYS ? t(OA_TYPE_KEYS[v]) : v,
-      ),
+      values: OA_TYPE_OPTIONS.map((value) => ({
+        value,
+        count: facets?.oa_type?.[value],
+        label: value in OA_TYPE_KEYS ? t(OA_TYPE_KEYS[value]) : value,
+      })),
       activeValues: oaTypes,
     },
     {
       key: "deal",
       label: t("facets.deal"),
       defaultOpen: true,
-      values: facetValues(facets?.deal, deal ? [deal] : [], (v) =>
-        v in DEAL_KEYS ? t(DEAL_KEYS[v]) : v,
-      ),
+      values: DEAL_OPTIONS.map((value) => ({
+        value,
+        count: facets?.deal?.[value],
+        label: value in DEAL_KEYS ? t(DEAL_KEYS[value]) : value,
+      })),
       activeValues: deal ? [deal] : [],
     },
     {
       key: "quartile",
       label: t("facets.quartile"),
       defaultOpen: true,
-      values: facetValues(facets?.quartile, quartiles),
+      values: QUARTILE_OPTIONS.map((value) => ({ value, count: facets?.quartile?.[value] })),
       activeValues: quartiles,
     },
     {
       key: "has_apc",
       label: t("facets.apcPrice"),
       defaultOpen: true,
-      values: facetValues(facets?.has_apc, hasApc ? [hasApc] : [], (v) =>
-        v === "yes" ? t("facets.priceInfo") : t("facets.noPriceInfo"),
-      ),
+      values: (["yes", "no"] as const).map((value) => ({
+        value,
+        count: facets?.has_apc?.[value],
+        label: value === "yes" ? t("facets.priceInfo") : t("facets.noPriceInfo"),
+      })),
       activeValues: hasApc ? [hasApc] : [],
     },
     {
       key: "has_works",
       label: t("facets.works"),
       defaultOpen: false,
-      values: facetValues(facets?.has_works, hasWorks ? [hasWorks] : [], (v) =>
-        v === "true" ? t("facets.hasWorks") : t("facets.noWorks"),
-      ),
+      values: (["true", "false"] as const).map((value) => ({
+        value,
+        count: facets?.has_works?.[value],
+        label: value === "true" ? t("facets.hasWorks") : t("facets.noWorks"),
+      })),
       activeValues: hasWorks ? [hasWorks] : [],
     },
     {
       key: "size",
       label: t("facets.journalCount"),
       defaultOpen: false,
-      values: facetValues(facets?.size, sizes, (v) =>
-        v === "10+"
-          ? t("facets.sizeTenPlus")
-          : t("facets.sizeRange", { range: v.replace("-", " to ") }),
-      ),
+      values: SIZE_OPTIONS.map((value) => ({
+        value,
+        count: facets?.size?.[value],
+        label:
+          value === "10+"
+            ? t("facets.sizeTenPlus")
+            : t("facets.sizeRange", { range: value.replace("-", " to ") }),
+      })),
       activeValues: sizes,
     },
     {
@@ -491,6 +511,7 @@ function PublishersView() {
           <FacetGroupList
             groups={groups}
             onToggle={toggleFacet}
+            loading={isPending}
             updating={isFetching && !isPending}
           />
         }
@@ -498,7 +519,7 @@ function PublishersView() {
         onReset={clearFilters}
         resetTitle={t("search.resetHint")}
         updating={isFetching && !isPending}
-        disabled={data == null || !hasVisibleGroups(groups)}
+        disabled={!hasVisibleGroups(groups, isPending)}
       >
         <ActiveFiltersBar
           chips={filterChips}

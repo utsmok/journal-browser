@@ -8,20 +8,21 @@ import { useInstitution, useInstitutionRow } from "./use-institution";
 import { useSiteMeta } from "./use-site-meta";
 import { instFromSegment } from "@/lib/global-segments";
 
+import {
+  type StoredRanges,
+  type YearRange,
+  YEAR_RANGE_COOKIE as STORAGE_KEY,
+  parseStoredYearRanges,
+  serializeYearRangesCookie,
+} from "@/lib/year-range-cookie";
+
 /**
  * Global publication-year lens. One selected {from, to} span per
- * institution, persisted in localStorage and shared through context so
- * every data fetch (and the header control) reads the same value. When the
- * span is unset, {year_from, year_to} are undefined and fetches run over
- * the institution's full data window, exactly as before.
+ * institution, persisted in localStorage and a cookie and shared through
+ * context so every data fetch (and the header control) reads the same
+ * value. When the span is unset, {year_from, year_to} are undefined and
+ * fetches run over the institution's full data window, exactly as before.
  */
-
-/** Selected publication-year span for one institution; either side may be open. */
-export type YearRange = { from?: number; to?: number };
-
-type StoredRanges = Record<string, YearRange>;
-
-const STORAGE_KEY = "jb-year-range";
 
 const YearRangeContext = React.createContext<{
   inst: string;
@@ -37,22 +38,46 @@ function useYearInst(): string {
   return ctxInst || instFromSegment(seg);
 }
 
-export function YearFilterProvider({ children }: { children: React.ReactNode }) {
+export function YearFilterProvider({
+  children,
+  initialRanges,
+}: {
+  children: React.ReactNode;
+  /** Ranges parsed from the jb-year-range cookie by the root layout, so
+   * the first client render already fetches with the saved span. */
+  initialRanges?: StoredRanges;
+}) {
   const inst = useYearInst();
-  const [stored, setStored] = React.useState<StoredRanges>({});
+  const [stored, setStored] = React.useState<StoredRanges>(() => initialRanges ?? {});
 
-  // Hydrate after mount: server render and the first client render must
-  // both show the default ("All years") or the control would flash.
+  // After mount, reconcile the two stores: the cookie is what the server
+  // read, localStorage is what earlier versions (and other tabs) wrote.
+  // Whatever differs is mirrored, so every load after this one starts
+  // synced no matter which store the user last wrote.
   React.useEffect(() => {
+    const saved = initialRanges ?? {};
+    let local: StoredRanges = {};
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return;
-      const parsed: unknown = JSON.parse(raw);
-      if (parsed && typeof parsed === "object") setStored(parsed as StoredRanges);
+      local = parseStoredYearRanges(localStorage.getItem(STORAGE_KEY) ?? undefined);
     } catch {
-      // corrupted storage: keep the default (all years)
+      // storage unavailable: the cookie from the server render still applies
     }
-  }, []);
+    if (Object.keys(saved).length > 0) {
+      if (JSON.stringify(local) !== JSON.stringify(saved)) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+        } catch {
+          // storage unavailable: the cookie still applies on the next load
+        }
+      }
+      return;
+    }
+    if (Object.keys(local).length === 0) return;
+    // localStorage-only user from before the cookie existed: adopt the
+    // stored ranges and write the cookie, so future loads start with them.
+    setStored(local);
+    document.cookie = serializeYearRangesCookie(local);
+  }, [initialRanges]);
 
   const setRange = React.useCallback(
     (range: YearRange | null) => {
@@ -65,6 +90,9 @@ export function YearFilterProvider({ children }: { children: React.ReactNode }) 
         } catch {
           // storage unavailable (private mode): the choice lives for the session only
         }
+        // The cookie mirrors localStorage so the next server render starts
+        // with the same span; empty ranges expire it again.
+        document.cookie = serializeYearRangesCookie(next);
         return next;
       });
     },

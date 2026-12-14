@@ -213,6 +213,10 @@ function FundersPageInner() {
     counts: Record<string, number> | undefined,
     active: string[],
   ): FacetValue[] => {
+    // Before the list arrives, every known option renders with a pending
+    // count instead of the group disappearing.
+    if (counts === undefined)
+      return REQ_ORDER.map((key) => ({ value: key, count: undefined, label: reqLabel(key) }));
     const seen = new Set<string>();
     const list: FacetValue[] = [];
     for (const key of REQ_ORDER) {
@@ -441,13 +445,14 @@ function FundersPageInner() {
           <FacetGroupList
             groups={groups}
             onToggle={toggleFacet}
+            loading={isPending}
             updating={isFetching && !isPending}
           />
         }
         activeCount={chips.length}
         onReset={clearAll}
         updating={isFetching && !isPending}
-        disabled={data == null || !hasVisibleGroups(groups)}
+        disabled={!hasVisibleGroups(groups, isPending)}
       >
         <ActiveFiltersBar
           chips={chips}

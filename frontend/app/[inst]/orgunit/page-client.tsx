@@ -242,7 +242,12 @@ function OrgUnitsView() {
       key: "works",
       label: t("list.filter.publications"),
       defaultOpen: true,
-      values: facetValues(facets?.size, works).map((v) => ({
+      // Before the facets arrive, the four known buckets render with a
+      // pending count instead of the group disappearing.
+      values: (facets?.size !== undefined
+        ? facetValues(facets.size, works)
+        : Object.keys(WORKS_BUCKET_KEYS).map((value) => ({ value }))
+      ).map((v) => ({
         ...v,
         label: WORKS_BUCKET_KEYS[v.value] ? t(WORKS_BUCKET_KEYS[v.value]) : v.value,
       })),
@@ -355,6 +360,7 @@ function OrgUnitsView() {
           <FacetGroupList
             groups={groups}
             onToggle={toggleFacet}
+            loading={isPending}
             updating={isFetching && !isPending}
           />
         }
@@ -362,7 +368,7 @@ function OrgUnitsView() {
         onReset={clearFilters}
         resetTitle={t("list.resetFiltersTitle")}
         updating={isFetching && !isPending}
-        disabled={data == null || !hasVisibleGroups(groups)}
+        disabled={!hasVisibleGroups(groups, isPending)}
       >
         <ActiveFiltersBar
           chips={filterChips}

@@ -171,9 +171,12 @@ export function OverviewView({
       </h2>
 
       {summary == null ? (
-        <div className="mt-4">
-          <ListSkeletonRows rows={4} />
-        </div>
+        <Card className="relative overflow-hidden mt-4">
+          <LoadingBar active />
+          <CardContent className="pt-5">
+            <ListSkeletonRows rows={6} />
+          </CardContent>
+        </Card>
       ) : needs === 0 && references === 0 ? (
         <CitedEmpty
           message={t("tabs.overview.empty")}

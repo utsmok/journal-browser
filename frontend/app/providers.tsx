@@ -6,13 +6,18 @@ import * as React from "react";
 import { UsageTracker } from "@/components/usage-tracker";
 import { type SiteFallback, SiteMetaContext } from "@/hooks/site-fallback";
 import { YearFilterProvider } from "@/hooks/use-year-filter";
+import { type StoredRanges } from "@/lib/year-range-cookie";
 
 export function Providers({
   children,
   siteFallback,
+  initialYearRanges,
 }: {
   children: React.ReactNode;
   siteFallback: SiteFallback;
+  /** The visitor's saved year lens, read from the cookie by the root
+   * layout so the first fetch is already scoped. */
+  initialYearRanges?: StoredRanges;
 }) {
   const [client] = React.useState(
     () =>
@@ -33,7 +38,7 @@ export function Providers({
   return (
     <SiteMetaContext.Provider value={siteFallback}>
       <QueryClientProvider client={client}>
-        <YearFilterProvider>
+        <YearFilterProvider initialRanges={initialYearRanges}>
           <UsageTracker />
           {children}
         </YearFilterProvider>

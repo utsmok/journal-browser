@@ -363,7 +363,14 @@ function PartnersPageInner() {
             )}
           </div>
           <div className="mt-3">
-            {list.isPending && <ListSkeletonRows rows={8} />}
+            {list.isPending && (
+              <Card className="relative overflow-hidden">
+                <LoadingBar active={list.isFetching} />
+                <CardContent className="pt-6">
+                  <ListSkeletonRows rows={8} />
+                </CardContent>
+              </Card>
+            )}
             {list.isError && (
               <div>
                 <p role="alert" className="text-[var(--destructive)]">

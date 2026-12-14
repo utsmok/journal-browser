@@ -11,8 +11,10 @@ import { CollapsibleCard } from "@/components/collapsible-card";
 import { DealCapUsage } from "@/components/deal-cap-usage";
 import { FilterLayout } from "@/components/filter-layout";
 import { FacetGroupList, hasVisibleGroups, type FacetGroupDef } from "@/components/filter-panel";
+import { LoadingBar } from "@/components/loading-bar";
 import { PageTabs } from "@/components/page-tabs";
 import { ReadDealsSection } from "@/components/deals-read-tab";
+import { ListSkeletonRows } from "@/components/states";
 import { SourceNote } from "@/components/source-note";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -438,9 +440,13 @@ export default function DealsPageClient({ initialTab = "current" }: { initialTab
       );
     });
 
+  // A pending list has no counts: every fixed option shows a pending count
+  // (—) rather than a misleading 0.
   const countIn = (skip: keyof DealFacetState, pred: (d: DealOut) => boolean) =>
-    activeList.filter((d) => matchesDealFacets(d, facetState, skip, contractIndex) && pred(d))
-      .length;
+    activeQuery.data === undefined
+      ? undefined
+      : activeList.filter((d) => matchesDealFacets(d, facetState, skip, contractIndex) && pred(d))
+          .length;
 
   const groups: FacetGroupDef[] = [
     {
@@ -662,10 +668,16 @@ export default function DealsPageClient({ initialTab = "current" }: { initialTab
         </div>
       ) : (
         <FilterLayout
-          filters={<FacetGroupList groups={groups} onToggle={toggleFacet} />}
+          filters={
+            <FacetGroupList
+              groups={groups}
+              onToggle={toggleFacet}
+              loading={activeQuery.isPending}
+            />
+          }
           activeCount={chips.length}
           onReset={clearAll}
-          disabled={activeQuery.data == null || !hasVisibleGroups(groups)}
+          disabled={!hasVisibleGroups(groups, activeQuery.isPending)}
         >
           <ActiveFiltersBar
             chips={chips}
@@ -675,7 +687,8 @@ export default function DealsPageClient({ initialTab = "current" }: { initialTab
             removeAriaPrefix={tc("activeFilters.remove")}
           />
 
-          <Card>
+          <Card className="relative overflow-hidden">
+            <LoadingBar active={activeQuery.isFetching} />
             <CardContent className="pt-5">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
                 <p className="text-sm text-[var(--muted-foreground)]">
@@ -725,9 +738,7 @@ export default function DealsPageClient({ initialTab = "current" }: { initialTab
                   </Button>
                 </div>
               ) : !activeQuery.data ? (
-                <p className="py-10 text-center text-sm text-[var(--muted-foreground)]">
-                  {t("section.loading")}
-                </p>
+                <ListSkeletonRows rows={6} />
               ) : filtered.length === 0 ? (
                 <div className="py-10 text-center text-sm text-[var(--muted-foreground)]">
                   <p>{hasFilter ? t("filter.empty") : t("section.archiveEmpty")}</p>
