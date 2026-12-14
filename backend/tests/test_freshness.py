@@ -72,9 +72,7 @@ def _rows(
     public_only: bool = False,
 ) -> list:
     institution = Institution(id=1, code="ut", name="University of Twente", ror=HOME_ROR)
-    return rows_for(
-        [institution], runs, stamps or {}, now=NOW, home_ror=HOME_ROR, public_only=public_only
-    )
+    return rows_for([institution], runs, stamps or {}, now=NOW, public_only=public_only)
 
 
 def _row(rows: list, key: str):
@@ -197,7 +195,7 @@ def test_author_roster_is_expected_nightly_at_every_institution():
     runs: dict[tuple[str, str, int | None], NewestRun] = {
         ("local", "authors", 2): _done(NOW - 400 * DAY)
     }
-    rows = rows_for(institutions, runs, {}, now=NOW, home_ror=HOME_ROR)
+    rows = rows_for(institutions, runs, {}, now=NOW)
     assert [
         (row.institution_code, row.schedule, row.status) for row in rows if row.source == "authors"
     ] == [("rug", FreshnessSchedule.NIGHTLY, FreshnessStatus.OVERDUE)]
@@ -219,9 +217,9 @@ def test_source_is_as_old_as_its_oldest_part():
     assert _row(_rows(runs), "pure").last_success_at == NOW - 5 * DAY
 
 
-def test_only_the_home_institution_expects_a_nightly_stats_refresh():
-    """harvest_stats runs nightly for the home institution and weekly for
-    every other one, so the same run age is judged by two intervals."""
+def test_stats_refresh_is_expected_weekly_at_every_institution():
+    """harvest_stats runs weekly in the source wave for every institution,
+    so a three-day-old run is on time everywhere."""
     institutions = [
         Institution(id=1, code="home", name="Home", ror=HOME_ROR),
         Institution(id=2, code="rug", name="RUG", ror="https://ror.org/rug"),
@@ -230,18 +228,13 @@ def test_only_the_home_institution_expects_a_nightly_stats_refresh():
         ("openalex", "works_stats", 1): _done(NOW - 3 * DAY),
         ("openalex", "works_stats", 2): _done(NOW - 3 * DAY),
     }
-    home, rug = rows_for(institutions, runs, {}, now=NOW, home_ror=HOME_ROR)
-    assert (home.institution_code, home.schedule, home.status) == (
-        "home",
-        FreshnessSchedule.NIGHTLY,
-        OVERDUE,
-    )
-    assert (rug.institution_code, rug.schedule, rug.status, rug.expected_interval_hours) == (
-        "rug",
-        FreshnessSchedule.WEEKLY,
-        OK,
-        24 * 7,
-    )
+    rows = [
+        row for row in rows_for(institutions, runs, {}, now=NOW) if row.source == "openalex-stats"
+    ]
+    assert [(row.institution_code, row.schedule, row.status) for row in rows] == [
+        ("home", FreshnessSchedule.WEEKLY, OK),
+        ("rug", FreshnessSchedule.WEEKLY, OK),
+    ]
 
 
 def test_shared_sources_follow_the_institution_rows_without_an_institution():
@@ -365,9 +358,8 @@ async def test_newest_runs_skips_superseded_rows_and_keeps_institutions_apart(
 async def test_freshness_endpoint_lists_own_sources_then_the_shared_ones(
     client, db, institution_factory
 ):
-    """Each institution sees its own runs, then the shared ones. The same
-    stats run three days old is overdue for the home institution (nightly
-    schedule) and fine for any other (weekly)."""
+    """Each institution sees its own runs, then the shared ones. A stats
+    run three days old is on time everywhere (weekly schedule)."""
     ut = await institution_factory(code="ut", ror=get_settings().institution_ror)
     rug = await institution_factory(code="rug", ror="https://ror.org/02rrdwm37")
     # The endpoint judges age against the wall clock, so the runs are placed
@@ -401,7 +393,7 @@ async def test_freshness_endpoint_lists_own_sources_then_the_shared_ones(
     ut_body = (await client.get("/api/v1/ut/meta/freshness")).json()
     assert [(row["source"], row["status"]) for row in ut_body["sources"]] == [
         ("pure", "ok"),
-        ("openalex-stats", "overdue"),
+        ("openalex-stats", "ok"),
         ("doaj", "failed"),
     ]
     assert datetime.fromisoformat(ut_body["data_updated_at"]) == three_days_ago

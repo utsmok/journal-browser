@@ -748,16 +748,13 @@ OpenAlex budget paused (see "First boot") and does nothing when none are
 paused. The other stages follow, grouped by what they read; `refresh_stages`
 in `backend/jobs/wave_dag.py` holds the exact dependencies:
 
-1. `harvest_stats`. It touches credit-priced OpenAlex works filters
-   ($0.0001 per page), runs at the top while the budget is fresh, and
-   checks `openalex_budget_ok()` before each page. Below the
-   `JB_OPENALEX_RESERVE_USD` reserve (default 0.25) it stops cleanly and
-   notes the stop in its stats output.
-2. `build_openalex_works` and `backfill_parts`. The store rebuild derives
-   from locally stored data, and `backfill_parts` follows it in the same
-   slot: $0 single-entity GETs that fill the part-of chips for OpenAlex
-   Graph v12 payloads, resumable and idempotent.
-3. `backfill_pure_authors`, then `harvest_author_orcid`, then author
+1. `build_openalex_works` and `backfill_parts`. The store rebuild derives
+   from the `works_stats` payloads that the weekly source wave's
+   `stats:<code>` stage stores, so citation counts can lag up to a week.
+   `backfill_parts` follows it in the same slot: $0 single-entity GETs
+   that fill the part-of chips for OpenAlex Graph v12 payloads, resumable
+   and idempotent.
+2. `backfill_pure_authors`, then `harvest_author_orcid`, then author
    resolution: `resolve_author_ids` + `ingest_authors`. The resolver reads
    `openalex_work_authors` and `work_pure_authors`, which the store
    rebuild and the pure-authors backfill rewrite. Running resolution
@@ -773,8 +770,8 @@ in `backend/jobs/wave_dag.py` holds the exact dependencies:
    identity resolution. It publishes confirmed author identities to the
    served roster and makes no API calls. `harvest_oa_colors` closes this
    block with a local read of `works.oa_status`, which the store rebuild
-   re-synced in stage 2.
-4. `harvest_cited_works` runs outside the nightly and weekly waves.
+   re-synced in stage 1.
+3. `harvest_cited_works` runs outside the nightly and weekly waves.
    `bootstrap --phase enrich` runs a 50,000-work seed only when
    `JB_ENABLE_CITED_WORKS=true`, and full historical backfills run by hand.
    The job runs five steps (`seed`, `references`, `cited`, `publishers`,
@@ -795,7 +792,7 @@ in `backend/jobs/wave_dag.py` holds the exact dependencies:
    done, and SIGINT or SIGTERM stops the job after the current batch of
    500. A run holds a Postgres advisory lock for the whole run, so two
    runs cannot overlap.
-5. The funder backfills. `harvest_work_funders` fetches works by DOI as
+4. The funder backfills. `harvest_work_funders` fetches works by DOI as
    $0 single-entity GETs and commits per chunk, so an interrupted run
    resumes as a rerun. It only re-fetches a work whose last funders fetch
    is older than 30 days (`--ttl-days` / `JB_WORK_FUNDERS_TTL_DAYS`).
@@ -824,7 +821,7 @@ in `backend/jobs/wave_dag.py` holds the exact dependencies:
    all. When OpenAlex has no funder for a programme (it has none for
    Horizon Europe), the programme record keeps only the links of its own
    Funder Registry id.
-6. The collaboration partners. `derive_work_partners` rebuilds
+5. The collaboration partners. `derive_work_partners` rebuilds
    `work_partners` from the stored OpenAlex and OpenAIRE work payloads
    (OpenAlex first, OpenAIRE for works OpenAlex links to no partner).
    `derive_funder_aliases` resolves OpenAIRE funder names to OpenAlex
@@ -861,7 +858,7 @@ in `backend/jobs/wave_dag.py` holds the exact dependencies:
    an unknown DOI stores a zero and rests for 30 days), and `harvest_work_retractions`
    confirms OpenAlex's retracted flags against Crossref, one polite-pool request per
    flagged DOI, and records the retraction notice DOI.
-7. `harvest_publishers`. It resolves journal host organizations in
+6. `harvest_publishers`. It resolves journal host organizations in
    credit-priced 50-id pipe-filter batches ($0.0001 per page), gated by
    the budget reserve. Results cache in
    `openalex_publishers`, so only a fresh install pays for the full
@@ -877,7 +874,7 @@ in `backend/jobs/wave_dag.py` holds the exact dependencies:
    bibliodiversity publisher type falls back to. It asks only about
    works-referenced journals still missing a usable type, so a finished
    database makes no calls.
-8. `embed_journals` last. It re-embeds journals from the stats-built text,
+7. `embed_journals` last. It re-embeds journals from the stats-built text,
    and on CPU it is the slow step of the wave, at about 45 minutes for a
    full run. It reads the journal rows in keyset-paginated chunks and
    bounds each model call to 256 times 32 tokens squared (attention cells),
@@ -896,7 +893,7 @@ before flipping `enable_cited_works=true` in production. Note that
 `JB_ENABLE_CITED_WORKS=true`.
 
 A failed stage prints `== <stage>: FAILED` and `<wave>: <stage> failed`
-(for example `refresh_wave: harvest_stats failed`) and does not stop the
+(for example `refresh_wave: harvest_work_funders failed`) and does not stop the
 wave. The stages that read its output are skipped, and with them every
 stage that reads theirs (the log names each one). All other stages still
 run, and the wave exits with code 1 after printing its failed stages and
@@ -921,17 +918,16 @@ you want a record:
 bash scripts/refresh_wave.sh 2>&1 | tee wave.log
 ```
 
-`harvest_stats` covers the default institution only; the weekly source
-wave runs it for every active institution. `backfill_pure_authors`,
-`resolve_author_ids`, `ingest_authors` and `build_openalex_works` cover
-every active institution. `backfill_pure_authors` is incremental: it
-re-parses only the CERIF records stored since its last completed run
-(`--full` re-parses all of them).
+`backfill_pure_authors`, `resolve_author_ids`, `ingest_authors` and
+`build_openalex_works` cover every active institution.
+`backfill_pure_authors` is incremental: it re-parses only the CERIF
+records stored since its last completed run (`--full` re-parses all of
+them).
 
 ## Weekly source wave
 
 The nightly wave adds no works. It derives from stored data and $0
-OpenAlex singletons, apart from the credit-priced `harvest_stats` refresh.
+OpenAlex singletons.
 The sources that create works and coverage (Pure, the deal
 sources, the journals universe, OpenAPC, DOAJ, JISC) would otherwise run
 at bootstrap only, so a filled database freezes in steady state.

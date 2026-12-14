@@ -263,12 +263,12 @@ def refresh_stages() -> list[Stage]:
         # Bootstrap steps a spent OpenAlex budget paused; a no-op when
         # nothing is paused.
         _s(first, "resume_paused.py", minutes=1),
-        _s("harvest_stats", "harvest_stats.py", after=first, groups="openalex,heavy", minutes=2),
-        # The projection reads the works_stats payloads harvest_stats lands.
+        # Citation counts refresh weekly in the source wave's stats:<code>;
+        # the projection reads the works_stats payloads that stage lands.
         _s(
             "build_openalex_works",
             "build_openalex_works.py",
-            after="harvest_stats",
+            after=first,
             groups="heavy",
             minutes=5,
         ),
@@ -296,11 +296,11 @@ def refresh_stages() -> list[Stage]:
         # days, so it runs by hand (its advisory lock keeps one run at a
         # time). Move its freshness.py entry back to NIGHTLY when it returns.
         _s("harvest_oa_colors", "harvest_oa_colors.py", needs="build_openalex_works", minutes=1),
-        # Reuses the payloads harvest_stats just stored before calling out.
+        # Reuses the payloads the weekly stats:<code> stored before calling out.
         _s(
             "harvest_work_funders",
             "harvest_work_funders.py",
-            after="harvest_stats",
+            after=first,
             groups="openalex",
             minutes=5,
         ),
@@ -322,7 +322,7 @@ def refresh_stages() -> list[Stage]:
         _s(
             "derive_work_partners",
             "derive_work_partners.py",
-            after="harvest_stats,harvest_work_funders",
+            after="harvest_work_funders",
             minutes=2,
         ),
         _s(

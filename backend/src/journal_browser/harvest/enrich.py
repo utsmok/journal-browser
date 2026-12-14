@@ -288,9 +288,9 @@ def _location_issns(work: Any) -> list[str]:
 
 #: A stored OpenAlex work payload answers a DOI lookup only while it is
 #: younger than this; older payloads are re-fetched so upstream journal
-#: links still land eventually. The nightly stats listing keeps the home
-#: institution's payloads daily-fresh and the weekly wave covers the rest.
-STORED_WORK_TTL_DAYS = 7
+#: links still land eventually. The weekly stats listing refreshes every
+#: institution's payloads; the extra day covers the wave's own run time.
+STORED_WORK_TTL_DAYS = 8
 
 #: source_records entity types that carry full OpenAlex work payloads
 #: (identical PAYLOAD_DROP_KEYS, ingest.py): enrich's DOI singletons and

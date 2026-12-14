@@ -14,12 +14,12 @@
 # singleton GETs (including `works/doi%3A...`, the route
 # bibliofabric.openalex uses for DOI lookups) bill $0, while list pages cost
 # $0.0001 and searches $0.001. Only credit-priced list/search stages
-# (harvest_stats, harvest_funder_awards and fresh-install harvest_publishers)
-# gate on openalex_budget_ok() and stop cleanly once the remaining budget
-# falls below JB_OPENALEX_RESERVE_USD (default 0.25); $0 singleton stages
-# run ungated unless upstream pricing drifts above $0. resolve_author_ids
-# runs --no-sweeps here: its credit-priced per-author works sweep runs
-# weekly in source_wave.sh, budget-gated inside the job.
+# (harvest_funder_awards and fresh-install harvest_publishers) gate on
+# openalex_budget_ok() and stop cleanly once the remaining budget falls
+# below JB_OPENALEX_RESERVE_USD (default 0.25); $0 singleton stages run
+# ungated unless upstream pricing drifts above $0. harvest_stats and
+# resolve_author_ids' per-author works sweep run weekly in source_wave.sh,
+# budget-gated inside the jobs; here resolve_author_ids runs --no-sweeps.
 # backend/src/journal_browser/services/freshness.py names these stages as
 # nightly sources for the data-freshness table; move a stage's entry there
 # when the stage moves to or from this wave.

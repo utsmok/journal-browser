@@ -25,7 +25,6 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import InstrumentedAttribute
 
-from ..config import get_settings
 from ..models import HarvestRun, Institution, PartnerInstitution
 from ..schemas import SourceFreshness
 from ..vocab import FreshnessSchedule, FreshnessStatus, HarvestStatus
@@ -71,10 +70,6 @@ class Source:
     # True: harvested per institution. False: one set of runs serves every
     # institution.
     scoped: bool = False
-    # The nightly wave runs some stages for the home institution only.
-    # `elsewhere` is the schedule the source is on for every other
-    # institution.
-    elsewhere: FreshnessSchedule | None = None
     # A job that records no run (it fetches only what is due): the column
     # whose newest timestamp stands in for a success.
     stamp: InstrumentedAttribute | None = None
@@ -113,16 +108,15 @@ SOURCES: tuple[Source, ...] = (
         scoped=True,
         public=False,
     ),
-    # refresh_wave.sh runs harvest_stats for the home institution only;
-    # source_wave.sh runs it weekly for every institution. The author-sweep
-    # runs share the same key, so they are counted too.
+    # source_wave.sh runs harvest_stats weekly for every institution
+    # (citation counts may lag a week). The author-sweep runs share the
+    # same key, so they are counted too.
     Source(
         "openalex-stats",
-        FreshnessSchedule.NIGHTLY,
+        FreshnessSchedule.WEEKLY,
         harvest="openalex",
         entities=("works_stats",),
         scoped=True,
-        elsewhere=FreshnessSchedule.WEEKLY,
         core=True,
     ),
     # source_wave.sh: enrich (OpenAlex by DOI, then Crossref).
@@ -588,7 +582,6 @@ def rows_for(
     stamps: Mapping[str, datetime | None],
     *,
     now: datetime,
-    home_ror: str,
     public_only: bool = False,
 ) -> list[SourceFreshness]:
     """The rows for each institution (its own sources, in SOURCES order),
@@ -599,16 +592,10 @@ def rows_for(
     for institution in institutions:
         scoped: Iterator[Source] = (source for source in sources if source.scoped)
         rows += _rows(
-            scoped,
-            runs,
-            stamps,
-            now=now,
-            code=institution.code,
-            institution_id=institution.id,
-            is_home=institution.ror == home_ror,
+            scoped, runs, stamps, now=now, code=institution.code, institution_id=institution.id
         )
     shared: Iterator[Source] = (source for source in sources if not source.scoped)
-    rows += _rows(shared, runs, stamps, now=now, code=None, institution_id=None, is_home=False)
+    rows += _rows(shared, runs, stamps, now=now, code=None, institution_id=None)
     return rows
 
 
@@ -620,13 +607,11 @@ def _rows(
     now: datetime,
     code: str | None,
     institution_id: int | None,
-    is_home: bool,
 ) -> list[SourceFreshness]:
     rows = []
     for source in sources:
-        schedule = source.schedule if is_home or source.elsewhere is None else source.elsewhere
-        expected = source.expected or EXPECTED[schedule]
-        row = _row(source, schedule, expected, runs, stamps, code, institution_id, now)
+        expected = source.expected or EXPECTED[source.schedule]
+        row = _row(source, source.schedule, expected, runs, stamps, code, institution_id, now)
         if row is not None:
             rows.append(row)
     return rows
@@ -713,7 +698,6 @@ async def source_freshness(
         await newest_runs(session),
         stamps,
         now=now or datetime.now(UTC),
-        home_ror=get_settings().institution_ror,
         public_only=public_only,
     )
 
