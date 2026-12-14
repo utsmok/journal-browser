@@ -19,7 +19,7 @@ export function aiPolicyHasFacts(policy: AiPolicy | null | undefined): boolean {
     usage.length > 0 ||
     policy.rsl_license_url != null ||
     policy.tdm_reservation != null ||
-    policy.ai_txt_present
+    Boolean(policy.ai_txt_present)
   );
 }
 
