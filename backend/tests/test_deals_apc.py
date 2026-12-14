@@ -467,6 +467,7 @@ async def test_openapc_release_landing(db, monkeypatch, tmp_path):
         ingest = IngestSession(db)
         await ingest.start_run("openapc", "apc_row", "all", {})
         stats = await _body(ingest, None)
+        await ingest.finish_run("completed", stats)
         assert stats["release_version"] == "v5.17.2-1-0"
         assert stats["release_record_id"] == 25017716
         assert stats["files_new"] == 5

@@ -229,6 +229,7 @@ async def test_openapc_unchanged_release_skips_download_and_rebuild(db, monkeypa
         ingest = IngestSession(db)
         await ingest.start_run("openapc", "apc_row", "all", {})
         stats = await openapc_mod._body(ingest, None)
+        await ingest.finish_run("completed", stats)
         assert stats["files_new"] == 5
         assert stats["aggregate_rows"] > 0
         assert _StubOpenapcClient.downloads == 1
@@ -236,6 +237,7 @@ async def test_openapc_unchanged_release_skips_download_and_rebuild(db, monkeypa
         ingest = IngestSession(db)
         await ingest.start_run("openapc", "apc_row", "all", {})
         stats = await openapc_mod._body(ingest, None)
+        await ingest.finish_run("completed", stats)
         assert stats["files_skipped"] == 5
         assert stats["unchanged_release"] is True
         assert "aggregate_rows" not in stats  # rebuild skipped
@@ -248,6 +250,7 @@ async def test_openapc_unchanged_release_skips_download_and_rebuild(db, monkeypa
         ingest = IngestSession(db)
         await ingest.start_run("openapc", "apc_row", "all", {})
         stats = await openapc_mod._body(ingest, None)
+        await ingest.finish_run("completed", stats)
         # Only the changed CSV member lands anew; the other four are the
         # same bytes behind content-addressed paths.
         assert stats["files_new"] == 1
@@ -261,6 +264,32 @@ async def test_openapc_unchanged_release_skips_download_and_rebuild(db, monkeypa
         # 5 from the first release + the one changed member; the four
         # unchanged members dedupe on (source, entity, pk, content_hash).
         assert landed == 6
+    finally:
+        reset_settings_cache()
+
+
+@requires_db
+async def test_openapc_failed_first_run_does_not_skip_rebuild(db, monkeypatch, tmp_path):
+    """If the five CSVs landed during a run that failed before finishing,
+    the next run over the same release must not skip normalization."""
+    monkeypatch.setenv("JB_LANDING_DIR", str(tmp_path))
+    reset_settings_cache()
+    monkeypatch.setattr(openapc_mod, "OpenapcClient", _StubOpenapcClient)
+    monkeypatch.setattr(_StubOpenapcClient, "downloads", 0)
+    monkeypatch.setattr(_StubOpenapcClient, "euro", "1500")
+    try:
+        ingest = IngestSession(db)
+        await ingest.start_run("openapc", "apc_row", "all", {})
+        await openapc_mod._body(ingest, None)
+        await ingest.finish_run("failed", {"error": "boom during normalization"})
+
+        ingest = IngestSession(db)
+        await ingest.start_run("openapc", "apc_row", "all", {})
+        stats = await openapc_mod._body(ingest, None)
+        await ingest.finish_run("completed", stats)
+        assert stats["files_known"] == 5
+        assert "unchanged_release" not in stats
+        assert stats["aggregate_rows"] > 0
     finally:
         reset_settings_cache()
 

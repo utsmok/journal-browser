@@ -43,7 +43,6 @@ from .common import (
     _order_journals,
     _publisher_name_expr,
     _ratio,
-    _rollup_totals_stmt,
     _rollup_year_stmt,
     _rows_sq,
     _series_year_stmt,
@@ -218,26 +217,26 @@ async def _lean_journals_bundle(
     key = ("cited_journals_lean", institution.id, filters, unit, epoch)
 
     async def _build() -> _LeanJournalsDoc:
-        use_rollup = can_use_rollup(filters, unit)
-
-        async def _q_agg(own: AsyncSession) -> list[Any]:
-            return list(
-                (await own.execute(_lean_journal_agg_stmt(institution, filters, unit))).all()
+        if unit == "references":
+            agg_rows = list(
+                (await session.execute(_lean_journal_agg_stmt(institution, filters, unit))).all()
             )
+            total_refs = sum(int(row[5] or 0) for row in agg_rows)
+        else:
 
-        async def _q_total(own: AsyncSession) -> Any:
-            stmt = (
-                _rollup_totals_stmt(institution, filters)
-                if use_rollup
-                else _totals_stmt(institution, filters, unit)
+            async def _q_agg(own: AsyncSession) -> list[Any]:
+                return list(
+                    (await own.execute(_lean_journal_agg_stmt(institution, filters, unit))).all()
+                )
+
+            async def _q_total(own: AsyncSession) -> Any:
+                return (await own.execute(_totals_stmt(institution, filters, unit))).one()
+
+            agg_rows, totals = await together(
+                session,
+                [lambda own: _q_agg(own), lambda own: _q_total(own)],
             )
-            return (await own.execute(stmt)).one()
-
-        agg_rows, totals = await together(
-            session,
-            [lambda own: _q_agg(own), lambda own: _q_total(own)],
-        )
-        total_refs = int(totals[0] or 0)
+            total_refs = int(totals[0] or 0)
         inst_rows: dict[Any, Any] = {}
         inst_total: int | None = None
         if filters.units:
@@ -248,12 +247,14 @@ async def _lean_journals_bundle(
                     await session.execute(_lean_journal_agg_stmt(institution, inst_filters, unit))
                 ).all()
             }
-            inst_stmt = (
-                _rollup_totals_stmt(institution, inst_filters)
-                if can_use_rollup(inst_filters, unit)
-                else _totals_stmt(institution, inst_filters, unit)
+            inst_total = (
+                sum(inst_rows.values())
+                if unit == "references"
+                else int(
+                    (await session.execute(_totals_stmt(institution, inst_filters, unit))).one()[0]
+                    or 0
+                )
             )
-            inst_total = int((await session.execute(inst_stmt)).one()[0] or 0)
         rows: list[dict[str, Any]] = []
         for row in agg_rows:
             refs = int(row[5] or 0)
@@ -390,12 +391,9 @@ async def _enrich_page_journals(
         return {r[0]: int(r[1] or 0) for r in (await own.execute(stmt)).all()}
 
     async def _q_medians(own: AsyncSession) -> dict[str, Any]:
-        age_sq = (
-            select(sid_expr, _F.pure_uuid, _F.cited_w_id, _F.age_years)
-            .where(*conds, sid_cond)
-            .distinct(_F.pure_uuid, _F.cited_w_id)
-            .subquery()
-        )
+        # Facts are unique on (institution, pure_uuid, cited_w_id) and conds
+        # does not join author tables, so no DISTINCT is needed.
+        age_sq = select(sid_expr, _F.age_years).where(*conds, sid_cond).subquery()
         stmt = (
             select(
                 age_sq.c.sid,

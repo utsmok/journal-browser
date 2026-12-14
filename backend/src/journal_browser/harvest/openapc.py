@@ -232,7 +232,7 @@ async def _land_release(
                 select(HarvestRun.id)
                 .where(
                     HarvestRun.source == SOURCE,
-                    HarvestRun.entity_type == "apc_csv",
+                    HarvestRun.entity_type == "apc_row",
                     HarvestRun.status == "completed",
                     HarvestRun.stats["release_record_id"].astext == str(release.record_id),
                 )

@@ -172,8 +172,8 @@ async def _link_identity(
     """Write one work_identity row. False when the external record is
     already linked to another work of the institution: two Pure records
     of one paper search to the same preprint, and the table keeps one
-    work per record. The link stays with the work that got there first;
-    the other work is searched again next run."""
+    work per record. The link stays with the work that got there first,
+    and the caller records a missing sentinel for the duplicate work."""
     result = cast(
         CursorResult[Any],
         await session.execute(

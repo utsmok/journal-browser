@@ -466,8 +466,18 @@ async def test_preprints_two_records_of_one_paper_link_the_preprint_once(
     await db.commit()
 
     assert (stats["arxiv"]["matched"], stats["arxiv"]["already_linked"]) == (1, 1)
-    rows = (await db.execute(select(WorkIdentity.source_pk))).scalars().all()
-    assert rows == ["arxiv:2601.00001"]
+    matched = (
+        (await db.execute(select(WorkIdentity.source_pk).where(WorkIdentity.status != "missing")))
+        .scalars()
+        .all()
+    )
+    assert matched == ["arxiv:2601.00001"]
+    sentinels = (
+        (await db.execute(select(WorkIdentity.source_pk).where(WorkIdentity.status == "missing")))
+        .scalars()
+        .all()
+    )
+    assert sentinels == ["none:w-copy-2"]
 
 
 def _async_iter(items):
