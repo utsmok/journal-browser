@@ -137,3 +137,20 @@ async def test_connector_shortest_path_with_hops(db) -> None:
 
     # Unknown ids are dropped.
     assert await explorer_service.connector(db, pid, [999999], [w4.id]) == []
+
+
+async def test_record_edges_merges_duplicates_in_one_batch(db) -> None:
+    """A reference list can name one target twice (linked id and raw DOI);
+    one INSERT ... ON CONFLICT must not see the same row twice."""
+    from sqlalchemy import select
+
+    from journal_browser.services.mapper import edges
+
+    a = _work("e1", "10.1234/e1", "W901", "Citing")
+    b = _work("e2", "10.1234/e2", "W902", "Cited")
+    db.add_all([a, b])
+    await db.commit()
+    batch = [(a.id, b.id, "openalex", False), (a.id, b.id, "openalex", True)]
+    assert await edges.record(db, batch) == 1
+    row = (await db.execute(select(MapperCitationEdge))).scalars().one()
+    assert row.from_reference_list is True

@@ -63,15 +63,29 @@ async def flush() -> None:
     rows: list[dict[str, Any]] = []
     while _queue:
         rows.append(_queue.popleft())
+    if _dropped:
+        logger.warning("mapper request log dropped %d row(s): queue was full", _dropped)
+    maker = async_sessionmaker(get_engine(), expire_on_commit=False)
     try:
-        maker = async_sessionmaker(get_engine(), expire_on_commit=False)
         async with maker() as session:
             session.add_all(MapperRequest(**row) for row in rows)
             await session.commit()
+        return
     except Exception:
-        logger.exception("mapper request log flush failed (%d row(s) dropped)", len(rows))
-    if _dropped:
-        logger.warning("mapper request log dropped %d row(s): queue was full", _dropped)
+        logger.exception(
+            "mapper request log flush failed; retrying %d row(s) one by one", len(rows)
+        )
+    # One bad row must not drop the batch: budgets and usage count these rows.
+    lost = 0
+    for row in rows:
+        try:
+            async with maker() as session:
+                session.add(MapperRequest(**row))
+                await session.commit()
+        except Exception:
+            lost += 1
+    if lost:
+        logger.error("mapper request log dropped %d row(s) that failed to insert", lost)
 
 
 async def stop() -> None:

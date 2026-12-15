@@ -279,9 +279,19 @@ async def test_keys_check_without_header(mapper_client) -> None:
 async def test_keys_check_with_user_key(mapper_client, monkeypatch) -> None:
     from journal_browser.services.mapper import clients
 
+    class Limit:
+        def __init__(self, remaining):
+            self.daily_remaining_usd = remaining
+
+    class Rate:
+        def __init__(self, remaining):
+            self.rate_limit = Limit(remaining)
+
+    answer = {"remaining": 0.42}
+
     class FakeOA:
         async def rate_limit(self):
-            return {"endpoint_costs_usd": {}}
+            return Rate(answer["remaining"])
 
     async def fake_openalex(*, check_budget=True):
         return FakeOA()
@@ -294,3 +304,11 @@ async def test_keys_check_with_user_key(mapper_client, monkeypatch) -> None:
     )
     assert r.status_code == 200, r.text
     assert r.json()["sources"]["openalex"] is True
+
+    # OpenAlex answers an unknown key as a keyless caller: no daily budget.
+    answer["remaining"] = None
+    r = await mapper_client.post(
+        "/api/v1/mapper/keys/check",
+        headers={"X-Mapper-Keys": header},
+    )
+    assert r.json()["sources"]["openalex"] is False

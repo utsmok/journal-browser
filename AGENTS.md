@@ -26,6 +26,12 @@ harvest internals, operations).
   into the landing store; updates follow the procedure in DEPLOYMENT.md).
 - `frontend/`: Next.js (App Router) + TypeScript, managed with npm.
   `lib/api-types.ts` is generated from `openapi.json`; never hand-edit.
+- Literature mapper (`JB_ENABLE_MAPPER`): backend in
+  `services/mapper/` and `routers/mapper/` (tables `mapper_*`), frontend
+  in `app/(mapper)/mapper/`, `components/mapper/` and `lib/mapper/`. Design,
+  contract and decision journal live in gitignored `docs/dev/lit-wizard/`
+  (`DESIGN.md`, `IMPLEMENTATION.md`, `JOURNAL.md`); configuration is in
+  DEPLOYMENT.md ("Literature mapper").
 - `openapi.json`: committed API schema (repo root); CI verifies it has not
   drifted from the routes.
 - `docs/`: Markdown documentation. The docs page at `/{inst}/docs` serves

@@ -277,8 +277,11 @@ async def check_keys(request: Request, session: SessionDep) -> schemas.KeysCheck
     if keys.openalex:
         try:
             client = await clients.openalex()
-            await client.rate_limit()
-            results["openalex"] = True
+            rate = await client.rate_limit()
+            # An unknown key still answers 200, as a keyless caller with no daily budget.
+            results["openalex"] = (
+                rate.rate_limit is not None and rate.rate_limit.daily_remaining_usd is not None
+            )
         except Exception:
             logger.info("mapper openalex key check failed", exc_info=True)
             results["openalex"] = False

@@ -176,6 +176,21 @@ CSV exports are kept the same way, as files under `landing/cache/exports/`. The 
 
 The semantic search does not query Postgres. The backend holds the embeddings of every journal in the search's scope in memory (about 95 MB per institution, at most four such sets at a time), builds each set at boot and again when the data epoch moves (the previous set answers meanwhile), and ranks a query against it in a few milliseconds whatever the cache state. The build copies the embeddings out of `journals` through the covering index `journals_semantic_corpus` (`issn_l` with `embedding` included), which takes 2 s (Postgres sending 62,000 vectors is the cost, not the scan) and up to 6 s on a cold cache. A built set is therefore also kept as a file under `landing/cache/corpus/`, named after its scope, the data epoch, the ignore list and the build, and the next start loads that file in 0.1 to 0.4 s instead. The journal recommender takes its candidate pool from the same set: the 240 nearest journals by cosine distance, ranked exactly, where an HNSW search took 2 s on a cold cache and missed some of the nearer journals. The HNSW index still serves the similar-journal lists.
 
+### Literature mapper
+
+The literature mapper at `/mapper` helps one person build a literature map for a research question: seed papers, citation expansion, vocabulary, a Boolean query, a methods-by-targets gap matrix, and screening. It is off by default; `JB_ENABLE_MAPPER=false` answers 404 on `/mapper` and `/api/v1/mapper`.
+
+| Variable | What it is | Default |
+|---|---|---|
+| `JB_ENABLE_MAPPER` | Turns the mapper pages and API on | `false` |
+| `JB_MAPPER_SERVER_BUDGET_USD` | OpenAlex spend in USD that the server key pays per project per UTC day. Above it, the API answers 402 until the user enters their own OpenAlex key in the mapper's key panel | `0.10` |
+| `JB_MAPPER_FRESHNESS_DAYS` | Days a stored work or source answer counts as fresh; older ones are fetched again | `30` |
+| `OPENAIRE_CLIENT_ID` / `OPENAIRE_CLIENT_SECRET` | Registered OpenAIRE Graph client; without it OpenAIRE lookups run anonymously at the lower rate limit | unset |
+
+Users' own API keys (OpenAlex, Semantic Scholar, PubMed, OpenCitations, CORE) stay in their browser and travel in the `X-Mapper-Keys` request header. The server never stores them; the logging setup redacts the header, and API clients are pooled under a hash of the key. Every outgoing call is recorded in `mapper_requests` with its source, price class and cost; the budget and the usage figures in the workspace's bottom bar count these rows. Fetched works live in `mapper_works` and are shared by all projects, so a second project or a repeated expansion round reads them from the database instead of the network. The HTTP cache and the bibliocanon store live under `landing/mapper/`.
+
+Two optional models run on the server. Embeddings for the explorer and the map reuse the journal search model. SapBERT synonym suggestions download about 120 MB from Hugging Face the first time a project switches them on (its weights come from UMLS, which has license terms, so each project opts in). GLiNER entity extraction is not available on the server.
+
 ## First boot
 
 The first boot runs in two phases. The one-shot `bootstrap` service runs

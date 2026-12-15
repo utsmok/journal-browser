@@ -32,29 +32,38 @@ async def record(
     Rows are one INSERT with ON CONFLICT, so a rerun is cheap. Returns
     how many rows were inserted (updates are not counted).
     """
+    # One INSERT ... ON CONFLICT may not touch a row twice, and callers
+    # can yield the same edge twice (a linked reference and its raw DOI).
+    merged: dict[tuple[int, int, str], bool] = {}
+    for citing, cited, source, from_reference_list in edges:
+        key = (citing, cited, source)
+        merged[key] = merged.get(key, False) or from_reference_list
+    now = datetime.now(UTC)
     values = [
         {
             "citing_id": citing,
             "cited_id": cited,
             "source": source,
             "from_reference_list": from_reference_list,
-            "observed_at": datetime.now(UTC),
+            "observed_at": now,
         }
-        for citing, cited, source, from_reference_list in edges
+        for (citing, cited, source), from_reference_list in merged.items()
     ]
-    if not values:
-        return 0
-    stmt = pg_insert(MapperCitationEdge).values(values)
-    stmt = stmt.on_conflict_do_update(
-        index_elements=["citing_id", "cited_id", "source"],
-        set_={
-            "from_reference_list": MapperCitationEdge.from_reference_list
-            | stmt.excluded.from_reference_list,
-        },
-    )
-    result = await session.execute(stmt)
+    inserted = 0
+    # asyncpg caps a statement at 32,767 bind parameters (5 per row).
+    for start in range(0, len(values), 5000):
+        stmt = pg_insert(MapperCitationEdge).values(values[start : start + 5000])
+        stmt = stmt.on_conflict_do_update(
+            index_elements=["citing_id", "cited_id", "source"],
+            set_={
+                "from_reference_list": MapperCitationEdge.from_reference_list
+                | stmt.excluded.from_reference_list,
+            },
+        )
+        result = await session.execute(stmt)
+        inserted += cast(CursorResult[Any], result).rowcount or 0
     await session.commit()
-    return cast(CursorResult[Any], result).rowcount or 0
+    return inserted
 
 
 async def edges_between(

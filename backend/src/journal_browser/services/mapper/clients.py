@@ -201,6 +201,9 @@ async def _get(source: str, credential: str, api_key: str | None) -> Any:
     if source not in specs:
         raise NotImplementedErrorPending(f"no bibliofabric client for {source}")
     client_cls, settings_cls = specs[source]
+    # Browser keys pool under their hash but log as 'user'
+    # (ck_mapper_requests_credential); the hash never reaches the table.
+    logged = credential if credential in ("server", "anonymous", "registered") else "user"
     async with _pool_lock:
         key = (source, credential)
         client = _pool.get(key)
@@ -209,7 +212,7 @@ async def _get(source: str, credential: str, api_key: str | None) -> Any:
             if api_key:
                 kwargs["api_key"] = api_key
             client = client_cls(settings_cls(**kwargs))
-            client.add_response_listener(_listener(source, credential))
+            client.add_response_listener(_listener(source, logged))
             if hasattr(client, "add_cache_hit_listener"):  # bibliofabric 0.19+
                 client.add_cache_hit_listener(
                     lambda _request: requestlog.log_request(
@@ -222,7 +225,7 @@ async def _get(source: str, credential: str, api_key: str | None) -> Any:
                         call_class="other",
                         cost_usd=0.0,
                         cache_hit=True,
-                        credential=credential,
+                        credential=logged,
                         body=None,
                     )
                 )
