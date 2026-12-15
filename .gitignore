@@ -64,3 +64,8 @@ compose.override.yml
 # Local audit reports (not tracked)
 /.audit/
 frontend/AGENTS.md
+
+# One-off confidential research map page (source kept on the live host only)
+/frontend/app/[[]inst]/luuk/
+/frontend/components/luuk/
+/frontend/public/luuk/
