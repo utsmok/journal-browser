@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+/* The confidential research-map components are gitignored, so Tailwind's
+   automatic source detection skips them; register them explicitly. Paths
+   are relative to this file. */
+@source "../components/luuk";
+
 /* Theme switching is class-based; the dark: variant must match the class
    itself and everything inside it. */
 @custom-variant dark (&:where(.dark, .dark *));
