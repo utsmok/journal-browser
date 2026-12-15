@@ -71,3 +71,29 @@ def test_mmr_prefers_relevant_and_diverse() -> None:
     assert out[0]["text"] in ("a1", "a2")
     picked = [row["text"] for row in out]
     assert "b" in picked  # diversity keeps the distinct phrase
+
+
+def test_phrase_shape_filter() -> None:
+    # The benchmark's bad proposals: numeral tail, boilerplate edge.
+    assert not phrases.phrase_ok("presentation 38")
+    assert not phrases.phrase_ok("aims acne vulgaris")
+    assert phrases.phrase_ok("mock circulatory loop")
+    assert phrases.phrase_ok("acne vulgaris")
+    assert not phrases.phrase_ok("")
+    assert not phrases.phrase_ok("420-nm blue light")  # any numeral token
+
+
+def test_min_core_papers() -> None:
+    assert [phrases.min_core_papers(n) for n in (0, 1, 2, 3, 4, 10)] == [0, 1, 1, 2, 2, 2]
+
+
+def test_candidates_drop_one_off_shapes() -> None:
+    texts = [
+        "The mock circulatory loop drives flow. Aims acne vulgaris cohort, presentation 38.",
+        "The mock circulatory loop mimics pulmonary circulation.",
+    ]
+    out = phrases.candidates_from_texts(texts, top=20)
+    assert "mock circulatory loop" in out
+    assert not any("38" in phrase for phrase in out)
+    assert not any(phrase.split()[0] in phrases.STOPWORDS for phrase in out)
+    assert not any(phrase.split()[-1] in phrases.STOPWORDS for phrase in out)

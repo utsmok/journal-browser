@@ -168,3 +168,185 @@ def test_compile_not_across_fields() -> None:
         "title_and_abstract.search": '("a")',
         "title.search": 'NOT ("x")',
     }
+
+
+def test_term_mesh_and_short_id() -> None:
+    from journal_browser.services.mapper.compile import short_id, term_mesh
+
+    assert term_mesh({"text": "malaria", "ids": {"mesh": "mesh:D015180"}}) == "D015180"
+    assert term_mesh({"text": "malaria", "ids": {"mesh": "https://mesh/D015180/"}}) == "D015180"
+    assert term_mesh({"text": "malaria"}) is None
+    assert term_mesh("bare") is None
+    assert short_id("https://openalex.org/T10077") == "T10077"
+    assert short_id("T10077") == "T10077"
+
+
+MESH_TREE = {
+    "concepts": [
+        {
+            "id": "b1",
+            "terms": [
+                # a MeSH-grounded heading plus a free-text phrase
+                {
+                    "id": "t1",
+                    "text": "malaria",
+                    "mode": "stem",
+                    "enabled": True,
+                    "ids": {"mesh": "D015180"},
+                },
+                {"id": "t2", "text": "mock circulatory loop", "mode": "phrase"},
+            ],
+        },
+        {"id": "b2", "terms": [{"id": "t3", "text": "oxygenator", "mode": "stem"}]},
+    ],
+    "not": {"terms": [{"id": "n1", "text": "in silico", "mode": "phrase"}]},
+}
+
+
+def test_pubmed_query() -> None:
+    from journal_browser.services.mapper.compile import pubmed_query
+
+    out = pubmed_query(MESH_TREE)
+    assert out["warnings"] == []
+    assert out["query"] == (
+        '("malaria"[MeSH Terms] OR "mock circulatory loop"[tiab]) '
+        'AND (oxygenator[tiab]) NOT ("in silico"[tiab])'
+    )
+
+
+def test_pubmed_field_tags_and_multword_stem() -> None:
+    from journal_browser.services.mapper.compile import pubmed_query
+
+    tree = {
+        "concepts": [
+            {
+                "id": "b1",
+                "terms": [
+                    {"id": "t1", "text": "blood pumps", "field": "title", "mode": "phrase"},
+                    {"id": "t2", "text": "renal replacement", "mode": "stem"},
+                    {"id": "t3", "text": "trial results", "field": "fulltext", "mode": "phrase"},
+                ],
+            }
+        ]
+    }
+    out = pubmed_query(tree)
+    assert out["query"] == (
+        '("blood pumps"[ti] OR (renal[tiab] AND replacement[tiab]) OR "trial results"[tiab])'
+    )
+    assert out["warnings"] == [
+        "PubMed has no full-text field; the term searches title and abstract."
+    ]
+
+
+def test_epmc_query() -> None:
+    from journal_browser.services.mapper.compile import epmc_query
+
+    out = epmc_query(MESH_TREE)
+    assert out["query"] == (
+        '("malaria"[Mesh] OR "mock circulatory loop") AND (oxygenator) NOT ("in silico")'
+    )
+    fielded = {
+        "concepts": [
+            {
+                "id": "b1",
+                "terms": [
+                    {"id": "t1", "text": "blood pumps", "field": "title", "mode": "phrase"},
+                    {"id": "t2", "text": "fluid transport", "field": "abstract", "mode": "stem"},
+                    {"id": "t3", "text": "methods", "field": "fulltext", "mode": "stem"},
+                ],
+            }
+        ]
+    }
+    out = epmc_query(fielded)
+    assert out["query"] == (
+        '("blood pumps"[TITLE] OR (fluid[ABSTRACT] AND transport[ABSTRACT]) OR methods[FT])'
+    )
+
+
+def test_s2_query() -> None:
+    from journal_browser.services.mapper.compile import s2_query
+
+    out = s2_query(MESH_TREE)
+    assert out["query"] == ('("malaria" | "mock circulatory loop") + (oxygenator) -("in silico")')
+    fielded = {
+        "concepts": [{"id": "b1", "terms": [{"id": "t1", "text": "blood pumps", "field": "title"}]}]
+    }
+    out = s2_query(fielded)
+    assert out["query"] == '("blood pumps")'
+    assert out["warnings"] == [
+        "Semantic Scholar bulk search reads only title and abstract; the field choice is ignored."
+    ]
+
+
+def test_dialects_empty_tree() -> None:
+    from journal_browser.services.mapper.compile import dialects
+
+    for _name, out in dialects({}).items():
+        assert out["query"] == ""
+        assert out["warnings"] == []
+
+
+def test_compile_concept_grounding_filter() -> None:
+    tree = {
+        "concepts": [
+            {
+                "id": "b1",
+                "label": "Disease",
+                "terms": [{"id": "t1", "text": "malaria", "mode": "stem"}],
+                "grounding": {
+                    "topics": [{"id": "https://openalex.org/T10077", "name": "Malaria"}],
+                    "keywords": [{"id": "K1608", "name": "Malaria"}],
+                    "mesh": [{"id": "D015180", "name": "Malaria"}],
+                },
+                "grounding_filter": True,
+            },
+            {"id": "b2", "terms": [{"id": "t2", "text": "vaccine", "mode": "stem"}]},
+        ]
+    }
+    result = compile(tree)
+    assert result["filter"] == {
+        "topics.id": "(T10077)",
+        "keywords.id": "(K1608)",
+        "title_and_abstract.search": '("Malaria") AND (vaccine)',
+    }
+    # the grounded block's text terms do not compile; the block counts
+    # through its grounding filters
+    assert result["terms"] == [
+        {"id": "t2", "block_id": "b2", "key": "title_and_abstract.search", "value": "vaccine"}
+    ]
+    assert result["n_terms"] == 1 and result["n_blocks"] == 2
+    assert result["blocks"][0] == {
+        "id": "b1",
+        "filter": {
+            "topics.id": "(T10077)",
+            "keywords.id": "(K1608)",
+            "title_and_abstract.search": '("Malaria")',
+        },
+        "grounding": True,
+    }
+    # the export string carries names, not raw ids
+    # topic, keyword and MeSH displays AND together; ids show as names
+    assert result["query_string"] == '("Malaria") AND ("Malaria") AND (vaccine) AND ("Malaria")'
+    assert any("MeSH filter" in warning for warning in result["warnings"])
+    assert any("grounding filters" in warning for warning in result["warnings"])
+
+    # grounding present but the filter off: plain text compile
+    off = compile({**tree, "concepts": [{**tree["concepts"][0], "grounding_filter": False}]})
+    assert off["filter"] == {"title_and_abstract.search": "(malaria)"}
+    assert off["n_terms"] == 1
+
+    # bare-string grounding entries tolerate as ids
+    strings = compile(
+        {
+            "concepts": [
+                {
+                    "id": "b1",
+                    "terms": [],
+                    "grounding": {"topics": ["https://openalex.org/T10077"]},
+                    "grounding_filter": True,
+                }
+            ]
+        }
+    )
+    assert strings["filter"] == {"topics.id": "(T10077)"}
+    assert strings["query_string"] == '("T10077")'

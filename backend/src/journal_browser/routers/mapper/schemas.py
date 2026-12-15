@@ -102,6 +102,15 @@ class UsageRow(BaseModel):
     cache_hits: int
 
 
+class DegradedRouting(BaseModel):
+    """A recent works lookup fell back to all-sources routing because the
+    doi.org agency lookup failed (bibliocanon's ``routing_error``)."""
+
+    at: datetime
+    n: int
+    error: str | None
+
+
 class UsageOut(BaseModel):
     rows: list[UsageRow]
     cost_today: float
@@ -111,6 +120,24 @@ class UsageOut(BaseModel):
     server_remaining_usd: float | None
     openalex_daily_remaining_usd: float | None = None
     openaire_calls_this_hour: int = 0
+    routing_degraded: DegradedRouting | None = None
+
+
+class StalenessResult(BaseModel):
+    """Whether one stored stage result is out of date, and why."""
+
+    stale: bool
+    reasons: list[str] = []
+    at: datetime | None = None
+
+
+class StalenessOut(BaseModel):
+    """Staleness of the persisted stage results: the screening harvest
+    against the current query, the map artifacts against the current
+    spec, institution and harvest."""
+
+    harvest: StalenessResult
+    map: StalenessResult
 
 
 class KeysCheckIn(BaseModel):
@@ -317,16 +344,96 @@ class SeedMatchIn(BaseModel):
     references: list[ReferenceIn] = Field(min_length=1, max_length=25)
 
 
+class PureWorkRow(BaseModel):
+    """One Pure work of the project institution an author search found.
+
+    ``openalex_id`` is the W-id the database holds for the DOI; null
+    means the import runs by DOI."""
+
+    pure_uuid: str
+    title: str
+    year: int | None = None
+    doi: str | None = None
+    work_type: str | None = None
+    openalex_id: str | None = None
+    author: str | None = None
+
+
+class PureSearchOut(BaseModel):
+    institution: str | None
+    rows: list[PureWorkRow]
+
+
+# --- Stage 1b: the inspector's citation links and version groups ---
+
+
+class WorkEdgeOut(BaseModel):
+    """One merged citation link after version roll-up: the sources that
+    agree are the edge's confidence."""
+
+    citing: int
+    cited: int
+    sources: list[str]
+    from_reference_list: bool
+
+
+class VersionMemberOut(BaseModel):
+    """One preprint/published version in a group."""
+
+    work_id: int
+    primary: bool
+    title: str
+    year: int | None
+    type: str | None
+    doi: str | None
+    openalex_id: str | None
+    arxiv_id: str | None
+
+
+class VersionGroupOut(BaseModel):
+    primary: int | None
+    members: list[VersionMemberOut]
+    member_ids: list[int]
+
+
+class WorkLinksOut(BaseModel):
+    edges: list[WorkEdgeOut]
+    versions: list[VersionGroupOut]
+
+
+class EnrichOut(BaseModel):
+    """The work's per_source after the free enrichment calls (iCite RCR
+    for the PubMed id, DataCite related identifiers for the DOI)."""
+
+    work_id: int
+    per_source: dict[str, Any]
+
+
 # --- Stage 2: explore (explorer slice) ---
 
 
 class ExploreIn(BaseModel):
-    mode: Literal["foundations", "new", "similar", "recommendations"]
+    mode: Literal["foundations", "new", "similar", "recommendations", "query", "all"]
     round: int = Field(default=1, ge=1, le=999)
+    # Load-more page for the citing search (1 = the default round).
+    page: int = Field(default=1, ge=1, le=100)
+    # Year-range and work-type scope applied before the graph is built.
+    year_from: int | None = Field(default=None, ge=1000, le=3000)
+    year_to: int | None = Field(default=None, ge=1000, le=3000)
+    types: list[str] = Field(default=[], max_length=20)
 
 
 class ExploreJob(BaseModel):
     job_id: str
+
+
+class CitingStat(BaseModel):
+    """Per selection paper: citing works loaded so far vs the total
+    OpenAlex reports (the cap note and load-more button)."""
+
+    work_id: int
+    total: int
+    loaded: int
 
 
 class ExplorerFeature(BaseModel):
@@ -386,6 +493,25 @@ class ExplorerOut(BaseModel):
     candidates: list[CandidateOut]
     edges: list[tuple[int, int]]
     rounds: list[RoundStat]
+    citing: list[CitingStat] = []
+
+
+class RoundsOut(BaseModel):
+    """New includes per round; the bottom bar's round breakdown."""
+
+    rounds: list[RoundStat]
+
+
+class ExplorePriceIn(BaseModel):
+    mode: Literal["foundations", "new", "similar", "recommendations", "query", "all"]
+
+
+class ExplorePriceOut(BaseModel):
+    """The price of one expansion round, from the OpenAlex price list."""
+
+    action: str
+    calls: dict[str, int]
+    usd: float
 
 
 class ConnectorIn(BaseModel):

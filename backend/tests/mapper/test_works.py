@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from bibliocanon.model import EntityKind
 from bibliocanon.record import WorkFacts
+from bibliocanon.work import Work
 from sqlalchemy import select
 
 from journal_browser.models import MapperProject, MapperProjectPaper, MapperWork
@@ -191,3 +192,286 @@ def test_tier_sources_europepmc_setting() -> None:
 
 async def _no_client(*_a, **_k):  # pragma: no cover - seam stub
     return None
+
+
+# --- per-source enrichment fields (fwci, percentiles, DataCite related) ---
+
+
+def _datacite_record(doi: str, related: list[dict[str, str]]):
+    from bibliocanon.adapters.work.datacite import to_record as datacite_to_record
+    from bibliofabric.datacite import DataCiteDoi
+
+    model = DataCiteDoi(id=doi, doi=doi, relatedIdentifiers=related)
+    return datacite_to_record(model, fetched_at=datetime.now(UTC))
+
+
+def test_per_source_carries_fwci_percentile() -> None:
+    work = fused_work(fwci=1.4, citation_normalized_percentile={"value": 0.83})
+    fields = works._fields_of(work)
+    assert fields["per_source"]["openalex"]["fwci"] == 1.4
+    assert fields["per_source"]["openalex"]["percentile"] == 0.83
+
+
+def test_per_source_keeps_datacite_related_identifiers() -> None:
+    """A DataCite record's relatedIdentifiers land under datacite; the
+    OpenAlex record's version link must not leak into them."""
+    oa_record = _openalex_record(oa_work(doi="10.1234/with-ds", ids={"arxiv": "2401.00001"}))
+    ds_record = _datacite_record(
+        "10.1234/with-ds",
+        [
+            {
+                "relatedIdentifier": "10.1234/dataset-1",
+                "relatedIdentifierType": "DOI",
+                "relationType": "IsSupplementTo",
+            }
+        ],
+    )
+    from bibliocanon.fusion import fuse
+
+    store = works.canon_store()
+    store.add_records([oa_record, ds_record])
+    store.commit()
+    fused = fuse(
+        store.records_by_keys(
+            [
+                ("openalex", EntityKind.WORK, "W1234567890"),
+                ("datacite", EntityKind.WORK, "10.1234/with-ds"),
+            ]
+        )
+    )
+    work = fused[0]
+    assert isinstance(work, Work)
+    per_source = works._per_source(work)
+    related = per_source["datacite"]["related"]
+    assert related == [
+        {"relation": "IsSupplementTo", "scheme": "doi", "value": "10.1234/dataset-1"}
+    ]
+    assert "related" not in per_source.get("openalex", {})
+
+
+def _openalex_record(work):
+    from bibliocanon.adapters.work.openalex import to_record as openalex_to_record
+
+    return openalex_to_record(work, fetched_at=datetime.now(UTC))
+
+
+# --- enrichment calls (mocked clients) ---
+
+
+class _FakeIcitePubs:
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+
+    async def get(self, pmid: str):
+        self.asked.append(pmid)
+        from bibliofabric.icite import Publication
+
+        return Publication(
+            relative_citation_ratio=2.5,
+            nih_percentile=88.0,
+            citation_count=30,
+            expected_citations_per_year=12.0,
+        )
+
+
+class _FakeIcite:
+    def __init__(self) -> None:
+        self.pubs = _FakeIcitePubs()
+
+
+class _FakeDataciteDois:
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+
+    async def get(self, doi: str):
+        self.asked.append(doi)
+        from bibliofabric.datacite import DataCiteDoi
+
+        return DataCiteDoi(
+            id=doi,
+            doi=doi,
+            relatedIdentifiers=[
+                {
+                    "relatedIdentifier": "10.1234/ds-x",
+                    "relatedIdentifierType": "DOI",
+                    "relationType": "IsSupplementTo",
+                }
+            ],
+        )
+
+
+class _FakeDatacite:
+    def __init__(self) -> None:
+        self.dois = _FakeDataciteDois()
+
+
+async def _row_with_ids(db, **overrides):
+    fields = {
+        "canonical_id": "c-enrich",
+        "title": "Enrichment test",
+        "doi": "10.1234/enrich-me",
+        "pmid": "32197585",
+        "tier": "full",
+        "sources": ["openalex"],
+    }
+    fields.update(overrides)
+    row = MapperWork(**fields)
+    db.add(row)
+    await db.commit()
+    return row
+
+
+async def test_enrich_stores_icite_and_datacite(db, monkeypatch) -> None:
+    row = await _row_with_ids(db)
+    icite, datacite = _FakeIcite(), _FakeDatacite()
+
+    async def _icite():
+        return icite
+
+    async def _datacite():
+        return datacite
+
+    monkeypatch.setattr(works.mapper_clients, "icite", _icite)
+    monkeypatch.setattr(works.mapper_clients, "datacite", _datacite)
+    out = await works.enrich(db, row.id)
+    assert out is not None
+    assert icite.pubs.asked == ["32197585"]
+    assert datacite.dois.asked == ["10.1234/enrich-me"]
+    assert out.per_source["icite"] == {
+        "rcr": 2.5,
+        "nih_percentile": 88.0,
+        "cited_by": 30,
+        "expected_citations": 12.0,
+    }
+    assert out.per_source["datacite"]["related"] == [
+        {"relation": "IsSupplementTo", "scheme": "doi", "value": "10.1234/ds-x"}
+    ]
+
+
+async def test_enrich_skips_datacite_when_stored(db, monkeypatch) -> None:
+    row = await _row_with_ids(db, sources=["openalex", "datacite"])
+    icite, datacite = _FakeIcite(), _FakeDatacite()
+
+    async def _icite():
+        return icite
+
+    async def _datacite():
+        return datacite
+
+    monkeypatch.setattr(works.mapper_clients, "icite", _icite)
+    monkeypatch.setattr(works.mapper_clients, "datacite", _datacite)
+    out = await works.enrich(db, row.id)
+    assert datacite.dois.asked == []
+    assert out is not None
+    assert "datacite" not in out.per_source
+    assert out.per_source["icite"]["rcr"] == 2.5
+
+
+async def test_enrich_tolerates_client_failures(db, monkeypatch) -> None:
+    row = await _row_with_ids(db)
+
+    async def _boom():
+        raise RuntimeError("down")
+
+    async def _none():
+        return None
+
+    monkeypatch.setattr(works.mapper_clients, "icite", _boom)
+    monkeypatch.setattr(works.mapper_clients, "datacite", _none)
+    out = await works.enrich(db, row.id)
+    assert out is not None
+    assert out.per_source == {}
+
+
+# --- inspector network: merged confidence and version roll-up ---
+
+
+async def _three_rows(db, monkeypatch):
+    """Preprint (2022), its version of record (2023, DataCite IsVersionOf
+    link) and an unrelated paper; all three as mapper_works rows."""
+    from bibliocanon.fusion import fuse
+
+    pre_oa = _openalex_record(oa_work(id="W1", doi="10.1234/preprint", publication_year=2022))
+    pre_dc = _datacite_record("10.1234/preprint", [])
+    vor_oa = _openalex_record(oa_work(id="W2", doi="10.1234/vor", publication_year=2023))
+    vor_dc = _datacite_record(
+        "10.1234/vor",
+        [
+            {
+                "relatedIdentifier": "10.1234/preprint",
+                "relatedIdentifierType": "DOI",
+                "relationType": "IsVersionOf",
+            }
+        ],
+    )
+    other_oa = _openalex_record(oa_work(id="W3", doi="10.1234/other"))
+    store = works.canon_store()
+    store.add_records([pre_oa, pre_dc, vor_oa, vor_dc, other_oa])
+    store.commit()
+    fused = fuse(
+        store.records_by_keys(
+            [
+                ("openalex", EntityKind.WORK, "W1"),
+                ("openalex", EntityKind.WORK, "W2"),
+                ("openalex", EntityKind.WORK, "W3"),
+            ]
+        )
+    )
+    from bibliocanon.work import Work
+
+    fake = FakeCanon([work for work in fused if isinstance(work, Work)])
+    monkeypatch.setattr(works, "make_canon", make_canon_factory(fake))
+    monkeypatch.setattr(works.mapper_clients, "openalex", _no_client)
+    out = await works.lookup(db, ["10.1234/preprint", "10.1234/vor", "10.1234/other"], tier="full")
+    return out["10.1234/preprint"], out["10.1234/vor"], out["10.1234/other"]
+
+
+async def test_inspector_network_confidence_and_versions(db, monkeypatch) -> None:
+    from journal_browser.services.mapper import edges as edges_service
+
+    pre, vor, other = await _three_rows(db, monkeypatch)
+    # The same pair seen by two sources: one observation read the
+    # reference list, one came from a citation list.
+    await edges_service.record(
+        db,
+        [(pre, other, "openalex", True), (vor, other, "crossref", False)],
+    )
+    report = await edges_service.inspector_network(db, other)
+    # The preprint edge rolled onto the version of record, so one edge
+    # found by 2 sources remains.
+    assert report["edges"] == [
+        {
+            "citing": vor,
+            "cited": other,
+            "sources": ["crossref", "openalex"],
+            "from_reference_list": True,
+        }
+    ]
+    groups = report["versions"]
+    assert len(groups) == 1
+    group = groups[0]
+    assert group["primary"] == vor
+    assert set(group["member_ids"]) == {pre, vor}
+    primary = next(m for m in group["members"] if m["primary"])
+    assert primary["work_id"] == vor
+    # The edge inside one group (preprint citing its own record) is gone;
+    # the cross-version edge survives, rolled onto the record of record.
+    await edges_service.record(db, [(pre, vor, "openalex", False)])
+    rolled = await edges_service.inspector_network(db, pre)
+    assert [(edge["citing"], edge["cited"]) for edge in rolled["edges"]] == [(vor, other)]
+
+
+async def test_inspector_network_without_edges(db, monkeypatch) -> None:
+    from journal_browser.services.mapper import edges as edges_service
+
+    pre, _vor, _other = await _three_rows(db, monkeypatch)
+    report = await edges_service.inspector_network(db, pre)
+    assert report["edges"] == []
+    assert len(report["versions"]) == 1
+
+
+def test_freshness_days_project_override() -> None:
+    assert works.freshness_days({"freshness_days": 7}) == 7
+    assert works.freshness_days({}) == works.get_settings().mapper_freshness_days
+    assert works.freshness_days(None) == works.get_settings().mapper_freshness_days
+    assert works.freshness_days({"freshness_days": 0}) == works.get_settings().mapper_freshness_days

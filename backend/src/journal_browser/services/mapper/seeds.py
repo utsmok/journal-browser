@@ -22,8 +22,10 @@ from bibliofabric.references.fields import (
 )
 from bibliofabric.references.matching import accepts, score, title_similarity
 from bibliofabric.references.models import ReferenceInput
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ...models import Institution, OpenalexWork, Work, WorkPureAuthor
 from . import clients, projects, works
 
 logger = logging.getLogger(__name__)
@@ -43,6 +45,68 @@ _CANDIDATE_FIELDS = [
     "authorships",
     "primary_location",
 ]
+
+
+#: Pure picker: rows returned per author search.
+_PURE_LIMIT = 50
+
+
+async def search_pure(
+    session: AsyncSession, institution: Institution | None, author: str
+) -> dict[str, Any]:
+    """The institution's Pure works whose Pure author name matches the
+    query, newest first, with the OpenAlex id the database holds for
+    them (via the DOI, so works without a DOI answer null and import by
+    DOI instead)."""
+    if institution is None:
+        return {"institution": None, "rows": []}
+    needle = f"%{author.strip()}%"
+    result = await session.execute(
+        select(Work, WorkPureAuthor.first_names, WorkPureAuthor.family_names)
+        .join(
+            WorkPureAuthor,
+            (WorkPureAuthor.institution_id == Work.institution_id)
+            & (WorkPureAuthor.work_pure_uuid == Work.pure_uuid),
+        )
+        .where(
+            Work.institution_id == institution.id,
+            Work.retired_at.is_(None),
+            or_(
+                WorkPureAuthor.family_names.ilike(needle),
+                WorkPureAuthor.first_names.ilike(needle),
+            ),
+        )
+        .order_by(Work.year.desc(), Work.norm_title)
+        .limit(_PURE_LIMIT * 2)
+    )
+    by_uuid: dict[str, dict[str, Any]] = {}
+    for work, first, family in result.all():
+        if work.pure_uuid in by_uuid:
+            continue
+        by_uuid[work.pure_uuid] = {
+            "pure_uuid": work.pure_uuid,
+            "title": work.title,
+            "year": work.year,
+            "doi": work.doi_normalized,
+            "work_type": work.work_type,
+            "openalex_id": None,
+            "author": " ".join(part for part in (first, family) if part),
+        }
+    dois = sorted({row["doi"] for row in by_uuid.values() if row["doi"]})
+    if dois:
+        openalex_rows = await session.execute(
+            select(OpenalexWork.doi_normalized, func.min(OpenalexWork.w_id))
+            .where(
+                OpenalexWork.institution_id == institution.id,
+                OpenalexWork.doi_normalized.in_(dois),
+            )
+            .group_by(OpenalexWork.doi_normalized)
+        )
+        w_id_of_doi = dict(openalex_rows.all())
+        for row in by_uuid.values():
+            row["openalex_id"] = w_id_of_doi.get(row["doi"])
+    rows = sorted(by_uuid.values(), key=lambda row: (-(row["year"] or 0), row["title"]))
+    return {"institution": institution.code, "rows": rows[:_PURE_LIMIT]}
 
 
 async def import_ids(session: AsyncSession, project: Any, ids: list[str]) -> dict[str, Any]:

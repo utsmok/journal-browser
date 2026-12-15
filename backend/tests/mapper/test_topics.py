@@ -177,3 +177,74 @@ async def test_load_published(db) -> None:
     assert row.method == "published"
     assert row.term_a == "biomedical engineering"
     assert row.source == "zenodo-8313183"
+
+
+async def test_embedding_links_stored_and_gated(db, monkeypatch) -> None:
+    """DESIGN 547: embedding matches become method=embedding rows, but
+    they never enter the query evidence set (DESIGN 561-569)."""
+
+    async def fake_embed(texts: list[str]) -> list[list[float]]:
+        out = []
+        for text in texts:
+            lowered = text.lower()
+            if any(word in lowered for word in ("oxygen", "ecmo", "extracorporeal")):
+                out.append([1.0, 0.0])
+            else:
+                out.append([0.0, 1.0])
+        return out
+
+    monkeypatch.setattr(topics_service, "embed_texts", fake_embed)
+    project = await _seed_project(db)
+    work = (
+        (await db.execute(select(MapperWork).where(MapperWork.openalex_id == "W100000000")))
+        .scalars()
+        .one()
+    )
+    work.topics = [
+        _topic_row("mesh", "Oxygenators"),
+        _topic_row("keyword", "ECMO"),
+        _topic_row("openalex-topic", "Extracorporeal circulation"),
+        _topic_row("openalex-concept", "oxygenators"),  # exact label -> no embedding row
+    ]
+    await db.commit()
+    result = await topics_service.build_embedding_links(db, project)
+    assert result["links"] == 5  # every cross-scheme, non-identical pair
+    rows = (
+        (await db.execute(select(MapperTopicLink).where(MapperTopicLink.method == "embedding")))
+        .scalars()
+        .all()
+    )
+    assert len(rows) == 5
+    assert all(row.pmi == 0.0 and 0.85 <= row.p_b_given_a <= 1.0 for row in rows)
+    assert not any(row.term_a.lower() == row.term_b.lower() for row in rows)
+    # rebuilding replaces the rows instead of duplicating them
+    assert (await topics_service.build_embedding_links(db, project))["links"] == 5
+    # the evidence gate (exact/published/co-assignment only) never sees them
+    gate = await topics_service._crosswalk_map(db, project.id)
+    assert ("openalex-topic", "Extracorporeal circulation") not in gate
+
+
+async def test_consensus_groups(db) -> None:
+    project = await _seed_project(db)
+    await topics_service.build_crosswalk(db, project)
+    db.add(
+        MapperTopicLink(
+            project_id=None,
+            scheme_a="mesh",
+            term_a="dialysis",
+            scheme_b="fos",
+            term_b="renal",
+            p_b_given_a=1.0,
+            pmi=0.0,
+            method="published",
+        )
+    )
+    await db.commit()
+    out = await topics_service.consensus_groups(db, project)
+    by_terms = {tuple(sorted(group["terms"])): group for group in out["groups"]}
+    renal = by_terms[("dialysis", "dialysis", "renal")]
+    assert renal["label"] == "dialysis"  # the most connected label
+    assert renal["sources"] == ["fos", "keyword", "mesh"]
+    assert renal["support"] == 2  # one co-assignment link + one published link
+    assert renal["methods"] == ["co-assignment", "published"]
+    assert ("ecmo", "oxygenators") in by_terms  # the other pair stays its own group

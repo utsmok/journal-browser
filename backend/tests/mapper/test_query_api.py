@@ -6,9 +6,10 @@ from typing import Any
 
 import pytest
 from bibliofabric.openalex.models import GroupByBucket
+from sqlalchemy import select
 
 from journal_browser.config import reset_settings_cache
-from journal_browser.models import MapperProjectPaper, MapperWork
+from journal_browser.models import MapperProjectEvent, MapperProjectPaper, MapperWork
 from journal_browser.services.mapper import query as query_service
 
 TREE = {
@@ -131,6 +132,11 @@ async def test_preview_compiles_locally(mapper_client) -> None:
     assert data["warnings"] and "b1" in data["warnings"][0]
     assert data["scope"] == {"is_retracted": False}
     assert data["n_terms"] == 2
+    # target-specific syntax for the three free databases
+    assert data["dialects"]["pubmed"]["query"] == '("a"[ti] OR "b"[tiab])'
+    assert data["dialects"]["epmc"]["query"] == '("a"[TITLE] OR "b")'
+    assert data["dialects"]["s2"]["query"] == '("a" | "b")'
+    assert any("title" in w for w in data["dialects"]["s2"]["warnings"])
 
     # no body: compile the stored (empty) tree
     r = await mapper_client.post(f"/api/v1/mapper/projects/{project['id']}/query/preview", json={})
@@ -151,6 +157,16 @@ async def test_counts_with_fake_openalex(mapper_client, fake_openalex, db) -> No
                 json.dumps(
                     {"is_retracted": False, "title_and_abstract.search": "dialysis"}, sort_keys=True
                 ): 50,
+                json.dumps(
+                    {"is_retracted": False, "title_and_abstract.search": "(renal)"},
+                    sort_keys=True,
+                ): 100,
+                json.dumps(
+                    {"is_retracted": False, "title_and_abstract.search": "(dialysis)"},
+                    sort_keys=True,
+                ): 50,
+                # minus-node counts: without the single block, scope only
+                json.dumps({"is_retracted": False}, sort_keys=True): 2_000_000,
                 json.dumps(QUERY_FILTER, sort_keys=True): 140,
             },
             years=[(2023, 10), (2022, 5)],
@@ -168,16 +184,42 @@ async def test_counts_with_fake_openalex(mapper_client, fake_openalex, db) -> No
     assert counts_by_term["t1"]["count"] == 100
     assert counts_by_term["t2"]["count"] == 50
     assert counts_by_term["t1"]["core"] == 1  # the renal core paper
+    # unique yield: disabling t1 drops 140-50 hits; locally only the
+    # renal paper enters through t1 alone
+    assert counts_by_term["t1"]["unique"] == 90
+    assert counts_by_term["t1"]["unique_local"] == 1
+    assert counts_by_term["t2"]["unique"] == 40
+    assert counts_by_term["t2"]["unique_local"] == 0
     assert data["per_block"][0]["count"] == 140
     assert data["per_block"][0]["core"] == 1
     assert data["per_block"][0]["refine"] is False  # a core paper matches
+    assert data["per_block"][0]["unique"] == 0  # AND blocks keep every hit
+    assert data["per_block"][0]["expand"] == 2_000_000 - 140
+    assert data["per_block"][0]["expand_local"] == 1  # the orphan paper
     assert data["years"][0]["year"] == 2023
     missed = {row["work_id"]: row for row in data["core"]["missed"]}
     assert set(missed) == {orphan_id}
     assert missed[orphan_id]["missing_blocks"] == ["b1"]
     assert data["core"]["per_block"]["b1"] == [renal_id]
+    # repair candidates: grams of the missed paper, rarest first
+    candidates = missed[orphan_id]["candidates"]
+    assert candidates[0]["text"] == "aviation safety"
+    assert all(row["source"] == "term" for row in candidates)
     # group_by rode along on the full query filter
     assert fake.group_by_calls[0]["filters"] == QUERY_FILTER
+
+    # the run lands in the project log with queries, counts and cost
+    rows = (await db.execute(select(MapperProjectEvent))).scalars().all()
+    event = next(row for row in rows if row.kind == "query.counts")
+    assert event.payload["total"] == 140
+    assert event.payload["per_term"] == {"t1": 100, "t2": 50}
+    assert event.payload["per_block"] == {"b1": 140}
+    assert event.payload["queries"]["openalex"] == "(renal|dialysis)"
+    assert event.payload["queries"]["pubmed"] == "(renal[tiab] OR dialysis[tiab])"
+    assert event.payload["queries"]["epmc"] == "(renal OR dialysis)"
+    assert event.payload["queries"]["s2"] == "(renal | dialysis)"
+    assert event.payload["calls"] == {"search": 8}
+    assert event.payload["usd"] > 0
 
 
 async def test_counts_refine_flag_and_empty_tree(mapper_client, fake_openalex, db) -> None:
@@ -192,6 +234,15 @@ async def test_counts_refine_flag_and_empty_tree(mapper_client, fake_openalex, d
                 json.dumps(
                     {"is_retracted": False, "title_and_abstract.search": "dialysis"}, sort_keys=True
                 ): 200,
+                json.dumps(
+                    {"is_retracted": False, "title_and_abstract.search": "(renal)"},
+                    sort_keys=True,
+                ): 300,
+                json.dumps(
+                    {"is_retracted": False, "title_and_abstract.search": "(dialysis)"},
+                    sort_keys=True,
+                ): 200,
+                json.dumps({"is_retracted": False}, sort_keys=True): 10_000,
                 json.dumps(
                     {"is_retracted": False, "title_and_abstract.search": "(renal|dialysis)"},
                     sort_keys=True,
@@ -272,8 +323,16 @@ async def test_price_endpoint(mapper_client) -> None:
     )
     assert r.status_code == 200
     data = r.json()
-    assert data["calls"] == {"search": 5}
-    assert data["usd"] == pytest.approx(0.005)
+    # 2 per term and block, plus total and years: 2*(2+1)+2
+    assert data["calls"] == {"search": 8}
+    assert data["usd"] == pytest.approx(0.008)
+
+    # without a body, the stored tree is priced
+    await mapper_client.patch(f"/api/v1/mapper/projects/{project['id']}", json={"query_tree": TREE})
+    r = await mapper_client.post(
+        f"/api/v1/mapper/projects/{project['id']}/query/price", json={"action": "counts"}
+    )
+    assert r.json()["calls"] == {"search": 8}
 
     r = await mapper_client.post(
         f"/api/v1/mapper/projects/{project['id']}/query/price",
@@ -283,3 +342,61 @@ async def test_price_endpoint(mapper_client) -> None:
     assert data["pages"] == 5  # ceil(401 / 100)
     assert data["calls"] == {"search": 5}
     assert data["usd"] == pytest.approx(0.005)
+
+
+async def test_suggest_specificity_filters_background_words(
+    mapper_client, fake_openalex, db
+) -> None:
+    """Words common in the background corpus are not specific to the
+    query result and must not surface as expansion terms."""
+    from bibliofabric.openalex.models import Work as OaWork
+
+    project = await _make_project(mapper_client)
+    pages = (
+        [
+            OaWork(
+                id=f"W{i}",
+                title=title,
+                abstract_inverted_index={"mock": [0], "loop": [1]},
+            )
+            for i, title in enumerate(
+                ["Malaria vaccine trial"] * 4 + ["Malaria tafenoquine trial"] * 2
+            )
+        ],
+        6,
+    )
+    fake_openalex(FakeWorks(counts={}, search_pages=[pages]))
+    # background: five malaria papers outside the query, five unrelated
+    for state, title in [("excluded", "Malaria bednet coverage")] * 5 + [
+        ("excluded", "Hospital roster software")
+    ] * 5:
+        work = MapperWork(canonical_id=f"c-{title[:10]}-{state}", title=title, tier="light")
+        db.add(work)
+        await db.flush()
+        db.add(MapperProjectPaper(project_id=project["id"], work_id=work.id, state=state, round=0))
+    await db.commit()
+
+    r = await mapper_client.post(
+        f"/api/v1/mapper/projects/{project['id']}/query/suggest", json={"tree": TREE}
+    )
+    assert r.status_code == 200, r.text
+    data = r.json()
+    by_text = {row["text"]: row for row in data["rm3"]}
+    # "malaria" sits in half the background corpus: not specific
+    assert "malaria" not in by_text
+    assert "tafenoquine" in by_text  # absent from the background
+    assert by_text["tafenoquine"]["mode"] == "stem"
+    assert "malaria vaccine" in by_text  # bigram, phrase mode
+    assert by_text["malaria vaccine"]["mode"] == "phrase"
+
+
+async def test_export_query_logs_event(mapper_client, db) -> None:
+    project = await _make_project(mapper_client)
+    r = await mapper_client.post(
+        f"/api/v1/mapper/projects/{project['id']}/query/export",
+        json={"query": '(("renal" | "dialysis"))'},
+    )
+    assert r.status_code == 204
+    rows = (await db.execute(select(MapperProjectEvent))).scalars().all()
+    event = next(row for row in rows if row.kind == "query.export")
+    assert event.payload["query"] == '(("renal" | "dialysis"))'

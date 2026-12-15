@@ -42,6 +42,10 @@ class OverridesIn(BaseModel):
     overrides: dict[str, Any]
 
 
+class CurationIn(BaseModel):
+    curation: dict[str, Any]
+
+
 # --- spec --------------------------------------------------------------
 
 
@@ -84,6 +88,7 @@ async def get_map(
         "harvest": _harvest_summary(harvest, spec) if harvest else None,
         "map": built,
         "overrides": overrides,
+        "curation": (project.settings or {}).get("curation") or {},
         "price": harvest_price(spec, with_institution=inst is not None),
     }
 
@@ -159,6 +164,27 @@ async def put_overrides(
     await save_artifact(session, project.id, "overrides", body.overrides)
     await projects.log_event(session, project.id, "map_overrides", {"cells": len(body.overrides)})
     return {"overrides": body.overrides}
+
+
+@router.put("/projects/{project_id}/map/curation")
+async def put_curation(
+    project: ProjectDep, body: CurationIn, session: SessionDep
+) -> dict[str, Any]:
+    """Map curation (cluster renames, hidden and merged clusters, starred
+    or hidden closest works and quotes, hidden matrix axes) merged into
+    ``MapperProject.settings["curation"]``, so it survives reloads and
+    feeds the report. Top-level sections are replaced wholesale; the
+    browser sends every section it manages."""
+    settings = dict(project.settings or {})
+    merged = dict(settings.get("curation") or {})
+    merged.update(body.curation)
+    settings["curation"] = merged
+    project.settings = settings
+    await session.commit()
+    await projects.log_event(
+        session, project.id, "map_curation", {"sections": sorted(body.curation)}
+    )
+    return {"curation": merged}
 
 
 # --- export ------------------------------------------------------------

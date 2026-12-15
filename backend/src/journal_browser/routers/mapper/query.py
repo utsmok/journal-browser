@@ -5,7 +5,7 @@ The tree comes from the request body when given (so the stage can show
 counts for unsaved edits) and falls back to the stored project tree.
 """
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
@@ -15,6 +15,7 @@ from ...db import get_session
 from ...models import MapperProject
 from ...services.mapper import compile as compile_mod
 from ...services.mapper import context
+from ...services.mapper import projects as projects_service
 from ...services.mapper import query as query_service
 
 router = APIRouter(tags=["mapper-query"])
@@ -29,6 +30,19 @@ class QueryIn(BaseModel):
     tree: dict[str, Any] | None = None
 
 
+class DialectQueryOut(BaseModel):
+    """One dialect's compiled query string plus its warnings."""
+
+    query: str
+    warnings: list[str]
+
+
+class DialectsOut(BaseModel):
+    epmc: DialectQueryOut
+    pubmed: DialectQueryOut
+    s2: DialectQueryOut
+
+
 class PreviewOut(BaseModel):
     """Local compile of a tree: OpenAlex params plus the export string."""
 
@@ -38,6 +52,7 @@ class PreviewOut(BaseModel):
     n_terms: int
     n_blocks: int
     scope: dict[str, Any]
+    dialects: DialectsOut
 
 
 class TermCountOut(BaseModel):
@@ -45,6 +60,8 @@ class TermCountOut(BaseModel):
     block_id: str | None
     count: int
     core: int
+    unique: int
+    unique_local: int
 
 
 class BlockCountOut(BaseModel):
@@ -52,6 +69,16 @@ class BlockCountOut(BaseModel):
     count: int
     core: int
     refine: bool
+    unique: int
+    expand: int
+    expand_local: int
+
+
+class MissedCandidateOut(BaseModel):
+    text: str
+    source: str
+    works: int
+    mesh: str | None = None
 
 
 class MissedCoreOut(BaseModel):
@@ -60,6 +87,7 @@ class MissedCoreOut(BaseModel):
     year: int | None
     missing_blocks: list[str]
     present_terms: list[str]
+    candidates: list[MissedCandidateOut] = []
 
 
 class CoreCoverageOut(BaseModel):
@@ -92,6 +120,7 @@ class SuggestionTermOut(BaseModel):
     text: str
     works: int
     source: str
+    mode: Literal["phrase", "stem"] = "phrase"
 
 
 class SuggestionsOut(BaseModel):
@@ -124,9 +153,11 @@ def _core_out(coverage: dict[str, Any]) -> CoreCoverageOut:
 @router.post("/projects/{project_id}/query/preview", response_model=PreviewOut)
 async def preview(project: ProjectDep, body: QueryIn) -> PreviewOut:
     """Compile a tree locally: OpenAlex filter params, the export
-    string, warnings, and the project's scope filters. No network."""
+    string, the Europe PMC, PubMed and Semantic Scholar queries,
+    warnings, and the project's scope filters. No network."""
     tree = body.tree if body.tree is not None else (project.query_tree or {})
     result = compile_mod.compile(tree)
+    dialects = compile_mod.dialects(tree)
     return PreviewOut(
         filter=result["filter"],
         query_string=result["query_string"],
@@ -134,6 +165,11 @@ async def preview(project: ProjectDep, body: QueryIn) -> PreviewOut:
         n_terms=result["n_terms"],
         n_blocks=result["n_blocks"],
         scope=compile_mod.scope_filters(project),
+        dialects=DialectsOut(
+            epmc=DialectQueryOut(**dialects["epmc"]),
+            pubmed=DialectQueryOut(**dialects["pubmed"]),
+            s2=DialectQueryOut(**dialects["s2"]),
+        ),
     )
 
 
@@ -171,10 +207,27 @@ async def suggest(project: ProjectDep, body: QueryIn, session: SessionDep) -> Su
     )
 
 
+class ExportIn(BaseModel):
+    """One exported query string (a copy from the export panel)."""
+
+    query: str
+
+
+@router.post("/projects/{project_id}/query/export", status_code=204)
+async def record_export(project: ProjectDep, body: ExportIn, session: SessionDep) -> None:
+    """Log an export so the project's report tab shows which query went
+    to which database, with the date."""
+    await projects_service.log_event(
+        session, project.id, "query.export", {"query": body.query.strip()}
+    )
+
+
 @router.post("/projects/{project_id}/query/price", response_model=PriceOut)
 async def price(project: ProjectDep, body: PriceIn) -> PriceOut:
     """The price of the next action (counts or harvest) before running
-    it, from the OpenAlex price list."""
+    it, from the OpenAlex price list. An omitted tree prices the
+    stored one, like the other query routes."""
     if body.action == "harvest":
         return PriceOut(**query_service.price_harvest(body.total))
-    return PriceOut(**query_service.price_counts(body.tree, project))
+    tree = body.tree if body.tree is not None else (project.query_tree or {})
+    return PriceOut(**query_service.price_counts(tree, project))

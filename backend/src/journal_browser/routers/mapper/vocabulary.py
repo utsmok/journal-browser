@@ -46,6 +46,11 @@ class PublishedIn(BaseModel):
 
 class CrosswalkIn(BaseModel):
     with_validation: bool = False
+    with_embedding: bool = False
+
+
+class ProbeIn(BaseModel):
+    term: str = Field(min_length=2, max_length=200)
 
 
 class SideBySideOut(BaseModel):
@@ -95,14 +100,35 @@ async def start_background(project: ProjectDep) -> dict[str, str]:
 async def keyness(
     project: ProjectDep, session: SessionDep, body: dict[str, Any] | None = None
 ) -> dict[str, Any]:
-    """G2 keyness of the vocabulary terms against the background sample."""
+    """G2 keyness of the vocabulary terms against the background sample;
+    `approach: "objective"` keeps the top 20% of seed-frequent terms and
+    reranks by background rarity instead."""
     terms = (body or {}).get("terms")
     if terms is not None and not isinstance(terms, list):
         raise HTTPException(status_code=422, detail="terms must be a list")
+    approach = (body or {}).get("approach") or "keyness"
+    if approach not in vocabulary.KEYNESS_APPROACHES:
+        raise HTTPException(
+            status_code=422,
+            detail=f"approach must be one of {', '.join(vocabulary.KEYNESS_APPROACHES)}",
+        )
     try:
-        return await vocabulary.run_keyness(session, project, terms=terms)
+        return await vocabulary.run_keyness(session, project, terms=terms, approach=approach)
     except LookupError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+# --- probe search -------------------------------------------------------
+
+
+@router.post("/projects/{project_id}/vocabulary/probe")
+async def probe(project: ProjectDep, session: SessionDep, body: ProbeIn) -> dict[str, Any]:
+    """One priced OpenAlex search for a term: hits plus core-paper
+    overlap, the check a similar term needs before it is accepted."""
+    try:
+        return await vocabulary.probe_term(session, project, body.term.strip())
+    except RuntimeError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
 
 
 # --- term checks and missing concepts ----------------------------------
@@ -148,11 +174,22 @@ async def build_crosswalk(
     project: ProjectDep, session: SessionDep, body: CrosswalkIn | None = None
 ) -> dict[str, Any]:
     """Rebuild the co-assignment links; `validate` adds the 80/20
-    held-out rank check."""
+    held-out rank check, `with_embedding` also stores cross-scheme
+    label matches by embedding similarity (method `embedding`, kept out
+    of the query evidence)."""
     result: dict[str, Any] = await topics.build_crosswalk(session, project)
     if body and body.with_validation:
         result["validation"] = await topics.validate_holdout(session, project)
+    if body and body.with_embedding:
+        result["embedding"] = await topics.build_embedding_links(session, project)
     return result
+
+
+@router.get("/projects/{project_id}/topics/consensus")
+async def consensus_groups(project: ProjectDep, session: SessionDep) -> dict[str, Any]:
+    """Topic label groups tied together by exact, published or
+    co-assignment links; map axes use them as rows."""
+    return await topics.consensus_groups(session, project)
 
 
 @router.post("/projects/{project_id}/topics/published")

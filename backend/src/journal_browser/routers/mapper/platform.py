@@ -264,15 +264,37 @@ async def usage(project: ProjectDep, session: SessionDep) -> schemas.UsageOut:
         server_remaining_usd=remaining,
         openalex_daily_remaining_usd=openalex_remaining,
         openaire_calls_this_hour=openaire_calls,
+        routing_degraded=(
+            schemas.DegradedRouting(**info)
+            if (info := await projects.degraded_routing(session, project.id)) is not None
+            else None
+        ),
     )
 
 
-@router.post("/keys/check", response_model=schemas.KeysCheckOut)
-async def check_keys(request: Request, session: SessionDep) -> schemas.KeysCheckOut:
-    """Validate the browser's keys: OpenAlex through rate_limit, Semantic
-    Scholar through one call. Sources without a key are absent-ok (they
-    fall back to the shared pool)."""
-    keys = keys_from_request(request)
+@router.get("/projects/{project_id}/jobs", response_model=list[schemas.JobOut])
+async def list_jobs(project: ProjectDep, session: SessionDep) -> list[schemas.JobOut]:
+    """Live (queued or running) jobs of the project, newest first. The
+    bottom bar's job count; finished rows are left to their polling
+    callers (GET /jobs/{job_id})."""
+    rows = await jobs.running_jobs(session, project.id)
+    return [_job_out(row) for row in rows]
+
+
+@router.get("/projects/{project_id}/staleness", response_model=schemas.StalenessOut)
+async def staleness(project: ProjectDep, session: SessionDep) -> schemas.StalenessOut:
+    """Whether stored stage results are out of date against the inputs
+    they were built from: the screening harvest against the current
+    query and settings, the map artifacts against the spec, institution
+    and harvest."""
+    info = await projects.staleness(session, project)
+    return schemas.StalenessOut(
+        harvest=schemas.StalenessResult(**info["harvest"]),
+        map=schemas.StalenessResult(**info["map"]),
+    )
+
+
+async def _check_sources(keys: keys_service.MapperKeys) -> dict[str, bool]:
     results: dict[str, bool] = {}
     if keys.openalex:
         try:
@@ -293,6 +315,22 @@ async def check_keys(request: Request, session: SessionDep) -> schemas.KeysCheck
         except Exception:
             logger.info("mapper semanticscholar key check failed", exc_info=True)
             results["semanticscholar"] = False
+    return results
+
+
+@router.post("/keys/check", response_model=schemas.KeysCheckOut)
+async def check_keys(request: Request, session: SessionDep) -> schemas.KeysCheckOut:
+    """Validate the browser's keys: OpenAlex through rate_limit, Semantic
+    Scholar through one call. Sources without a key are absent-ok (they
+    fall back to the shared pool)."""
+    keys = keys_from_request(request)
+    # No project dependency sets the keys here; without this the client
+    # getters would check the server key instead of the browser's.
+    keys_token = context.current_keys.set(keys)
+    try:
+        results = await _check_sources(keys)
+    finally:
+        context.current_keys.reset(keys_token)
     settings = get_settings()
     spent = await costs.spent_today(session, context.current_project.get() or "")
     remaining = settings.mapper_server_budget_usd - spent if settings.openalex_api_key else None

@@ -285,6 +285,52 @@ def test_phrase_regex_matches_hyphen_variants() -> None:
     assert pattern.search("an ECMO retrofit kit")
 
 
+def _chip_work(canonical_id: str, topics: list[dict[str, Any]]) -> MapperWork:
+    return MapperWork(canonical_id=canonical_id, tier="light", topics=topics)
+
+
+def test_cluster_chips_top_three_and_consensus() -> None:
+    members = [
+        _chip_work(
+            "c1",
+            [
+                {"scheme": "openalex-topic", "name": "Ventricular assist devices"},
+                {"scheme": "openalex-topic", "name": "Cardiac support"},
+                {"scheme": "mesh", "name": "Heart-Assist Devices"},
+            ],
+        ),
+        _chip_work(
+            "c2",
+            [
+                {"scheme": "openalex-topic", "name": "Ventricular assist devices"},
+                {"scheme": "openalex-topic", "name": "Cardiac support"},
+                {"scheme": "openalex-topic", "name": "Hemodynamics"},
+                {"scheme": "mesh", "name": "Ventricular assist devices"},
+            ],
+        ),
+        _chip_work(
+            "c3",
+            [
+                {"scheme": "openalex-topic", "name": "Ventricular assist devices"},
+                {"scheme": "openalex-topic", "name": "Pulsatile flow"},
+            ],
+        ),
+        _chip_work("c4", []),
+    ]
+    chips, consensus = mapbuild._cluster_chips(members)
+    # Count order, alphabetical on ties, capped at three: Pulsatile flow drops.
+    assert chips["openalex-topic"] == [
+        "Ventricular assist devices",
+        "Cardiac support",
+        "Hemodynamics",
+    ]
+    assert chips["mesh"] == ["Heart-Assist Devices", "Ventricular assist devices"]
+    # Supported by two schemes; the display form is the first-seen spelling.
+    assert consensus == ["Ventricular assist devices"]
+    chips_empty, consensus_empty = mapbuild._cluster_chips([_chip_work("c5", [])])
+    assert chips_empty == {} and consensus_empty == []
+
+
 def test_verdicts_flag_bench_gaps() -> None:
     cal = mapspec.calibration({})
     assert cal["gap_papers"] == 5.0
@@ -420,6 +466,7 @@ async def test_build_clusters_full_projection(db, project, monkeypatch) -> None:
     assert sum(c["n"] for c in clusters) == 60
     assert all(c["x"] >= 0 and c["x"] <= 1 and c["y"] >= 0 and c["y"] <= 1 for c in clusters)
     assert all(isinstance(c["noise"], bool) and isinstance(c["terms"], list) for c in clusters)
+    assert all(isinstance(c["topics"], dict) and isinstance(c["consensus"], list) for c in clusters)
     xs = {p["x"] for p in built["papers"]}
     ys = {p["y"] for p in built["papers"]}
     # The projection is not the degenerate all-centre fallback.

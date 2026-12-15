@@ -17,6 +17,7 @@ cannot answer, and the build needs no network at all except Europe PMC
 full texts and (optionally) CORE.
 """
 
+import asyncio
 import importlib
 import logging
 import re
@@ -471,8 +472,10 @@ async def run_build(handle: Any, project: MapperProject, spec: dict[str, Any]) -
         brief_vector = np.array((await works.embed_texts([project.brief.strip()]))[0])
 
     embeddings = np.array([np.array(r.embedding, dtype=float) for r in kept])
-    xy, labels = _cluster(embeddings, spec)
-    noise = _noise_clusters(embeddings, labels, brief_vector, spec)
+    # UMAP, KMeans and the cross-encoder are CPU-bound; off the event loop
+    # they no longer stall every other request while a map builds.
+    xy, labels = await asyncio.to_thread(_cluster, embeddings, spec)
+    noise = await asyncio.to_thread(_noise_clusters, embeddings, labels, brief_vector, spec)
 
     clusters_out, papers_out = [], []
     k = labels.max() + 1
@@ -483,6 +486,7 @@ async def run_build(handle: Any, project: MapperProject, spec: dict[str, Any]) -
         if len(idx) == 0:
             continue
         terms = cluster_terms.get(c, [])
+        chips, consensus = _cluster_chips([kept[int(i)] for i in idx])
         clusters_out.append(
             {
                 "id": c,
@@ -493,6 +497,8 @@ async def run_build(handle: Any, project: MapperProject, spec: dict[str, Any]) -
                 "n": len(idx),
                 "inst": int(sum(1 for i in idx if _is_home(kept[int(i)], inst_dois))),
                 "noise": bool(noise.get(c, False)),
+                "topics": chips,
+                "consensus": consensus,
             }
         )
 
@@ -569,7 +575,9 @@ async def run_build(handle: Any, project: MapperProject, spec: dict[str, Any]) -
         candidates = [
             _candidate(by_oaid[short]) for short in bucket.get("top") or [] if short in by_oaid
         ]
-        closest = gaps.closest_works(statement, candidates, rerank_fn=rerank_fn)
+        closest = await asyncio.to_thread(
+            gaps.closest_works, statement, candidates, rerank_fn=rerank_fn
+        )
         probes_out[probe["id"]] = {
             "label": probe.get("label") or probe["id"],
             "query": bucket.get("query") or mapspec.axis_clause(probe),
@@ -793,6 +801,37 @@ def _ctfidf_labels(texts: list[str], labels: np.ndarray, k: int) -> dict[int, li
         order = np.argsort(-scores)[:6]
         out[c] = [str(vocab[i]) for i in order if scores[i] > 0]
     return out
+
+
+def _cluster_chips(members: list[MapperWork]) -> tuple[dict[str, list[str]], list[str]]:
+    """Per-cluster topic chips: the top three topic names per scheme, plus
+    the consensus names that at least two schemes support (the
+    side-by-side consensus row of the cluster view)."""
+    by_scheme: dict[str, dict[str, int]] = {}
+    for row in members:
+        for topic in row.topics or []:
+            scheme = str(topic.get("scheme") or "").strip()
+            name = str(topic.get("name") or "").strip()
+            if scheme and name:
+                counts = by_scheme.setdefault(scheme, {})
+                counts[name] = counts.get(name, 0) + 1
+    chips = {
+        scheme: [name for name, _ in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:3]]
+        for scheme, counts in sorted(by_scheme.items())
+    }
+    support: dict[str, int] = {}
+    display: dict[str, str] = {}
+    for names in chips.values():
+        for name in names:
+            norm = name.lower()
+            support[norm] = support.get(norm, 0) + 1
+            display.setdefault(norm, name)
+    consensus = [
+        display[norm]
+        for norm, n in sorted(support.items(), key=lambda kv: (-kv[1], kv[0]))
+        if n >= 2
+    ][:4]
+    return chips, consensus
 
 
 def _verdicts(

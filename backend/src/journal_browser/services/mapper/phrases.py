@@ -23,7 +23,10 @@ STOPWORDS = frozenset(
     theirs them then there these they this those though through to too under
     until up very was we were what when where which while who whom why will
     with within would you your yours yourself use used uses using show shows
-    shown drives drive driven demonstrates demonstrated observed observed""".split()  # noqa: SIM905
+    shown drives drive driven demonstrates demonstrated observed observed
+    aim aims objective objectives purpose background method methods result
+    results conclusion conclusions discuss discusses described describes
+    describe present presents presented report reports reported""".split()  # noqa: SIM905
 )
 
 _WORD_RE = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:[-'&][A-Za-z0-9]+)*")
@@ -31,6 +34,35 @@ _SPLIT_RE = re.compile(r"[^A-Za-z0-9&'-]+")
 #: Candidates never span a sentence.
 _SENT_RE = re.compile(r"[.!?;]")
 _PHRASE_MAX_WORDS = 6
+#: Any token with a digit ("presentation 38", "420-nm") is abstract
+#: bookkeeping, not search vocabulary.
+_NUMERAL = re.compile(r"\d")
+
+
+def phrase_ok(phrase: str) -> bool:
+    """Usable search vocabulary: no numerals, no stop-word edges.
+
+    One-off n-grams from seed abstracts ("presentation 38", "aims acne
+    vulgaris") fail one of the two; the eval found they dominated the
+    proposals otherwise.
+    """
+    words = phrase.split()
+    if not words:
+        return False
+    if any(_NUMERAL.search(word) for word in words):
+        return False
+    return words[0] not in STOPWORDS and words[-1] not in STOPWORDS
+
+
+def min_core_papers(n_core: int) -> int:
+    """How many core papers must contain a phrase for it to be a
+    proposal: 2, relaxed to a share (1) when the core is 2 papers or
+    fewer, and no filter at 0."""
+    if n_core <= 0:
+        return 0
+    if n_core <= 2:
+        return 1
+    return 2
 
 
 def tokenize(text: str) -> list[str]:
@@ -113,7 +145,8 @@ def candidates_from_texts(texts: list[str], *, top: int = 200) -> list[str]:
 
     Multi-word runs plus single words seen at least three times.
     Deduplication runs through the S-stemmer so ``loop`` and ``loops``
-    collapse to the first seen form; order is preserved.
+    collapse to the first seen form; order is preserved. Phrases with
+    numerals or stop-word edges never become candidates.
     """
     seen: dict[str, str] = {}
     ranked: list[tuple[str, float]] = []
@@ -122,6 +155,8 @@ def candidates_from_texts(texts: list[str], *, top: int = 200) -> list[str]:
     ranked.sort(key=lambda kv: -kv[1])
     out: list[str] = []
     for phrase, _score in ranked:
+        if not phrase_ok(phrase):
+            continue
         key = " ".join(s_stem(w) for w in phrase.split())
         if key in seen:
             continue

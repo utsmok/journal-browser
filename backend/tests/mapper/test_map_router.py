@@ -124,6 +124,33 @@ async def test_overrides_roundtrip(mapper_client, db) -> None:
     assert out["overrides"] == {"silico|lvad": {"dismissed": True}}
 
 
+async def test_curation_roundtrip(mapper_client, db) -> None:
+    project = await _project(db, settings={"europepmc": True})
+    saved = await mapper_client.put(
+        f"/api/v1/mapper/projects/{project.id}/map/curation",
+        json={"curation": {"clusters": {"3": {"label": "Blood pumps", "hidden": True}}}},
+    )
+    assert saved.status_code == 200
+    out = (await mapper_client.get(f"/api/v1/mapper/projects/{project.id}/map")).json()
+    assert out["curation"]["clusters"]["3"]["label"] == "Blood pumps"
+
+    # A second PUT replaces only the sections it sends and keeps the rest.
+    second = await mapper_client.put(
+        f"/api/v1/mapper/projects/{project.id}/map/curation",
+        json={"curation": {"works": {"12": {"starred": True}}}},
+    )
+    assert second.status_code == 200
+    row = await db.get(MapperProject, project.id)
+    assert row is not None
+    await db.refresh(row)  # the test session cached the pre-PUT row
+    assert row.settings["europepmc"] is True
+    assert row.settings["curation"]["works"]["12"]["starred"] is True
+    assert row.settings["curation"]["clusters"]["3"]["hidden"] is True
+
+    events = (await mapper_client.get(f"/api/v1/mapper/projects/{project.id}/events")).json()
+    assert "map_curation" in [event["kind"] for event in events]
+
+
 async def test_export_csv_and_json(mapper_client, db, monkeypatch) -> None:
     project = await _project(db, map_spec=SPEC)
 

@@ -2110,6 +2110,98 @@
         }
       }
     },
+    "/api/v1/mapper/projects/{project_id}/jobs": {
+      "get": {
+        "tags": [
+          "mapper",
+          "mapper"
+        ],
+        "summary": "List Jobs",
+        "description": "Live (queued or running) jobs of the project, newest first. The\nbottom bar's job count; finished rows are left to their polling\ncallers (GET /jobs/{job_id}).",
+        "operationId": "list_jobs_api_v1_mapper_projects__project_id__jobs_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/JobOut"
+                  },
+                  "title": "Response List Jobs Api V1 Mapper Projects  Project Id  Jobs Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mapper/projects/{project_id}/staleness": {
+      "get": {
+        "tags": [
+          "mapper",
+          "mapper"
+        ],
+        "summary": "Staleness",
+        "description": "Whether stored stage results are out of date against the inputs\nthey were built from: the screening harvest against the current\nquery and settings, the map artifacts against the spec, institution\nand harvest.",
+        "operationId": "staleness_api_v1_mapper_projects__project_id__staleness_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StalenessOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/mapper/keys/check": {
       "post": {
         "tags": [
@@ -2222,6 +2314,60 @@
                     }
                   ],
                   "title": "Response Lookup Works Api V1 Mapper Projects  Project Id  Works Lookup Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mapper/projects/{project_id}/seeds/pure": {
+      "get": {
+        "tags": [
+          "mapper",
+          "mapper"
+        ],
+        "summary": "Search Pure",
+        "description": "The project institution's Pure works whose author name matches,\nwith the OpenAlex id (or DOI) the import takes.",
+        "operationId": "search_pure_api_v1_mapper_projects__project_id__seeds_pure_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "author",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "title": "Author"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PureSearchOut"
                 }
               }
             }
@@ -2366,7 +2512,7 @@
           "mapper"
         ],
         "summary": "Start Expansion",
-        "description": "Run one expansion round (foundations, new work, similar,\nrecommendations) over the current selection as a job.",
+        "description": "Run one expansion round (foundations, new work, similar,\nrecommendations, query, all) over the current selection as a job.\nThe body carries the explorer's year/type scope and, for a\nload-more round, the citing page.",
         "operationId": "start_expansion_api_v1_mapper_projects__project_id__explore_post",
         "parameters": [
           {
@@ -2418,7 +2564,7 @@
           "mapper"
         ],
         "summary": "Explorer View",
-        "description": "Selection, candidates with their score features, stored edges,\nand the per-round include counts (the stopping line).",
+        "description": "Selection, candidates with their score features, stored edges,\nthe per-round include counts (the stopping line), and the per-paper\nciting counts behind the cap note.",
         "operationId": "explorer_view_api_v1_mapper_projects__project_id__explore_get",
         "parameters": [
           {
@@ -2438,6 +2584,104 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ExplorerOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mapper/projects/{project_id}/explore/price": {
+      "post": {
+        "tags": [
+          "mapper",
+          "mapper"
+        ],
+        "summary": "Explore Price",
+        "description": "The price of the next round before running it, from the OpenAlex\nprice list. Load-more rounds (page above the default) fetch one\nciting page per selection paper.",
+        "operationId": "explore_price_api_v1_mapper_projects__project_id__explore_price_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExplorePriceIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExplorePriceOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mapper/projects/{project_id}/explore/rounds": {
+      "get": {
+        "tags": [
+          "mapper",
+          "mapper"
+        ],
+        "summary": "Round Counts",
+        "description": "New includes per round (the bottom bar's round breakdown),\nstored data only.",
+        "operationId": "round_counts_api_v1_mapper_projects__project_id__explore_rounds_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoundsOut"
                 }
               }
             }
@@ -2710,7 +2954,7 @@
           "mapper-vocabulary"
         ],
         "summary": "Keyness",
-        "description": "G2 keyness of the vocabulary terms against the background sample.",
+        "description": "G2 keyness of the vocabulary terms against the background sample;\n`approach: \"objective\"` keeps the top 20% of seed-frequent terms and\nreranks by background rarity instead.",
         "operationId": "keyness_api_v1_mapper_projects__project_id__vocabulary_keyness_post",
         "parameters": [
           {
@@ -2750,6 +2994,62 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Keyness Api V1 Mapper Projects  Project Id  Vocabulary Keyness Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mapper/projects/{project_id}/vocabulary/probe": {
+      "post": {
+        "tags": [
+          "mapper",
+          "mapper-vocabulary"
+        ],
+        "summary": "Probe",
+        "description": "One priced OpenAlex search for a term: hits plus core-paper\noverlap, the check a similar term needs before it is accepted.",
+        "operationId": "probe_api_v1_mapper_projects__project_id__vocabulary_probe_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProbeIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Probe Api V1 Mapper Projects  Project Id  Vocabulary Probe Post"
                 }
               }
             }
@@ -2937,7 +3237,7 @@
           "mapper-vocabulary"
         ],
         "summary": "Build Crosswalk",
-        "description": "Rebuild the co-assignment links; `validate` adds the 80/20\nheld-out rank check.",
+        "description": "Rebuild the co-assignment links; `validate` adds the 80/20\nheld-out rank check, `with_embedding` also stores cross-scheme\nlabel matches by embedding similarity (method `embedding`, kept out\nof the query evidence).",
         "operationId": "build_crosswalk_api_v1_mapper_projects__project_id__topics_crosswalk_post",
         "parameters": [
           {
@@ -2976,6 +3276,52 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Build Crosswalk Api V1 Mapper Projects  Project Id  Topics Crosswalk Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mapper/projects/{project_id}/topics/consensus": {
+      "get": {
+        "tags": [
+          "mapper",
+          "mapper-vocabulary"
+        ],
+        "summary": "Consensus Groups",
+        "description": "Topic label groups tied together by exact, published or\nco-assignment links; map axes use them as rows.",
+        "operationId": "consensus_groups_api_v1_mapper_projects__project_id__topics_consensus_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Consensus Groups Api V1 Mapper Projects  Project Id  Topics Consensus Get"
                 }
               }
             }
@@ -3056,7 +3402,7 @@
           "mapper-query"
         ],
         "summary": "Preview",
-        "description": "Compile a tree locally: OpenAlex filter params, the export\nstring, warnings, and the project's scope filters. No network.",
+        "description": "Compile a tree locally: OpenAlex filter params, the export\nstring, the Europe PMC, PubMed and Semantic Scholar queries,\nwarnings, and the project's scope filters. No network.",
         "operationId": "preview_api_v1_mapper_projects__project_id__query_preview_post",
         "parameters": [
           {
@@ -3211,6 +3557,53 @@
         }
       }
     },
+    "/api/v1/mapper/projects/{project_id}/query/export": {
+      "post": {
+        "tags": [
+          "mapper",
+          "mapper-query"
+        ],
+        "summary": "Record Export",
+        "description": "Log an export so the project's report tab shows which query went\nto which database, with the date.",
+        "operationId": "record_export_api_v1_mapper_projects__project_id__query_export_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/mapper/projects/{project_id}/query/price": {
       "post": {
         "tags": [
@@ -3218,7 +3611,7 @@
           "mapper-query"
         ],
         "summary": "Price",
-        "description": "The price of the next action (counts or harvest) before running\nit, from the OpenAlex price list.",
+        "description": "The price of the next action (counts or harvest) before running\nit, from the OpenAlex price list. An omitted tree prices the\nstored one, like the other query routes.",
         "operationId": "price_api_v1_mapper_projects__project_id__query_price_post",
         "parameters": [
           {
@@ -3614,6 +4007,62 @@
         }
       }
     },
+    "/api/v1/mapper/projects/{project_id}/map/curation": {
+      "put": {
+        "tags": [
+          "mapper",
+          "mapper"
+        ],
+        "summary": "Put Curation",
+        "description": "Map curation (cluster renames, hidden and merged clusters, starred\nor hidden closest works and quotes, hidden matrix axes) merged into\n``MapperProject.settings[\"curation\"]``, so it survives reloads and\nfeeds the report. Top-level sections are replaced wholesale; the\nbrowser sends every section it manages.",
+        "operationId": "put_curation_api_v1_mapper_projects__project_id__map_curation_put",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CurationIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Put Curation Api V1 Mapper Projects  Project Id  Map Curation Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/mapper/projects/{project_id}/map/export": {
       "get": {
         "tags": [
@@ -3905,6 +4354,94 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SynonymsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mapper/works/{work_id}/links": {
+      "get": {
+        "tags": [
+          "mapper",
+          "mapper"
+        ],
+        "summary": "Work Links",
+        "description": "Merged citation links touching one work (\"found by N sources\")\nand its version groups (preprint and version of record together).",
+        "operationId": "work_links_api_v1_mapper_works__work_id__links_get",
+        "parameters": [
+          {
+            "name": "work_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Work Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkLinksOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mapper/works/{work_id}/enrich": {
+      "post": {
+        "tags": [
+          "mapper",
+          "mapper"
+        ],
+        "summary": "Enrich Work",
+        "description": "Run the free enrichment calls (iCite RCR for the PubMed id,\nDataCite related identifiers for the DOI) and store the values in\nthe work's per_source. Makes no paid call; OpenAlex fwci and\npercentiles ride in the stored record already.",
+        "operationId": "enrich_work_api_v1_mapper_works__work_id__enrich_post",
+        "parameters": [
+          {
+            "name": "work_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Work Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnrichOut"
                 }
               }
             }
@@ -28699,6 +29236,18 @@
           "refine": {
             "type": "boolean",
             "title": "Refine"
+          },
+          "unique": {
+            "type": "integer",
+            "title": "Unique"
+          },
+          "expand": {
+            "type": "integer",
+            "title": "Expand"
+          },
+          "expand_local": {
+            "type": "integer",
+            "title": "Expand Local"
           }
         },
         "type": "object",
@@ -28706,7 +29255,10 @@
           "id",
           "count",
           "core",
-          "refine"
+          "refine",
+          "unique",
+          "expand",
+          "expand_local"
         ],
         "title": "BlockCountOut"
       },
@@ -32424,6 +32976,30 @@
         "type": "object",
         "title": "CitedYearRange"
       },
+      "CitingStat": {
+        "properties": {
+          "work_id": {
+            "type": "integer",
+            "title": "Work Id"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "loaded": {
+            "type": "integer",
+            "title": "Loaded"
+          }
+        },
+        "type": "object",
+        "required": [
+          "work_id",
+          "total",
+          "loaded"
+        ],
+        "title": "CitingStat",
+        "description": "Per selection paper: citing works loaded so far vs the total\nOpenAlex reports (the cap note and load-more button)."
+      },
       "ClientInfo": {
         "properties": {
           "tz": {
@@ -34220,10 +34796,29 @@
             "type": "boolean",
             "title": "With Validation",
             "default": false
+          },
+          "with_embedding": {
+            "type": "boolean",
+            "title": "With Embedding",
+            "default": false
           }
         },
         "type": "object",
         "title": "CrosswalkIn"
+      },
+      "CurationIn": {
+        "properties": {
+          "curation": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Curation"
+          }
+        },
+        "type": "object",
+        "required": [
+          "curation"
+        ],
+        "title": "CurationIn"
       },
       "DealCreate": {
         "properties": {
@@ -34936,6 +35531,38 @@
         ],
         "title": "DealUsageRow"
       },
+      "DegradedRouting": {
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "n": {
+            "type": "integer",
+            "title": "N"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "at",
+          "n",
+          "error"
+        ],
+        "title": "DegradedRouting",
+        "description": "A recent works lookup fell back to all-sources routing because the\ndoi.org agency lookup failed (bibliocanon's ``routing_error``)."
+      },
       "DegradedSource": {
         "properties": {
           "source": {
@@ -34960,6 +35587,48 @@
         ],
         "title": "DegradedSource",
         "description": "A serving-time source currently answering in degraded mode."
+      },
+      "DialectQueryOut": {
+        "properties": {
+          "query": {
+            "type": "string",
+            "title": "Query"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "query",
+          "warnings"
+        ],
+        "title": "DialectQueryOut",
+        "description": "One dialect's compiled query string plus its warnings."
+      },
+      "DialectsOut": {
+        "properties": {
+          "epmc": {
+            "$ref": "#/components/schemas/DialectQueryOut"
+          },
+          "pubmed": {
+            "$ref": "#/components/schemas/DialectQueryOut"
+          },
+          "s2": {
+            "$ref": "#/components/schemas/DialectQueryOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "epmc",
+          "pubmed",
+          "s2"
+        ],
+        "title": "DialectsOut"
       },
       "DocBlock": {
         "properties": {
@@ -35131,6 +35800,26 @@
         ],
         "title": "DocMetaOut"
       },
+      "EnrichOut": {
+        "properties": {
+          "work_id": {
+            "type": "integer",
+            "title": "Work Id"
+          },
+          "per_source": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Per Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "work_id",
+          "per_source"
+        ],
+        "title": "EnrichOut",
+        "description": "The work's per_source after the free enrichment calls (iCite RCR\nfor the PubMed id, DataCite related identifiers for the DOI)."
+      },
       "ErrorIn": {
         "properties": {
           "type": {
@@ -35240,7 +35929,9 @@
               "foundations",
               "new",
               "similar",
-              "recommendations"
+              "recommendations",
+              "query",
+              "all"
             ],
             "title": "Mode"
           },
@@ -35250,6 +35941,48 @@
             "minimum": 1.0,
             "title": "Round",
             "default": 1
+          },
+          "page": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Page",
+            "default": 1
+          },
+          "year_from": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 3000.0,
+                "minimum": 1000.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year From"
+          },
+          "year_to": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 3000.0,
+                "minimum": 1000.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year To"
+          },
+          "types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Types",
+            "default": []
           }
         },
         "type": "object",
@@ -35270,6 +36003,54 @@
           "job_id"
         ],
         "title": "ExploreJob"
+      },
+      "ExplorePriceIn": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "foundations",
+              "new",
+              "similar",
+              "recommendations",
+              "query",
+              "all"
+            ],
+            "title": "Mode"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "title": "ExplorePriceIn"
+      },
+      "ExplorePriceOut": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "calls": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Calls"
+          },
+          "usd": {
+            "type": "number",
+            "title": "Usd"
+          }
+        },
+        "type": "object",
+        "required": [
+          "action",
+          "calls",
+          "usd"
+        ],
+        "title": "ExplorePriceOut",
+        "description": "The price of one expansion round, from the OpenAlex price list."
       },
       "ExplorerFeature": {
         "properties": {
@@ -35368,6 +36149,14 @@
             },
             "type": "array",
             "title": "Rounds"
+          },
+          "citing": {
+            "items": {
+              "$ref": "#/components/schemas/CitingStat"
+            },
+            "type": "array",
+            "title": "Citing",
+            "default": []
           }
         },
         "type": "object",
@@ -35379,6 +36168,20 @@
         ],
         "title": "ExplorerOut",
         "description": "Selection, candidates with features, stored edges among the shown\npapers, and the per-round include counts for the stopping line."
+      },
+      "ExportIn": {
+        "properties": {
+          "query": {
+            "type": "string",
+            "title": "Query"
+          }
+        },
+        "type": "object",
+        "required": [
+          "query"
+        ],
+        "title": "ExportIn",
+        "description": "One exported query string (a copy from the export panel)."
       },
       "FacetCount": {
         "properties": {
@@ -39299,6 +40102,40 @@
         ],
         "title": "MatchCandidate"
       },
+      "MissedCandidateOut": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "works": {
+            "type": "integer",
+            "title": "Works"
+          },
+          "mesh": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mesh"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "source",
+          "works"
+        ],
+        "title": "MissedCandidateOut"
+      },
       "MissedCoreOut": {
         "properties": {
           "work_id": {
@@ -39340,6 +40177,14 @@
             },
             "type": "array",
             "title": "Present Terms"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/MissedCandidateOut"
+            },
+            "type": "array",
+            "title": "Candidates",
+            "default": []
           }
         },
         "type": "object",
@@ -41588,6 +42433,9 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Scope"
+          },
+          "dialects": {
+            "$ref": "#/components/schemas/DialectsOut"
           }
         },
         "type": "object",
@@ -41597,7 +42445,8 @@
           "warnings",
           "n_terms",
           "n_blocks",
-          "scope"
+          "scope",
+          "dialects"
         ],
         "title": "PreviewOut",
         "description": "Local compile of a tree: OpenAlex params plus the export string."
@@ -41676,6 +42525,21 @@
           "usd"
         ],
         "title": "PriceOut"
+      },
+      "ProbeIn": {
+        "properties": {
+          "term": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 2,
+            "title": "Term"
+          }
+        },
+        "type": "object",
+        "required": [
+          "term"
+        ],
+        "title": "ProbeIn"
       },
       "ProjectCreate": {
         "properties": {
@@ -42185,6 +43049,108 @@
           "total"
         ],
         "title": "PublisherSearchResponse"
+      },
+      "PureSearchOut": {
+        "properties": {
+          "institution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Institution"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/PureWorkRow"
+            },
+            "type": "array",
+            "title": "Rows"
+          }
+        },
+        "type": "object",
+        "required": [
+          "institution",
+          "rows"
+        ],
+        "title": "PureSearchOut"
+      },
+      "PureWorkRow": {
+        "properties": {
+          "pure_uuid": {
+            "type": "string",
+            "title": "Pure Uuid"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "doi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doi"
+          },
+          "work_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Type"
+          },
+          "openalex_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Openalex Id"
+          },
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pure_uuid",
+          "title"
+        ],
+        "title": "PureWorkRow",
+        "description": "One Pure work of the project institution an author search found.\n\n``openalex_id`` is the W-id the database holds for the DOI; null\nmeans the import runs by DOI."
       },
       "QueryIn": {
         "properties": {
@@ -43048,6 +44014,23 @@
         ],
         "title": "RoundStat"
       },
+      "RoundsOut": {
+        "properties": {
+          "rounds": {
+            "items": {
+              "$ref": "#/components/schemas/RoundStat"
+            },
+            "type": "array",
+            "title": "Rounds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rounds"
+        ],
+        "title": "RoundsOut",
+        "description": "New includes per round; the bottom bar's round breakdown."
+      },
       "ScimagojrOut": {
         "properties": {
           "year": {
@@ -43767,6 +44750,57 @@
         ],
         "title": "SpecValidateOut"
       },
+      "StalenessOut": {
+        "properties": {
+          "harvest": {
+            "$ref": "#/components/schemas/StalenessResult"
+          },
+          "map": {
+            "$ref": "#/components/schemas/StalenessResult"
+          }
+        },
+        "type": "object",
+        "required": [
+          "harvest",
+          "map"
+        ],
+        "title": "StalenessOut",
+        "description": "Staleness of the persisted stage results: the screening harvest\nagainst the current query, the map artifacts against the current\nspec, institution and harvest."
+      },
+      "StalenessResult": {
+        "properties": {
+          "stale": {
+            "type": "boolean",
+            "title": "Stale"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Reasons",
+            "default": []
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stale"
+        ],
+        "title": "StalenessResult",
+        "description": "Whether one stored stage result is out of date, and why."
+      },
       "StatsYear": {
         "properties": {
           "year": {
@@ -43967,6 +45001,15 @@
           "source": {
             "type": "string",
             "title": "Source"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "phrase",
+              "stem"
+            ],
+            "title": "Mode",
+            "default": "phrase"
           }
         },
         "type": "object",
@@ -44112,6 +45155,14 @@
           "core": {
             "type": "integer",
             "title": "Core"
+          },
+          "unique": {
+            "type": "integer",
+            "title": "Unique"
+          },
+          "unique_local": {
+            "type": "integer",
+            "title": "Unique Local"
           }
         },
         "type": "object",
@@ -44119,7 +45170,9 @@
           "id",
           "block_id",
           "count",
-          "core"
+          "core",
+          "unique",
+          "unique_local"
         ],
         "title": "TermCountOut"
       },
@@ -44734,6 +45787,16 @@
             "type": "integer",
             "title": "Openaire Calls This Hour",
             "default": 0
+          },
+          "routing_degraded": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DegradedRouting"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -45097,6 +46160,158 @@
         ],
         "title": "VenueFieldProvenance",
         "description": "One fused OA-model field's per-source values (bibliocanon venue\nfusion, harvest/venue_fusion.py): which source chose the value, what\neach contributing source said, and the conflict level when sources\ndisagree."
+      },
+      "VersionGroupOut": {
+        "properties": {
+          "primary": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primary"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/VersionMemberOut"
+            },
+            "type": "array",
+            "title": "Members"
+          },
+          "member_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Member Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "primary",
+          "members",
+          "member_ids"
+        ],
+        "title": "VersionGroupOut"
+      },
+      "VersionMemberOut": {
+        "properties": {
+          "work_id": {
+            "type": "integer",
+            "title": "Work Id"
+          },
+          "primary": {
+            "type": "boolean",
+            "title": "Primary"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          },
+          "doi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doi"
+          },
+          "openalex_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Openalex Id"
+          },
+          "arxiv_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arxiv Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "work_id",
+          "primary",
+          "title",
+          "year",
+          "type",
+          "doi",
+          "openalex_id",
+          "arxiv_id"
+        ],
+        "title": "VersionMemberOut",
+        "description": "One preprint/published version in a group."
+      },
+      "WorkEdgeOut": {
+        "properties": {
+          "citing": {
+            "type": "integer",
+            "title": "Citing"
+          },
+          "cited": {
+            "type": "integer",
+            "title": "Cited"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "from_reference_list": {
+            "type": "boolean",
+            "title": "From Reference List"
+          }
+        },
+        "type": "object",
+        "required": [
+          "citing",
+          "cited",
+          "sources",
+          "from_reference_list"
+        ],
+        "title": "WorkEdgeOut",
+        "description": "One merged citation link after version roll-up: the sources that\nagree are the edge's confidence."
       },
       "WorkIdentityAdminOut": {
         "properties": {
@@ -45618,6 +46833,30 @@
         },
         "type": "object",
         "title": "WorkItem"
+      },
+      "WorkLinksOut": {
+        "properties": {
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/WorkEdgeOut"
+            },
+            "type": "array",
+            "title": "Edges"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/VersionGroupOut"
+            },
+            "type": "array",
+            "title": "Versions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "edges",
+          "versions"
+        ],
+        "title": "WorkLinksOut"
       },
       "WorkOut": {
         "properties": {

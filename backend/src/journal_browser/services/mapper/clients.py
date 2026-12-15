@@ -61,6 +61,7 @@ def _client_classes() -> dict[str, tuple[type, type[BaseModel]]]:
     from bibliofabric.crossref import CrossrefClient, CrossrefSettings
     from bibliofabric.datacite import DataCiteClient, DataCiteSettings
     from bibliofabric.europepmc import EuropePmcClient, EuropePmcSettings
+    from bibliofabric.icite import ICiteClient, ICiteSettings
     from bibliofabric.mesh import MeshClient, MeshSettings
     from bibliofabric.ols import OlsClient, OlsSettings
     from bibliofabric.openaire import OpenAireClient, OpenAireSettings
@@ -85,6 +86,7 @@ def _client_classes() -> dict[str, tuple[type, type[BaseModel]]]:
         "core": (CoreClient, CoreSettings),
         "wikidata": (WikidataClient, WikidataSettings),
         "datacite": (DataCiteClient, DataCiteSettings),
+        "icite": (ICiteClient, ICiteSettings),
     }
 
 
@@ -298,6 +300,11 @@ async def crossref() -> Any:
 
 async def datacite() -> Any:
     return await _get("datacite", "anonymous", None)
+
+
+async def icite() -> Any:
+    """iCite (NIH): citation metrics for PubMed ids; free, no key."""
+    return await _get("icite", "anonymous", None)
 
 
 async def wikidata() -> Any:

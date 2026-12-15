@@ -25,8 +25,9 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...config import get_settings
-from ...models import MapperExpansion, MapperWork
-from . import clients, projects, works
+from ...models import MapperArtifact, MapperExpansion, MapperWork
+from . import clients, costs, projects, works
+from . import compile as compile_mod
 from . import edges as edges_service
 from .jobs import JobHandle
 
@@ -37,11 +38,27 @@ MODES: dict[str, str] = {
     "new": "citing",
     "similar": "related",
     "recommendations": "recommendations",
+    "query": "query",
+    "all": "all",
 }
 
 #: Citing works fetched per selection paper (DESIGN.md: caps keep depth-2
 #: graphs out; sorted by citation count, "200 of 4,300 loaded" in the UI).
 CITING_CAP = 200
+
+#: OpenAlex page size for the citing search (the dialect caps a page at
+#: 100); a default round fetches two pages, a load-more round one.
+CITING_PAGE_SIZE = 100
+
+#: Top query results pulled into the explorer by mode ``query``.
+QUERY_TOP = 100
+
+#: Artifact keys for explorer state (kind "explore"): per-selection-work
+#: citing counts for the cap note, and the query round's freshness (the
+#: ``mapper_expansions`` direction check has no "query" value and
+#: migrations are out of scope).
+CITING_ARTIFACT = "citing"
+QUERY_ARTIFACT = "query"
 
 #: Semantic Scholar recommendation list caps (API limit 500 per side).
 RECOMMENDATION_CAP = 100
@@ -55,9 +72,19 @@ Entry = dict[str, Any]
 
 
 async def expand(
-    handle: JobHandle, session: AsyncSession, project_id: str, mode: str, round_no: int
+    handle: JobHandle,
+    session: AsyncSession,
+    project_id: str,
+    mode: str,
+    round_no: int,
+    filters: dict[str, Any] | None = None,
+    citing_page: int = 1,
 ) -> dict[str, Any]:
-    """Run one expansion round for the project's current selection."""
+    """Run one expansion round for the project's current selection.
+
+    ``filters`` carries the explorer's year-range and work-type scope
+    (DESIGN.md 321-323); ``citing_page`` is the load-more page for the
+    citing search (page 1 is the default round)."""
     direction = MODES[mode]
     selection_rows = await projects.papers(session, project_id, states=list(SELECTION_STATES))
     selection = [work for _paper, work in selection_rows]
@@ -71,26 +98,48 @@ async def expand(
         }
 
     handle.progress(mode=mode, selection=len(selection))
+    entries: list[Entry] = []
     expansion_rows: list[dict[str, Any]] = []
-
-    if direction == "recommendations":
-        entries, rows = await _recommendations(session, project_id, selection)
-        expansion_rows = rows
+    citing_stats: dict[str, dict[str, int]] = {}
+    # "all" is the union: every per-work collector plus the two
+    # project-level ones below. recommendations and query are
+    # project-level, so their modes skip the per-work loop.
+    if direction == "all":
+        sub_directions = ["references", "citing", "related"]
+    elif direction in ("references", "citing", "related"):
+        sub_directions = [direction]
     else:
-        entries = []
-        for index, work in enumerate(selection):
-            if direction == "references":
+        sub_directions = []
+    for index, work in enumerate(selection):
+        for sub in sub_directions:
+            if sub == "references":
                 found, rows = await _references(session, work)
-            elif direction == "citing":
-                found, rows = await _citing(session, work)
+            elif sub == "citing":
+                found, rows, stats = await _citing(session, work, citing_page, filters)
+                if stats is not None:
+                    citing_stats[str(work.id)] = stats
             else:
                 found, rows = _related(work)
+            for entry in found:
+                entry["direction"] = sub
             entries.extend(found)
             expansion_rows.extend(rows)
-            handle.progress(done=index + 1)
+        handle.progress(done=index + 1)
+
+    if direction in ("recommendations", "all"):
+        found, rows = await _recommendations(session, project_id, selection)
+        for entry in found:
+            entry["direction"] = "recommendations"
+        entries.extend(found)
+        expansion_rows.extend(rows)
+    if direction in ("query", "all"):
+        found, rows = await _query_results(session, project_id, filters)
+        entries.extend(found)
+        expansion_rows.extend(rows)
 
     resolved = await _resolve_missing(session, entries)
     handle.progress(resolved=len(resolved))
+    entries = await _apply_scope(session, entries, resolved, filters)
 
     edge_rows = [
         (
@@ -108,6 +157,8 @@ async def expand(
 
     added = await _add_candidates(session, project_id, entries, resolved, direction, round_no)
     await _record_expansions(session, expansion_rows)
+    if citing_stats:
+        await _save_citing_stats(session, project_id, citing_stats)
     return {
         "mode": mode,
         "direction": direction,
@@ -117,6 +168,7 @@ async def expand(
         "new_rows": len(resolved),
         "added": added,
         "edges": n_edges,
+        "citing": citing_stats,
     }
 
 
@@ -155,16 +207,23 @@ async def _add_candidates(
     round_no: int,
 ) -> int:
     """Add works that have no project row yet as candidates, with one
-    provenance entry per (finding work, source). Papers already in the
-    project keep their state."""
-    by_owner: dict[tuple[int, str], set[int]] = {}
+    provenance entry per (finding work, source, direction). Papers
+    already in the project keep their state. Query results carry no
+    finding work; their provenance names the compiled query clause."""
+    by_owner: dict[tuple[int | None, str, str], set[int]] = {}
+    clauses: dict[tuple[int | None, str, str], str] = {}
     for entry in entries:
         row_id = resolved.get(entry["key"])
-        if row_id is None or entry.get("owner_id") is None:
+        if row_id is None:
             continue
-        by_owner.setdefault((entry["owner_id"], entry["source"]), set()).add(row_id)
+        key = (entry.get("owner_id"), entry["source"], entry.get("direction") or direction)
+        by_owner.setdefault(key, set()).add(row_id)
+        if entry.get("clause"):
+            clauses[key] = entry["clause"]
     added = 0
-    for (owner_id, source), ids in sorted(by_owner.items()):
+    for (owner_id, source, dir_), ids in sorted(
+        by_owner.items(), key=lambda item: (item[0][0] or 0, item[0][1], item[0][2])
+    ):
         added += await projects.add_candidates(
             session,
             project_id,
@@ -172,7 +231,8 @@ async def _add_candidates(
             via="expansion",
             source=source,
             from_work_id=owner_id,
-            direction=direction,
+            clause=clauses.get((owner_id, source, dir_)),
+            direction=dir_,
             round=round_no,
         )
     return added
@@ -291,45 +351,69 @@ async def _references(
 
 
 async def _citing(
-    session: AsyncSession, work: MapperWork
-) -> tuple[list[Entry], list[dict[str, Any]]]:
+    session: AsyncSession,
+    work: MapperWork,
+    page: int = 1,
+    filters: dict[str, Any] | None = None,
+) -> tuple[list[Entry], list[dict[str, Any]], dict[str, int] | None]:
     """Works citing one selection work.
 
-    OpenAlex ``cites:`` is the primary (one filter-only call per work,
+    OpenAlex ``cites:`` is the primary (one filter-only call per page,
     capped at :data:`CITING_CAP` sorted by citation count); OpenCitations
     fills DOIs OpenAlex does not link. Fresh rows replay stored edges.
+    A default round (``page=1``) loads up to :data:`CITING_CAP` works
+    (two pages); a load-more round fetches that single page even inside
+    the freshness window. Returns the entries, the freshness rows, and
+    the cap-note stats (OpenAlex total, cumulative loaded), or ``None``
+    stats on a fresh replay (the artifact already holds them).
     """
     entries: list[Entry] = []
     rows: list[dict[str, Any]] = []
+    stats: dict[str, int] | None = None
     fresh = await _fresh_expansions(session, work.id, "citing")
 
-    if work.openalex_id and "openalex" not in fresh:
+    if work.openalex_id and (page > 1 or "openalex" not in fresh):
         from bibliofabric.openalex.filters import WorksFilters
 
         client = await clients.openalex()
-        try:
-            page = await client.works.search(
-                WorksFilters(cites=work.openalex_id),
-                sort="cited_by_count:desc",
-                page_size=100,
-                select=[
-                    "id",
-                    "doi",
-                    "title",
-                    "publication_year",
-                    "type",
-                    "cited_by_count",
-                    "primary_location",
-                ],
-            )
-        except Exception:
-            logger.exception("openalex citing failed (%s)", work.openalex_id)
-            page = None
-        results = (list(page.results) if page else [])[:CITING_CAP]
+        pages = [page] if page > 1 else [1, 2]
+        results: list[Any] = []
+        total = 0
+        for page_no in pages:
+            try:
+                page_results = await client.works.search(
+                    WorksFilters(cites=work.openalex_id, **_filter_kwargs(filters)),
+                    sort="cited_by_count:desc",
+                    page=page_no,
+                    page_size=CITING_PAGE_SIZE,
+                    select=[
+                        "id",
+                        "doi",
+                        "title",
+                        "publication_year",
+                        "type",
+                        "cited_by_count",
+                        "primary_location",
+                    ],
+                )
+            except Exception:
+                logger.exception("openalex citing failed (%s)", work.openalex_id)
+                page_results = None
+            batch = list(page_results.results) if page_results else []
+            if page_results and page_results.total:
+                total = int(page_results.total)
+            results.extend(batch)
+            if len(batch) < CITING_PAGE_SIZE:
+                break  # the last page is never full
+        loaded = (pages[0] - 1) * CITING_PAGE_SIZE + len(results)
+        if page == 1:
+            # The default round keeps the cap; load-more rounds grow it.
+            results = results[:CITING_CAP]
         projected = await works.upsert_openalex(session, results) if results else {}
         rows.append(
             {"work_id": work.id, "direction": "citing", "source": "openalex", "n": len(results)}
         )
+        stats = {"total": total, "loaded": loaded}
         for result in results:
             if result.id == work.openalex_id:
                 continue
@@ -367,7 +451,211 @@ async def _citing(
     elif "opencitations" in fresh:
         rows.append({"work_id": work.id, "direction": "citing", "source": "opencitations", "n": 0})
 
-    return entries, rows
+    return entries, rows, stats
+
+
+async def _query_results(
+    session: AsyncSession,
+    project_id: str,
+    filters: dict[str, Any] | None = None,
+) -> tuple[list[Entry], list[dict[str, Any]]]:
+    """Top results of the project's stored query (DESIGN.md, mode
+    Query): the tree compiled through :mod:`.compile` plus the project
+    scope, one search call, sorted by relevance. Results enter as
+    candidates with no citation edges; the provenance clause names the
+    compiled query string. Freshness lives in the explore artifact (the
+    ``mapper_expansions`` direction check has no "query" value and
+    migrations are out of scope)."""
+    fresh = await _query_fresh(session, project_id)
+    if fresh:
+        return [], []
+    project = await projects.get(session, project_id)
+    tree = project.query_tree if project is not None else None
+    scope = compile_mod.scope_filters(project)
+    result = compile_mod.compile(tree, scope=scope)
+    if result["n_terms"] == 0:
+        return [], []
+    openalex_filter = dict(result["filter"])
+    openalex_filter.update(_filter_kwargs(filters))
+    client = await clients.openalex()
+    try:
+        page = await client.works.search(
+            openalex_filter,
+            sort="relevance_score:desc",
+            page_size=QUERY_TOP,
+            select=[
+                "id",
+                "doi",
+                "title",
+                "publication_year",
+                "type",
+                "cited_by_count",
+                "primary_location",
+            ],
+        )
+    except Exception:
+        logger.exception("openalex query search failed (%s)", project_id)
+        page = None
+    results = list(page.results) if page else []
+    projected = await works.upsert_openalex(session, results) if results else {}
+    await _save_explore_artifact(
+        session,
+        project_id,
+        QUERY_ARTIFACT,
+        {"queried_at": datetime.now(UTC).isoformat(), "n": len(results)},
+    )
+    clause = result["query_string"]
+    entries: list[Entry] = [
+        {
+            "key": f"openalex:{result_row.id}",
+            "owner_id": None,
+            "owner": None,
+            "source": "openalex",
+            "edge": False,
+            "out": False,
+            "direction": "query",
+            "clause": clause,
+            "row_id": projected.get(result_row.id),
+        }
+        for result_row in results
+    ]
+    return entries, []
+
+
+def _filter_kwargs(filters: dict[str, Any] | None) -> dict[str, Any]:
+    """The explorer's scope as OpenAlex search-filter kwargs (the same
+    shapes :func:`compile.scope_filters` builds: a dash year range, an
+    OR-joined type list)."""
+    if not filters:
+        return {}
+    out: dict[str, Any] = {}
+    year_from = filters.get("year_from")
+    year_to = filters.get("year_to")
+    if year_from and year_to:
+        out["publication_year"] = f"{year_from}-{year_to}"
+    elif year_from:
+        out["from_publication_date"] = f"{year_from}-01-01"
+    elif year_to:
+        out["to_publication_date"] = f"{year_to}-12-31"
+    types = [t for t in (filters.get("types") or []) if t]
+    if types:
+        out["type"] = "|".join(types)
+    return out
+
+
+def _in_scope(year: int | None, type_: str | None, filters: dict[str, Any]) -> bool:
+    """Whether one work passes the explorer's year range and work
+    types; unknown values fail a set filter."""
+    year_from = filters.get("year_from")
+    year_to = filters.get("year_to")
+    types = [t for t in (filters.get("types") or []) if t]
+    out_of_years = (year_from or year_to) and (
+        year is None or (year_from and year < year_from) or (year_to and year > year_to)
+    )
+    if out_of_years:
+        return False
+    return not (types and (type_ is None or type_ not in types))
+
+
+async def _apply_scope(
+    session: AsyncSession,
+    entries: list[Entry],
+    resolved: dict[str, int],
+    filters: dict[str, Any] | None,
+) -> list[Entry]:
+    """Drop resolved entries whose work is outside the explorer's year
+    range or work types. The citing and query searches filtered
+    server-side; the stored reference, related, and recommendation
+    lists filter here, before the graph is built. Unresolved entries
+    stay (they add no candidate row anyway)."""
+    if not filters or not resolved:
+        return entries
+    rows = await works.get_works(session, sorted(set(resolved.values())))
+    keep = {row.id for row in rows if _in_scope(row.year, row.type, filters)}
+    if len(keep) == len(resolved):
+        return entries
+    return [
+        entry
+        for entry in entries
+        if resolved.get(entry["key"]) is None or resolved[entry["key"]] in keep
+    ]
+
+
+async def _save_citing_stats(
+    session: AsyncSession, project_id: str, stats: dict[str, dict[str, int]]
+) -> None:
+    """Merge per-work citing counts into the explorer artifact."""
+    data = await _load_explore_artifact(session, project_id, CITING_ARTIFACT)
+    data.update(stats)
+    await _save_explore_artifact(session, project_id, CITING_ARTIFACT, data)
+
+
+async def load_citing_stats(session: AsyncSession, project_id: str) -> dict[str, dict[str, int]]:
+    """The stored per-work citing counts (cap note: loaded vs total)."""
+    return await _load_explore_artifact(session, project_id, CITING_ARTIFACT)
+
+
+async def _load_explore_artifact(
+    session: AsyncSession, project_id: str, key: str
+) -> dict[str, Any]:
+    result = await session.execute(
+        select(MapperArtifact).where(
+            MapperArtifact.project_id == project_id,
+            MapperArtifact.kind == "explore",
+            MapperArtifact.key == key,
+        )
+    )
+    row = result.scalar_one_or_none()
+    return dict(row.data) if row is not None and row.data else {}
+
+
+async def _save_explore_artifact(
+    session: AsyncSession, project_id: str, key: str, data: dict[str, Any]
+) -> None:
+    result = await session.execute(
+        select(MapperArtifact).where(
+            MapperArtifact.project_id == project_id,
+            MapperArtifact.kind == "explore",
+            MapperArtifact.key == key,
+        )
+    )
+    row = result.scalar_one_or_none()
+    if row is None:
+        session.add(MapperArtifact(project_id=project_id, kind="explore", key=key, data=data))
+    else:
+        row.data = data
+    await session.commit()
+
+
+async def _query_fresh(session: AsyncSession, project_id: str) -> bool:
+    """Whether a query round ran inside the freshness window (its rows
+    cannot go into ``mapper_expansions``, see :data:`QUERY_ARTIFACT`)."""
+    limit = datetime.now(UTC) - timedelta(days=get_settings().mapper_freshness_days)
+    data = await _load_explore_artifact(session, project_id, QUERY_ARTIFACT)
+    queried_at = data.get("queried_at")
+    if not queried_at:
+        return False
+    try:
+        return datetime.fromisoformat(str(queried_at)) >= limit
+    except ValueError:
+        return False
+
+
+def price_explore(mode: str, selection: int, pages: int = 1) -> dict[str, Any]:
+    """Call mix and USD for one expansion round, from the OpenAlex
+    price list. References read the work record and its reference-lines
+    endpoint (singletons, free); citing pages are filter-only lists;
+    the query mode is one search; related works and recommendations
+    cost nothing."""
+    calls: dict[str, int] = {}
+    if selection and mode in ("foundations", "all"):
+        calls["single"] = selection
+    if selection and mode in ("new", "all"):
+        pages_for_mode = 2 if pages <= 1 else pages
+        calls["filter"] = selection * pages_for_mode
+    if mode in ("query", "all"):
+        calls["search"] = 1
+    return {"action": "explore", "calls": calls, "usd": costs.price(calls)}
 
 
 def _related(work: MapperWork) -> tuple[list[Entry], list[dict[str, Any]]]:

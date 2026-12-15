@@ -28,7 +28,7 @@ from typing import Any, Literal
 from bibliocanon.adapters.work.openalex import to_record as openalex_to_record
 from bibliocanon.canon import Canon, pid_for
 from bibliocanon.fusion import fuse
-from bibliocanon.model import EntityKind, Pid
+from bibliocanon.model import EntityKind, LinkKind, Pid
 from bibliocanon.record import WorkFacts
 from bibliocanon.resolver import Ask
 from bibliocanon.sources.work import SPECS as WORK_SPECS
@@ -41,7 +41,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ...config import get_settings
 from ...models import MapperWork
 from . import clients as mapper_clients
-from . import costs, requestlog
+from . import costs, projects, requestlog
 from .context import current_project
 
 logger = logging.getLogger(__name__)
@@ -82,16 +82,20 @@ def tier_sources(tier: Tier, settings: dict[str, Any] | None = None) -> list[str
     return sources
 
 
-def make_canon(sources: list[str], clients: dict[str, Any] | None = None) -> Canon:
-    """The canon for one lookup: shared store, freshness = the mapper
-    window, ask logging into mapper_requests. `clients` injects the
-    pooled mapper clients (per browser key, shared cache, request log);
-    a source missing from the map falls back to bibliocanon's own
-    client."""
+def make_canon(
+    sources: list[str],
+    clients: dict[str, Any] | None = None,
+    freshness_days: int | None = None,
+) -> Canon:
+    """The canon for one lookup: shared store, freshness = the project's
+    ``settings.freshness_days`` override or the mapper window, ask
+    logging into mapper_requests. `clients` injects the pooled mapper
+    clients (per browser key, shared cache, request log); a source
+    missing from the map falls back to bibliocanon's own client."""
     return Canon(
         store=canon_store(),
         sources={EntityKind.WORK: sources},
-        max_age=timedelta(days=get_settings().mapper_freshness_days),
+        max_age=timedelta(days=freshness_days or get_settings().mapper_freshness_days),
         on_ask=_log_ask,
         clients=clients or None,
     )
@@ -145,6 +149,15 @@ def _log_ask(ask: Ask) -> None:
     )
 
 
+def freshness_days(settings: dict[str, Any] | None) -> int:
+    """The lookup freshness window: the project's ``freshness_days``
+    override, else the server default (WorkspaceGaps settings dialog)."""
+    override = (settings or {}).get("freshness_days")
+    if isinstance(override, int) and override > 0:
+        return override
+    return get_settings().mapper_freshness_days
+
+
 def parse_pid(raw: str) -> Pid | None:
     """Any accepted id form (DOI, W123, PMID, PMCID, arXiv, scheme:value);
     None for values that name no work (never raises)."""
@@ -172,7 +185,7 @@ async def lookup(
         return out
 
     rows = await _rows_for_pids(session, list(pids.values()))
-    fresh_limit = datetime.now(UTC) - timedelta(days=get_settings().mapper_freshness_days)
+    fresh_limit = datetime.now(UTC) - timedelta(days=freshness_days(settings))
     todo: list[str] = []
     for raw, pid in pids.items():
         row = rows.get(_row_key(pid))
@@ -187,7 +200,11 @@ async def lookup(
     # The warm call keeps BudgetExceeded propagating to the router (402).
     await mapper_clients.openalex()
     injected = await mapper_canon_clients(source_list)
-    canon = make_canon(source_list, clients=injected) if injected else make_canon(source_list)
+    canon = (
+        make_canon(source_list, clients=injected, freshness_days=freshness_days(settings))
+        if injected
+        else make_canon(source_list, freshness_days=freshness_days(settings))
+    )
     resolutions: list[Any] = []
     try:
         resolutions = await canon.works([pids[raw] for raw in todo])
@@ -200,6 +217,24 @@ async def lookup(
             continue
         row = await project_work(session, work, tier)
         out[raw] = row.id
+    # Degraded doi.org routing: the resolver had to ask every source
+    # (JOURNAL 10); the workspace warns on this event.
+    project_id = current_project.get()
+    degraded = [
+        resolution
+        for resolution in resolutions
+        if getattr(resolution, "routing", None) == "all-sources"
+    ]
+    if degraded and project_id:
+        await projects.log_event(
+            session,
+            project_id,
+            "lookup_degraded",
+            {
+                "n": len(degraded),
+                "routing_error": next((r.routing_error for r in degraded if r.routing_error), None),
+            },
+        )
     await session.commit()
     return out
 
@@ -470,7 +505,8 @@ def _merge_fields(row: MapperWork, fields: dict[str, Any], tier: Tier) -> None:
 def _per_source(work: Work) -> dict[str, Any]:
     """Per-source field values for the inspector, from the stored source
     records of the work (abstract presence, type, language, cited-by
-    count, retraction, license)."""
+    count, retraction, license, fwci, citation percentile; DataCite
+    related identifiers from the record's links)."""
     keys = []
     for source, record_ids in (work.records or {}).items():
         for record_id in record_ids:
@@ -485,7 +521,8 @@ def _per_source(work: Work) -> dict[str, Any]:
         if facts.licenses:
             first = facts.licenses[0]
             license = first.spdx or first.raw or first.family
-        out.setdefault(record.source, {}).update(
+        entry = out.setdefault(record.source, {})
+        entry.update(
             {
                 "abstract": bool(facts.abstract),
                 "type": getattr(facts.type, "value", None) or facts.type,
@@ -495,7 +532,138 @@ def _per_source(work: Work) -> dict[str, Any]:
                 "license": license,
             }
         )
+        if metrics is not None:
+            # OpenAlex computes both; other sources leave them None.
+            entry["fwci"] = metrics.fwci
+            entry["percentile"] = metrics.citation_percentile
+        if record.source == "datacite":
+            # DataCite relatedIdentifiers (datasets, software, ...); other
+            # sources' links are identity or version links, not relations.
+            related = [
+                {"relation": link.relation, "scheme": link.pid.scheme, "value": link.pid.value}
+                for link in (record.links or [])
+                if link.relation and link.pid is not None
+            ]
+            if related:
+                entry["related"] = related
     return out
+
+
+# Row column -> canon record source, for rebuilding the store keys of a
+# row's records (the OpenAIRE record id lives only in the store).
+_ROW_RECORD_KEYS = (
+    ("openalex", "openalex_id"),
+    ("crossref", "doi"),
+    ("datacite", "doi"),
+    ("pubmed", "pmid"),
+    ("europepmc", "pmcid"),
+    ("arxiv", "arxiv_id"),
+    ("semanticscholar", "s2_id"),
+)
+
+
+def row_scheme_columns() -> dict[str, str]:
+    """pid scheme -> MapperWork column name, for matching pids to rows."""
+    return {scheme: column.key for scheme, column in _COLUMN_OF_SCHEME.items()}
+
+
+def refuse_rows(
+    rows: list[MapperWork], extra_keys: list[tuple[str, EntityKind, str]] | None = None
+) -> list[Work]:
+    """Re-fuse the stored source records behind these rows into Work
+    entities (version grouping and edge roll-up). Keys that name no
+    stored record are skipped by the store; ``extra_keys`` adds records
+    found by other lookups (version links)."""
+    keys = [
+        (source, EntityKind.WORK, value)
+        for row in rows
+        for source, column in _ROW_RECORD_KEYS
+        if (value := getattr(row, column))
+    ]
+    fused = fuse(canon_store().records_by_keys(keys + list(extra_keys or [])))
+    return [work for work in fused if isinstance(work, Work)]
+
+
+def record_keys_for_version_pids(pids: list[tuple[str, str]]) -> list[tuple[str, EntityKind, str]]:
+    """Store record keys whose links carry one of these pids as a version
+    link, so one work's inspector can find its other versions."""
+    store = canon_store()
+    return [
+        key
+        for scheme, value in pids
+        for key in store.keys_linking(
+            Pid(scheme=scheme, value=value), kind=LinkKind.VERSION, entity=EntityKind.WORK
+        )
+    ]
+
+
+async def enrich(session: AsyncSession, work_id: int) -> MapperWork | None:
+    """Fetch the free enrichment calls for one work and merge the result
+    into ``per_source``: iCite RCR for the PubMed id, DataCite related
+    identifiers for the DOI without a stored DataCite record. OpenAlex
+    fwci and percentiles ride in the stored record already; this makes
+    no paid call."""
+    row = await session.get(MapperWork, work_id)
+    if row is None:
+        return None
+    per_source = dict(row.per_source or {})
+    tasks: list[Any] = []
+    if row.pmid:
+        tasks.append(_icite_entry(row.pmid))
+    if row.doi and "datacite" not in (row.sources or []):
+        tasks.append(_datacite_entry(row.doi))
+    for source, fields in await asyncio.gather(*tasks):
+        if fields:
+            entry = dict(per_source.get(source) or {})
+            entry.update(fields)
+            per_source[source] = entry
+    row.per_source = per_source
+    await session.commit()
+    return row
+
+
+async def _icite_entry(pmid: str) -> tuple[str, dict[str, Any]]:
+    """(source, fields) from one iCite call; empty fields on failure."""
+    try:
+        client = await mapper_clients.icite()
+        pub = await client.pubs.get(pmid) if client is not None else None
+    except Exception:
+        logger.info("icite lookup failed for PMID %s", pmid, exc_info=True)
+        pub = None
+    if pub is None:
+        return "icite", {}
+    return (
+        "icite",
+        {
+            "rcr": pub.relative_citation_ratio,
+            "nih_percentile": pub.nih_percentile,
+            "cited_by": pub.citation_count,
+            "expected_citations": pub.expected_citations_per_year,
+        },
+    )
+
+
+async def _datacite_entry(doi: str) -> tuple[str, dict[str, Any]]:
+    """(source, fields) from one DataCite call; empty fields on failure.
+    Related identifiers go through the bibliocanon adapter so the shape
+    matches the stored-record projection."""
+    try:
+        client = await mapper_clients.datacite()
+        model = await client.dois.get(doi) if client is not None else None
+    except Exception:
+        logger.info("datacite lookup failed for %s", doi, exc_info=True)
+        model = None
+    if model is None:
+        return "datacite", {}
+    from bibliocanon.adapters.work.datacite import to_record as datacite_to_record
+
+    record = datacite_to_record(model, fetched_at=datetime.now(UTC))
+    related = [
+        {"relation": link.relation, "scheme": link.pid.scheme, "value": link.pid.value}
+        for link in (record.links or [])
+        if link.relation and link.pid is not None
+    ]
+    return "datacite", {"related": related} if related else {}
 
 
 async def upsert_openalex(session: AsyncSession, works: list[OpenAlexWork]) -> dict[str, int]:

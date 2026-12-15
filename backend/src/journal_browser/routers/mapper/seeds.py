@@ -10,12 +10,13 @@ browser's keys.
 import logging
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import ValidationError
 
 from ...db import get_engine
 from ...models.mapper import MapperProject
 from ...services.mapper import context, jobs
+from ...services.mapper import institution as institution_service
 from ...services.mapper import seeds as seeds_service
 from ...services.mapper.context import SessionDep
 from . import schemas
@@ -29,6 +30,20 @@ ProjectDep = Annotated[MapperProject, Depends(context.mapper_context)]
 #: Lists above this size run as a job (the platform lookup uses the same
 #: threshold).
 SEED_SYNC_LIMIT = 25
+
+
+@router.get("/projects/{project_id}/seeds/pure", response_model=schemas.PureSearchOut)
+async def search_pure(
+    project: ProjectDep, session: SessionDep, author: Annotated[str, Query(min_length=2)]
+) -> schemas.PureSearchOut:
+    """The project institution's Pure works whose author name matches,
+    with the OpenAlex id (or DOI) the import takes."""
+    institution = await institution_service.resolve(session, project.institution_code)
+    report = await seeds_service.search_pure(session, institution, author)
+    return schemas.PureSearchOut(
+        institution=report["institution"],
+        rows=[schemas.PureWorkRow(**row) for row in report["rows"]],
+    )
 
 
 @router.post("/projects/{project_id}/seeds/import")

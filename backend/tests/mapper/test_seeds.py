@@ -198,3 +198,121 @@ def _crossref_work(title: str, year: int, families: tuple[str, ...]):
             "type": "journal-article",
         }
     )
+
+
+# --- Pure picker: the institution's own publications (design 225-226) ---
+
+
+async def _pure_fixture(db, institution_factory):
+    from datetime import UTC, datetime
+
+    from journal_browser.models import HarvestRun, OpenalexWork, Work, WorkPureAuthor
+
+    inst = await institution_factory(code="ut")
+    run = HarvestRun(
+        source="pure",
+        entity_type="publication",
+        institution_id=inst.id,
+        config_fingerprint="t",
+    )
+    db.add(run)
+    await db.flush()
+    db.add_all(
+        [
+            Work(
+                institution_id=inst.id,
+                pure_uuid="w-1",
+                title="Field study",
+                norm_title="field study",
+                year=2024,
+                doi_normalized="10.1234/pure-1",
+                work_type="article",
+                first_seen_run=run.id,
+                last_seen_run=run.id,
+            ),
+            Work(
+                institution_id=inst.id,
+                pure_uuid="w-2",
+                title="Lab study",
+                norm_title="lab study",
+                year=2023,
+                doi_normalized="10.1234/pure-2",
+                first_seen_run=run.id,
+                last_seen_run=run.id,
+                retired_at=datetime.now(UTC),
+            ),
+            Work(
+                institution_id=inst.id,
+                pure_uuid="w-3",
+                title="Other work",
+                norm_title="other work",
+                year=2022,
+                first_seen_run=run.id,
+                last_seen_run=run.id,
+            ),
+        ]
+    )
+    await db.flush()  # works first: work_pure_authors carries an FK onto them
+    db.add_all(
+        [
+            WorkPureAuthor(
+                institution_id=inst.id,
+                work_pure_uuid="w-1",
+                person_uuid="p-1",
+                position=0,
+                first_names="Jana",
+                family_names="Janssen",
+                affiliations=[],
+            ),
+            WorkPureAuthor(
+                institution_id=inst.id,
+                work_pure_uuid="w-2",
+                person_uuid="p-1",
+                position=0,
+                first_names="Jana",
+                family_names="Janssen",
+                affiliations=[],
+            ),
+            WorkPureAuthor(
+                institution_id=inst.id,
+                work_pure_uuid="w-3",
+                person_uuid="p-2",
+                position=0,
+                first_names="Kees",
+                family_names="de Vries",
+                affiliations=[],
+            ),
+        ]
+    )
+    db.add(
+        OpenalexWork(
+            institution_id=inst.id,
+            w_id="W777",
+            doi_normalized="10.1234/pure-1",
+            authorships=[],
+        )
+    )
+    await db.commit()
+    return inst
+
+
+async def test_search_pure_matches_author_and_fills_openalex(db, institution_factory) -> None:
+    inst = await _pure_fixture(db, institution_factory)
+    report = await seeds_service.search_pure(db, inst, "janssen")
+    assert report["institution"] == "ut"
+    # The retired Pure twin stays out; the newest work first.
+    assert [row["pure_uuid"] for row in report["rows"]] == ["w-1"]
+    row = report["rows"][0]
+    assert row["openalex_id"] == "W777"
+    assert row["doi"] == "10.1234/pure-1"
+    assert row["author"] == "Jana Janssen"
+
+
+async def test_search_pure_without_openalex_row_or_institution(db, institution_factory) -> None:
+    inst = await _pure_fixture(db, institution_factory)
+    report = await seeds_service.search_pure(db, inst, "de vries")
+    assert report["rows"][0]["openalex_id"] is None  # imports by DOI
+    assert await seeds_service.search_pure(db, None, "janssen") == {
+        "institution": None,
+        "rows": [],
+    }

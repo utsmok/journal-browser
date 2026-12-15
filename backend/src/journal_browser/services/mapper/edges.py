@@ -12,11 +12,12 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any, cast
 
-from sqlalchemy import CursorResult, select
+from sqlalchemy import CursorResult, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...models import MapperCitationEdge
+from ...models import MapperCitationEdge, MapperWork
+from . import works as works_service
 
 logger = logging.getLogger(__name__)
 
@@ -97,3 +98,153 @@ async def edges_touching(
         )
     )
     return list(result.scalars())
+
+
+async def _version_record_keys(fused: list[Any]) -> list[tuple[str, Any, str]]:
+    """Store record keys behind version links around the fused works: a
+    work's own identifiers (the other side may declare IsVersionOf) and
+    its version-link targets, so one inspector call shows the whole
+    preprint/version-of-record group."""
+    from bibliocanon.model import LinkKind
+
+    pids: set[tuple[str, str]] = set()
+    for work in fused:
+        for pid in work.identifiers or []:
+            pids.add((pid.scheme, pid.value))
+        for link in work.links or []:
+            if getattr(link, "kind", None) == LinkKind.VERSION and link.pid is not None:
+                pids.add((link.pid.scheme, link.pid.value))
+    return works_service.record_keys_for_version_pids(sorted(pids)) if pids else []
+
+
+async def _missing_row_ids(session: AsyncSession, fused: list[Any], known: set[int]) -> set[int]:
+    """mapper_works ids the fused works resolve to that are not loaded
+    yet (versions found through record keys)."""
+    scheme_column = works_service.row_scheme_columns()
+    clauses = []
+    for work in fused:
+        for scheme, value in works_service._work_ids(work).items():
+            column = scheme_column.get(scheme)
+            if value and column:
+                clauses.append(getattr(MapperWork, column) == value)
+    if not clauses:
+        return set()
+    result = await session.execute(select(MapperWork).where(or_(*clauses)))
+    return {row.id for row in result.scalars() if row.id not in known}
+
+
+async def inspector_network(session: AsyncSession, work_id: int) -> dict[str, Any]:
+    """Merged citation links and version groups for one work's inspector.
+
+    The per-source rows touching ``work_id`` merge through
+    :func:`canon_trial.edges.merge_edges` (confidence = agreeing
+    sources); version groups come from
+    :func:`canon_trial.versions.version_groups` over the re-fused rows,
+    and :func:`canon_trial.versions.rollup_edges` maps both edge ends to
+    their group representative, so a citation of the preprint counts for
+    the version of record. Ids in the result are mapper_works ids.
+    """
+    from canon_trial.edges import EdgeObservation, merge_edges
+    from canon_trial.versions import rollup_edges, version_groups
+
+    touching = await edges_touching(session, [work_id])
+    row_ids = sorted({work_id, *(e.citing_id for e in touching), *(e.cited_id for e in touching)})
+    result = await session.execute(select(MapperWork).where(MapperWork.id.in_(row_ids)))
+    rows = {row.id: row for row in result.scalars()}
+    # VERSION links name works the edges may not touch; pull their
+    # records (and rows, and edges) in so the group lists preprint and
+    # record of record together even when only one has edge rows.
+    base = works_service.refuse_rows(list(rows.values()))
+    extra = await _version_record_keys(base)
+    fused = works_service.refuse_rows(list(rows.values()), extra) if extra else base
+    if extra:
+        new_ids = await _missing_row_ids(session, fused, set(rows))
+        if new_ids:
+            result = await session.execute(
+                select(MapperWork).where(MapperWork.id.in_(sorted(new_ids)))
+            )
+            for row in result.scalars():
+                rows[row.id] = row
+            touching = await edges_touching(session, list(rows))
+
+    # Map fused canonical ids to row ids and back (by the row's id
+    # columns, so a re-fusion that splits a cluster still lands).
+    scheme_column = works_service.row_scheme_columns()
+    canon_of_row: dict[int, str] = {}
+    row_of_canon: dict[str, MapperWork] = {}
+    for work in fused:
+        ids = works_service._work_ids(work)
+        for row_id, row in sorted(rows.items()):
+            if all(
+                getattr(row, scheme_column[scheme]) == value
+                for scheme, value in ids.items()
+                if value
+            ):
+                if row_id not in canon_of_row:
+                    canon_of_row[row_id] = work.canonical_id
+                    row_of_canon.setdefault(work.canonical_id, row)
+                break
+    for row_id, row in rows.items():
+        canon_of_row.setdefault(row_id, row.canonical_id)
+        row_of_canon.setdefault(row.canonical_id, row)
+
+    groups = version_groups(fused)
+    observations = [
+        EdgeObservation(
+            citing=canon_of_row.get(edge.citing_id, str(edge.citing_id)),
+            cited=canon_of_row.get(edge.cited_id, str(edge.cited_id)),
+            source=edge.source,
+            from_reference_list=edge.from_reference_list,
+        )
+        for edge in touching
+    ]
+    rolled = rollup_edges(merge_edges(observations), groups)
+
+    def row_id_of(canon: str) -> int | None:
+        row = row_of_canon.get(canon)
+        return row.id if row is not None else None
+
+    edges_out = [
+        {
+            "citing": citing,
+            "cited": cited,
+            "sources": list(edge.sources),
+            "from_reference_list": edge.from_reference_list,
+        }
+        for edge in rolled
+        if (citing := row_id_of(edge.citing)) is not None
+        and (cited := row_id_of(edge.cited)) is not None
+    ]
+
+    versions: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for _canon, group in groups.items():
+        if group.primary in seen or len(group.members) < 2:
+            continue
+        seen.add(group.primary)
+        members = []
+        for member_canon in sorted(group.members):
+            row = row_of_canon.get(member_canon)
+            if row is None:
+                continue
+            members.append(
+                {
+                    "work_id": row.id,
+                    "primary": member_canon == group.primary,
+                    "title": row.title,
+                    "year": row.year,
+                    "type": row.type,
+                    "doi": row.doi,
+                    "openalex_id": row.openalex_id,
+                    "arxiv_id": row.arxiv_id,
+                }
+            )
+        if len(members) >= 2:
+            versions.append(
+                {
+                    "primary": row_id_of(group.primary),
+                    "members": members,
+                    "member_ids": [member["work_id"] for member in members],
+                }
+            )
+    return {"edges": edges_out, "versions": versions}

@@ -12,6 +12,7 @@ gap cue phrases. Nothing is generated, which removes the fabricated-quote
 failure mode by construction.
 """
 
+import asyncio
 import re
 import xml.etree.ElementTree as ET
 from typing import Any
@@ -277,7 +278,9 @@ async def gap_quotes(
                 continue
     if not quotes:
         return []
-    scores = _rerank(rerank_fn, statement or "research gap", [q["quote"] for q in quotes])
+    scores = await asyncio.to_thread(
+        _rerank, rerank_fn, statement or "research gap", [q["quote"] for q in quotes]
+    )
     for index, quote in enumerate(quotes):
         quote["score"] = round(scores[index], 4) if scores is not None else None
     quotes.sort(key=lambda q: -(q["score"] if q["score"] is not None else -1))

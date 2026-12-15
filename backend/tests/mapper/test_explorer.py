@@ -154,3 +154,33 @@ async def test_record_edges_merges_duplicates_in_one_batch(db) -> None:
     assert await edges.record(db, batch) == 1
     row = (await db.execute(select(MapperCitationEdge))).scalars().one()
     assert row.from_reference_list is True
+
+
+async def test_round_counts_and_citing_stats(db) -> None:
+    pid = await _project(db)
+    core = _work("c1", "10.1234/s1", "W1", "Selection one")
+    included = _work("c2", "10.1234/s2", "W2", "Selection two")
+    gone = _work("c3", "10.1234/s3", "W3", "Excluded again")
+    db.add_all([core, included, gone])
+    await db.flush()
+    await _papers(
+        db,
+        pid,
+        [(core.id, "core", 0), (included.id, "included", 2), (gone.id, "excluded", 1)],
+    )
+    from journal_browser.services.mapper import expansion
+
+    await expansion._save_citing_stats(
+        db,
+        pid,
+        {str(core.id): {"total": 4300, "loaded": 200}, "999999": {"total": 5, "loaded": 5}},
+    )
+
+    view = await explorer_service.explorer_view(db, pid)
+    # Only currently-included papers count, under their own round.
+    assert view["rounds"] == [{"round": 2, "new_includes": 1}]
+    # Citing stats surface for selection papers only.
+    assert view["citing"] == [{"work_id": core.id, "total": 4300, "loaded": 200}]
+
+    counts = await explorer_service.round_counts(db, pid)
+    assert counts == [{"round": 2, "new_includes": 1}]

@@ -18,6 +18,7 @@ from . import (
     screening,
     seeds,
     vocabulary,
+    works,
 )
 
 
@@ -36,3 +37,4 @@ router.include_router(query.router)
 router.include_router(harvest.router)
 router.include_router(map.router)
 router.include_router(screening.router)
+router.include_router(works.router)

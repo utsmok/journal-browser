@@ -35,11 +35,12 @@ from collections import deque
 from itertools import pairwise
 from typing import Any
 
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...models import MapperWork
+from ...models import MapperProjectPaper, MapperWork
 from . import edges as edges_service
-from . import projects, works
+from . import expansion, projects, works
 
 logger = logging.getLogger(__name__)
 
@@ -108,6 +109,13 @@ async def explorer_view(session: AsyncSession, project_id: str) -> dict[str, Any
         for edge in touching
         if edge.citing_id in shown_set and edge.cited_id in shown_set
     ]
+    stats = await expansion.load_citing_stats(session, project_id)
+    selection_ids = {work.id for _p, work in selection}
+    citing = [
+        {"work_id": int(work_id), "total": row["total"], "loaded": row["loaded"]}
+        for work_id, row in sorted(stats.items(), key=lambda item: int(item[0]))
+        if int(work_id) in selection_ids
+    ]
     return {
         "selection": [_paper_out(paper, work) for paper, work in selection],
         "candidates": [
@@ -122,7 +130,24 @@ async def explorer_view(session: AsyncSession, project_id: str) -> dict[str, Any
         "rounds": [
             {"round": round_no, "new_includes": count} for round_no, count in sorted(rounds.items())
         ],
+        "citing": citing,
     }
+
+
+async def round_counts(session: AsyncSession, project_id: str) -> list[dict[str, int]]:
+    """New includes per round (the bottom bar's round breakdown), one
+    count per round that has included papers, oldest first. Stored data
+    only; the same numbers the explorer view returns as ``rounds``."""
+    result = await session.execute(
+        select(MapperProjectPaper.round, func.count())
+        .where(
+            MapperProjectPaper.project_id == project_id,
+            MapperProjectPaper.state == "included",
+        )
+        .group_by(MapperProjectPaper.round)
+        .order_by(MapperProjectPaper.round)
+    )
+    return [{"round": round_no, "new_includes": count} for round_no, count in result.all()]
 
 
 def _paper_out(paper: Any, work: MapperWork) -> dict[str, Any]:

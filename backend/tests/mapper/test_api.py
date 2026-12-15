@@ -222,7 +222,7 @@ async def test_lookup_sync_under_limit(mapper_client) -> None:
     pid = (await _make_project(mapper_client))["id"]
 
     with (
-        unittest.mock.patch.object(works, "make_canon", lambda sources: fake),
+        unittest.mock.patch.object(works, "make_canon", lambda sources, **k: fake),
         unittest.mock.patch.object(works.mapper_clients, "openalex", _no_client),
     ):
         resp = await mapper_client.post(
@@ -277,7 +277,7 @@ async def test_keys_check_without_header(mapper_client) -> None:
 
 
 async def test_keys_check_with_user_key(mapper_client, monkeypatch) -> None:
-    from journal_browser.services.mapper import clients
+    from journal_browser.services.mapper import clients, context
 
     class Limit:
         def __init__(self, remaining):
@@ -293,7 +293,11 @@ async def test_keys_check_with_user_key(mapper_client, monkeypatch) -> None:
         async def rate_limit(self):
             return Rate(answer["remaining"])
 
+    seen_keys = []
+
     async def fake_openalex(*, check_budget=True):
+        # The real getter picks its credential from this contextvar.
+        seen_keys.append(context.current_keys.get().openalex)
         return FakeOA()
 
     monkeypatch.setattr(clients, "openalex", fake_openalex)
@@ -304,6 +308,7 @@ async def test_keys_check_with_user_key(mapper_client, monkeypatch) -> None:
     )
     assert r.status_code == 200, r.text
     assert r.json()["sources"]["openalex"] is True
+    assert seen_keys == ["user-key"]
 
     # OpenAlex answers an unknown key as a keyless caller: no daily budget.
     answer["remaining"] = None
