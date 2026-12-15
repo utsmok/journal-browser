@@ -92,7 +92,13 @@ def classify(source: str, method: str, url: str) -> tuple[str, float]:
     elif "search.semantic" in query:
         call_class = "semantic"
         cost = PRICES["semantic"]
-    elif "search" in query:
+    elif (
+        "search" in query
+        or any(name.startswith("search.") for name in query)
+        or ".search" in query.get("filter", "")
+    ):
+        # A search filter (title_and_abstract.search:x) is billed as a
+        # search: checked against rate_limit() on 2026-12-15.
         call_class = "search"
         cost = PRICES["search"]
     elif any(name == "group_by" or name.startswith("group_by.") for name in query):

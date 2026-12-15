@@ -1,0 +1,498 @@
+"""Snowballing with local data first (DESIGN.md, "Snowballing with
+local data first").
+
+One expansion round takes the selection (core + included papers), skips
+works whose ``mapper_expansions`` row for the direction and source is
+fresh, and collects ids from stored payloads (``referenced_openalex_ids``,
+``related_openalex_ids``) and stored edges before any fetch. Missing ids
+resolve through ``works.lookup`` (the canon store replays asks inside
+the freshness window offline), land as candidates with provenance, and
+their citation edges are recorded per source. Re-running a finished
+round inside the window makes zero network calls: fresh expansion rows
+skip the fetch and fresh canon asks replay from the store.
+
+Directions: ``references`` (foundations), ``citing`` (new work),
+``related`` (OpenAlex related works, always local), ``recommendations``
+(Semantic Scholar positives/negatives).
+"""
+
+import logging
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ...config import get_settings
+from ...models import MapperExpansion, MapperWork
+from . import clients, projects, works
+from . import edges as edges_service
+from .jobs import JobHandle
+
+logger = logging.getLogger(__name__)
+
+MODES: dict[str, str] = {
+    "foundations": "references",
+    "new": "citing",
+    "similar": "related",
+    "recommendations": "recommendations",
+}
+
+#: Citing works fetched per selection paper (DESIGN.md: caps keep depth-2
+#: graphs out; sorted by citation count, "200 of 4,300 loaded" in the UI).
+CITING_CAP = 200
+
+#: Semantic Scholar recommendation list caps (API limit 500 per side).
+RECOMMENDATION_CAP = 100
+
+SELECTION_STATES = ("core", "included")
+
+#: One collected id: identity key ("openalex:W1"/"doi:10.x/y"), the source
+#: that named it, and what to write. ``edge=True`` entries become citation
+#: edges between the owner work and the resolved row.
+Entry = dict[str, Any]
+
+
+async def expand(
+    handle: JobHandle, session: AsyncSession, project_id: str, mode: str, round_no: int
+) -> dict[str, Any]:
+    """Run one expansion round for the project's current selection."""
+    direction = MODES[mode]
+    selection_rows = await projects.papers(session, project_id, states=list(SELECTION_STATES))
+    selection = [work for _paper, work in selection_rows]
+    if not selection:
+        return {
+            "mode": mode,
+            "round": round_no,
+            "added": 0,
+            "edges": 0,
+            "reason": "no_selection",
+        }
+
+    handle.progress(mode=mode, selection=len(selection))
+    expansion_rows: list[dict[str, Any]] = []
+
+    if direction == "recommendations":
+        entries, rows = await _recommendations(session, project_id, selection)
+        expansion_rows = rows
+    else:
+        entries = []
+        for index, work in enumerate(selection):
+            if direction == "references":
+                found, rows = await _references(session, work)
+            elif direction == "citing":
+                found, rows = await _citing(session, work)
+            else:
+                found, rows = _related(work)
+            entries.extend(found)
+            expansion_rows.extend(rows)
+            handle.progress(done=index + 1)
+
+    resolved = await _resolve_missing(session, entries)
+    handle.progress(resolved=len(resolved))
+
+    edge_rows = [
+        (
+            (entry["owner_id"], resolved[entry["key"]], entry["source"], True)
+            if entry.get("out")
+            else (resolved[entry["key"]], entry["owner_id"], entry["source"], False)
+        )
+        for entry in entries
+        if entry.get("edge")
+        and entry["key"] in resolved
+        and entry.get("owner_id") is not None
+        and resolved[entry["key"]] != entry["owner_id"]
+    ]
+    n_edges = await edges_service.record(session, edge_rows)
+
+    added = await _add_candidates(session, project_id, entries, resolved, direction, round_no)
+    await _record_expansions(session, expansion_rows)
+    return {
+        "mode": mode,
+        "direction": direction,
+        "round": round_no,
+        "selection": len(selection),
+        "found_ids": len({entry["key"] for entry in entries}),
+        "new_rows": len(resolved),
+        "added": added,
+        "edges": n_edges,
+    }
+
+
+async def _resolve_missing(session: AsyncSession, entries: list[Entry]) -> dict[str, int]:
+    """mapper_works rows for every collected id key.
+
+    Entries can already carry ``row_id`` (OpenAlex search results come
+    projected); the rest resolve through ``works.lookup`` in one call —
+    the canon store replays fresh asks offline. Returns id key -> row id.
+    """
+    resolved: dict[str, int] = {}
+    todo: dict[str, str] = {}
+    for entry in entries:
+        row_id = entry.get("row_id")
+        if row_id is not None:
+            resolved[entry["key"]] = row_id
+        else:
+            # Entry keys are scheme:value, exactly what pid_for parses.
+            todo[entry["key"]] = entry["key"]
+    todo = {key: value for key, value in todo.items() if key not in resolved}
+    if todo:
+        looked_up = await works.lookup(session, list(todo.values()), tier="light")
+        for key, value in todo.items():
+            row_id = looked_up.get(value)
+            if row_id is not None:
+                resolved[key] = row_id
+    return resolved
+
+
+async def _add_candidates(
+    session: AsyncSession,
+    project_id: str,
+    entries: list[Entry],
+    resolved: dict[str, int],
+    direction: str,
+    round_no: int,
+) -> int:
+    """Add works that have no project row yet as candidates, with one
+    provenance entry per (finding work, source). Papers already in the
+    project keep their state."""
+    by_owner: dict[tuple[int, str], set[int]] = {}
+    for entry in entries:
+        row_id = resolved.get(entry["key"])
+        if row_id is None or entry.get("owner_id") is None:
+            continue
+        by_owner.setdefault((entry["owner_id"], entry["source"]), set()).add(row_id)
+    added = 0
+    for (owner_id, source), ids in sorted(by_owner.items()):
+        added += await projects.add_candidates(
+            session,
+            project_id,
+            sorted(ids),
+            via="expansion",
+            source=source,
+            from_work_id=owner_id,
+            direction=direction,
+            round=round_no,
+        )
+    return added
+
+
+async def _fresh_expansions(session: AsyncSession, work_id: int, direction: str) -> set[str]:
+    """Sources whose expansion row for this work and direction is inside
+    the freshness window: their stored data is reused, no call is made."""
+    limit = datetime.now(UTC) - timedelta(days=get_settings().mapper_freshness_days)
+    result = await session.execute(
+        select(MapperExpansion.source).where(
+            MapperExpansion.work_id == work_id,
+            MapperExpansion.direction == direction,
+            MapperExpansion.expanded_at >= limit,
+        )
+    )
+    return set(result.scalars())
+
+
+async def _references(
+    session: AsyncSession, work: MapperWork
+) -> tuple[list[Entry], list[dict[str, Any]]]:
+    """References of one selection work.
+
+    OpenAlex ``referenced_works`` comes free with the work record (no
+    fetch). The printed reference lines (``/works/{id}/references``) add
+    raw DOIs the linked list does not name. OpenCitations adds its CC0
+    list; Crossref fills in when OpenAlex has no reference list at all.
+    Every consulted source writes one freshness row, so later rounds
+    replay local data only.
+    """
+    entries: list[Entry] = [
+        {
+            "key": f"openalex:{openalex_id}",
+            "owner_id": work.id,
+            "owner": ("openalex", work.openalex_id) if work.openalex_id else None,
+            "source": "openalex",
+            "edge": True,
+            "out": True,
+        }
+        for openalex_id in work.referenced_openalex_ids or []
+    ]
+    fresh = await _fresh_expansions(session, work.id, "references")
+
+    if work.openalex_id and "openalex" not in fresh:
+        client = await clients.openalex()
+        try:
+            lines = await client.works.reference_lines(work.openalex_id)
+        except Exception:
+            logger.exception("openalex reference lines failed (%s)", work.openalex_id)
+            lines = []
+        raw_dois = {
+            line.raw_doi.lower()
+            for line in lines
+            if line.raw_doi and line.raw_doi.lower() != work.doi
+        }
+        entries.extend(_doi_entries(raw_dois, work, source="openalex", out=True))
+    rows = [
+        {
+            "work_id": work.id,
+            "direction": "references",
+            "source": "openalex",
+            "n": len(entries),
+        }
+    ]
+
+    if work.doi and "opencitations" not in fresh:
+        client = await clients.opencitations()
+        try:
+            oc_rows = await client.index.references(f"doi:{work.doi}")
+        except Exception:
+            logger.exception("opencitations references failed (%s)", work.doi)
+            oc_rows = []
+        cited = {
+            pid.value
+            for row in oc_rows
+            for pid in row.cited_identifiers
+            if pid.scheme == "doi" and pid.value != work.doi
+        }
+        rows.append(
+            {
+                "work_id": work.id,
+                "direction": "references",
+                "source": "opencitations",
+                "n": len(cited),
+            }
+        )
+        entries.extend(_doi_entries(cited, work, source="opencitations", out=True))
+    elif "opencitations" in fresh:
+        rows.append(
+            {"work_id": work.id, "direction": "references", "source": "opencitations", "n": 0}
+        )
+
+    if work.doi and "crossref" not in fresh and not (work.referenced_openalex_ids or []):
+        # Primary reference list empty: ask Crossref (DESIGN.md merge rule).
+        client = await clients.crossref()
+        try:
+            crossref_work = await client.works.get(work.doi)
+        except Exception:
+            logger.exception("crossref references failed (%s)", work.doi)
+            crossref_work = None
+        cited = {
+            (ref.doi or "").lower()
+            for ref in (getattr(crossref_work, "reference", None) or [])
+            if ref.doi
+        }
+        cited.discard(work.doi)
+        rows.append(
+            {"work_id": work.id, "direction": "references", "source": "crossref", "n": len(cited)}
+        )
+        entries.extend(_doi_entries(cited, work, source="crossref", out=True))
+    elif "crossref" in fresh:
+        rows.append({"work_id": work.id, "direction": "references", "source": "crossref", "n": 0})
+
+    return entries, rows
+
+
+async def _citing(
+    session: AsyncSession, work: MapperWork
+) -> tuple[list[Entry], list[dict[str, Any]]]:
+    """Works citing one selection work.
+
+    OpenAlex ``cites:`` is the primary (one filter-only call per work,
+    capped at :data:`CITING_CAP` sorted by citation count); OpenCitations
+    fills DOIs OpenAlex does not link. Fresh rows replay stored edges.
+    """
+    entries: list[Entry] = []
+    rows: list[dict[str, Any]] = []
+    fresh = await _fresh_expansions(session, work.id, "citing")
+
+    if work.openalex_id and "openalex" not in fresh:
+        from bibliofabric.openalex.filters import WorksFilters
+
+        client = await clients.openalex()
+        try:
+            page = await client.works.search(
+                WorksFilters(cites=work.openalex_id),
+                sort="cited_by_count:desc",
+                page_size=100,
+                select=[
+                    "id",
+                    "doi",
+                    "title",
+                    "publication_year",
+                    "type",
+                    "cited_by_count",
+                    "primary_location",
+                ],
+            )
+        except Exception:
+            logger.exception("openalex citing failed (%s)", work.openalex_id)
+            page = None
+        results = (list(page.results) if page else [])[:CITING_CAP]
+        projected = await works.upsert_openalex(session, results) if results else {}
+        rows.append(
+            {"work_id": work.id, "direction": "citing", "source": "openalex", "n": len(results)}
+        )
+        for result in results:
+            if result.id == work.openalex_id:
+                continue
+            entries.append(
+                {
+                    "key": f"openalex:{result.id}",
+                    "owner_id": work.id,
+                    "owner": ("openalex", work.openalex_id),
+                    "source": "openalex",
+                    "edge": True,
+                    "out": False,
+                    "row_id": projected.get(result.id),
+                }
+            )
+    elif "openalex" in fresh:
+        rows.append({"work_id": work.id, "direction": "citing", "source": "openalex", "n": 0})
+
+    if work.doi and "opencitations" not in fresh:
+        client = await clients.opencitations()
+        try:
+            oc_rows = await client.index.citations(f"doi:{work.doi}")
+        except Exception:
+            logger.exception("opencitations citations failed (%s)", work.doi)
+            oc_rows = []
+        citing = {
+            pid.value
+            for row in oc_rows
+            for pid in row.citing_identifiers
+            if pid.scheme == "doi" and pid.value != work.doi
+        }
+        rows.append(
+            {"work_id": work.id, "direction": "citing", "source": "opencitations", "n": len(citing)}
+        )
+        entries.extend(_doi_entries(citing, work, source="opencitations", out=False))
+    elif "opencitations" in fresh:
+        rows.append({"work_id": work.id, "direction": "citing", "source": "opencitations", "n": 0})
+
+    return entries, rows
+
+
+def _related(work: MapperWork) -> tuple[list[Entry], list[dict[str, Any]]]:
+    """OpenAlex related works: part of the work record, never a fetch,
+    and not citation edges (candidates only)."""
+    entries = [
+        {
+            "key": f"openalex:{openalex_id}",
+            "owner_id": work.id,
+            "owner": ("openalex", work.openalex_id) if work.openalex_id else None,
+            "source": "openalex",
+            "edge": False,
+            "out": False,
+        }
+        for openalex_id in work.related_openalex_ids or []
+    ]
+    rows = [{"work_id": work.id, "direction": "related", "source": "openalex", "n": len(entries)}]
+    return entries, rows
+
+
+def _doi_entries(dois: set[str], work: MapperWork, *, source: str, out: bool) -> list[Entry]:
+    owner = ("doi", work.doi) if work.doi else None
+    return [
+        {
+            "key": f"doi:{doi.lower()}",
+            "owner_id": work.id,
+            "owner": owner,
+            "source": source,
+            "edge": True,
+            "out": out,
+        }
+        for doi in sorted(dois)
+    ]
+
+
+async def _recommendations(
+    session: AsyncSession, project_id: str, selection: list[MapperWork]
+) -> tuple[list[Entry], list[dict[str, Any]]]:
+    """Semantic Scholar recommendations from core positives and excluded
+    negatives. The call is project-level; results carry no citation
+    edges. One freshness row per core paper keeps the rerun offline."""
+    pairs = await projects.papers(session, project_id)
+    positives = [_s2_id(work) for paper, work in pairs if paper.state == "core"]
+    negatives = [_s2_id(work) for paper, work in pairs if paper.state == "excluded"]
+    positives = [p for p in positives if p][:RECOMMENDATION_CAP]
+    negatives = [n for n in negatives if n][:RECOMMENDATION_CAP]
+
+    fresh = (
+        await _fresh_expansions(session, selection[0].id, "recommendations") if selection else set()
+    )
+    if "semanticscholar" in fresh:
+        return [], _recommendation_rows(selection, 0)
+
+    if not positives:
+        return [], []
+
+    client = await clients.semanticscholar()
+    try:
+        papers = await client.recommendations.for_list(
+            positives,
+            negatives,
+            select=["paperId", "externalIds", "title", "year"],
+        )
+    except Exception:
+        logger.exception("semantic scholar recommendations failed")
+        papers = []
+
+    dois: set[str] = set()
+    for paper in papers:
+        doi = paper.doi
+        if doi:
+            dois.add(doi.lower())
+    entries = [
+        {
+            "key": f"doi:{doi}",
+            "owner_id": selection[0].id if selection else None,
+            "owner": None,
+            "source": "semanticscholar",
+            "edge": False,
+            "out": False,
+        }
+        for doi in sorted(dois)
+    ]
+    return entries, _recommendation_rows(selection, len(entries))
+
+
+def _recommendation_rows(selection: list[MapperWork], n: int) -> list[dict[str, Any]]:
+    """One freshness row per positive (core) paper."""
+    return [
+        {"work_id": work.id, "direction": "recommendations", "source": "semanticscholar", "n": n}
+        for work in selection
+    ]
+
+
+async def _record_expansions(session: AsyncSession, rows: list[dict[str, Any]]) -> None:
+    """Upsert the (work, direction, source) freshness rows."""
+    if not rows:
+        return
+    values = [
+        {
+            "work_id": row["work_id"],
+            "direction": row["direction"],
+            "source": row["source"],
+            "n_results": row["n"],
+            "expanded_at": datetime.now(UTC),
+        }
+        for row in rows
+        if row["work_id"] is not None
+    ]
+    if not values:
+        return
+    stmt = pg_insert(MapperExpansion).values(values)
+    stmt = stmt.on_conflict_do_update(
+        index_elements=["work_id", "direction", "source"],
+        set_={"n_results": stmt.excluded.n_results, "expanded_at": stmt.excluded.expanded_at},
+    )
+    await session.execute(stmt)
+    await session.commit()
+
+
+def _s2_id(work: MapperWork) -> str | None:
+    """The id form Semantic Scholar accepts: its own id when known, else
+    the DOI-shaped id."""
+    if work.s2_id:
+        return work.s2_id
+    if work.doi:
+        return f"DOI:{work.doi}"
+    return None

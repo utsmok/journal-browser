@@ -82,15 +82,43 @@ def tier_sources(tier: Tier, settings: dict[str, Any] | None = None) -> list[str
     return sources
 
 
-def make_canon(sources: list[str]) -> Canon:
+def make_canon(sources: list[str], clients: dict[str, Any] | None = None) -> Canon:
     """The canon for one lookup: shared store, freshness = the mapper
-    window, ask logging into mapper_requests."""
+    window, ask logging into mapper_requests. `clients` injects the
+    pooled mapper clients (per browser key, shared cache, request log);
+    a source missing from the map falls back to bibliocanon's own
+    client."""
     return Canon(
         store=canon_store(),
         sources={EntityKind.WORK: sources},
         max_age=timedelta(days=get_settings().mapper_freshness_days),
         on_ask=_log_ask,
+        clients=clients or None,
     )
+
+
+async def mapper_canon_clients(sources: list[str]) -> dict[str, Any]:
+    """Resolve the pooled mapper clients for the canon's sources.
+
+    The openalex getter runs first so BudgetExceeded still propagates to
+    the router (402) before any ask. Sources whose getter is patched to
+    return None (tests) are left out, so the canon builds its own."""
+    getters = {
+        "openalex": mapper_clients.openalex,
+        "crossref": mapper_clients.crossref,
+        "datacite": mapper_clients.datacite,
+        "openaire": mapper_clients.openaire,
+        "europepmc": mapper_clients.europepmc,
+    }
+    resolved: dict[str, Any] = {}
+    for source in sources:
+        getter = getters.get(source)
+        if getter is None:
+            continue
+        client = await getter()
+        if client is not None:
+            resolved[source] = client
+    return resolved
 
 
 def _log_ask(ask: Ask) -> None:
@@ -155,8 +183,11 @@ async def lookup(
     if not todo:
         return out
 
+    source_list = tier_sources(tier, settings)
+    # The warm call keeps BudgetExceeded propagating to the router (402).
     await mapper_clients.openalex()
-    canon = make_canon(tier_sources(tier, settings))
+    injected = await mapper_canon_clients(source_list)
+    canon = make_canon(source_list, clients=injected) if injected else make_canon(source_list)
     resolutions: list[Any] = []
     try:
         resolutions = await canon.works([pids[raw] for raw in todo])

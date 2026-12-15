@@ -62,10 +62,12 @@ def _client_classes() -> dict[str, tuple[type, type[BaseModel]]]:
     from bibliofabric.datacite import DataCiteClient, DataCiteSettings
     from bibliofabric.europepmc import EuropePmcClient, EuropePmcSettings
     from bibliofabric.mesh import MeshClient, MeshSettings
+    from bibliofabric.ols import OlsClient, OlsSettings
     from bibliofabric.openaire import OpenAireClient, OpenAireSettings
     from bibliofabric.openalex import OpenAlexClient, OpenAlexSettings
     from bibliofabric.opencitations import OpenCitationsClient, OpenCitationsSettings
     from bibliofabric.pubmed import PubmedClient, PubmedSettings
+    from bibliofabric.pubtator import PubtatorClient, PubtatorSettings
     from bibliofabric.semanticscholar import SemanticScholarClient, SemanticScholarSettings
     from bibliofabric.wikidata import WikidataClient, WikidataSettings
 
@@ -75,6 +77,8 @@ def _client_classes() -> dict[str, tuple[type, type[BaseModel]]]:
         "pubmed": (PubmedClient, PubmedSettings),
         "europepmc": (EuropePmcClient, EuropePmcSettings),
         "mesh": (MeshClient, MeshSettings),
+        "ols": (OlsClient, OlsSettings),
+        "pubtator": (PubtatorClient, PubtatorSettings),
         "crossref": (CrossrefClient, CrossrefSettings),
         "opencitations": (OpenCitationsClient, OpenCitationsSettings),
         "openaire": (OpenAireClient, OpenAireSettings),
@@ -94,8 +98,10 @@ def _mapper_dir() -> Path:
     if _cache_dir is None:
         path = Path(get_settings().landing_dir) / "mapper"
         path.mkdir(parents=True, exist_ok=True)
-        _bridge_cache_env()
+        # Set _cache_dir first: _bridge_cache_env reads cache_path(),
+        # which comes back through here.
         _cache_dir = path
+        _bridge_cache_env()
     return _cache_dir
 
 
@@ -302,11 +308,11 @@ async def openaire() -> Any:
 
 
 async def pubtator() -> Any:
-    raise NotImplementedErrorPending("the PubTator client ships with bibliofabric 0.19")
+    return await _get("pubtator", "anonymous", None)
 
 
 async def ols() -> Any:
-    raise NotImplementedErrorPending("the OLS client ships with bibliofabric 0.19")
+    return await _get("ols", "anonymous", None)
 
 
 async def close_all() -> None:

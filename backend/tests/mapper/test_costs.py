@@ -33,6 +33,18 @@ from journal_browser.services.mapper import costs
             0.0001,
         ),
         ("https://api.openalex.org/works?search=crispr", "search", 0.001),
+        # Search filters are billed as searches (checked against rate_limit()).
+        (
+            "https://api.openalex.org/works?filter=title_and_abstract.search:oxygenator",
+            "search",
+            0.001,
+        ),
+        (
+            "https://api.openalex.org/works?filter=title.search:a,publication_year:2020"
+            "&group_by=publication_year",
+            "search",
+            0.001,
+        ),
         (
             "https://api.openalex.org/works?search=crispr&rerank=true",
             "search",

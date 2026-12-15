@@ -182,3 +182,225 @@ class JobOut(BaseModel):
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
+
+
+# --- Screening stage (screening slice) ---
+
+
+class ScreeningItemOut(BaseModel):
+    """One paper for the screening queue. The browser model trains on the
+    labeled rows and ranks the unlabeled ones; ``cited_core`` feeds the
+    "why this ranks high" line."""
+
+    work_id: int
+    title: str
+    abstract: str | None
+    year: int | None
+    venue: str | None
+    doi: str | None
+    openalex_id: str | None
+    state: ProjectState
+    screening_label: ScreeningLabel | None
+    note: str | None
+    cited_core: int
+
+
+class ScreeningItemsOut(BaseModel):
+    items: list[ScreeningItemOut]
+
+
+class ScreeningLabelIn(BaseModel):
+    """One screening decision. ``null`` undoes a label; ``reason`` is the
+    exclusion note (kept on the paper)."""
+
+    work_id: int
+    label: ScreeningLabel | None = None
+    reason: str | None = Field(default=None, max_length=2000)
+
+
+class OpenaireProjectOut(BaseModel):
+    id: str
+    code: str | None
+    acronym: str | None
+    title: str | None
+    funder: str | None
+    work_ids: list[int]
+
+
+class OpenaireProjectsOut(BaseModel):
+    projects: list[OpenaireProjectOut]
+    works: dict[str, list[str]]
+    missing: list[int]
+
+
+class OptionStatusOut(BaseModel):
+    available: bool
+    reason: str | None = None
+    downloaded: bool | None = None
+    needs_opt_in: bool | None = None
+
+
+class OptionsStatusOut(BaseModel):
+    sapbert: OptionStatusOut
+    gliner: OptionStatusOut
+
+
+class SynonymsIn(BaseModel):
+    terms: list[str] = Field(min_length=1, max_length=100)
+    candidates: list[str] = Field(min_length=1, max_length=2000)
+    threshold: float = Field(default=0.6, ge=0.0, le=1.0)
+    top_k: int = Field(default=8, ge=1, le=25)
+
+
+class SynonymHit(BaseModel):
+    text: str
+    score: float
+
+
+class SynonymsOut(BaseModel):
+    synonyms: dict[str, list[SynonymHit]]
+
+
+# --- Stage 1: brief and seeds (seeds slice) ---
+
+
+class ReferenceIn(BaseModel):
+    """One pasted reference or title to match against the sources."""
+
+    title: str = Field(min_length=1, max_length=500)
+    authors: list[str] = []
+    year: int | None = None
+    doi: str | None = None
+
+
+class SeedImportIn(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=200)
+
+
+class SeedImportRow(BaseModel):
+    requested: str
+    work_id: int
+    title: str | None = None
+
+
+class SeedImportOut(BaseModel):
+    """Ids that became core papers, plus the ones that matched nothing."""
+
+    imported: list[SeedImportRow]
+    unmatched: list[str]
+
+
+class SeedImportJob(BaseModel):
+    """A large seed list runs as a job; poll the jobs endpoint."""
+
+    job_id: str
+
+
+class MatchCandidate(BaseModel):
+    source: str
+    score: float
+    openalex_id: str | None = None
+    doi: str | None = None
+    title: str | None = None
+    year: int | None = None
+    authors: list[str] = []
+
+
+class ReferenceMatchRow(BaseModel):
+    requested: ReferenceIn
+    status: Literal["auto", "confirm", "none"]
+    score: float
+    candidates: list[MatchCandidate]
+
+
+class SeedMatchIn(BaseModel):
+    references: list[ReferenceIn] = Field(min_length=1, max_length=25)
+
+
+# --- Stage 2: explore (explorer slice) ---
+
+
+class ExploreIn(BaseModel):
+    mode: Literal["foundations", "new", "similar", "recommendations"]
+    round: int = Field(default=1, ge=1, le=999)
+
+
+class ExploreJob(BaseModel):
+    job_id: str
+
+
+class ExplorerFeature(BaseModel):
+    """The raw per-score numbers; the browser turns them into scores."""
+
+    out_links: int
+    in_links: int
+    cocitation: float
+    coupling: float
+    similarity: float | None
+    excluded_share: float
+    year: int | None
+
+
+class ConnectionOut(BaseModel):
+    """One selection paper a candidate links to, and through which
+    sources (the inspector's "cited by k selected papers")."""
+
+    work_id: int
+    cites: bool
+    cited_by: bool
+    sources: list[str] = []
+
+
+class PaperLite(BaseModel):
+    """A paper row without inspector detail."""
+
+    work_id: int
+    state: ProjectState
+    round: int
+    title: str
+    year: int | None
+    type: str | None
+    venue: str | None
+    doi: str | None
+    openalex_id: str | None
+    cited_by: dict[str, Any]
+    sources: list[str]
+    is_retracted: bool
+
+
+class CandidateOut(PaperLite):
+    features: ExplorerFeature
+    connections: list[ConnectionOut]
+
+
+class RoundStat(BaseModel):
+    round: int
+    new_includes: int
+
+
+class ExplorerOut(BaseModel):
+    """Selection, candidates with features, stored edges among the shown
+    papers, and the per-round include counts for the stopping line."""
+
+    selection: list[PaperLite]
+    candidates: list[CandidateOut]
+    edges: list[tuple[int, int]]
+    rounds: list[RoundStat]
+
+
+class ConnectorIn(BaseModel):
+    group_a: list[int] = Field(min_length=1, max_length=100)
+    group_b: list[int] = Field(min_length=1, max_length=100)
+    max_paths: int = Field(default=5, ge=1, le=20)
+
+
+class ConnectorPath(BaseModel):
+    """Work ids from group A to group B; hops[i] names the direction of
+    the edge from path[i] to path[i+1] ("cites" or "cited_by")."""
+
+    path: list[int]
+    hops: list[str]
+
+
+class ConnectorOut(BaseModel):
+    paths: list[ConnectorPath]

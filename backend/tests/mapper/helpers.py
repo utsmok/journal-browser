@@ -79,9 +79,10 @@ class FakeCanon:
 
 
 def make_canon_factory(fake: FakeCanon):
-    """The seam works.make_canon is patched with."""
+    """The seam works.make_canon is patched with. Absorbs the optional
+    `clients=` kwarg the injected-client lookup passes."""
 
-    def _factory(sources: list[str]) -> FakeCanon:
+    def _factory(sources: list[str], **_kwargs: Any) -> FakeCanon:
         return fake
 
     return _factory
