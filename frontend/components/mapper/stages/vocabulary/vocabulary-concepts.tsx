@@ -17,6 +17,7 @@ import {
   type VocabConcept,
   type Vocabulary,
 } from "@/lib/mapper/vocabulary";
+import { useProject } from "@/components/mapper/workspace/project-context";
 
 /** The concepts editor: one card per concept, terms moved by drag and
  * drop or, as the keyboard-accessible path, the per-term "Move to"
@@ -101,6 +102,7 @@ function ConceptCard({
   onSendToQuery: () => void;
 }) {
   const [draft, setDraft] = React.useState("");
+  const { select } = useProject();
   const others = vocab.concepts.filter((c) => c.id !== concept.id);
   const labelOf = (c: VocabConcept) => c.name || "Unnamed concept";
 
@@ -174,7 +176,13 @@ function ConceptCard({
               className="shrink-0 text-[var(--muted-foreground)]"
               aria-hidden="true"
             />
-            <span className="min-w-0 flex-1 break-words text-sm">{term.text}</span>
+            <button
+              type="button"
+              onClick={() => select({ kind: "term", id: term.id })}
+              className="min-w-0 flex-1 break-words text-left text-sm hover:text-[var(--primary-text)] hover:underline"
+            >
+              {term.text}
+            </button>
             {others.length > 0 && (
               <select
                 value=""

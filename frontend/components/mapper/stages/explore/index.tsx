@@ -24,8 +24,13 @@ import {
 import { useProject } from "@/components/mapper/workspace/project-context";
 import { pickedGraphEdges, pickedGraphNodes } from "@/lib/mapper/explorer-graph";
 import { ApiError, mapperGet, mapperPost, mapperPut } from "@/lib/mapper/api";
-import { readTree } from "@/lib/mapper/query-tree";
-import { scoreCandidates, suggestStopping, type Scored, type SortKey } from "@/lib/mapper/scoring";
+import {
+  scoreCandidates,
+  suggestStopping,
+  explorerBoosts,
+  type Scored,
+  type SortKey,
+} from "@/lib/mapper/scoring";
 import { useJob } from "@/lib/mapper/use-job";
 import type { components } from "@/lib/api-types";
 
@@ -124,19 +129,7 @@ export default function Stage() {
 
   // Boost keywords for the link score: one per enabled query concept,
   // its terms joined as alternatives ("a|b" counts once).
-  const boosts = React.useMemo(() => {
-    const tree = readTree(project.query_tree);
-    return tree.concepts
-      .filter((c) => c.enabled)
-      .map((c) =>
-        c.terms
-          .filter((t) => t.enabled)
-          .map((t) => t.text.trim())
-          .filter(Boolean)
-          .join("|"),
-      )
-      .filter((boost) => boost);
-  }, [project.query_tree]);
+  const boosts = React.useMemo(() => explorerBoosts(project.query_tree), [project.query_tree]);
 
   const scored = React.useMemo(() => {
     const currentYear = new Date().getFullYear();

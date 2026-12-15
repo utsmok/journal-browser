@@ -99,11 +99,14 @@ export default function ScreenStage() {
       </p>
     );
   }
-  if (items.length === 0) {
+  // Core papers are priors, not queue rows; with nothing screenable there
+  // is no queue and no stopping test.
+  if (model.labeledCount === 0 && model.candidateCount === 0) {
     return <p className="text-sm text-[var(--muted-foreground)]">{t("screen.empty")}</p>;
   }
 
   const labeled = model.labeledCount;
+  const screenable = labeled + model.candidateCount;
   const reason = current ? model.reason(current.work_id) : null;
   const exclusionReason =
     reasonKey === "reasonOther" ? reasonNote.trim() : t(`screen.${reasonKey}`);
@@ -115,11 +118,11 @@ export default function ScreenStage() {
           <progress
             aria-label={t("screen.progressLabel")}
             className="w-48 accent-[var(--primary)]"
-            max={items.length}
+            max={screenable}
             value={labeled}
           />
           <span className="text-[var(--muted-foreground)]">
-            {t("screen.progress", { labeled, total: items.length })}
+            {t("screen.progress", { labeled, total: screenable })}
           </span>
         </div>
         <p className="text-sm">

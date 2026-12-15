@@ -14,7 +14,11 @@ import {
 } from "@/components/ui/table";
 import type { MapperPaper } from "@/lib/mapper/api";
 import { mapperGet, mapperPost } from "@/lib/mapper/api";
-import type { CrosswalkOut, SideBySideOut } from "@/lib/mapper/vocabulary-api";
+import {
+  TOPIC_SCHEME_LABELS,
+  type CrosswalkOut,
+  type SideBySideOut,
+} from "@/lib/mapper/vocabulary-api";
 
 /** Topics side by side for one work, plus the co-assignment crosswalk
  * built from the project's own works. */
@@ -114,7 +118,7 @@ export default function VocabularyTopics({
                       className="max-w-full normal-case"
                     >
                       <span className="truncate">
-                        {chip.scheme}: {chip.name}
+                        {TOPIC_SCHEME_LABELS[chip.scheme] ?? chip.scheme}: {chip.name}
                         {typeof chip.score === "number" ? ` (${chip.score.toFixed(2)})` : ""}
                       </span>
                       {chip.group_method === "similar" && (

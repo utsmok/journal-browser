@@ -240,6 +240,9 @@ export class ScreeningModel {
   #vectors = new Map<number, SparseVector>();
   #terms: string[] = [];
   #labels = new Map<number, "relevant" | "irrelevant">();
+  /** Work ids that went through the screen, in stream order; core and
+   * other priors stay out of the counts and the stopping test. */
+  #screened: number[] = [];
   #order: number[] = [];
   /** p(relevant) per work id under the current model, all items. */
   #scores = new Map<number, number>();
@@ -256,18 +259,30 @@ export class ScreeningModel {
     for (const item of items) {
       const label = labelOf(item);
       if (label) this.#labels.set(item.work_id, label);
+      if (item.screening_label !== null) this.#screened.push(item.work_id);
     }
     this.#order = items.map((item) => item.work_id);
     this.#retrain();
   }
 
-  get labeledCount(): number {
-    return this.#labels.size;
+  /** Papers the screen still owes a decision: candidates, priors
+   * excluded. Labeled items drop out (the server cache moves them out of
+   * "candidate"; the simulation labels in place). */
+  get candidateCount(): number {
+    return this.items.filter(
+      (item) => item.state === "candidate" && !this.#labels.has(item.work_id),
+    ).length;
   }
 
+  /** Screened papers, priors excluded. */
+  get labeledCount(): number {
+    return this.#screened.length;
+  }
+
+  /** Relevant among the screened papers, priors excluded. */
   get relevantFound(): number {
     let count = 0;
-    for (const label of this.#labels.values()) if (label === "relevant") count += 1;
+    for (const id of this.#screened) if (this.#labels.get(id) === "relevant") count += 1;
     return count;
   }
 
@@ -283,8 +298,13 @@ export class ScreeningModel {
 
   /** Store one decision (or undo it with null) and retrain. */
   setLabel(workId: number, label: "relevant" | "irrelevant" | null): void {
-    if (label) this.#labels.set(workId, label);
-    else this.#labels.delete(workId);
+    if (label) {
+      this.#labels.set(workId, label);
+      if (!this.#screened.includes(workId)) this.#screened.push(workId);
+    } else {
+      this.#labels.delete(workId);
+      this.#screened = this.#screened.filter((id) => id !== workId);
+    }
     this.#retrain();
   }
 
@@ -432,8 +452,10 @@ export class ScreeningModel {
     const target = options.target ?? 0.95;
     const alpha = options.alpha ?? 0.05;
     const found = this.relevantFound;
-    const totalDocs = this.items.length;
-    const unseen = totalDocs - this.#labels.size;
+    // Only the screenable papers count: the priors (core, included,
+    // excluded without a label) say nothing about the candidates left.
+    const totalDocs = this.labeledCount + this.candidateCount;
+    const unseen = totalDocs - this.labeledCount;
     const base: Stopping = {
       found,
       unseen,
@@ -444,14 +466,15 @@ export class ScreeningModel {
       confidence: 1 - alpha,
       canStop: false,
     };
+    if (totalDocs === 0) return base;
     if (found === 0 || unseen === 0) {
       // Nothing relevant to lose yet, or everything labeled: recall is
       // settled (1.0) only in the second case.
       return { ...base, canStop: unseen === 0, pMin: unseen === 0 ? 0 : 1 };
     }
-    // The screened stream in label order; #labels iterates in insertion
-    // order, which is when each paper was labeled.
-    const stream = [...this.#labels.entries()];
+    // The screened stream in label order; the server list order stands in
+    // for it, as before.
+    const stream = this.#screened.map((id) => [id, this.#labels.get(id)] as const);
     const labeled = stream.length;
     const stride = Math.max(1, Math.floor(labeled / 200));
     let pMin = 1;

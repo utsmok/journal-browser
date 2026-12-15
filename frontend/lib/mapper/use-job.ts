@@ -18,6 +18,17 @@ export const JOB_TERMINAL_STATES = ["done", "failed", "cancelled", "interrupted"
 
 const POLL_MS = 2000;
 
+/** Human-readable job progress: the stage name plus "(done/total)" when
+ * the row carries both. Empty when the row has no stage yet. */
+export const jobStage = (job: MapperJob | null): string => {
+  const progress = job?.progress ?? {};
+  const stage = typeof progress.stage === "string" ? progress.stage : "";
+  const done = typeof progress.done === "number" ? progress.done : null;
+  const total = typeof progress.total === "number" ? progress.total : null;
+  if (stage && done !== null && total !== null) return `${stage} (${done}/${total})`;
+  return stage;
+};
+
 export type WatchedJob = {
   job: MapperJob | null;
   running: boolean;

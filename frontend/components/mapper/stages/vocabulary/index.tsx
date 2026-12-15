@@ -48,13 +48,30 @@ export default function Stage() {
       const current = dirtyRef.current;
       if (!current) return;
       mapperPatch(`/projects/${projectId}`, { vocabulary: current })
-        .then(() => queryClient.invalidateQueries({ queryKey: ["mapper", "project", projectId] }))
+        .then(() => {
+          if (dirtyRef.current === current) dirtyRef.current = null;
+          queryClient.invalidateQueries({ queryKey: ["mapper", "project", projectId] });
+        })
         .catch(() => {
           // keep editing; the next change retries the save
         });
     }, 700);
     return () => clearTimeout(timer);
   }, [vocab, projectId, queryClient]);
+
+  // The quality and missing-concept buttons read the saved vocabulary on
+  // the server; flush a pending edit first so they see the last keystroke.
+  const flushSave = React.useCallback(async () => {
+    const current = dirtyRef.current;
+    if (!current) return;
+    try {
+      await mapperPatch(`/projects/${projectId}`, { vocabulary: current });
+      if (dirtyRef.current === current) dirtyRef.current = null;
+      void queryClient.invalidateQueries({ queryKey: ["mapper", "project", projectId] });
+    } catch {
+      // The debounced save retries; the button still runs.
+    }
+  }, [projectId, queryClient]);
 
   const sendToQuery = async (concept: VocabConcept) => {
     setError(null);
@@ -106,9 +123,10 @@ export default function Stage() {
           phrases={phrases.map((p) => p.text)}
           onChange={setVocab}
         />
-        <VocabularyQuality projectId={projectId} vocab={vocab} />
+        <VocabularyQuality projectId={projectId} vocab={vocab} flushSave={flushSave} />
         <VocabularyMissing
           projectId={projectId}
+          flushSave={flushSave}
           onCreate={(name, terms) => setVocab(createConcept(vocab, name, terms))}
         />
       </div>

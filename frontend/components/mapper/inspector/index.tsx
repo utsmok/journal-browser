@@ -3,8 +3,9 @@
 /**
  * Inspector: the record of the selected paper (per-source field values,
  * citation counts per source, topics per scheme, provenance, OpenAIRE
- * projects, state buttons), plus a short line for term and clause
- * selections, whose detail belongs to their own stages.
+ * projects, state buttons), the explorer score parts of a selected
+ * candidate, and the vocabulary term or query clause detail the client
+ * already holds.
  */
 import Link from "next/link";
 import * as React from "react";
@@ -14,11 +15,17 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useProject } from "@/components/mapper/workspace/project-context";
 import { ApiError, mapperGet, mapperPut, type MapperWork } from "@/lib/mapper/api";
+import { boostCount, explorerBoosts, scoreCandidates } from "@/lib/mapper/scoring";
+import { readTree } from "@/lib/mapper/query-tree";
+import { readVocabulary } from "@/lib/mapper/vocabulary";
+import { TOPIC_SCHEME_LABELS, type ChecksOut } from "@/lib/mapper/vocabulary-api";
+import type { TermCount } from "@/lib/mapper/query-api";
 import type { components } from "@/lib/api-types";
 
 type ProjectState = components["schemas"]["PaperOut"]["state"];
 type SideBySideOut = components["schemas"]["SideBySideOut"];
 type OpenaireProjectsOut = components["schemas"]["OpenaireProjectsOut"];
+type ExplorerOut = components["schemas"]["ExplorerOut"];
 
 /** Topic row from the side-by-side endpoint or the work record. */
 type TopicRow = Record<string, unknown>;
@@ -57,7 +64,8 @@ function groupsByScheme(rows: TopicRow[]): TopicGroup[] {
 function topicChip(topic: TopicRow): string {
   const scheme = text(topic["scheme"]);
   const name = text(topic["name"]);
-  return scheme && name ? `${scheme}: ${name}` : name || scheme || "unknown";
+  const label = TOPIC_SCHEME_LABELS[scheme] ?? scheme;
+  return label && name ? `${label}: ${name}` : name || label || "unknown";
 }
 
 function topicMethod(topic: TopicRow): string {
@@ -83,26 +91,202 @@ export default function Inspector() {
     );
   }
   if (selected.kind === "term") {
-    return (
-      <div className="space-y-2 text-sm">
-        <h3 className="font-semibold">Vocabulary term</h3>
-        <p className="text-[var(--muted-foreground)]">
-          {selected.id}. The vocabulary stage shows evidence for this term and its synonyms.
-        </p>
-      </div>
-    );
+    return <TermInspector termId={selected.id} />;
   }
   if (selected.kind === "clause") {
-    return (
-      <div className="space-y-2 text-sm">
-        <h3 className="font-semibold">Query clause</h3>
-        <p className="text-[var(--muted-foreground)]">
-          {selected.id}. The query stage shows counts and core coverage for this clause.
-        </p>
-      </div>
-    );
+    return <ClauseInspector clauseId={selected.id} />;
   }
   return <PaperInspector workId={Number(selected.id)} />;
+}
+
+/** Cache keys the stages write so the inspector can show the latest
+ * results without its own API calls. */
+export const VOCAB_CHECKS_KEY = (projectId: string) =>
+  ["mapper", "project", projectId, "vocab-checks"] as const;
+export const TERM_COUNTS_KEY = (projectId: string) =>
+  ["mapper", "project", projectId, "term-counts"] as const;
+
+const MATCH_LABEL = { phrase: "exact phrase", stem: "stemmed" } as const;
+
+/** The vocabulary concept holding `termId`, or null. Used by the term
+ * inspector; no fetches, the stages own that data. */
+function findVocabTerm(raw: unknown, termId: string): { conceptName: string; text: string } | null {
+  const vocab = readVocabulary(raw);
+  for (const concept of vocab.concepts) {
+    const term = concept.terms.find((t) => t.id === termId);
+    if (term) return { conceptName: concept.name || "Unnamed concept", text: term.text };
+  }
+  return null;
+}
+
+/** The query block holding `termId`, or null. */
+function findTreeTerm(
+  raw: unknown,
+  termId: string,
+): { block: string; text: string; mode: "phrase" | "stem"; enabled: boolean } | null {
+  const tree = readTree(raw);
+  for (const concept of tree.concepts) {
+    const term = concept.terms.find((t) => t.id === termId);
+    if (term) {
+      return {
+        block: concept.label || "Unnamed block",
+        text: term.text,
+        mode: term.mode,
+        enabled: term.enabled,
+      };
+    }
+  }
+  return null;
+}
+
+/** The selected vocabulary or query term: concept, match mode, and the
+ * latest term-check flags or core coverage a stage has computed. No
+ * fetches; the stages own that data. */
+function TermInspector({ termId }: { termId: string }) {
+  const { project } = useProject();
+  const projectId = project.id;
+
+  const vocabHit = findVocabTerm(project.vocabulary, termId);
+  const treeHit = findTreeTerm(project.query_tree, termId);
+
+  // Latest term-check run of the vocabulary stage, if it ran.
+  const checksQuery = useQuery<ChecksOut | null>({
+    queryKey: VOCAB_CHECKS_KEY(projectId),
+    queryFn: async () => null,
+    enabled: false,
+  });
+  // Latest per-term counts of the query stage, if they ran.
+  const countsQuery = useQuery<TermCount[]>({
+    queryKey: TERM_COUNTS_KEY(projectId),
+    queryFn: async () => [],
+    enabled: false,
+  });
+
+  const termText = treeHit?.text ?? vocabHit?.text ?? null;
+  const checkRow = React.useMemo(() => {
+    if (!termText) return null;
+    const rows = checksQuery.data?.results ?? [];
+    return (
+      rows.find(
+        (row) => row.term === termText && (!vocabHit || row.concept === vocabHit.conceptName),
+      ) ??
+      rows.find((row) => row.term === termText) ??
+      null
+    );
+  }, [checksQuery.data, termText, vocabHit]);
+  const termCount = React.useMemo(
+    () => countsQuery.data?.find((row) => row.id === termId) ?? null,
+    [countsQuery.data, termId],
+  );
+
+  if (!vocabHit && !treeHit) {
+    return (
+      <p className="text-sm text-[var(--muted-foreground)]">
+        This term is no longer in the vocabulary or the query.
+      </p>
+    );
+  }
+
+  const flags = checkRow
+    ? (
+        [
+          ["Stem drift", checkRow.stem_drift.flagged],
+          ["Under-match", checkRow.under_match.flagged],
+          ["Topic drift", checkRow.topic_drift.flagged],
+          ["Unique yield", checkRow.unique_yield.flagged],
+        ] as const
+      )
+        .filter(([, flagged]) => flagged)
+        .map(([name]) => name)
+    : [];
+
+  return (
+    <div className="space-y-3 text-sm">
+      <div>
+        <h3 className="font-semibold break-words">{termText}</h3>
+        <p className="mt-1 text-[var(--muted-foreground)]">
+          {vocabHit ? `Concept: ${vocabHit.conceptName}` : `Query block: ${treeHit?.block ?? "—"}`}
+        </p>
+        {treeHit && (
+          <p className="mt-0.5 text-[var(--muted-foreground)]">
+            Match mode: {MATCH_LABEL[treeHit.mode]}
+            {treeHit.enabled ? "" : ", term off"}
+          </p>
+        )}
+      </div>
+
+      {termCount && (
+        <section aria-label="Core coverage">
+          <h4 className="font-medium">Core coverage</h4>
+          <p className="mt-1 text-[var(--muted-foreground)]">
+            Finds {termCount.count.toLocaleString()} works, {termCount.core.toLocaleString()} of
+            them core papers.
+          </p>
+        </section>
+      )}
+
+      <section aria-label="Term checks">
+        <h4 className="font-medium">Term checks</h4>
+        {checksQuery.data == null ? (
+          <p className="mt-1 text-[var(--muted-foreground)]">
+            Not checked yet; run the term checks in the vocabulary stage.
+          </p>
+        ) : flags.length === 0 ? (
+          <p className="mt-1 text-[var(--muted-foreground)]">No flags in the last run.</p>
+        ) : (
+          <p className="mt-1 text-[var(--muted-foreground)]">
+            Flagged in the last run: {flags.join(", ")}.
+          </p>
+        )}
+      </section>
+    </div>
+  );
+}
+
+/** The selected query clause: the block and its terms as the query
+ * stage holds them. */
+function ClauseInspector({ clauseId }: { clauseId: string }) {
+  const { project } = useProject();
+
+  const clause = React.useMemo(() => {
+    const tree = readTree(project.query_tree);
+    return tree.concepts.find((concept) => concept.id === clauseId) ?? null;
+  }, [project.query_tree, clauseId]);
+
+  if (!clause) {
+    return (
+      <p className="text-sm text-[var(--muted-foreground)]">
+        This clause is no longer in the query.
+      </p>
+    );
+  }
+
+  return (
+    <div className="space-y-3 text-sm">
+      <div>
+        <h3 className="font-semibold">{clause.label || "Unnamed clause"}</h3>
+        <p className="mt-1 text-[var(--muted-foreground)]">
+          {clause.enabled
+            ? "In the query; its terms are combined with OR."
+            : "Off; not part of the query."}
+        </p>
+      </div>
+      <section aria-label="Terms of this clause">
+        <h4 className="font-medium">Terms</h4>
+        <ul className="mt-1 space-y-1">
+          {clause.terms.map((term) => (
+            <li key={term.id} className={term.enabled ? "" : "text-[var(--muted-foreground)]"}>
+              {term.text || "(empty)"}
+              <span className="ml-1 text-xs text-[var(--muted-foreground)]">
+                {MATCH_LABEL[term.mode]}
+                {term.enabled ? "" : ", off"}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
 }
 
 function PaperInspector({ workId }: { workId: number }) {
@@ -143,6 +327,26 @@ function PaperInspector({ workId }: { workId: number }) {
       ),
     enabled: workQuery.isSuccess,
   });
+
+  // Explorer data lives in the cache the explore stage fills; a paper
+  // selected there gets its score parts here. Never fetched from this
+  // component, so other stages pay nothing.
+  const exploreQuery = useQuery({
+    queryKey: ["mapper", "project", projectId, "explore"],
+    queryFn: ({ signal }) =>
+      mapperGet<ExplorerOut>(`/projects/${projectId}/explore`, undefined, signal),
+    enabled: false,
+  });
+  const explore = exploreQuery.data;
+  const boosts = React.useMemo(() => explorerBoosts(project.query_tree), [project.query_tree]);
+  const candidate = React.useMemo(() => {
+    if (!explore) return null;
+    return (
+      scoreCandidates(explore.candidates, boosts, new Date().getFullYear()).find(
+        (row) => row.work_id === workId,
+      ) ?? null
+    );
+  }, [explore, boosts, workId]);
 
   const refresh = React.useCallback(() => {
     void queryClient.invalidateQueries({
@@ -259,6 +463,54 @@ function PaperInspector({ workId }: { workId: number }) {
         </span>
       </div>
 
+      {candidate && explore && (
+        <section aria-label="Explorer scores">
+          <h4 className="font-medium">Why it is suggested</h4>
+          <ul className="mt-1 space-y-0.5 text-[var(--muted-foreground)]">
+            <li>
+              Cited by {candidate.features.in_links} selection papers, cites{" "}
+              {candidate.features.out_links}.
+            </li>
+            {boostCount(candidate.title, boosts) > 0 && (
+              <li>
+                {boostCount(candidate.title, boosts)} query terms match the title, which boosts the
+                link score.
+              </li>
+            )}
+            <li>Links {candidate.scores.linkCount.toFixed(1)}</li>
+            <li>Co-citation {candidate.scores.cocitation.toFixed(2)}</li>
+            <li>Coupling {candidate.scores.coupling.toFixed(2)}</li>
+            {candidate.scores.similarity != null && (
+              <li>Similarity {candidate.scores.similarity.toFixed(2)}</li>
+            )}
+            {candidate.scores.combined != null && (
+              <li>Combined rank {candidate.scores.combined.toFixed(2)} (lower is better)</li>
+            )}
+          </ul>
+          {candidate.connections.length > 0 && (
+            <>
+              <h4 className="mt-3 font-medium">Selection papers it connects to</h4>
+              <ul className="mt-1 space-y-0.5">
+                {candidate.connections.map((conn) => {
+                  const sel = explore.selection.find((row) => row.work_id === conn.work_id);
+                  const direction =
+                    conn.cites && conn.cited_by
+                      ? "cites and is cited by"
+                      : conn.cites
+                        ? "cites"
+                        : "is cited by";
+                  return (
+                    <li key={conn.work_id}>
+                      {direction} &ldquo;{sel?.title ?? `work #${conn.work_id}`}&rdquo;
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
+        </section>
+      )}
+
       {work.abstract && (
         <details>
           <summary className="cursor-pointer font-medium">Abstract</summary>
@@ -271,49 +523,26 @@ function PaperInspector({ workId }: { workId: number }) {
         {sources.length === 0 ? (
           <p className="text-[var(--muted-foreground)]">No per-source records stored.</p>
         ) : (
-          <div className="mt-1 overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="text-left text-[var(--muted-foreground)]">
-                  <th scope="col" className="py-0.5 pr-2 font-medium">
-                    Field
-                  </th>
-                  {sources.map((source) => (
-                    <th key={source} scope="col" className="py-0.5 pr-2 font-medium">
-                      {source}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="border-t border-[var(--border)]">
-                {(
-                  [
-                    ["Abstract", (row: Record<string, unknown>) => yesNo(row["abstract"])],
-                    ["Type", (row: Record<string, unknown>) => text(row["type"]) || "—"],
-                    ["Language", (row: Record<string, unknown>) => text(row["language"]) || "—"],
-                    [
-                      "Cited by",
-                      (row: Record<string, unknown>) =>
-                        typeof row["cited_by"] === "number" ? String(row["cited_by"]) : "—",
-                    ],
-                    ["Retracted", (row: Record<string, unknown>) => yesNo(row["retracted"])],
-                    ["License", (row: Record<string, unknown>) => text(row["license"]) || "—"],
-                  ] as const
-                ).map(([label, pick]) => (
-                  <tr key={label} className="border-t border-[var(--border)]">
-                    <th scope="row" className="py-0.5 pr-2 text-left font-medium">
-                      {label}
-                    </th>
-                    {sources.map((source) => (
-                      <td key={source} className="py-0.5 pr-2 tabular-nums">
-                        {pick(perSource.get(source) ?? {})}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ul className="mt-1 space-y-2">
+            {sources.map((source) => {
+              const row = perSource.get(source) ?? {};
+              return (
+                <li key={source} className="text-xs">
+                  <span className="font-medium">{source}</span>
+                  <p className="mt-0.5 text-[var(--muted-foreground)]">
+                    {[
+                      `abstract ${yesNo(row["abstract"])}`,
+                      `type ${text(row["type"]) || "—"}`,
+                      `language ${text(row["language"]) || "—"}`,
+                      `cited by ${typeof row["cited_by"] === "number" ? String(row["cited_by"]) : "—"}`,
+                      `retracted ${yesNo(row["retracted"])}`,
+                      `license ${text(row["license"]) || "—"}`,
+                    ].join(" · ")}
+                  </p>
+                </li>
+              );
+            })}
+          </ul>
         )}
         {higherSource && openalexCount != null && (
           <p className="mt-1 text-xs text-[var(--muted-foreground)]">

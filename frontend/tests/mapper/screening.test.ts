@@ -89,10 +89,15 @@ describe("ScreeningModel", () => {
     }),
   ];
 
-  it("treats core papers as relevant training data", () => {
+  it("treats core papers as relevant training data, outside the counts", () => {
     const model = new ScreeningModel(corpus());
-    expect(model.relevantFound).toBe(1);
-    expect(model.labeledCount).toBe(1);
+    expect(model.isLabeled(1)).toBe(true);
+    // Priors are not queue work: only screened candidates count.
+    expect(model.labeledCount).toBe(0);
+    expect(model.relevantFound).toBe(0);
+    expect(model.candidateCount).toBe(7);
+    expect(model.stopping().found).toBe(0);
+    expect(model.stopping().canStop).toBe(false);
   });
 
   it("ranks on-topic papers above off-topic ones once labels exist", () => {
@@ -127,6 +132,35 @@ describe("ScreeningModel", () => {
     model.setLabel(2, null);
     expect(model.isLabeled(2)).toBe(false);
     expect(model.rank()).toContain(2);
+    expect(model.labeledCount).toBe(0);
+  });
+
+  it("shows no queue and no stopping claim when only core papers exist", () => {
+    const model = new ScreeningModel([
+      item(1, "Perfusion bioreactor organ-on-chip study", { state: "core" }),
+    ]);
+    expect(model.candidateCount).toBe(0);
+    expect(model.labeledCount).toBe(0);
+    expect(model.rank()).toEqual([]);
+    expect(model.stopping().canStop).toBe(false);
+    expect(model.stopping().found).toBe(0);
+    expect(model.stopping().unseen).toBe(0);
+  });
+
+  it("stopping counts cover the screened candidates, not the priors", () => {
+    const model = new ScreeningModel([
+      item(1, "core paper about perfusion", { state: "core" }),
+      item(2, "candidate about perfusion", { state: "candidate" }),
+      item(3, "candidate about banking", { state: "candidate" }),
+    ]);
+    model.setLabel(2, "relevant");
+    expect(model.labeledCount).toBe(1);
+    expect(model.relevantFound).toBe(1);
+    const stop = model.stopping();
+    expect(stop.found).toBe(1);
+    expect(stop.unseen).toBe(1);
+    // The prior still trains the model.
+    expect(model.isLabeled(1)).toBe(true);
   });
 });
 

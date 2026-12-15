@@ -13,6 +13,8 @@
  *   (recent = within the last three years) and is ranked within it.
  */
 
+import { readTree } from "@/lib/mapper/query-tree";
+
 export type Feature = {
   out_links: number;
   in_links: number;
@@ -60,6 +62,23 @@ export function linkCount(feature: Feature, title: string, boosts: string[]): nu
   const raw = (feature.out_links + feature.in_links) * Math.pow(2, boostCount(title, boosts));
   // Links that come mostly from excluded papers lose rank.
   return raw * (1 - feature.excluded_share);
+}
+
+/** Boost keywords for the link score: one per enabled query concept,
+ * its enabled terms joined as alternatives ("a|b" counts once). Both
+ * the explorer table and the inspector score from this list. */
+export function explorerBoosts(rawTree: unknown): string[] {
+  const tree = readTree(rawTree);
+  return tree.concepts
+    .filter((concept) => concept.enabled)
+    .map((concept) =>
+      concept.terms
+        .filter((term) => term.enabled)
+        .map((term) => term.text.trim())
+        .filter(Boolean)
+        .join("|"),
+    )
+    .filter((boost) => boost);
 }
 
 export function bandOf(year: number | null, currentYear: number): Band {

@@ -11,9 +11,12 @@ import type { MissingOut } from "@/lib/mapper/vocabulary-api";
  * concept covers (litsearchr method, run on the server). */
 export default function VocabularyMissing({
   projectId,
+  flushSave,
   onCreate,
 }: {
   projectId: string;
+  /** Saves a pending vocabulary edit before the server-side scan. */
+  flushSave: () => Promise<void>;
   onCreate: (name: string, terms: string[]) => void;
 }) {
   const [report, setReport] = React.useState<MissingOut | null>(null);
@@ -24,6 +27,7 @@ export default function VocabularyMissing({
     setBusy(true);
     setError(null);
     try {
+      await flushSave();
       setReport(await mapperPost<MissingOut>(`/projects/${projectId}/vocabulary/missing`));
     } catch (err) {
       setError(

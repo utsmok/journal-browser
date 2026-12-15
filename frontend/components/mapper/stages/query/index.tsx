@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useQueryClient } from "@tanstack/react-query";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -25,8 +26,10 @@ import {
 import { QueryCounts } from "./query-counts";
 import { QueryEditor } from "./query-editor";
 import { QueryExport } from "./query-export";
-import { QueryHarvest, pollJob, type JobView } from "./query-harvest";
+import { QueryHarvest } from "./query-harvest";
 import { QuerySuggestions } from "./query-suggestions";
+import { TERM_COUNTS_KEY } from "@/components/mapper/inspector";
+import { useJob } from "@/lib/mapper/use-job";
 import type { HarvestOut } from "@/lib/mapper/query-api";
 
 /** The query stage: edit the tree, check live counts, revise from
@@ -35,6 +38,7 @@ The tree auto-saves to the project (debounced); counts and suggestions
 run on demand because they cost API calls. */
 export default function Stage() {
   const { project } = useProject();
+  const queryClient = useQueryClient();
   const projectId = project.id;
 
   const [tree, setTree] = React.useState<QueryTree>(() => readTree(project.query_tree));
@@ -42,7 +46,7 @@ export default function Stage() {
   const [counts, setCounts] = React.useState<CountsOut | null>(null);
   const [suggestions, setSuggestions] = React.useState<SuggestionsOut | null>(null);
   const [latest, setLatest] = React.useState<HarvestOut | null>(null);
-  const [job, setJob] = React.useState<JobView | null>(null);
+  const [jobId, setJobId] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState<"counts" | "suggest" | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const dirtyRef = React.useRef<QueryTree | null>(null);
@@ -59,6 +63,10 @@ export default function Stage() {
   React.useEffect(() => {
     void loadLatest();
   }, [loadLatest]);
+
+  // A finished harvest changes the project papers, so the shared poll
+  // invalidates that query; the stage refetches its own summary.
+  const job = useJob(projectId, jobId, { onDone: loadLatest });
 
   // Preview and save on tree edits; preview is local on the server, the
   // save keeps the stored tree for the next visit.
@@ -88,6 +96,8 @@ export default function Stage() {
         tree,
       });
       setCounts(data);
+      // Shared with the inspector so a selected term can show its coverage.
+      queryClient.setQueryData<TermCount[]>(TERM_COUNTS_KEY(projectId), data.per_term);
     } catch (err) {
       setError(
         err instanceof ApiError && err.status === 402
@@ -137,18 +147,6 @@ export default function Stage() {
     for (const row of counts?.per_term ?? []) map.set(row.id, row);
     return map;
   }, [counts]);
-
-  const jobTerminal =
-    job !== null && ["done", "failed", "cancelled", "interrupted"].includes(job.status);
-  React.useEffect(() => {
-    if (job === null || jobTerminal) return;
-    return pollJob(projectId, job.id, (next) => {
-      setJob(next);
-      if (["done", "failed", "cancelled", "interrupted"].includes(next.status)) {
-        void loadLatest();
-      }
-    });
-  }, [job, jobTerminal, projectId, loadLatest]);
 
   const empty = isEmptyTree(tree);
 
@@ -233,18 +231,23 @@ export default function Stage() {
           </section>
         )}
 
-        {job !== null && !jobTerminal && (
+        {job.running && (
           <section className="rounded-[var(--radius)] border border-[var(--border)] p-3 text-sm">
             <h3 className="font-medium">Harvest running</h3>
             <p className="mt-1 tabular-nums text-[var(--muted-foreground)]">
-              {Number(job.progress?.fetched ?? 0).toLocaleString()} of{" "}
-              {Number(job.progress?.total ?? 0).toLocaleString()} works,{" "}
-              {Number(job.progress?.added ?? 0).toLocaleString()} new
+              {Number(job.job?.progress?.fetched ?? 0).toLocaleString()} of{" "}
+              {Number(job.job?.progress?.total ?? 0).toLocaleString()} works,{" "}
+              {Number(job.job?.progress?.added ?? 0).toLocaleString()} new
             </p>
+            <Button variant="outline" size="sm" className="mt-2" onClick={() => void job.cancel()}>
+              Cancel
+            </Button>
           </section>
         )}
-        {job !== null && job.status === "failed" && (
-          <p className="text-sm text-[var(--destructive)]">{job.error || "The harvest failed."}</p>
+        {job.job?.status === "failed" && (
+          <p className="text-sm text-[var(--destructive)]">
+            {job.job.error || "The harvest failed."}
+          </p>
         )}
 
         <section>
@@ -256,10 +259,8 @@ export default function Stage() {
             projectId={projectId}
             latest={latest}
             total={counts && !counts.empty ? counts.total : null}
-            disabled={empty || (job !== null && !jobTerminal)}
-            onStarted={(jobId) =>
-              setJob({ id: jobId, status: "running", progress: {}, error: null })
-            }
+            disabled={empty || job.running}
+            onStarted={setJobId}
           />
         </section>
 

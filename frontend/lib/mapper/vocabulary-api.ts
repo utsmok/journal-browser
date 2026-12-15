@@ -78,6 +78,17 @@ export type ChecksOut = { checked_at: string; results: CheckRow[] };
 export type MissingGroup = { label: string; terms: string[]; covered_by: string | null };
 export type MissingOut = { groups: MissingGroup[]; uncovered: number; n_texts: number };
 
+/** Readable names for the scheme ids the flattened topic rows carry
+ * ({scheme, id, name, ...}); unknown ids display as stored. */
+export const TOPIC_SCHEME_LABELS: Record<string, string> = {
+  "openalex-topic": "OpenAlex topic",
+  "openalex-concept": "OpenAlex concept",
+  fos: "Fields of Science",
+  sdg: "SDG",
+  mesh: "MeSH",
+  asjc: "Scopus subject",
+};
+
 export type TopicChip = {
   scheme: string;
   name: string;

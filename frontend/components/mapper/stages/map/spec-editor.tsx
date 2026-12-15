@@ -3,8 +3,8 @@
 import * as React from "react";
 
 import { ApiError, mapperPatch, mapperPost } from "@/lib/mapper/api";
-import type { JobView } from "@/components/mapper/stages/map/use-job";
-import { jobStage } from "@/components/mapper/stages/map/use-job";
+import { jobStage } from "@/lib/mapper/use-job";
+import type { MapperJob } from "@/lib/mapper/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -92,7 +92,7 @@ export function SpecEditor({
   onSaved: () => void;
   startHarvest: () => void;
   startBuild: () => void;
-  job: JobView | null;
+  job: MapperJob | null;
   jobRunning: boolean;
 }) {
   const [draft, setDraft] = React.useState<MapSpec>(() => structuredClone(spec));

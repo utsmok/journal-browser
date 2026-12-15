@@ -21,7 +21,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useProject } from "@/components/mapper/workspace/project-context";
-import { ApiError, mapperPost, mapperPut } from "@/lib/mapper/api";
+import { ApiError, mapperPatch, mapperPost, mapperPut } from "@/lib/mapper/api";
 import { chunk, splitCitationEntries, splitSeedIds } from "@/lib/mapper/seeds-parse";
 import { useJob } from "@/lib/mapper/use-job";
 import type { components } from "@/lib/api-types";
@@ -170,8 +170,45 @@ export default function Stage() {
   const corePapers = papers.filter((p) => p.state === "core");
   const pasteIds = splitSeedIds(paste);
 
+  // The brief saves to the project debounced, like the vocabulary and
+  // the query tree. Only edits that differ from the loaded value save.
+  const [brief, setBrief] = React.useState(project.brief);
+  const briefDirtyRef = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (brief !== project.brief) briefDirtyRef.current = brief;
+    const timer = setTimeout(async () => {
+      const current = briefDirtyRef.current;
+      if (current === null || current === project.brief) return;
+      try {
+        await mapperPatch(`/projects/${projectId}`, { brief: current });
+        if (briefDirtyRef.current === current) briefDirtyRef.current = null;
+        void queryClient.invalidateQueries({ queryKey: ["mapper", "project", projectId] });
+      } catch {
+        // keep the text; the next edit retries the save
+      }
+    }, 700);
+    return () => clearTimeout(timer);
+  }, [brief, projectId, project.brief, queryClient]);
+
   return (
     <div className="mx-auto max-w-3xl space-y-8 p-4">
+      <section aria-labelledby="seeds-brief-heading">
+        <h2 id="seeds-brief-heading" className="text-base font-semibold">
+          Brief
+        </h2>
+        <p className="mt-1 text-sm text-[var(--muted-foreground)]">
+          The research question and scope of this mapping, in one place. Saving is automatic.
+        </p>
+        <textarea
+          aria-labelledby="seeds-brief-heading"
+          value={brief}
+          onChange={(e) => setBrief(e.target.value)}
+          rows={4}
+          className="mt-2 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] p-2 text-sm"
+          placeholder="What question does this mapping answer? What is in and out of scope?"
+        />
+      </section>
+
       <section aria-labelledby="seeds-paste-heading">
         <h2 id="seeds-paste-heading" className="text-base font-semibold">
           Add seeds by id

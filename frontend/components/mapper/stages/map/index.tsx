@@ -23,7 +23,7 @@ import {
   type MapSpec,
   type Price,
 } from "@/components/mapper/stages/map/spec-editor";
-import { jobStage, useJobPoll } from "@/components/mapper/stages/map/use-job";
+import { jobStage, useJob } from "@/lib/mapper/use-job";
 import { useProject } from "@/components/mapper/workspace/project-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -86,14 +86,14 @@ export default function Stage() {
   const onJobFinished = React.useCallback(() => {
     void load();
   }, [load]);
-  const { job, start } = useJobPoll(projectId, onJobFinished);
-  const jobRunning =
-    job !== null && !["done", "failed", "cancelled", "interrupted"].includes(job.status);
+  const [jobId, setJobId] = React.useState<string | null>(null);
+  const job = useJob(projectId, jobId, { onDone: onJobFinished });
+  const jobRunning = job.running;
 
   const startHarvest = React.useCallback(async () => {
     try {
       const out = await mapperPost<{ job_id: string }>(`/projects/${projectId}/map/harvest`, {});
-      start(out.job_id);
+      setJobId(out.job_id);
     } catch (err) {
       setLoadError(
         err instanceof ApiError && err.status === 400
@@ -101,12 +101,12 @@ export default function Stage() {
           : "The harvest could not start.",
       );
     }
-  }, [projectId, start]);
+  }, [projectId]);
 
   const startBuild = React.useCallback(async () => {
     try {
       const out = await mapperPost<{ job_id: string }>(`/projects/${projectId}/map/build`, {});
-      start(out.job_id);
+      setJobId(out.job_id);
     } catch (err) {
       setLoadError(
         err instanceof ApiError && err.status === 400
@@ -114,7 +114,7 @@ export default function Stage() {
           : "The build could not start.",
       );
     }
-  }, [projectId, start]);
+  }, [projectId]);
 
   const data = view?.map ?? null;
   const papersById = React.useMemo(
@@ -213,8 +213,8 @@ export default function Stage() {
       {loadError && <p className="text-sm text-[var(--destructive)]">{loadError}</p>}
       {jobRunning && (
         <Badge variant="secondary">
-          {job?.kind === "map-build" ? "Building map" : "Harvesting counts"} —{" "}
-          {jobStage(job) || "running"}
+          {job.job?.kind === "map-build" ? "Building map" : "Harvesting counts"} —{" "}
+          {jobStage(job.job) || "running"}
         </Badge>
       )}
 
@@ -242,7 +242,7 @@ export default function Stage() {
               onSaved={() => void load()}
               startHarvest={() => void startHarvest()}
               startBuild={() => void startBuild()}
-              job={job}
+              job={job.job}
               jobRunning={jobRunning}
             />
           </div>
@@ -266,7 +266,7 @@ export default function Stage() {
               onSaved={() => void load()}
               startHarvest={() => void startHarvest()}
               startBuild={() => void startBuild()}
-              job={job}
+              job={job.job}
               jobRunning={jobRunning}
             />
           </div>

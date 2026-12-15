@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ApiError, mapperGet, mapperPost } from "@/lib/mapper/api";
+import { ApiError, mapperPost } from "@/lib/mapper/api";
 import type { HarvestOut, PriceOut } from "@/lib/mapper/query-api";
 
 /** Harvest controls: price estimate first, then the run, with progress
@@ -101,37 +101,4 @@ export function QueryHarvest({
       )}
     </div>
   );
-}
-
-/** The fields of a job row the stage renders. */
-export type JobView = {
-  id: string;
-  status: string;
-  progress: Record<string, unknown>;
-  error: string | null;
-};
-
-/** Poll a harvest job until it finishes. Returns a stop function. */
-export function pollJob(
-  projectId: string,
-  jobId: string,
-  onUpdate: (job: JobView) => void,
-  intervalMs = 2000,
-): () => void {
-  let stopped = false;
-  const tick = async () => {
-    if (stopped) return;
-    try {
-      const job = await mapperGet<JobView>(`/projects/${projectId}/jobs/${jobId}`);
-      onUpdate(job);
-      if (["done", "failed", "cancelled", "interrupted"].includes(job.status)) return;
-    } catch {
-      // transient poll errors are ignored; the next tick retries
-    }
-    setTimeout(tick, intervalMs);
-  };
-  setTimeout(tick, intervalMs);
-  return () => {
-    stopped = true;
-  };
 }
