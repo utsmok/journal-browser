@@ -2,10 +2,13 @@
 
 import * as React from "react";
 
-import { Segmented } from "@/components/mapper/map/segmented";
+import { EyeOff, Undo2 } from "lucide-react";
 import { ABSTRACTION_ORDER, abstractionColor } from "@/components/mapper/map/colors";
 import { isBenchRow, largestBenchDeficit, verdictLabel } from "@/components/mapper/map/attention";
+import { Segmented } from "@/components/mapper/map/segmented";
 import type { Cell, Method, Overrides, Target, Verdict } from "@/components/mapper/map/types";
+import { verdictFor, type Curation, type GapRules } from "@/lib/mapper/curation";
+import { Input } from "@/components/ui/input";
 import { Table } from "@/components/ui/table";
 import { formatInt } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -71,6 +74,9 @@ export function GapMatrix({
   rules,
   gapPapers,
   hasInstitution,
+  curation,
+  onCuration,
+  onCalibrationChange,
   onOpenCell,
   onFilterMap,
 }: {
@@ -81,12 +87,33 @@ export function GapMatrix({
   rules: { min_expected: number; deficit_ratio: number; surplus_ratio: number };
   gapPapers: number;
   hasInstitution: boolean;
+  curation: Curation;
+  onCuration: (next: Curation) => void;
+  onCalibrationChange: (patch: Partial<GapRules>) => void;
   onOpenCell: (method: Method, target: Target, cell: Cell) => void;
   onFilterMap: (methodId?: string, targetId?: string) => void;
 }) {
   const [metric, setMetric] = React.useState<Metric>("total");
   const [showInst, setShowInst] = React.useState(true);
   const [showCounts, setShowCounts] = React.useState(true);
+  // Live verdict rules: the build's rules until the user edits them here.
+  const [draftRules, setDraftRules] = React.useState<GapRules>(rules);
+  React.useEffect(() => {
+    setDraftRules(rules);
+  }, [rules]);
+
+  const liveVerdict = (cell: Cell) => verdictFor(cell.total, cell.expected, draftRules);
+
+  const hiddenRows = React.useMemo(() => curation.matrix?.hiddenRows ?? [], [curation.matrix]);
+  const hiddenCols = React.useMemo(() => curation.matrix?.hiddenCols ?? [], [curation.matrix]);
+  const setMatrixCuration = (patch: { hiddenRows?: string[]; hiddenCols?: string[] }) => {
+    onCuration({ ...curation, matrix: { ...curation.matrix, ...patch } });
+  };
+  const toggleAxis = (which: "hiddenRows" | "hiddenCols", id: string) => {
+    const current = which === "hiddenRows" ? hiddenRows : hiddenCols;
+    const next = current.includes(id) ? current.filter((v) => v !== id) : [...current, id];
+    setMatrixCuration({ [which]: next });
+  };
 
   const dismissed = React.useMemo(
     () =>
@@ -104,16 +131,23 @@ export function GapMatrix({
   );
   const maxV = React.useMemo(() => Math.max(0, ...cells.map((c) => c.total)), [cells]);
 
-  const devices = targets.filter((t) => t.kind === "device");
-  const organs = targets.filter((t) => t.kind === "organ");
+  const visibleTargets = targets.filter((t) => !hiddenCols.includes(t.id));
+  const devices = visibleTargets.filter((t) => t.kind === "device");
+  const organs = visibleTargets.filter((t) => t.kind === "organ");
   const grouped = React.useMemo(
     () =>
       ABSTRACTION_ORDER.map((abstraction) => ({
         abstraction,
-        methods: methods.filter((m) => m.abstraction === abstraction),
+        methods: methods.filter((m) => m.abstraction === abstraction && !hiddenRows.includes(m.id)),
       })).filter((g) => g.methods.length > 0),
-    [methods],
+    [methods, hiddenRows],
   );
+  const hiddenRowNames = methods
+    .filter((m) => hiddenRows.includes(m.id))
+    .map((m) => ({ id: m.id, label: m.label }));
+  const hiddenColNames = targets
+    .filter((t) => hiddenCols.includes(t.id))
+    .map((t) => ({ id: t.id, label: t.label }));
 
   const example = React.useMemo(
     () => largestBenchDeficit(methods, targets, cells),
@@ -125,21 +159,22 @@ export function GapMatrix({
 
   const gapText = `Gap: fewer than ${gapPapers} papers, in the in vitro or ex vivo rows.`;
   const verdictText: Record<Verdict, string> = {
-    deficit: `Deficit: at most ${rules.deficit_ratio} times the expected papers.`,
-    surplus: `Surplus: at least ${rules.surplus_ratio} times the expected papers.`,
+    deficit: `Deficit: at most ${draftRules.deficit_ratio} times the expected papers.`,
+    surplus: `Surplus: at least ${draftRules.surplus_ratio} times the expected papers.`,
     "as expected": "As expected: between the deficit and surplus thresholds.",
-    "not judged": `Not judged: fewer than ${rules.min_expected} expected papers, too few for a fair comparison.`,
+    "not judged": `Not judged: fewer than ${draftRules.min_expected} expected papers, too few for a fair comparison.`,
   };
 
   const cellText = (method: Method, target: Target, cell: Cell | undefined) => {
     if (!cell) return "";
     const isDismissed = dismissed.has(cell.key);
+    const verdict = liveVerdict(cell);
     const start = `${method.label} and ${target.label}: ${formatInt(cell.total)} ${cell.total === 1 ? "paper" : "papers"}`;
     const inst = cell.inst === null ? "" : `, ${formatInt(cell.inst)} from the home institution`;
-    const label = verdictLabel(cell, isDismissed);
+    const label = verdictLabel({ gap: cell.gap, verdict }, isDismissed);
     const expected =
       cell.expected === null ? "" : `, ${formatInt(Math.round(cell.expected))} expected`;
-    const verdictPart = label ? ` ${label}.` : cell.verdict ? ` ${cell.verdict}.` : ".";
+    const verdictPart = label ? ` ${label}.` : verdict ? ` ${verdict}.` : ".";
     return `${start}${inst}${expected}${verdictPart}${isDismissed ? " Gap dismissed." : ""}`;
   };
 
@@ -172,6 +207,35 @@ export function GapMatrix({
           />
           Show counts
         </label>
+        {(
+          [
+            ["min_expected", "Min expected"],
+            ["deficit_ratio", "Deficit ratio"],
+            ["surplus_ratio", "Surplus ratio"],
+          ] as const
+        ).map(([key, label]) => (
+          <label
+            key={key}
+            className="flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]"
+          >
+            <span>{label}</span>
+            <Input
+              type="number"
+              min={0}
+              step={key === "min_expected" ? 1 : 0.1}
+              value={draftRules[key]}
+              onChange={(e) => {
+                const value = Number(e.target.value);
+                if (!Number.isFinite(value) || value < 0) return;
+                const next = { ...draftRules, [key]: value };
+                setDraftRules(next);
+                onCalibrationChange({ [key]: value });
+              }}
+              aria-label={label}
+              className="h-8 w-16 px-1.5 py-0.5 text-xs"
+            />
+          </label>
+        ))}
       </div>
 
       <div
@@ -217,7 +281,7 @@ export function GapMatrix({
               </th>
             </tr>
             <tr className="border-b border-[var(--border)]">
-              {targets.map((t, idx) => (
+              {visibleTargets.map((t, idx) => (
                 <th
                   key={t.id}
                   scope="col"
@@ -228,14 +292,24 @@ export function GapMatrix({
                       "border-l border-[var(--border)]",
                   )}
                 >
-                  <button
-                    type="button"
-                    onClick={() => onFilterMap(undefined, t.id)}
-                    aria-label={`${t.label} (filter literature map)`}
-                    className="cursor-pointer rounded px-1 py-0.5 hover:bg-[var(--muted)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-                  >
-                    {t.label}
-                  </button>
+                  <span className="flex items-center justify-center gap-0.5">
+                    <button
+                      type="button"
+                      onClick={() => onFilterMap(undefined, t.id)}
+                      aria-label={`${t.label} (filter literature map)`}
+                      className="cursor-pointer rounded px-1 py-0.5 hover:bg-[var(--muted)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                    >
+                      {t.label}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Hide column ${t.label}`}
+                      className="flex size-5 cursor-pointer items-center justify-center rounded text-[var(--muted-foreground)] opacity-60 hover:bg-[var(--muted)] hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                      onClick={() => toggleAxis("hiddenCols", t.id)}
+                    >
+                      <EyeOff aria-hidden className="size-3" />
+                    </button>
+                  </span>
                 </th>
               ))}
             </tr>
@@ -265,16 +339,26 @@ export function GapMatrix({
                         className="sticky left-0 z-10 border-r border-[var(--border)] bg-[var(--card)] px-2 py-1 text-left align-middle text-xs font-medium"
                         style={{ borderLeft: `4px solid ${abstractionColor(m.abstraction)}` }}
                       >
-                        <button
-                          type="button"
-                          onClick={() => onFilterMap(m.id, undefined)}
-                          aria-label={`${m.label} (filter literature map)`}
-                          className="cursor-pointer text-left hover:text-[var(--primary-text)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-                        >
-                          {m.label}
-                        </button>
+                        <span className="flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => onFilterMap(m.id, undefined)}
+                            aria-label={`${m.label} (filter literature map)`}
+                            className="cursor-pointer text-left hover:text-[var(--primary-text)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                          >
+                            {m.label}
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Hide row ${m.label}`}
+                            className="flex size-5 cursor-pointer items-center justify-center rounded text-[var(--muted-foreground)] opacity-60 hover:bg-[var(--muted)] hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                            onClick={() => toggleAxis("hiddenRows", m.id)}
+                          >
+                            <EyeOff aria-hidden className="size-3" />
+                          </button>
+                        </span>
                       </th>
-                      {targets.map((t, idx) => {
+                      {visibleTargets.map((t, idx) => {
                         const cell = cellMap.get(`${m.id}|${t.id}`);
                         return (
                           <td
@@ -295,6 +379,7 @@ export function GapMatrix({
                             >
                               <CellValue
                                 cell={cell}
+                                verdict={cell ? liveVerdict(cell) : null}
                                 color={abstractionColor(m.abstraction)}
                                 benchRow={benchRow}
                                 dismissed={cell ? dismissed.has(cell.key) : false}
@@ -328,7 +413,7 @@ export function GapMatrix({
               >
                 Total in OpenAlex
               </th>
-              {targets.map((t, idx) => (
+              {visibleTargets.map((t, idx) => (
                 <td
                   key={t.id}
                   className={cn(
@@ -346,6 +431,44 @@ export function GapMatrix({
           </tbody>
         </Table>
       </div>
+
+      {(hiddenRowNames.length > 0 || hiddenColNames.length > 0) && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[var(--muted-foreground)]">
+          <span>Hidden axes:</span>
+          {hiddenRowNames.map((m) => (
+            <span
+              key={m.id}
+              className="flex items-center gap-1 rounded-full border border-dashed border-[var(--border)] px-2 py-0.5"
+            >
+              row {m.label}
+              <button
+                type="button"
+                aria-label={`Show row ${m.label} again`}
+                className="flex size-5 cursor-pointer items-center justify-center rounded text-[var(--muted-foreground)] hover:bg-[var(--muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                onClick={() => toggleAxis("hiddenRows", m.id)}
+              >
+                <Undo2 aria-hidden className="size-3" />
+              </button>
+            </span>
+          ))}
+          {hiddenColNames.map((t) => (
+            <span
+              key={t.id}
+              className="flex items-center gap-1 rounded-full border border-dashed border-[var(--border)] px-2 py-0.5"
+            >
+              column {t.label}
+              <button
+                type="button"
+                aria-label={`Show column ${t.label} again`}
+                className="flex size-5 cursor-pointer items-center justify-center rounded text-[var(--muted-foreground)] hover:bg-[var(--muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                onClick={() => toggleAxis("hiddenCols", t.id)}
+              >
+                <Undo2 aria-hidden className="size-3" />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
 
       {metric === "attention" ? (
         <div className="mt-4 space-y-3 text-xs text-[var(--muted-foreground)]">
@@ -434,6 +557,7 @@ function Count({
 
 function CellValue({
   cell,
+  verdict,
   color,
   benchRow,
   dismissed,
@@ -443,6 +567,7 @@ function CellValue({
   showCounts,
 }: {
   cell: Cell | undefined;
+  verdict: Verdict | null;
   color: string;
   benchRow: boolean;
   dismissed: boolean;
@@ -456,15 +581,15 @@ function CellValue({
   if (metric === "attention") {
     return (
       <span className="inline-flex flex-col items-center gap-0.5">
-        <Count verdict={cell.verdict} gap={gap}>
+        <Count verdict={verdict} gap={gap}>
           {formatInt(cell.total)}
         </Count>
-        {cell.expected !== null && cell.verdict !== null && cell.verdict !== "not judged" && (
+        {cell.expected !== null && verdict !== null && verdict !== "not judged" && (
           <span className="text-[10px] leading-none tabular-nums text-[var(--muted-foreground)]">
             of {formatInt(Math.round(cell.expected))}
           </span>
         )}
-        <span className="sr-only">{verdictLabel(cell, dismissed)}</span>
+        <span className="sr-only">{verdictLabel({ gap: cell.gap, verdict }, dismissed)}</span>
       </span>
     );
   }

@@ -1,14 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useNextAction } from "@/components/mapper/workspace/project-context";
 import { ApiError, mapperPost } from "@/lib/mapper/api";
 import type { HarvestOut, PriceOut } from "@/lib/mapper/query-api";
 
 /** Harvest controls: price estimate first, then the run, with progress
-and the summary of the last run. */
+and the summary of the last run. The estimate also feeds the bottom
+bar's next-action line. */
 export function QueryHarvest({
   projectId,
   latest,
@@ -25,6 +27,21 @@ export function QueryHarvest({
   const [price, setPrice] = useState<PriceOut | null>(null);
   const [busy, setBusy] = useState<"price" | "start" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { publish } = useNextAction();
+
+  useEffect(() => {
+    if (!price) {
+      publish(null);
+      return;
+    }
+    publish({
+      label: "Run harvest",
+      usd: price.usd,
+      calls: price.calls,
+      pages: price.pages ?? undefined,
+    });
+    return () => publish(null);
+  }, [price, publish]);
 
   const estimate = async () => {
     setBusy("price");

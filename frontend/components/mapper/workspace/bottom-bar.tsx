@@ -1,30 +1,72 @@
 "use client";
 
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp, TriangleAlert } from "lucide-react";
 import { useTranslations } from "next-intl";
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import { mapperGet, type MapperUsage } from "@/lib/mapper/api";
+import {
+  mapperGet,
+  type MapperDegradedRouting,
+  type MapperJob,
+  type MapperUsage,
+} from "@/lib/mapper/api";
+import { useNextAction } from "@/components/mapper/workspace/project-context";
+
+/** Per-round new-include rows from the explorer (GET /explore/rounds;
+ * stored data, no cost). Typed locally: the route lands with the next
+ * schema regen. */
+type MapperRounds = { rounds: { round: number; new_includes: number }[] };
+
+/** "100 search, 10 list" from the calls map, the same shape every price
+ * preview publishes. */
+export function callsText(calls: Record<string, number>): string {
+  return Object.entries(calls)
+    .filter(([, count]) => count > 0)
+    .map(([kind, count]) => `${count} ${kind}`)
+    .join(", ");
+}
 
 /**
- * One-line bar under the workspace: running jobs, cost today, remaining
- * server budget, cache hits. Polls the usage endpoint every 10 s while a
- * job runs, otherwise on window focus only. Expanding shows the per-source
- * breakdown behind the totals.
+ * One-line bar under the workspace: running jobs, the price of the
+ * action the current stage offers, new includes of the latest explorer
+ * round, a warning when doi.org routing degraded, cost today, remaining
+ * server budget, cache hits. Jobs and rounds poll every 10 s while the
+ * window has focus; usage follows them while a job runs, otherwise on
+ * window focus. Expanding shows the per-source breakdown.
  */
 export function BottomBar({ projectId }: { projectId: string }) {
   const t = useTranslations("mapper");
   const [expanded, setExpanded] = React.useState(false);
+  const nextAction = useNextAction();
+
+  const jobs = useQuery({
+    queryKey: ["mapper", "project", projectId, "jobs"],
+    queryFn: ({ signal }) =>
+      mapperGet<MapperJob[]>(`/projects/${projectId}/jobs`, undefined, signal),
+    refetchInterval: 10_000,
+    refetchIntervalInBackground: false,
+  });
+  const running = jobs.data?.length ?? 0;
+
   const usage = useQuery({
     queryKey: ["mapper", "project", projectId, "usage"],
     queryFn: ({ signal }) =>
       mapperGet<MapperUsage>(`/projects/${projectId}/usage`, undefined, signal),
-    // Usage has no running-job signal yet (no jobs-list endpoint), so this
-    // stays focus-driven; a 10 s cadence can key off a future job field.
+    refetchInterval: running > 0 ? 10_000 : false,
+    refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
   });
+  const rounds = useQuery({
+    queryKey: ["mapper", "project", projectId, "explore-rounds"],
+    queryFn: ({ signal }) =>
+      mapperGet<MapperRounds>(`/projects/${projectId}/explore/rounds`, undefined, signal),
+    refetchInterval: 10_000,
+    refetchIntervalInBackground: false,
+  });
   const data = usage.data;
+  const degraded = data?.routing_degraded ?? null;
+  const latestRound = rounds.data?.rounds.at(-1) ?? null;
   const bySource = React.useMemo(() => {
     const totals = new Map<string, { calls: number; cost_usd: number; cache_hits: number }>();
     for (const row of data?.rows ?? []) {
@@ -40,7 +82,26 @@ export function BottomBar({ projectId }: { projectId: string }) {
   return (
     <footer className="shrink-0 border-t border-[var(--border)] bg-[var(--card)]">
       <div className="flex items-center gap-4 px-3 py-1.5 text-xs text-[var(--muted-foreground)]">
-        <p className="whitespace-nowrap">{t("workspace.jobs", { count: 0 })}</p>
+        <p className="whitespace-nowrap">{t("workspace.jobs", { count: running })}</p>
+        {nextAction.price && (
+          <p className="whitespace-nowrap">
+            {t("workspace.nextAction")}: {nextAction.price.label}{" "}
+            <span className="font-medium text-[var(--foreground)]">
+              ${nextAction.price.usd.toFixed(4)}
+            </span>{" "}
+            ({callsText(nextAction.price.calls)}
+            {nextAction.price.pages ? `, ${nextAction.price.pages} pages` : ""})
+          </p>
+        )}
+        {latestRound && (
+          <p className="whitespace-nowrap">
+            {t("workspace.newIncludes", {
+              count: latestRound.new_includes,
+              round: latestRound.round,
+            })}
+          </p>
+        )}
+        {degraded && <DegradedRoutingWarning degraded={degraded} />}
         <p className="whitespace-nowrap">
           {t("workspace.costToday")}:{" "}
           <span className="font-medium text-[var(--foreground)]">
@@ -120,5 +181,24 @@ export function BottomBar({ projectId }: { projectId: string }) {
         </div>
       )}
     </footer>
+  );
+}
+
+/** The degraded-routing warning: recent works lookups fell back to
+ * all-sources routing because the doi.org agency lookup failed. */
+function DegradedRoutingWarning({ degraded }: { degraded: MapperDegradedRouting }) {
+  const t = useTranslations("mapper");
+  return (
+    <p
+      className="inline-flex items-center gap-1 whitespace-nowrap font-medium text-[var(--warning,#b45309)]"
+      title={
+        degraded.error
+          ? `${t("workspace.routingDegraded")}: ${degraded.error}`
+          : t("workspace.routingDegraded")
+      }
+    >
+      <TriangleAlert className="size-3.5" aria-hidden />
+      {t("workspace.routingDegraded")}
+    </p>
   );
 }

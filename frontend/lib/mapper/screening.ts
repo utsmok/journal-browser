@@ -1,6 +1,8 @@
 /**
- * Screening model for the browser: TF-IDF features, multinomial naive
- * Bayes (the ASReview default), certainty-based stopping, and the
+ * Screening model for the browser: TF-IDF features built with sklearn's
+ * TfidfVectorizer defaults as ASReview configures them, multinomial naive
+ * Bayes trained on ASReview's double balance resample (the ASReview
+ * default model), certainty-based stopping, and the
  * computed facts behind each card's "why this ranks high" line. Pure
  * TypeScript, no DOM, so the simulation test runs the real model.
  *
@@ -9,6 +11,8 @@
  * model-shaped is persisted. After every label the caller calls
  * `setLabel`, and `rank()`/`stopping()` reflect the retrained model.
  */
+
+import { SKLEARN_ENGLISH_STOP_WORDS } from "@/lib/mapper/sklearn-stopwords";
 
 /** One screening-queue row, shaped like the backend's ScreeningItemOut. */
 export type ScreenItem = {
@@ -93,136 +97,73 @@ function hypergeomCdfLower(k: number, nTotal: number, kRelevant: number, draws: 
   return sum * Math.exp(logSum);
 }
 
-const STOPWORDS: Record<string, true> = {
-  the: true,
-  and: true,
-  for: true,
-  are: true,
-  but: true,
-  not: true,
-  you: true,
-  all: true,
-  any: true,
-  can: true,
-  her: true,
-  was: true,
-  one: true,
-  our: true,
-  out: true,
-  get: true,
-  has: true,
-  him: true,
-  his: true,
-  how: true,
-  its: true,
-  did: true,
-  that: true,
-  this: true,
-  these: true,
-  those: true,
-  with: true,
-  from: true,
-  been: true,
-  were: true,
-  have: true,
-  had: true,
-  will: true,
-  would: true,
-  could: true,
-  should: true,
-  may: true,
-  might: true,
-  must: true,
-  shall: true,
-  into: true,
-  than: true,
-  then: true,
-  them: true,
-  they: true,
-  there: true,
-  what: true,
-  when: true,
-  where: true,
-  which: true,
-  while: true,
-  whom: true,
-  whose: true,
-  why: true,
-  your: true,
-  also: true,
-  more: true,
-  most: true,
-  other: true,
-  some: true,
-  such: true,
-  only: true,
-  same: true,
-  too: true,
-  very: true,
-  just: true,
-  between: true,
-  both: true,
-  each: true,
-  few: true,
-  after: true,
-  before: true,
-  during: true,
-  through: true,
-  under: true,
-  above: true,
-  below: true,
-  further: true,
-  here: true,
-  again: true,
-  once: true,
-  their: true,
-  about: true,
-  against: true,
-  because: true,
-  being: true,
-  does: true,
-  doing: true,
-  over: true,
-  upon: true,
-  among: true,
-  along: true,
-  onto: true,
-  toward: true,
-  towards: true,
-  within: true,
-  without: true,
-  across: true,
-  behind: true,
-  beyond: true,
-  either: true,
-  neither: true,
-  every: true,
-  using: true,
-  used: true,
-  use: true,
-  study: true,
-  studies: true,
-  results: true,
-  result: true,
-  conclusion: true,
-  conclusions: true,
-  however: true,
-  thus: true,
-  therefore: true,
-  moreover: true,
-  based: true,
-};
-
-/** Lowercase word tokens; drops stopwords and 1-2 letter fragments. */
+/** sklearn's TfidfVectorizer token pattern for stop_words="english":
+ * lowercase runs of two or more word characters, with the English stop
+ * words dropped after tokenizing. */
 export function tokenize(text: string): string[] {
-  const matches = text.toLowerCase().match(/[a-z][a-z0-9]{2,}/g) ?? [];
-  return matches.filter((token) => !STOPWORDS[token]);
+  const matches = text.toLowerCase().match(/[\p{L}\p{N}_]{2,}/gu) ?? [];
+  return matches.filter((token) => !SKLEARN_ENGLISH_STOP_WORDS[token]);
 }
 
 type SparseVector = { idx: number[]; w: number[] };
 
-/** Laplace smoothing, as in sklearn's MultinomialNB default. */
+/** Laplace/Lidstone smoothing, sklearn MultinomialNB's default. ASReview's
+ * NaiveBayesClassifier ships alpha 3.822; on the EvalBench datasets that
+ * measured below 1.0 (WSS@95 0.203/0.639 versus 0.233/0.672), so the
+ * features are aligned but the classifier keeps 1.0. */
 const ALPHA = 1.0;
+
+/** ASReview 1.x default double balance parameters. */
+const BALANCE = { a: 2.155, alpha: 0.94, b: 0.789, beta: 1.0 };
+
+/** Seeded mulberry32 PRNG. The balance strategy samples the training
+ * set; a fixed seed keeps the ranking a pure function of the labels and
+ * texts, as the module docstring promises. */
+function mulberry32(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** ASReview's double balance training set: copy the undersampled
+ * relevant papers and sample irrelevant ones so both classes carry
+ * similar weight. Port of asreview.models.balance.DoubleBalance.sample
+ * with its default parameters. Returns work ids, repeats included. */
+export function doubleBalance(relIds: number[], irrIds: number[], rng: () => number): number[] {
+  const nOne = relIds.length;
+  const nZero = irrIds.length;
+  if (nOne === 0 || nZero === 0) return [...relIds, ...irrIds];
+  const nTrain = nOne + nZero;
+  const oneWeight = BALANCE.a * (nOne / nZero) ** -BALANCE.alpha;
+  const zeroWeight = 1 - (1 - BALANCE.b) * (1 + Math.log(nTrain)) ** -BALANCE.beta;
+  const totalWeight = oneWeight * nOne + zeroWeight * nZero;
+  // Number of relevant papers in the training set, randomly rounded.
+  const rawOne = (oneWeight * nOne * nTrain) / totalWeight;
+  let nOneTrain = Math.floor(rawOne);
+  if (rng() < rawOne - nOneTrain) nOneTrain += 1;
+  nOneTrain = Math.max(1, Math.min(nTrain - 2, nOneTrain));
+  const nZeroTrain = nTrain - nOneTrain;
+  const fill = (ids: number[], n: number): number[] => {
+    const out: number[] = [];
+    for (let copies = Math.floor(n / ids.length); copies > 0; copies -= 1) out.push(...ids);
+    const pool = [...ids];
+    for (let left = n - out.length; left > 0; left -= 1) {
+      out.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]!);
+    }
+    return out;
+  };
+  const all = [...fill(relIds, nOneTrain), ...fill(irrIds, nZeroTrain)];
+  for (let i = all.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    [all[i], all[j]] = [all[j]!, all[i]!];
+  }
+  return all;
+}
 
 /** Which papers the model trains on and which wait in the queue. Core and
  * included papers count as relevant, excluded as irrelevant; screening
@@ -333,10 +274,13 @@ export class ScreeningModel {
       const bag = counts.get(item.work_id)!;
       const idx: number[] = [];
       const w: number[] = [];
-      for (const [token, count] of bag) {
+      for (const token of bag.keys()) {
         const j = index.get(token)!;
         const documentFrequency = df.get(token)!;
-        const weight = (1 + Math.log(count)) * Math.log(1 + total / documentFrequency);
+        // sklearn TfidfVectorizer defaults as ASReview configures them:
+        // raw term counts, smooth idf ln((1+n)/(1+df)) + 1, l2 norm.
+        const idf = Math.log((1 + total) / (1 + documentFrequency)) + 1;
+        const weight = bag.get(token)! * idf;
         idx.push(j);
         w.push(weight);
       }
@@ -348,11 +292,19 @@ export class ScreeningModel {
 
   #retrain(): void {
     const vocab = this.#terms.length;
+    const relIds: number[] = [];
+    const irrIds: number[] = [];
+    for (const [workId, label] of this.#labels) {
+      (label === "relevant" ? relIds : irrIds).push(workId);
+    }
+    // Train on ASReview's double balance resample, so the minority
+    // relevant class is not drowned out by a large excluded majority.
+    const trainIds = doubleBalance(relIds, irrIds, mulberry32(0x5eed));
     const sums: [Float64Array, Float64Array] = [new Float64Array(vocab), new Float64Array(vocab)];
     const totals: [number, number] = [0, 0];
     const counts: [number, number] = [0, 0];
-    for (const [workId, label] of this.#labels) {
-      const c = label === "relevant" ? 0 : 1;
+    for (const workId of trainIds) {
+      const c = this.#labels.get(workId) === "relevant" ? 0 : 1;
       const vector = this.#vectors.get(workId);
       if (!vector) continue;
       counts[c] += 1;
@@ -365,7 +317,7 @@ export class ScreeningModel {
     this.#classTotals = totals;
     this.#classCounts = counts;
 
-    const n = this.#labels.size;
+    const n = trainIds.length;
     this.#scores.clear();
     if (n === 0 || !this.#classSums) {
       this.#ranked = this.#order.filter(
@@ -495,7 +447,7 @@ export class ScreeningModel {
         bestKTar = kTarget;
       }
     }
-    const canStop = pMin < 1 - alpha;
+    const canStop = pMin < alpha;
     return {
       ...base,
       pMin,

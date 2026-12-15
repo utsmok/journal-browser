@@ -1,5 +1,10 @@
 "use client";
 
+import { Cite } from "@citation-js/core";
+// Self-registers the RIS input/output formats on import; the module
+// augmentation also types Cite.format("ris").
+import "@citation-js/plugin-ris";
+
 import type { Paper } from "./types";
 
 /** RFC 4180 field: quote everything, double embedded quotes. */
@@ -47,6 +52,38 @@ export function toBibtex(papers: Paper[]): string {
 
 export function downloadBibtex(papers: Paper[], filename: string) {
   downloadText(filename, toBibtex(papers), "application/x-bibtex;charset=utf-8");
+}
+
+/** One paper as a CSL entry for citation-js. The map stores display-name
+ * author strings ("J. Smith, A. Jones et al."), so authors go in as
+ * literals; the BibTeX export carries the same limitation. */
+function toCslEntry(p: Paper) {
+  return {
+    id: p.id,
+    type: "article-journal",
+    title: p.title,
+    author: p.authors
+      ? p.authors
+          .split(", ")
+          .map((name) => name.replace(/ et al\.$/, ""))
+          .filter(Boolean)
+          .map((name) => ({ literal: name }))
+      : [],
+    issued: p.year ? { "date-parts": [[p.year]] } : undefined,
+    "container-title": p.venue ?? undefined,
+    DOI: p.doi ?? undefined,
+    URL: p.doi ? `https://doi.org/${p.doi}` : `https://openalex.org/${p.id}`,
+  };
+}
+
+/** RIS through citation-js and its RIS plugin. */
+export async function toRis(papers: Paper[]): Promise<string> {
+  if (papers.length === 0) return "";
+  return new Cite(papers.map(toCslEntry)).format("ris");
+}
+
+export async function downloadRis(papers: Paper[], filename: string) {
+  downloadText(filename, await toRis(papers), "application/x-research-info-systems;charset=utf-8");
 }
 
 /** Serialize an SVG element with explicit solid color and font attributes so

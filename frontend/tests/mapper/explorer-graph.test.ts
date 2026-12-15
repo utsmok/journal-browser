@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { pickedGraphEdges, pickedGraphNodes } from "@/lib/mapper/explorer-graph";
+import {
+  WARM_LAYOUT_ITERATIONS,
+  loadGraphLayout,
+  pickedGraphEdges,
+  pickedGraphNodes,
+  saveGraphLayout,
+} from "@/lib/mapper/explorer-graph";
 import type { GraphCandidate } from "@/lib/mapper/explorer-graph";
 import { scoreCandidates, type Feature, type Scoreable } from "@/lib/mapper/scoring";
 
@@ -92,5 +98,25 @@ describe("pickedGraphEdges", () => {
         picked,
       ),
     ).toEqual([[1, 3]]);
+  });
+});
+
+describe("graph layout persistence", () => {
+  it("warm iterations are far below the cold layout", () => {
+    expect(WARM_LAYOUT_ITERATIONS).toBeLessThan(80);
+  });
+
+  it("saves and reloads positions per project, dropping junk entries", () => {
+    saveGraphLayout("p-lay", { "11": { x: 1.5, y: -2 }, "12": { x: "bad" } } as never);
+    expect(loadGraphLayout("p-lay")).toEqual({ "11": { x: 1.5, y: -2 } });
+    // A different project has its own (empty) layout.
+    expect(loadGraphLayout("p-other")).toEqual({});
+  });
+
+  it("treats unreadable stored data as no layout", () => {
+    window.localStorage.setItem("mapper.explore-layout.p-broken", "{not json");
+    expect(loadGraphLayout("p-broken")).toEqual({});
+    window.localStorage.setItem("mapper.explore-layout.p-null", JSON.stringify(null));
+    expect(loadGraphLayout("p-null")).toEqual({});
   });
 });

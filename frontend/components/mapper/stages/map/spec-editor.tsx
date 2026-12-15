@@ -5,6 +5,8 @@ import * as React from "react";
 import { ApiError, mapperPatch, mapperPost } from "@/lib/mapper/api";
 import { jobStage } from "@/lib/mapper/use-job";
 import type { MapperJob } from "@/lib/mapper/api";
+import { useProject } from "@/components/mapper/workspace/project-context";
+import { readVocabulary } from "@/lib/mapper/vocabulary";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -48,6 +50,9 @@ export type Price = { calls: Record<string, number>; usd: number };
 
 const ABSTRACTIONS = ["in silico", "in vitro", "ex vivo", "in vivo", "clinical"];
 const KINDS = ["device", "organ"];
+
+const selectClass =
+  "h-11 rounded-[var(--radius)] border border-[var(--input)] bg-[var(--card)] px-2 py-2 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] min-[1024px]:h-10 min-[1024px]:text-sm";
 
 const slugify = (label: string, used: Set<string>): string => {
   const base =
@@ -188,8 +193,52 @@ export function SpecEditor({
     harvest === null ||
     (harvest !== null && harvest.specChanged);
 
+  // Consensus topic groups from the vocabulary stage, as axis-row candidates.
+  const { project } = useProject();
+  const topicGroups = readVocabulary(project.vocabulary).topicGroups ?? [];
+  const addFromTopicGroup = (groupLabel: string) => {
+    const group = topicGroups.find((g) => g.label === groupLabel);
+    if (!group) return;
+    setDraft((cur) => {
+      const used = new Set([...cur.rows, ...cur.columns, ...cur.probes].map((a) => a.id));
+      const created: Axis = {
+        id: slugify(group.label, used),
+        label: group.label,
+        query: group.terms.map((t) => `"${t}"`).join(" OR "),
+        abstraction: "in vitro",
+        from_group: group.label,
+      };
+      return { ...cur, rows: [...cur.rows, created] };
+    });
+  };
+
   return (
     <div className="space-y-4 text-sm">
+      {topicGroups.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <label className="flex items-center gap-1.5 text-[var(--muted-foreground)]">
+            <span>Add approach from a consensus topic group</span>
+            <select
+              value=""
+              onChange={(e) => {
+                if (e.target.value) addFromTopicGroup(e.target.value);
+              }}
+              aria-label="Add approach from a consensus topic group"
+              className={selectClass}
+            >
+              <option value="">Choose a group</option>
+              {topicGroups.map((group) => (
+                <option key={group.label} value={group.label}>
+                  {group.label} ({group.terms.length} terms)
+                </option>
+              ))}
+            </select>
+          </label>
+          <span className="text-[var(--muted-foreground)]">
+            The group lands as a draft row with an OR over its terms; save to keep it.
+          </span>
+        </div>
+      )}
       <AxisTable
         title="Approaches (rows)"
         list="rows"

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   ScreeningModel,
+  doubleBalance,
   simulate,
   tokenize,
   type ScreenItem,
@@ -70,6 +71,62 @@ describe("hypergeometric sanity via the stopping test", () => {
     expect(model.stopping().canStop).toBe(false);
     model.setLabel(items[30].work_id, "irrelevant");
     expect(model.stopping().canStop).toBe(false);
+  });
+
+  it("does not stop a low-recall stream (significance threshold is alpha, not 1 - alpha)", () => {
+    // The EvalBench repro: 1 relevant labeled first, 11 irrelevant after,
+    // 40 candidates left. The split p is ~0.78, well under the inverted
+    // 0.95 cutoff the shipped code once compared against, and far above
+    // the alpha 0.05 the documented test rejects at.
+    const items = Array.from({ length: 52 }, (_, index) =>
+      item(index + 1, `document ${index + 1} on unrelated background topic beta`),
+    );
+    const model = new ScreeningModel(items);
+    model.setLabel(items[0].work_id, "relevant");
+    for (let i = 1; i < 12; i += 1) model.setLabel(items[i].work_id, "irrelevant");
+    const stop = model.stopping();
+    expect(model.relevantFound).toBe(1);
+    expect(stop.pMin).toBeGreaterThanOrEqual(0.05);
+    expect(stop.pMin).toBeLessThan(0.95);
+    expect(stop.canStop).toBe(false);
+  });
+
+  it("stops once recall is settled: a clean labeled tail and few candidates left", () => {
+    // 1 relevant labeled first, then 100 irrelevant; 4 candidates left.
+    // Under "recall < 95%" at most 1 relevant can remain, and the
+    // hypergeometric tail for finding none in 100 draws is ~0.038.
+    const items = Array.from({ length: 105 }, (_, index) =>
+      item(index + 1, `document ${index + 1} about gamma topic ${index % 7}`),
+    );
+    const model = new ScreeningModel(items);
+    model.setLabel(items[0].work_id, "relevant");
+    for (let i = 1; i < 101; i += 1) model.setLabel(items[i].work_id, "irrelevant");
+    const stop = model.stopping();
+    expect(stop.canStop).toBe(true);
+    expect(stop.remainingUpper).toBe(0);
+    expect(stop.recallLower).toBe(1);
+  });
+});
+
+describe("double balance training set", () => {
+  const rel = [1, 2];
+  const irr = Array.from({ length: 60 }, (_, index) => index + 10);
+  const rng = () => 0.5;
+
+  it("oversamples the minority relevant class and keeps the training size", () => {
+    const training = doubleBalance(rel, irr, rng);
+    expect(training).toHaveLength(62);
+    const relevantCopies = training.filter((id) => rel.includes(id)).length;
+    // The ASReview weights put roughly 40 of 62 slots on 2 relevant
+    // papers; a plain training set would hold only those 2.
+    expect(relevantCopies).toBeGreaterThan(10);
+    expect(relevantCopies).toBeLessThan(62);
+  });
+
+  it("is deterministic for a given seed and falls back to no resampling with one class", () => {
+    expect(doubleBalance(rel, irr, rng)).toEqual(doubleBalance(rel, irr, rng));
+    expect(doubleBalance(rel, [], rng)).toEqual(rel);
+    expect(doubleBalance([], irr, rng)).toEqual(irr);
   });
 });
 
@@ -206,9 +263,11 @@ describe("ASReview-style simulation", () => {
   it("saves work on a separable dataset", () => {
     const result = simulate(goldStandard());
     expect(result.labelsUsed).toBeGreaterThanOrEqual(2);
+    // The corrected stopping rule is conservative: it fires only once
+    // the labeled tail is clean and few candidates remain, so it saves
+    // the last few labels rather than a large share.
     expect(result.labelsUsed).toBeLessThan(result.total);
-    // The separable fixture should finish well before the full set.
-    expect(result.labelsUsed / result.total).toBeLessThan(0.9);
+    expect(result.recallAtStop).toBe(1);
   });
 
   it("falls back to full screening when nothing is separable", () => {

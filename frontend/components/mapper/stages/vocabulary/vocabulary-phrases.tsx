@@ -61,7 +61,7 @@ export default function VocabularyPhrases({
         <h2 className="text-base font-semibold">Phrase candidates</h2>
         <InfoTip
           label="phrase candidates"
-          content="Noun phrases from the project brief and the core papers, ranked by how close they sit to the brief. Assign the useful ones to a concept."
+          content="Noun phrases from the project brief and the core papers, ranked by how close they sit to the brief. Phrases with numbers or stop-word edges are dropped, and a phrase needs support from at least two core papers (one when the core is two papers or fewer) so one-off abstract wording does not become search vocabulary. Assign the useful ones to a concept."
         />
         <Button size="sm" className="ml-auto" disabled={busy} onClick={() => void suggest()}>
           {busy ? "Reading texts…" : "Suggest phrases"}
@@ -78,15 +78,23 @@ export default function VocabularyPhrases({
       {phrases.length > 0 && (
         <>
           <p className="text-xs text-[var(--muted-foreground)]">
-            The number is the phrase&apos;s closeness to the brief, 1 is closest.
+            The first number is the phrase&apos;s closeness to the brief, 1 is closest. &ldquo;In
+            N&rdquo; counts the core papers containing it. With the background sample built, the
+            rank follows how much more often the phrase appears in your core papers than in OpenAlex
+            at large (log-ratio).
           </p>
           <ul className="space-y-1.5">
             {phrases.map((p) => (
               <li key={p.text} className="flex flex-wrap items-center gap-2">
                 <span className="min-w-0 flex-1 break-words text-sm">{p.text}</span>
                 <span className="tabular-nums text-xs text-[var(--muted-foreground)]">
-                  {p.relevance.toFixed(2)}
+                  {p.relevance.toFixed(2)} · in {p.df_core}
                 </span>
+                {typeof p.log_ratio === "number" && (
+                  <span className="tabular-nums text-xs text-[var(--muted-foreground)]">
+                    log-ratio {p.log_ratio.toFixed(2)}
+                  </span>
+                )}
                 <AssignSelect
                   concepts={concepts}
                   onAssign={(conceptId) => assign(p.text, conceptId)}

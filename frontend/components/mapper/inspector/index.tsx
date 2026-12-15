@@ -13,8 +13,17 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { InfoTip } from "@/components/ui/hint";
 import { useProject } from "@/components/mapper/workspace/project-context";
-import { ApiError, mapperGet, mapperPut, type MapperWork } from "@/lib/mapper/api";
+import {
+  ApiError,
+  mapperGet,
+  mapperPost,
+  mapperPut,
+  type MapperWork,
+  type MapperWorkLinks,
+} from "@/lib/mapper/api";
+import { confidenceLine } from "@/lib/mapper/holdings";
 import { boostCount, explorerBoosts, scoreCandidates } from "@/lib/mapper/scoring";
 import { readTree } from "@/lib/mapper/query-tree";
 import { readVocabulary } from "@/lib/mapper/vocabulary";
@@ -290,7 +299,7 @@ function ClauseInspector({ clauseId }: { clauseId: string }) {
 }
 
 function PaperInspector({ workId }: { workId: number }) {
-  const { project, papers } = useProject();
+  const { project, papers, select } = useProject();
   const projectId = project.id;
   const queryClient = useQueryClient();
 
@@ -326,6 +335,22 @@ function PaperInspector({ workId }: { workId: number }) {
         signal,
       ),
     enabled: workQuery.isSuccess,
+  });
+
+  // Merged citation links ("found by N sources") and the version group
+  // of this work; cheap local reads over stored edge rows.
+  const linksQuery = useQuery({
+    queryKey: ["mapper", "work", workId, "links"],
+    queryFn: ({ signal }) =>
+      mapperGet<MapperWorkLinks>(`/works/${workId}/links`, undefined, signal),
+    enabled: workQuery.isSuccess,
+  });
+
+  const enrich = useMutation({
+    mutationFn: () => mapperPost(`/works/${workId}/enrich`),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["mapper", "work", workId] });
+    },
   });
 
   // Explorer data lives in the cache the explore stage fills; a paper
@@ -499,9 +524,18 @@ function PaperInspector({ workId }: { workId: number }) {
                       : conn.cites
                         ? "cites"
                         : "is cited by";
+                  const edge = (linksQuery.data?.edges ?? []).find(
+                    (e) =>
+                      (e.citing === conn.work_id && e.cited === workId) ||
+                      (e.cited === conn.work_id && e.citing === workId),
+                  );
+                  const confidence = confidenceLine(edge?.sources ?? conn.sources);
                   return (
                     <li key={conn.work_id}>
                       {direction} &ldquo;{sel?.title ?? `work #${conn.work_id}`}&rdquo;
+                      {confidence && (
+                        <span className="text-[var(--muted-foreground)]"> ({confidence})</span>
+                      )}
                     </li>
                   );
                 })}
@@ -526,19 +560,29 @@ function PaperInspector({ workId }: { workId: number }) {
           <ul className="mt-1 space-y-2">
             {sources.map((source) => {
               const row = perSource.get(source) ?? {};
+              const fields = [
+                `abstract ${yesNo(row["abstract"])}`,
+                `type ${text(row["type"]) || "—"}`,
+                `language ${text(row["language"]) || "—"}`,
+                `cited by ${typeof row["cited_by"] === "number" ? String(row["cited_by"]) : "—"}`,
+                `retracted ${yesNo(row["retracted"])}`,
+                `license ${text(row["license"]) || "—"}`,
+              ];
+              if (typeof row["fwci"] === "number") fields.push(`fwci ${row["fwci"]}`);
+              if (typeof row["percentile"] === "number") {
+                fields.push(`percentile ${Math.round(row["percentile"] * 100)}`);
+              }
+              if (typeof row["rcr"] === "number") fields.push(`RCR ${row["rcr"]}`);
+              if (typeof row["nih_percentile"] === "number") {
+                fields.push(`NIH percentile ${row["nih_percentile"]}`);
+              }
+              if (Array.isArray(row["related"]) && row["related"].length > 0) {
+                fields.push(`${row["related"].length} related ids`);
+              }
               return (
                 <li key={source} className="text-xs">
                   <span className="font-medium">{source}</span>
-                  <p className="mt-0.5 text-[var(--muted-foreground)]">
-                    {[
-                      `abstract ${yesNo(row["abstract"])}`,
-                      `type ${text(row["type"]) || "—"}`,
-                      `language ${text(row["language"]) || "—"}`,
-                      `cited by ${typeof row["cited_by"] === "number" ? String(row["cited_by"]) : "—"}`,
-                      `retracted ${yesNo(row["retracted"])}`,
-                      `license ${text(row["license"]) || "—"}`,
-                    ].join(" · ")}
-                  </p>
+                  <p className="mt-0.5 text-[var(--muted-foreground)]">{fields.join(" · ")}</p>
                 </li>
               );
             })}
@@ -550,7 +594,30 @@ function PaperInspector({ workId }: { workId: number }) {
             {openalexCount}.
           </p>
         )}
+        <div className="mt-2">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={enrich.isPending}
+            onClick={() => enrich.mutate()}
+          >
+            Fetch citation impact
+          </Button>
+          <InfoTip
+            label="Citation impact"
+            content="Asks iCite for the relative citation ratio (PubMed papers) and DataCite for related identifiers. Both are free and need no key; fwci and the citation percentile already ride in the OpenAlex record."
+            className="ml-1 align-middle"
+          />
+          {enrich.isError && (
+            <p className="mt-1 text-xs text-[var(--destructive)]">The enrichment lookup failed.</p>
+          )}
+        </div>
       </section>
+
+      <VersionsBlock
+        versions={linksQuery.data?.versions ?? []}
+        onSelect={(id) => select({ kind: "paper", id: String(id) })}
+      />
 
       <section aria-label="Topics">
         <h4 className="font-medium">Topics</h4>
@@ -614,6 +681,46 @@ function PaperInspector({ workId }: { workId: number }) {
         )}
       </section>
     </div>
+  );
+}
+
+/** The version groups of the selected work: preprint and version of
+ * record stay separate works; this lists each group's members. */
+function VersionsBlock({
+  versions,
+  onSelect,
+}: {
+  versions: MapperWorkLinks["versions"];
+  onSelect: (workId: number) => void;
+}) {
+  if (versions.length === 0) return null;
+  return (
+    <section aria-label="Versions">
+      <h4 className="font-medium">Versions</h4>
+      <ul className="mt-1 space-y-1">
+        {versions.map((group) => (
+          <li key={group.members.map((member) => member.work_id).join("-")}>
+            <ul className="space-y-0.5 text-[var(--muted-foreground)]">
+              {group.members.map((member) => (
+                <li key={member.work_id}>
+                  <button
+                    type="button"
+                    onClick={() => onSelect(member.work_id)}
+                    className="text-left hover:text-[var(--primary-text)] hover:underline"
+                  >
+                    {member.primary ? "Version of record: " : "Other version: "}
+                    {member.title}
+                  </button>
+                  <span className="ml-1 text-xs">
+                    {[member.year, member.type].filter(Boolean).join(" · ")}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

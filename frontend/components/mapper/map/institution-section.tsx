@@ -37,8 +37,9 @@ export function InstitutionSection({
   if (!inst.name) {
     return (
       <p className="max-w-prose text-sm text-[var(--muted-foreground)]">
-        No institution is set for this project, so there is no home view. Set one in the project
-        settings, rerun the harvest with institution groups, and rebuild the map.
+        No institution is set for this project, so there is no home view. Choose one under Project
+        settings in the stage rail, rerun the map harvest with institution groups, and rebuild the
+        map.
       </p>
     );
   }

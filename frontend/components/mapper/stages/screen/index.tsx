@@ -8,8 +8,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { InfoTip } from "@/components/ui/hint";
 import { useProject } from "@/components/mapper/workspace/project-context";
-import { ApiError, mapperGet, mapperPost, type MapperPaper } from "@/lib/mapper/api";
+import { ApiError, mapperGet, mapperPost, mapperPut, type MapperPaper } from "@/lib/mapper/api";
 import { ScreeningModel, type ScreenItem } from "@/lib/mapper/screening";
+import { useShortcuts } from "@/lib/mapper/use-shortcuts";
 import type { components } from "@/lib/api-types";
 
 type ScreeningItems = components["schemas"]["ScreeningItemsOut"];
@@ -42,12 +43,16 @@ export default function ScreenStage() {
   const [lastLabeled, setLastLabeled] = React.useState<number | null>(null);
   const [reasonKey, setReasonKey] = React.useState<string>("reasonPopulation");
   const [reasonNote, setReasonNote] = React.useState("");
+  const [cursor, setCursor] = React.useState(0);
 
   const items = React.useMemo(() => itemsQuery.data?.items ?? [], [itemsQuery.data]);
   const model = React.useMemo(() => new ScreeningModel(items as ScreenItem[]), [items]);
   const queue = React.useMemo(() => model.rank().filter((id) => !skipIds[id]), [model, skipIds]);
-  const current = queue.length > 0 ? model.byId.get(queue[0]) : undefined;
+  const cursorIndex = queue.length > 0 ? Math.min(cursor, queue.length - 1) : 0;
+  const current = queue.length > 0 ? model.byId.get(queue[cursorIndex]) : undefined;
   const stop = React.useMemo(() => model.stopping(), [model]);
+  const exclusionReason =
+    reasonKey === "reasonOther" ? reasonNote.trim() : t(`screen.${reasonKey}`);
 
   const label = useMutation({
     mutationFn: (vars: {
@@ -87,6 +92,46 @@ export default function ScreenStage() {
     },
   });
 
+  // c marks the shown paper core; the paper leaves the queue once the
+  // items list refetches, the same way a label removes it.
+  const markCore = useMutation({
+    mutationFn: (workId: number) =>
+      mapperPut<MapperPaper>(`/projects/${project.id}/papers/${workId}`, { state: "core" }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: itemsKey });
+      void queryClient.invalidateQueries({
+        queryKey: ["mapper", "project", project.id, "papers"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["mapper", "project", project.id, "explore"],
+      });
+    },
+  });
+
+  // j/k move through the queue, c/i/x/u judge the shown card; all keys
+  // are inert while typing (the hook's job).
+  useShortcuts({
+    onMove: (delta) => setCursor((index) => Math.max(Math.min(index + delta, queue.length - 1), 0)),
+    onCore: () => {
+      if (current && !markCore.isPending) markCore.mutate(current.work_id);
+    },
+    onInclude: () => {
+      if (current && !label.isPending) {
+        label.mutate({ workId: current.work_id, label: "relevant" });
+      }
+    },
+    onExclude: () => {
+      if (current && !label.isPending) {
+        label.mutate({ workId: current.work_id, label: "irrelevant", reason: exclusionReason });
+      }
+    },
+    onUndo: () => {
+      if (lastLabeled !== null && !label.isPending) {
+        label.mutate({ workId: lastLabeled, label: null });
+      }
+    },
+  });
+
   if (itemsQuery.isPending) {
     return <p className="text-sm text-[var(--muted-foreground)]">{t("screen.loading")}</p>;
   }
@@ -108,8 +153,6 @@ export default function ScreenStage() {
   const labeled = model.labeledCount;
   const screenable = labeled + model.candidateCount;
   const reason = current ? model.reason(current.work_id) : null;
-  const exclusionReason =
-    reasonKey === "reasonOther" ? reasonNote.trim() : t(`screen.${reasonKey}`);
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-4">
@@ -230,6 +273,11 @@ export default function ScreenStage() {
             >
               {t("screen.undo")}
             </Button>
+            <InfoTip
+              label={t("screen.shortcutsTitle")}
+              content={t("screen.shortcutsHint")}
+              className="ml-auto"
+            />
           </div>
         </article>
       )}

@@ -5,12 +5,13 @@ import * as React from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { InfoTip } from "@/components/ui/hint";
-import { useProject } from "@/components/mapper/workspace/project-context";
+import { useProject, useNextAction } from "@/components/mapper/workspace/project-context";
 import { ApiError, mapperGet, mapperPatch, mapperPost } from "@/lib/mapper/api";
 import type {
   GroundMatch,
   GroundTerm,
   OptionsStatus,
+  ProbeOut,
   SapbertOut,
 } from "@/lib/mapper/vocabulary-api";
 import { evidenceLabel, isSynonymEvidence } from "@/lib/mapper/vocabulary-api";
@@ -33,6 +34,7 @@ export default function VocabularyGrounding({
   onChange: (next: Vocabulary) => void;
 }) {
   const { project } = useProject();
+  const { publish } = useNextAction();
   const [conceptId, setConceptId] = React.useState<string>("");
   const [results, setResults] = React.useState<Record<string, GroundTerm>>({});
   const [withText, setWithText] = React.useState(false);
@@ -48,6 +50,17 @@ export default function VocabularyGrounding({
       .then(setStatus)
       .catch(() => setStatus(null));
   }, [projectId]);
+
+  // The paid aboutness call rides on every lookup while checked; the
+  // bottom bar shows its price.
+  React.useEffect(() => {
+    if (!withText) {
+      publish(null);
+      return;
+    }
+    publish({ label: "Find synonyms", usd: 0.01, calls: { text: 1 } });
+    return () => publish(null);
+  }, [withText, publish]);
 
   const ground = async (term: string) => {
     setBusyTerm(term);
@@ -134,7 +147,7 @@ export default function VocabularyGrounding({
         <h2 className="text-base font-semibold">Synonyms</h2>
         <InfoTip
           label="synonyms"
-          content="Looks each term up in MeSH, OpenAlex, PubMed, OLS and PubTator. Matches from entry terms and exact synonyms can join the concept as synonyms. Embedding neighbours are marked Similar term: run a probe search before trusting one."
+          content="Looks each term up in MeSH, OpenAlex, PubMed, OLS and PubTator. Matches from entry terms and exact synonyms can join the concept as synonyms. Embedding neighbours are marked Similar term: probe one first (one search shows its hit count and how many core papers it finds), then decide."
         />
         <select
           value={concept.id}
@@ -196,6 +209,7 @@ export default function VocabularyGrounding({
               )}
             </div>
             <MatchList
+              projectId={projectId}
               vocab={vocab}
               conceptId={concept.id}
               result={results[term.text]}
@@ -209,17 +223,33 @@ export default function VocabularyGrounding({
 }
 
 function MatchList({
+  projectId,
   vocab,
   conceptId,
   result,
   onChange,
 }: {
+  projectId: string;
   vocab: Vocabulary;
   conceptId: string;
   result: GroundTerm | undefined;
   onChange: (next: Vocabulary) => void;
 }) {
   const concept = vocab.concepts.find((c) => c.id === conceptId);
+  const [probes, setProbes] = React.useState<Record<string, ProbeOut | "busy" | "error">>({});
+
+  const probe = async (name: string) => {
+    setProbes((prev) => ({ ...prev, [name]: "busy" }));
+    try {
+      const data = await mapperPost<ProbeOut>(`/projects/${projectId}/vocabulary/probe`, {
+        term: name,
+      });
+      setProbes((prev) => ({ ...prev, [name]: data }));
+    } catch {
+      setProbes((prev) => ({ ...prev, [name]: "error" }));
+    }
+  };
+
   if (!result || !concept) return null;
 
   const rows: GroundMatch[] = result.matches.filter(
@@ -277,19 +307,40 @@ function MatchList({
             </Button>
           </li>
         ))}
-        {similar.map((s) => (
-          <li key={`similar-${s.name}`} className="flex flex-wrap items-center gap-2">
-            <span className="min-w-0 flex-1 break-words text-sm">{s.name}</span>
-            <Badge variant="outline">Similar term</Badge>
-            <span className="text-xs text-[var(--muted-foreground)]">{s.detail}</span>
-            <Button variant="ghost" size="sm" onClick={() => act(s.name, true)}>
-              Add
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => act(s.name, false)}>
-              Dismiss
-            </Button>
-          </li>
-        ))}
+        {similar.map((s) => {
+          const probed = probes[s.name];
+          const ready = probed !== undefined && probed !== "busy" && probed !== "error";
+          return (
+            <li key={`similar-${s.name}`} className="flex flex-wrap items-center gap-2">
+              <span className="min-w-0 flex-1 break-words text-sm">{s.name}</span>
+              <Badge variant="outline">Similar term</Badge>
+              <span className="text-xs text-[var(--muted-foreground)]">{s.detail}</span>
+              {ready && (
+                <span className="tabular-nums text-xs text-[var(--muted-foreground)]">
+                  {probed.hits.toLocaleString()} hits · {probed.core_found} of {probed.n_core} core
+                  papers
+                </span>
+              )}
+              {probed === "error" && (
+                <span className="text-xs text-[var(--destructive)]">Probe failed.</span>
+              )}
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={probed === "busy"}
+                onClick={() => void probe(s.name)}
+              >
+                {probed === "busy" ? "Probing…" : "Probe"}
+              </Button>
+              <Button variant="ghost" size="sm" disabled={!ready} onClick={() => act(s.name, true)}>
+                Add
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => act(s.name, false)}>
+                Dismiss
+              </Button>
+            </li>
+          );
+        })}
       </ul>
       {result.unavailable.length > 0 && (
         <p className="text-xs text-[var(--muted-foreground)]">

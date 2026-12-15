@@ -13,5 +13,6 @@ export type YearCount = Schemas["YearCountOut"];
 export type CountsOut = Schemas["CountsOut"];
 export type SuggestionTerm = Schemas["SuggestionTermOut"];
 export type SuggestionsOut = Schemas["SuggestionsOut"];
+export type DialectQueryOut = Schemas["DialectQueryOut"];
 export type PriceOut = Schemas["PriceOut"];
 export type HarvestOut = Schemas["HarvestOut"];

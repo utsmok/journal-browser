@@ -4,15 +4,22 @@
  * Sigma graph of the explorer network, loaded on demand (React.lazy in
  * index.tsx keeps sigma and graphology out of the initial bundle, and
  * the toggle means the module never renders during SSR). The layout is
- * one capped ForceAtlas2 pass on mount, no animation loop; the
- * candidate table stays the accessible view of the same papers.
+ * one capped ForceAtlas2 pass on mount, no animation loop; a layout
+ * stored per project warm-starts it (DESIGN.md 329-330). The candidate
+ * table stays the accessible view of the same papers.
  */
 import Graph from "graphology";
 import forceAtlas2 from "graphology-layout-forceatlas2";
 import * as React from "react";
 import Sigma from "sigma";
 
-import { GRAPH_LAYOUT_ITERATIONS } from "@/lib/mapper/explorer-graph";
+import {
+  GRAPH_LAYOUT_ITERATIONS,
+  WARM_LAYOUT_ITERATIONS,
+  loadGraphLayout,
+  saveGraphLayout,
+  type GraphPosition,
+} from "@/lib/mapper/explorer-graph";
 
 export type GraphDatum = {
   work_id: number;
@@ -31,10 +38,12 @@ const STATE_COLORS: Record<GraphDatum["state"], string> = {
 };
 
 export default function CandidateGraph({
+  projectId,
   nodes,
   edges,
   onSelect,
 }: {
+  projectId: string;
   nodes: GraphDatum[];
   edges: [number, number][];
   onSelect: (workId: number) => void;
@@ -50,18 +59,23 @@ export default function CandidateGraph({
     const container = containerRef.current;
     if (!container) return;
 
+    const saved = loadGraphLayout(projectId);
     const graph = new Graph({ multi: false, type: "undirected" });
     const maxLinks = Math.max(
       1,
       ...nodes.filter((n) => n.state === "candidate").map((n) => n.linkCount),
     );
+    let warm = false;
     nodes.forEach((node, index) => {
+      const key = String(node.work_id);
       const angle = (index / Math.max(1, nodes.length)) * Math.PI * 2;
-      graph.addNode(String(node.work_id), {
+      const start = saved[key];
+      if (start) warm = true;
+      graph.addNode(key, {
         label: node.title,
-        // Deterministic start positions on a circle, for the layout.
-        x: Math.cos(angle),
-        y: Math.sin(angle),
+        // Stored position when one exists, else the deterministic circle.
+        x: start ? start.x : Math.cos(angle),
+        y: start ? start.y : Math.sin(angle),
         // Selection papers are the anchors: fixed size; candidates grow
         // with their link count to the selection.
         size: node.state === "candidate" ? 4 + 8 * Math.sqrt(node.linkCount / maxLinks) : 9,
@@ -77,13 +91,19 @@ export default function CandidateGraph({
     }
 
     forceAtlas2.assign(graph, {
-      iterations: GRAPH_LAYOUT_ITERATIONS,
+      iterations: warm ? WARM_LAYOUT_ITERATIONS : GRAPH_LAYOUT_ITERATIONS,
       settings: {
         ...forceAtlas2.inferSettings(graph),
         barnesHutOptimize: graph.order > 100,
         gravity: 1,
       },
     });
+    // Persist for the next toggle or round: the re-layout warm-starts.
+    const positions: Record<string, GraphPosition> = {};
+    graph.forEachNode((node, attrs) => {
+      positions[node] = { x: attrs.x, y: attrs.y };
+    });
+    saveGraphLayout(projectId, positions);
 
     const renderer = new Sigma(graph, container, {
       settings: { labelRenderedSizeThreshold: 8 },
@@ -92,7 +112,7 @@ export default function CandidateGraph({
     return () => {
       renderer.kill();
     };
-  }, [nodes, edges]);
+  }, [nodes, edges, projectId]);
 
   return (
     <div className="space-y-1">

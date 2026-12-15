@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { PanelRightClose, PanelRightOpen } from "lucide-react";
+import { PanelRightClose, PanelRightOpen, Settings } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 
 import Inspector from "@/components/mapper/inspector";
@@ -13,7 +14,8 @@ import ScreenStage from "@/components/mapper/stages/screen";
 import SeedsStage from "@/components/mapper/stages/seeds";
 import VocabularyStage from "@/components/mapper/stages/vocabulary";
 import { BottomBar } from "@/components/mapper/workspace/bottom-bar";
-import { openMapperKeysDialog } from "@/lib/mapper/api";
+import { ProjectSettingsDialog } from "@/components/mapper/workspace/project-settings-dialog";
+import { openMapperKeysDialog, mapperGet, type MapperStaleness } from "@/lib/mapper/api";
 import { STAGES, useProject, type StageId } from "@/components/mapper/workspace/project-context";
 import { Button } from "@/components/ui/button";
 
@@ -23,6 +25,16 @@ export function WorkspaceShell() {
   const t = useTranslations("mapper");
   const { project, papers, stage, setStage } = useProject();
   const [inspectorOpen, setInspectorOpen] = React.useState(true);
+  const [settingsOpen, setSettingsOpen] = React.useState(false);
+
+  const staleness = useQuery({
+    queryKey: ["mapper", "project", project.id, "staleness"],
+    queryFn: ({ signal }) =>
+      mapperGet<MapperStaleness>(`/projects/${project.id}/staleness`, undefined, signal),
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+  });
 
   const counts = React.useMemo(() => {
     const by = (state: string) => papers.filter((paper) => paper.state === state).length;
@@ -39,7 +51,20 @@ export function WorkspaceShell() {
     };
   }, [papers, project]);
 
+  /** Stage results the design marks out of date instead of deleting: the
+   * screening queue depends on the harvest, the map on spec, institution
+   * and harvest. A stale stage shows the reason instead of its count. */
+  const staleReason = (id: StageId): string | null => {
+    const result =
+      id === "screen" ? staleness.data?.harvest : id === "map" ? staleness.data?.map : undefined;
+    if (!result?.stale) return null;
+    const reason = result.reasons[0] ?? "";
+    return t("status.outOfDate", { reason: t(`status.staleReason.${reason}`) });
+  };
+
   const statusLine = (stage: StageId): string => {
+    const stale = staleReason(stage);
+    if (stale) return stale;
     switch (stage) {
       case "seeds":
         return t("status.core", { count: counts.core });
@@ -70,6 +95,14 @@ export function WorkspaceShell() {
             {t("projects.back")}
           </Link>
           <p className="truncate px-2 pb-1 text-sm font-semibold">{project.name}</p>
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            className="mb-1 inline-flex items-center gap-1.5 rounded-[var(--radius)] px-2 py-1 text-xs text-[var(--muted-foreground)] hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+          >
+            <Settings className="size-3.5" aria-hidden />
+            {t("workspace.settings")}
+          </button>
           {STAGES.map((id, index) => (
             <button
               key={id}
@@ -85,7 +118,15 @@ export function WorkspaceShell() {
               <span className="block">
                 {index + 1}. {t(`stages.${id}`)}
               </span>
-              <span className="block text-xs text-[var(--muted-foreground)]">{statusLine(id)}</span>
+              <span
+                className={`block text-xs ${
+                  staleReason(id)
+                    ? "text-[var(--warning,#b45309)]"
+                    : "text-[var(--muted-foreground)]"
+                }`}
+              >
+                {statusLine(id)}
+              </span>
             </button>
           ))}
           <div className="mt-auto px-2 pt-3">
@@ -138,6 +179,11 @@ export function WorkspaceShell() {
         )}
       </div>
       <BottomBar projectId={project.id} />
+      <ProjectSettingsDialog
+        project={project}
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+      />
     </div>
   );
 }

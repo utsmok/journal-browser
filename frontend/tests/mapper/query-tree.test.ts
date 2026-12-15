@@ -103,4 +103,56 @@ describe("tree edits", () => {
     expect(c.terms).toHaveLength(1);
     expect(c.terms[0].enabled).toBe(true);
   });
+
+  it("newTerm carries vocabulary ids", () => {
+    const t = newTerm("Dialysis", "ta", "stem", { mesh: "Dialysis" });
+    expect(t.ids).toEqual({ mesh: "Dialysis" });
+    expect(newTerm("plain").ids).toBeUndefined();
+  });
+});
+
+describe("grounding round-trip", () => {
+  it("keeps concept grounding, groundingFilter and term ids", () => {
+    const stored = {
+      concepts: [
+        {
+          id: "b1",
+          terms: [{ id: "t1", text: "dialysis", ids: { mesh: "Dialysis" } }],
+          grounding: {
+            mesh: [{ id: "D009369", name: "Dialysis" }],
+            topics: [{ id: "T123", name: "" }],
+            keywords: [{ id: "kw", name: "hemodialysis" }],
+          },
+          groundingFilter: true,
+        },
+      ],
+      not: { terms: [] },
+    };
+    const tree = readTree(stored);
+    expect(tree.concepts[0].terms[0].ids).toEqual({ mesh: "Dialysis" });
+    expect(tree.concepts[0].grounding).toEqual({
+      mesh: [{ id: "D009369", name: "Dialysis" }],
+      topics: [{ id: "T123", name: "" }],
+      keywords: [{ id: "kw", name: "hemodialysis" }],
+    });
+    expect(tree.concepts[0].groundingFilter).toBe(true);
+    // a tree without grounding stays clean
+    const plain = readTree({ concepts: [{ terms: [] }] });
+    expect(plain.concepts[0].grounding).toBeUndefined();
+    expect(plain.concepts[0].groundingFilter).toBeUndefined();
+  });
+
+  it("drops malformed grounding entries and false filters", () => {
+    const tree = readTree({
+      concepts: [
+        {
+          grounding: { mesh: [null, "nope", { name: "  " }, { id: "D1", name: "Kidney" }] },
+          groundingFilter: false,
+        },
+      ],
+    });
+    expect(tree.concepts[0].grounding).toEqual({ mesh: [{ id: "D1", name: "Kidney" }] });
+    expect(tree.concepts[0].groundingFilter).toBeUndefined();
+    expect(readTree({ concepts: [{ grounding: {} }] }).concepts[0].grounding).toBeUndefined();
+  });
 });

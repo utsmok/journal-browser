@@ -19,8 +19,8 @@ export function QuerySuggestions({
   suggestions: SuggestionsOut;
   tree: QueryTree;
   disabled?: boolean;
-  onAddToBlock: (text: string, blockId: string) => void;
-  onAddNotTerm: (text: string) => void;
+  onAddToBlock: (text: string, blockId: string, mode: "phrase" | "stem") => void;
+  onAddNotTerm: (text: string, mode: "phrase" | "stem") => void;
 }) {
   const [targets, setTargets] = useState<Record<string, string>>({});
   const blocks = tree.concepts.filter((c) => c.enabled && c.terms.length > 0);
@@ -59,7 +59,9 @@ export function QuerySuggestions({
                   variant="outline"
                   size="sm"
                   disabled={disabled || blocks.length === 0}
-                  onClick={() => onAddToBlock(term.text, targets[term.text] ?? blocks[0]?.id)}
+                  onClick={() =>
+                    onAddToBlock(term.text, targets[term.text] ?? blocks[0]?.id, term.mode)
+                  }
                 >
                   Add
                 </Button>
@@ -86,7 +88,7 @@ export function QuerySuggestions({
                   variant="outline"
                   size="sm"
                   disabled={disabled}
-                  onClick={() => onAddNotTerm(term.text)}
+                  onClick={() => onAddNotTerm(term.text, term.mode)}
                 >
                   Exclude
                 </Button>

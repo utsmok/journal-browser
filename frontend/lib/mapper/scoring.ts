@@ -178,3 +178,14 @@ export function suggestStopping(rounds: { new_includes: number }[]): boolean {
   const last = rounds[rounds.length - 1];
   return rounds.length > 0 && last.new_includes === 0;
 }
+
+/**
+ * Per-round new-include counts, oldest round first: the bottom bar's
+ * round breakdown (DESIGN.md 314-315). The rows come from the explorer
+ * (`rounds` on GET /projects/{id}/explore/rounds).
+ */
+export function newIncludesPerRound(
+  rounds: { round: number; new_includes: number }[],
+): { round: number; new_includes: number }[] {
+  return [...rounds].sort((a, b) => a.round - b.round);
+}

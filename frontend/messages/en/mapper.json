@@ -60,7 +60,9 @@
     "reasonOutcome": "Wrong outcome",
     "reasonDesign": "Wrong study design",
     "reasonPublicationType": "Wrong publication type",
-    "reasonOther": "Other reason"
+    "reasonOther": "Other reason",
+    "shortcutsTitle": "Keyboard shortcuts",
+    "shortcutsHint": "j moves to the next card and k moves back. i includes the card, x excludes it, c marks it core, u undoes the last label. Shortcuts do nothing while you type in a field."
   },
   "status": {
     "core": "{count, plural, =0 {no core papers} one {1 core paper} other {# core papers}}",
@@ -69,7 +71,15 @@
     "concepts": "{count, plural, =0 {no concepts yet} one {1 concept} other {# concepts}}",
     "clauses": "{count, plural, =0 {no clauses yet} one {1 clause} other {# clauses}}",
     "mapEmpty": "no map specification yet",
-    "mapReady": "map specification ready"
+    "mapReady": "map specification ready",
+    "outOfDate": "out of date — {reason}",
+    "staleReason": {
+      "query_changed": "the query changed",
+      "settings_changed": "the settings changed",
+      "spec_changed": "the map spec changed",
+      "harvest_newer": "the harvest ran again",
+      "institution_changed": "the institution changed"
+    }
   },
   "workspace": {
     "keys": "API keys",
@@ -80,6 +90,9 @@
     "selectedKind": { "paper": "Paper", "term": "Term", "clause": "Clause" },
     "notBuilt": "This stage is not built yet.",
     "jobs": "{count, plural, =0 {No running jobs} one {1 running job} other {# running jobs}}",
+    "nextAction": "Next",
+    "newIncludes": "{count, plural, one {1 new include} other {# new includes}} (round {round})",
+    "routingDegraded": "Lookup routing degraded",
     "costToday": "Cost today",
     "budgetLeft": "Budget left",
     "cacheHits": "Cache hits",
@@ -89,7 +102,24 @@
     "sourceColumn": "Source",
     "callsColumn": "Calls",
     "costColumn": "Cost",
-    "usageHeading": "API use today"
+    "usageHeading": "API use today",
+    "settings": "Project settings"
+  },
+  "settings": {
+    "title": "Project settings",
+    "institution": "Institution",
+    "institutionNone": "No institution",
+    "institutionHint": "Used by the map's home view and by Pure seeds. New projects start with the institution of the page you came from.",
+    "europepmc": "Look up works in Europe PMC",
+    "europepmcHint": "Adds Europe PMC to full lookups (biomedical literature, one DOI per request).",
+    "coreFulltext": "Fetch full text from CORE",
+    "coreFulltextHint": "Adds open full text for the map's gap quotes.",
+    "freshness": "Freshness window (days)",
+    "freshnessHint": "How long a stored lookup answers without a new request. Leave empty for the default of 30 days.",
+    "save": "Save settings",
+    "saving": "Saving…",
+    "saved": "Settings saved.",
+    "error": "The settings could not be saved."
   },
   "keys": {
     "title": "API keys",

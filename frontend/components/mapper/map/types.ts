@@ -103,6 +103,10 @@ export type Cluster = {
   inst: number;
   /** Keyword-noise cluster, hidden by default. */
   noise: boolean;
+  /** Top three topic names per scheme, from the build. */
+  topics?: Record<string, string[]>;
+  /** Names at least two schemes support (the consensus row). */
+  consensus?: string[];
 };
 
 export type Paper = {

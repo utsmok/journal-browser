@@ -21,7 +21,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useProject } from "@/components/mapper/workspace/project-context";
-import { ApiError, mapperPatch, mapperPost, mapperPut } from "@/lib/mapper/api";
+import { ApiError, mapperGet, mapperPatch, mapperPost, mapperPut } from "@/lib/mapper/api";
+import { missingSources } from "@/lib/mapper/holdings";
 import { chunk, splitCitationEntries, splitSeedIds } from "@/lib/mapper/seeds-parse";
 import { useJob } from "@/lib/mapper/use-job";
 import type { components } from "@/lib/api-types";
@@ -29,6 +30,7 @@ import type { components } from "@/lib/api-types";
 type SeedImportOut = components["schemas"]["SeedImportOut"];
 type SeedImportJob = components["schemas"]["SeedImportJob"];
 type ReferenceMatchRow = components["schemas"]["ReferenceMatchRow"];
+type PureSearchOut = components["schemas"]["PureSearchOut"];
 type ProjectState = components["schemas"]["PaperOut"]["state"];
 
 function errorText(err: unknown, fallback: string): string {
@@ -170,6 +172,43 @@ export default function Stage() {
   const corePapers = papers.filter((p) => p.state === "core");
   const pasteIds = splitSeedIds(paste);
 
+  // Pure picker: the institution's own publications, searched by the
+  // author name the user types; chosen works import through the same
+  // id path as pasted ids.
+  const [pureAuthor, setPureAuthor] = React.useState("");
+  const [pureRows, setPureRows] = React.useState<PureSearchOut | null>(null);
+  const [pureBusy, setPureBusy] = React.useState(false);
+  const [pureNote, setPureNote] = React.useState<string | null>(null);
+  const [purePicked, setPurePicked] = React.useState<Set<string>>(new Set());
+
+  const searchPure = async () => {
+    setPureBusy(true);
+    setPureNote(null);
+    setPurePicked(new Set());
+    try {
+      const out = await mapperGet<PureSearchOut>(`/projects/${projectId}/seeds/pure`, {
+        author: pureAuthor.trim(),
+      });
+      setPureRows(out);
+      if (!out.institution) {
+        setPureNote("This project has no institution set, so the Pure search cannot run.");
+      }
+    } catch (err) {
+      setError(errorText(err, "The Pure search failed."));
+    } finally {
+      setPureBusy(false);
+    }
+  };
+
+  const importPure = async () => {
+    const rows = (pureRows?.rows ?? []).filter((row) => purePicked.has(row.pure_uuid));
+    const ids = rows
+      .map((row) => row.openalex_id ?? row.doi)
+      .filter((id): id is string => Boolean(id));
+    setPurePicked(new Set());
+    await importIds(ids);
+  };
+
   // The brief saves to the project debounced, like the vocabulary and
   // the query tree. Only edits that differ from the loaded value save.
   const [brief, setBrief] = React.useState(project.brief);
@@ -270,6 +309,102 @@ export default function Stage() {
           className="mt-1 block text-sm"
         />
         {busy === "file" && <p className="mt-2 text-sm">Reading the file…</p>}
+      </section>
+
+      <section aria-labelledby="seeds-pure-heading">
+        <h2 id="seeds-pure-heading" className="text-base font-semibold">
+          Add your own publications from Pure
+        </h2>
+        <p className="mt-1 text-sm text-[var(--muted-foreground)]">
+          Search the publications your institution registers in Pure by author name, and add the
+          ones that are yours.
+          <InfoTip
+            label="Pure search"
+            content="The search runs over the works your institution already harvested into this tool; it makes no API call until you import."
+            className="ml-1 align-middle"
+          />
+        </p>
+        <label htmlFor="seeds-pure-author" className="mt-2 block text-sm font-medium">
+          Author name
+        </label>
+        <div className="mt-1 flex gap-2">
+          <input
+            id="seeds-pure-author"
+            type="text"
+            value={pureAuthor}
+            onChange={(e) => setPureAuthor(e.target.value)}
+            className="w-full max-w-xs rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] px-2 py-1 text-sm"
+            placeholder="Family name, or first and family name"
+          />
+          <Button
+            size="sm"
+            disabled={pureAuthor.trim().length < 2 || pureBusy}
+            onClick={() => void searchPure()}
+          >
+            {pureBusy ? "Searching…" : "Search Pure"}
+          </Button>
+        </div>
+        {pureNote && (
+          <p role="note" className="mt-2 text-sm text-[var(--muted-foreground)]">
+            {pureNote}
+          </p>
+        )}
+        {pureRows && pureRows.institution && pureRows.rows.length === 0 && (
+          <p className="mt-2 text-sm text-[var(--muted-foreground)]">
+            No publications of {pureRows.institution} match this author.
+          </p>
+        )}
+        {pureRows && pureRows.rows.length > 0 && (
+          <>
+            <ul className="mt-3 space-y-1">
+              {pureRows.rows.map((row) => {
+                const importable = Boolean(row.openalex_id ?? row.doi);
+                return (
+                  <li key={row.pure_uuid} className="flex items-start gap-2 text-sm">
+                    <input
+                      id={`pure-${row.pure_uuid}`}
+                      type="checkbox"
+                      className="mt-1"
+                      disabled={!importable}
+                      checked={purePicked.has(row.pure_uuid)}
+                      onChange={(e) => {
+                        setPurePicked((picked) => {
+                          const next = new Set(picked);
+                          if (e.target.checked) next.add(row.pure_uuid);
+                          else next.delete(row.pure_uuid);
+                          return next;
+                        });
+                      }}
+                    />
+                    <label htmlFor={`pure-${row.pure_uuid}`} className="text-left">
+                      {row.title}{" "}
+                      <span className="text-[var(--muted-foreground)]">
+                        {[row.year, row.author].filter(Boolean).join(" · ")}
+                      </span>
+                      {!importable && (
+                        <span className="ml-1 text-xs text-[var(--muted-foreground)]">
+                          no DOI in Pure, cannot import
+                        </span>
+                      )}
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="mt-2 flex items-center gap-2">
+              <Button
+                size="sm"
+                disabled={purePicked.size === 0 || busy !== null}
+                onClick={() => void importPure()}
+              >
+                {`Add ${purePicked.size || ""} as core papers`.trimEnd()}
+              </Button>
+              <span className="text-xs text-[var(--muted-foreground)]">
+                Importing asks the sources for the full record of each paper.
+              </span>
+            </div>
+          </>
+        )}
       </section>
 
       {importJob.running && (
@@ -404,54 +539,63 @@ export default function Stage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {corePapers.map((paper) => (
-                <TableRow key={paper.work_id}>
-                  <TableCell>
-                    <button
-                      type="button"
-                      onClick={() => select({ kind: "paper", id: String(paper.work_id) })}
-                      className="text-left hover:text-[var(--primary-text)] hover:underline"
-                    >
-                      {paper.work.title}
-                    </button>
-                    {!paper.work.sources.includes("openalex") && (
-                      <Badge variant="outline" className="ml-2">
-                        Not in OpenAlex
-                      </Badge>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {paper.work.year ?? "—"}
-                  </TableCell>
-                  <TableCell className="text-xs text-[var(--muted-foreground)]">
-                    {paper.work.sources.join(", ") || "—"}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex justify-end gap-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={setState.isPending}
-                        onClick={() =>
-                          setState.mutate({ workId: paper.work_id, state: "included" })
-                        }
+              {corePapers.map((paper) => {
+                const missing = missingSources(
+                  paper.work.sources,
+                  project.settings?.europepmc === true,
+                );
+                return (
+                  <TableRow key={paper.work_id}>
+                    <TableCell>
+                      <button
+                        type="button"
+                        onClick={() => select({ kind: "paper", id: String(paper.work_id) })}
+                        className="text-left hover:text-[var(--primary-text)] hover:underline"
                       >
-                        Include
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={setState.isPending}
-                        onClick={() =>
-                          setState.mutate({ workId: paper.work_id, state: "excluded" })
-                        }
-                      >
-                        Exclude
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
+                        {paper.work.title}
+                      </button>
+                      {!paper.work.sources.includes("openalex") && (
+                        <Badge variant="outline" className="ml-2">
+                          Not in OpenAlex
+                        </Badge>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {paper.work.year ?? "—"}
+                    </TableCell>
+                    <TableCell className="text-xs text-[var(--muted-foreground)]">
+                      {paper.work.sources.length > 0 ? paper.work.sources.join(", ") : "—"}
+                      {missing.length > 0 && (
+                        <span className="ml-1">not in {missing.join(", ")}</span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex justify-end gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={setState.isPending}
+                          onClick={() =>
+                            setState.mutate({ workId: paper.work_id, state: "included" })
+                          }
+                        >
+                          Include
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={setState.isPending}
+                          onClick={() =>
+                            setState.mutate({ workId: paper.work_id, state: "excluded" })
+                          }
+                        >
+                          Exclude
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
         )}

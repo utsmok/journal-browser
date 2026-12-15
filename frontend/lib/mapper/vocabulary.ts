@@ -2,6 +2,8 @@
 
 The project stores the vocabulary as JSONB on `vocabulary`:
 `{ concepts: [{ id, name, terms: [{ id, text }], rejected: [text] }] }`.
+`topic_groups` rides along when built: `[{ label, terms, sources,
+support }]`, read by the map spec editor as axis candidates.
 The backend reads `concepts[].name` and `concepts[].terms[].text` (term
 checks, keyness, missing concepts); the rest of the shape is owned here.
 `rejected` remembers dismissed synonym suggestions so they stay hidden
@@ -18,7 +20,16 @@ export type VocabConcept = {
   rejected: string[];
 };
 
-export type Vocabulary = { concepts: VocabConcept[] };
+/** One consensus topic group (labels tied together by exact,
+ * published or co-assignment links), usable as a map axis row. */
+export type TopicGroup = {
+  label: string;
+  terms: string[];
+  sources: string[];
+  support: number;
+};
+
+export type Vocabulary = { concepts: VocabConcept[]; topicGroups?: TopicGroup[] };
 
 export function emptyVocabulary(): Vocabulary {
   return { concepts: [] };
@@ -28,10 +39,40 @@ function isText(value: unknown): value is string {
   return typeof value === "string" && value.trim() !== "";
 }
 
+function readTopicGroups(raw: unknown): TopicGroup[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: TopicGroup[] = [];
+  for (const entry of raw) {
+    if (entry === null || typeof entry !== "object") continue;
+    const o = entry as Record<string, unknown>;
+    const label = isText(o.label) ? o.label : isText(o.name) ? o.name : "";
+    const terms = Array.isArray(o.terms)
+      ? o.terms.flatMap((term) => {
+          if (isText(term)) return [term];
+          if (term && typeof term === "object" && "text" in term && isText(term.text)) {
+            return [term.text];
+          }
+          return [];
+        })
+      : [];
+    if (!label || terms.length === 0) continue;
+    out.push({
+      label,
+      terms,
+      sources: Array.isArray(o.sources) ? o.sources.filter((s): s is string => isText(s)) : [],
+      support: typeof o.support === "number" ? o.support : 0,
+    });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 /** Tolerant read of the stored JSONB; unknown shapes are skipped. */
 export function readVocabulary(raw: unknown): Vocabulary {
   const obj = (raw ?? {}) as Record<string, unknown>;
-  if (!Array.isArray(obj.concepts)) return emptyVocabulary();
+  const topicGroups = readTopicGroups(obj.topic_groups);
+  if (!Array.isArray(obj.concepts)) {
+    return topicGroups ? { concepts: [], topicGroups } : emptyVocabulary();
+  }
   const out: VocabConcept[] = [];
   for (const entry of obj.concepts) {
     if (entry === null || typeof entry !== "object") continue;
@@ -54,7 +95,7 @@ export function readVocabulary(raw: unknown): Vocabulary {
       rejected,
     });
   }
-  return { concepts: out };
+  return topicGroups ? { concepts: out, topicGroups } : { concepts: out };
 }
 
 export function newVocabConcept(name = ""): VocabConcept {
@@ -193,6 +234,7 @@ export function mergeConcepts(vocab: Vocabulary, fromId: string, intoId: string)
   }
   const rejected = [...new Set([...into.rejected, ...from.rejected])];
   return {
+    ...vocab,
     concepts: vocab.concepts
       .filter((c) => c.id !== fromId)
       .map((c) => (c.id === intoId ? { ...c, terms, rejected } : c)),
@@ -219,4 +261,53 @@ export function conceptToTree(tree: QueryTree, concept: VocabConcept): QueryTree
     };
   }
   return { ...tree, concepts: [...tree.concepts, block] };
+}
+
+/** Stores consensus groups on the vocabulary (`topic_groups`), the shape
+ * the map spec editor reads as axis candidates. Replaces the previous
+ * build so a stale group list never survives. */
+export function withTopicGroups(
+  vocab: Vocabulary,
+  groups: { label: string; terms: string[]; sources: string[]; support: number }[],
+): Vocabulary {
+  return { ...vocab, topicGroups: groups };
+}
+
+function axisIdFromLabel(label: string): string {
+  const slug = label
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40)
+    .replace(/-+$/g, "");
+  return slug || "group";
+}
+
+/** Appends one consensus group to the map spec as an axis row: id from
+ * the label (unique against existing rows, columns and probes), label,
+ * and the group's terms as the row's search terms. The spec editor owns
+ * everything else in the spec. */
+export function addGroupAsMapAxis(spec: unknown, group: TopicGroup): Record<string, unknown> {
+  const source = (spec && typeof spec === "object" ? spec : {}) as Record<string, unknown>;
+  const readAxis = (value: unknown): Record<string, unknown>[] =>
+    Array.isArray(value)
+      ? value.filter(
+          (axis): axis is Record<string, unknown> => axis !== null && typeof axis === "object",
+        )
+      : [];
+  const rows = readAxis(source.rows);
+  const columns = readAxis(source.columns);
+  const probes = readAxis(source.probes);
+  const taken = new Set(
+    [...rows, ...columns, ...probes].flatMap((axis) => (isText(axis.id) ? [axis.id] : [])),
+  );
+  const base = axisIdFromLabel(group.label);
+  let id = base;
+  for (let n = 2; taken.has(id); n += 1) id = `${base.slice(0, 38)}-${n}`;
+  return {
+    ...source,
+    rows: [...rows, { id, label: group.label, terms: group.terms.filter(isText) }],
+    columns,
+    probes,
+  };
 }

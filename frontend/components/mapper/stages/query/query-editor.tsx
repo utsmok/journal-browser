@@ -126,6 +126,22 @@ function ConceptBlock({
           </Badge>
         )}
         {count && count.core > 0 && <Badge variant="outline">{count.core} core</Badge>}
+        {count && count.expand > 0 && (
+          <span className="text-xs tabular-nums text-[var(--muted-foreground)]">
+            off adds {count.expand.toLocaleString()}
+          </span>
+        )}
+        {concept.grounding && (
+          <label className="flex items-center gap-1 text-xs text-[var(--muted-foreground)]">
+            <input
+              type="checkbox"
+              checked={concept.groundingFilter ?? false}
+              disabled={disabled || !concept.enabled}
+              onChange={(e) => onChange({ ...concept, groundingFilter: e.target.checked })}
+            />
+            grounding as filter
+          </label>
+        )}
         <label className="ml-auto flex items-center gap-1 text-xs text-[var(--muted-foreground)]">
           <input
             type="checkbox"
@@ -240,6 +256,12 @@ export function TermRow({
       {count && (
         <span className="text-xs tabular-nums text-[var(--muted-foreground)]">
           {count.count.toLocaleString()}
+          {count.unique > 0 && (
+            <span title="Hits only this term keeps in the query">
+              {" "}
+              · {count.unique.toLocaleString()} unique
+            </span>
+          )}
         </span>
       )}
       <Button

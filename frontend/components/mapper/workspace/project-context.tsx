@@ -12,6 +12,40 @@ export type StageId = (typeof STAGES)[number];
 /** What the inspector shows: one paper, vocabulary term, or query clause. */
 export type Selection = { kind: "paper" | "term" | "clause"; id: string };
 
+/** The price of the paid action the current stage offers; stages publish
+ * it with useNextAction().publish and clear it with publish(null). */
+export type NextAction = {
+  label: string;
+  usd: number;
+  calls: Record<string, number>;
+  pages?: number;
+};
+
+type NextActionValue = {
+  price: NextAction | null;
+  publish: (price: NextAction | null) => void;
+};
+
+const NextActionContext = React.createContext<NextActionValue>({
+  price: null,
+  publish: () => {},
+});
+
+/** Holds the published price; ProjectProvider mounts it around the whole
+ * workspace. Stages publish through useNextAction(). */
+export function NextActionProvider({ children }: { children: React.ReactNode }) {
+  const [price, setPrice] = React.useState<NextAction | null>(null);
+  const value = React.useMemo(() => ({ price, publish: setPrice }), [price]);
+  return <NextActionContext.Provider value={value}>{children}</NextActionContext.Provider>;
+}
+
+/** The next paid action's price. Only the bottom bar reads it; stages
+ * publish through the same context, so a price change re-renders them
+ * and the bar, not the whole workspace. */
+export function useNextAction(): NextActionValue {
+  return React.useContext(NextActionContext);
+}
+
 type ProjectContextValue = {
   project: MapperProject;
   papers: MapperPaper[];
@@ -70,5 +104,10 @@ export function ProjectProvider({
     }),
     [project, papers, selected, stage, setStage],
   );
-  return <ProjectContext.Provider value={value}>{children}</ProjectContext.Provider>;
+
+  return (
+    <NextActionProvider>
+      <ProjectContext.Provider value={value}>{children}</ProjectContext.Provider>
+    </NextActionProvider>
+  );
 }

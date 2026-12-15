@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 
 import { openMapperKeysDialog, mapperPost, type MapperProject } from "@/lib/mapper/api";
+import { referredInstitution } from "@/lib/mapper/refer";
 import { getRequest, institutionsRequest } from "@/lib/api";
 import { qk } from "@/lib/query-keys";
 import type { DirectoryInstitution } from "@/lib/server-fetch";
@@ -47,6 +48,20 @@ export function ProjectList() {
     queryKey: qk.institutions(),
     queryFn: ({ signal }) => getRequest<DirectoryInstitution[]>(institutionsRequest(), signal),
   });
+
+  // A new project defaults to the institution of the page the user came
+  // from (?inst=…, or the referrer's institution path); applied once,
+  // before the user picks one themselves.
+  const appliedRef = React.useRef(false);
+  React.useEffect(() => {
+    if (appliedRef.current || !institutions.isSuccess) return;
+    const codes = (institutions.data ?? []).map((entry) => entry.code);
+    const referred = referredInstitution(window.location.search, document.referrer, codes);
+    if (referred) {
+      appliedRef.current = true;
+      setInstitution(referred);
+    }
+  }, [institutions.isSuccess, institutions.data]);
 
   const create = async (event: React.FormEvent) => {
     event.preventDefault();

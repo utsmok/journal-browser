@@ -50,7 +50,6 @@ const Y_TICKS: [number, string][] = [
   [2.6e6, "1 month"],
   [3.15e7, "1 year"],
 ];
-
 const VIEW_OPTIONS: { value: "chart" | "table"; label: string }[] = [
   { value: "chart", label: "Chart" },
   { value: "table", label: "Comparison table" },
@@ -65,9 +64,6 @@ const NOTE_LABELS: Record<string, string> = {
   cfdValidation: "Validation role",
   note: "Note",
 };
-
-const px = (meters: number) => MARGIN.left + ((Math.log10(meters) - X_MIN) / (X_MAX - X_MIN)) * PW;
-const py = (secs: number) => MARGIN.top + ((Y_MAX - Math.log10(secs)) / (Y_MAX - Y_MIN)) * PH;
 
 type Range = { lo: number; hi: number; source: "spec" | "measured" } | null;
 
@@ -134,7 +130,19 @@ export function ScaleMap({
   const [hovered, setHovered] = React.useState<string | null>(null);
   const [selected, setSelected] = React.useState<string | null>(null);
   const [abstractionFilter, setAbstractionFilter] = React.useState<Abstraction | null>(null);
+  // Axis narrowing, off by default: both domains span the full range until
+  // the user moves the sliders.
+  const [xDomain, setXDomain] = React.useState<[number, number]>([X_MIN, X_MAX]);
+  const [yDomain, setYDomain] = React.useState<[number, number]>([Y_MIN, Y_MAX]);
   const svgRef = React.useRef<SVGSVGElement>(null);
+
+  const domainOff =
+    xDomain[0] === X_MIN && xDomain[1] === X_MAX && yDomain[0] === Y_MIN && yDomain[1] === Y_MAX;
+  // Scale formulas over the live domain (log10 m by log10 s).
+  const pxDomain = (meters: number) =>
+    MARGIN.left + ((Math.log10(meters) - xDomain[0]) / (xDomain[1] - xDomain[0])) * PW;
+  const pyDomain = (secs: number) =>
+    MARGIN.top + ((yDomain[1] - Math.log10(secs)) / (yDomain[1] - yDomain[0])) * PH;
 
   const activeId = hovered ?? selected;
   const active = methods.find((m) => m.id === activeId) ?? null;
@@ -165,24 +173,28 @@ export function ScaleMap({
               role="group"
               aria-label="Approaches by length and time scale"
             >
-              {X_TICKS.map(([value, label]) => (
+              {X_TICKS.filter(
+                ([m]) => Math.log10(m) >= xDomain[0] && Math.log10(m) <= xDomain[1],
+              ).map(([value, label]) => (
                 <line
                   key={`gx-${label}`}
-                  x1={px(value)}
+                  x1={pxDomain(value)}
                   y1={MARGIN.top}
-                  x2={px(value)}
+                  x2={pxDomain(value)}
                   y2={MARGIN.top + PH}
                   stroke="currentColor"
                   strokeOpacity={0.07}
                 />
               ))}
-              {Y_TICKS.map(([value, label]) => (
+              {Y_TICKS.filter(
+                ([s]) => Math.log10(s) >= yDomain[0] && Math.log10(s) <= yDomain[1],
+              ).map(([value, label]) => (
                 <line
                   key={`gy-${label}`}
                   x1={MARGIN.left}
-                  y1={py(value)}
+                  y1={pyDomain(value)}
                   x2={MARGIN.left + PW}
-                  y2={py(value)}
+                  y2={pyDomain(value)}
                   stroke="currentColor"
                   strokeOpacity={0.07}
                 />
@@ -204,10 +216,12 @@ export function ScaleMap({
                 stroke="currentColor"
                 strokeOpacity={0.4}
               />
-              {X_TICKS.map(([value, label]) => (
+              {X_TICKS.filter(
+                ([m]) => Math.log10(m) >= xDomain[0] && Math.log10(m) <= xDomain[1],
+              ).map(([value, label]) => (
                 <text
                   key={label}
-                  x={px(value)}
+                  x={pxDomain(value)}
                   y={MARGIN.top + PH + 16}
                   textAnchor="middle"
                   fontSize={11}
@@ -217,11 +231,13 @@ export function ScaleMap({
                   {label}
                 </text>
               ))}
-              {Y_TICKS.map(([value, label]) => (
+              {Y_TICKS.filter(
+                ([s]) => Math.log10(s) >= yDomain[0] && Math.log10(s) <= yDomain[1],
+              ).map(([value, label]) => (
                 <text
                   key={label}
                   x={MARGIN.left - 6}
-                  y={py(value) + 4}
+                  y={pyDomain(value) + 4}
                   textAnchor="end"
                   fontSize={11}
                   fill="currentColor"
@@ -256,10 +272,10 @@ export function ScaleMap({
                 const length = methodRange(m, "length")!;
                 const time = methodRange(m, "time")!;
                 const color = abstractionColor(m.abstraction);
-                const x = px(length.lo);
-                const y = py(time.hi);
-                const width = Math.max(2, px(length.hi) - x);
-                const height = Math.max(2, py(time.lo) - y);
+                const x = pxDomain(length.lo);
+                const y = pyDomain(time.hi);
+                const width = Math.max(2, pxDomain(length.hi) - x);
+                const height = Math.max(2, pyDomain(time.lo) - y);
                 const isActive = m.id === activeId;
                 const dimmed = abstractionFilter !== null && m.abstraction !== abstractionFilter;
                 return (
@@ -338,6 +354,82 @@ export function ScaleMap({
                   </button>
                 );
               })}
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+              <span className="text-[var(--muted-foreground)]">Axis range</span>
+              <label className="flex items-center gap-1.5 text-[var(--muted-foreground)]">
+                <span>Length from</span>
+                <input
+                  type="range"
+                  min={X_MIN}
+                  max={X_MAX}
+                  step={0.25}
+                  value={xDomain[0]}
+                  onChange={(e) =>
+                    setXDomain(([, hi]) => [Math.min(Number(e.target.value), hi), hi])
+                  }
+                  aria-valuetext={`${xDomain[0]} log10 metres`}
+                  className="w-28 accent-[var(--primary)]"
+                />
+                <output className="w-10 tabular-nums">{xDomain[0]}</output>
+              </label>
+              <label className="flex items-center gap-1.5 text-[var(--muted-foreground)]">
+                <span>to</span>
+                <input
+                  type="range"
+                  min={X_MIN}
+                  max={X_MAX}
+                  step={0.25}
+                  value={xDomain[1]}
+                  onChange={(e) => setXDomain(([lo]) => [lo, Math.max(Number(e.target.value), lo)])}
+                  aria-valuetext={`${xDomain[1]} log10 metres`}
+                  className="w-28 accent-[var(--primary)]"
+                />
+                <output className="w-10 tabular-nums">{xDomain[1]}</output>
+              </label>
+              <label className="flex items-center gap-1.5 text-[var(--muted-foreground)]">
+                <span>Run time from</span>
+                <input
+                  type="range"
+                  min={Y_MIN}
+                  max={Y_MAX}
+                  step={0.25}
+                  value={yDomain[0]}
+                  onChange={(e) =>
+                    setYDomain(([, hi]) => [Math.min(Number(e.target.value), hi), hi])
+                  }
+                  aria-valuetext={`${yDomain[0]} log10 seconds`}
+                  className="w-28 accent-[var(--primary)]"
+                />
+                <output className="w-10 tabular-nums">{yDomain[0]}</output>
+              </label>
+              <label className="flex items-center gap-1.5 text-[var(--muted-foreground)]">
+                <span>to</span>
+                <input
+                  type="range"
+                  min={Y_MIN}
+                  max={Y_MAX}
+                  step={0.25}
+                  value={yDomain[1]}
+                  onChange={(e) => setYDomain(([lo]) => [lo, Math.max(Number(e.target.value), lo)])}
+                  aria-valuetext={`${yDomain[1]} log10 seconds`}
+                  className="w-28 accent-[var(--primary)]"
+                />
+                <output className="w-10 tabular-nums">{yDomain[1]}</output>
+              </label>
+              {!domainOff && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  onClick={() => {
+                    setXDomain([X_MIN, X_MAX]);
+                    setYDomain([Y_MIN, Y_MAX]);
+                  }}
+                >
+                  Full range
+                </Button>
+              )}
             </div>
             <p className="mt-2 max-w-prose text-xs text-[var(--muted-foreground)]">
               Solid frames are hand-set ranges from the spec; dashed frames are measured

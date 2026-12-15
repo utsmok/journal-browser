@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   bandOf,
   linkCount,
+  newIncludesPerRound,
   scoreCandidates,
   sortCandidates,
   suggestStopping,
@@ -155,5 +156,25 @@ describe("suggestStopping", () => {
     expect(suggestStopping([])).toBe(false);
     expect(suggestStopping([{ new_includes: 3 }])).toBe(false);
     expect(suggestStopping([{ new_includes: 3 }, { new_includes: 0 }])).toBe(true);
+  });
+});
+
+describe("newIncludesPerRound", () => {
+  it("returns the rows oldest round first, whatever order they arrive in", () => {
+    expect(newIncludesPerRound([])).toEqual([]);
+    const out = newIncludesPerRound([
+      { round: 3, new_includes: 0 },
+      { round: 1, new_includes: 5 },
+      { round: 2, new_includes: 2 },
+    ]);
+    expect(out.map((row) => row.round)).toEqual([1, 2, 3]);
+    expect(out.map((row) => row.new_includes)).toEqual([5, 2, 0]);
+    // The input is copied, not mutated.
+    expect(
+      newIncludesPerRound([
+        { round: 2, new_includes: 1 },
+        { round: 1, new_includes: 1 },
+      ]),
+    ).toHaveLength(2);
   });
 });

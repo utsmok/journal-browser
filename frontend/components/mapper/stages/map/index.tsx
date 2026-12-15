@@ -9,6 +9,7 @@ import { InstitutionSection } from "@/components/mapper/map/institution-section"
 import { LiteratureMap } from "@/components/mapper/map/literature-map";
 import { PaperPanel } from "@/components/mapper/map/paper-panel";
 import { buildMatrixSvg } from "@/components/mapper/map/matrix-image";
+import { Report } from "@/components/mapper/map/report";
 import { ScaleMap } from "@/components/mapper/map/scale-map";
 import type {
   LitFilter,
@@ -17,6 +18,7 @@ import type {
   PanelState,
   Paper,
 } from "@/components/mapper/map/types";
+import type { ReportViewId } from "@/components/mapper/map/report-findings";
 import {
   SpecEditor,
   type HarvestSummary,
@@ -24,10 +26,11 @@ import {
   type Price,
 } from "@/components/mapper/stages/map/spec-editor";
 import { jobStage, useJob } from "@/lib/mapper/use-job";
-import { useProject } from "@/components/mapper/workspace/project-context";
+import { useNextAction, useProject } from "@/components/mapper/workspace/project-context";
+import { readCuration, type Curation, type GapRules } from "@/lib/mapper/curation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ApiError, mapperGet, mapperPost, mapperPut } from "@/lib/mapper/api";
+import { ApiError, mapperGet, mapperPatch, mapperPost, mapperPut } from "@/lib/mapper/api";
 import { cn } from "@/lib/utils";
 
 type MapViewOut = {
@@ -37,6 +40,7 @@ type MapViewOut = {
   map: MapData | null;
   overrides: Overrides;
   price: Price | null;
+  curation?: unknown;
 };
 
 const TABS = [
@@ -45,15 +49,17 @@ const TABS = [
   ["closest", "Closest work"],
   ["institution", "Institution"],
   ["scale", "Scale map"],
+  ["report", "Report"],
 ] as const;
 
 type TabId = (typeof TABS)[number][0];
 
 /** The map stage: spec editor with price preview and the harvest/build
- * jobs, then the five map views once map.json exists, with the shared
- * paper panel and the CSV/JSON/PNG/SVG exports. */
+ * jobs, then the six map views (gap matrix, literature map, closest work,
+ * institution, scale, report) once map.json exists, with the shared paper
+ * panel and the CSV/JSON/PNG/SVG exports. */
 export default function Stage() {
-  const { project } = useProject();
+  const { project, setStage } = useProject();
   const projectId = project.id;
 
   const [view, setView] = React.useState<MapViewOut | null>(null);
@@ -63,6 +69,36 @@ export default function Stage() {
   const [litFilter, setLitFilter] = React.useState<LitFilter | null>(null);
   const [selectedPaperId, setSelectedPaperId] = React.useState<string | null>(null);
   const [overrides, setOverrides] = React.useState<Overrides>({});
+  const [curation, setCuration] = React.useState<Curation>({});
+
+  React.useEffect(() => {
+    setCuration(view ? readCuration(view.curation) : {});
+  }, [view]);
+
+  const putCuration = React.useCallback(
+    (next: Curation) => {
+      setCuration(next);
+      void mapperPut(`/projects/${projectId}/map/curation`, { curation: next }).catch(() => {
+        // keep the optimistic state; the next reload re-syncs
+      });
+    },
+    [projectId],
+  );
+
+  // Live gap-verdict calibration: patch map_spec and update the local view
+  // without a reload, so the matrix re-verdicts immediately.
+  const onCalibrationChange = React.useCallback(
+    (patch: Partial<GapRules>) => {
+      if (!view) return;
+      const calibration = { ...view.spec.calibration, ...patch };
+      const nextSpec = { ...view.spec, calibration };
+      setView((cur) => (cur ? { ...cur, spec: nextSpec } : cur));
+      void mapperPatch(`/projects/${projectId}`, { map_spec: nextSpec }).catch(() => {
+        // keep the optimistic state; the next reload re-syncs
+      });
+    },
+    [projectId, view],
+  );
 
   const load = React.useCallback(async () => {
     try {
@@ -89,6 +125,15 @@ export default function Stage() {
   const [jobId, setJobId] = React.useState<string | null>(null);
   const job = useJob(projectId, jobId, { onDone: onJobFinished });
   const jobRunning = job.running;
+
+  // The bottom bar's next paid action: this stage's harvest price preview.
+  const { publish } = useNextAction();
+  const price = view?.price ?? null;
+  React.useEffect(() => {
+    if (price) publish({ label: "Harvest counts", usd: price.usd, calls: price.calls });
+    else publish(null);
+    return () => publish(null);
+  }, [price, publish]);
 
   const startHarvest = React.useCallback(async () => {
     try {
@@ -339,6 +384,9 @@ export default function Stage() {
                 rules={map.meta.calibration.rules}
                 gapPapers={spec.calibration?.gap_papers ?? 5}
                 hasInstitution={map.institution.name !== null}
+                curation={curation}
+                onCuration={putCuration}
+                onCalibrationChange={onCalibrationChange}
                 onOpenCell={(method, target, cell) =>
                   openCell(method.id, target.id, cell.key, cell.top, cell.total)
                 }
@@ -365,6 +413,8 @@ export default function Stage() {
                 data={map}
                 externalFilter={litFilter}
                 selectedPaperId={selectedPaperId}
+                curation={curation}
+                onCuration={putCuration}
                 onClearExternalFilter={() => setLitFilter(null)}
                 onOpenPaper={openPaper}
               />
@@ -373,6 +423,8 @@ export default function Stage() {
               <ClosestWork
                 data={map}
                 papersById={papersById}
+                curation={curation}
+                onCuration={putCuration}
                 onOpen={setPanel}
                 onOpenPaper={openPaper}
               />
@@ -389,6 +441,15 @@ export default function Stage() {
                     label: `Approach: ${methodLabels.get(methodId) ?? methodId}`,
                   });
                   setTab("map");
+                }}
+              />
+            )}
+            {tab === "report" && (
+              <Report
+                data={map}
+                onShowView={(view: ReportViewId) => {
+                  if (view === "query") setStage("query");
+                  else setTab(view);
                 }}
               />
             )}

@@ -8,7 +8,19 @@ import type { components } from "@/lib/api-types";
 
 type Schemas = components["schemas"];
 
-export type PhraseRow = { text: string; score: number; relevance: number };
+export type PhraseRow = {
+  text: string;
+  score: number;
+  relevance: number;
+  /** Core papers containing the phrase (title/abstract). */
+  df_core: number;
+  /** Present only when the background sample is built; the rank
+   * follows log_ratio then. */
+  df_background?: number;
+  g2?: number;
+  log_ratio?: number | null;
+  flagged?: boolean;
+};
 export type AbbreviationRow = { short: string; long: string; sentence: string };
 export type PhrasesOut = {
   phrases: PhraseRow[];
@@ -78,6 +90,14 @@ export type ChecksOut = { checked_at: string; results: CheckRow[] };
 export type MissingGroup = { label: string; terms: string[]; covered_by: string | null };
 export type MissingOut = { groups: MissingGroup[]; uncovered: number; n_texts: number };
 
+/** One priced OpenAlex search for a candidate term (probe search). */
+export type ProbeOut = {
+  term: string;
+  hits: number;
+  core_found: number;
+  n_core: number;
+};
+
 /** Readable names for the scheme ids the flattened topic rows carry
  * ({scheme, id, name, ...}); unknown ids display as stored. */
 export const TOPIC_SCHEME_LABELS: Record<string, string> = {
@@ -111,6 +131,16 @@ export type CrosswalkPair = {
   support: number;
 };
 
+/** A cross-scheme label match by embedding similarity (method
+ * `embedding`); never query evidence. */
+export type EmbeddingPair = {
+  scheme_a: string;
+  term_a: string;
+  scheme_b: string;
+  term_b: string;
+  cosine: number;
+};
+
 export type CrosswalkValidation = {
   works: number;
   works_fit: number;
@@ -124,7 +154,19 @@ export type CrosswalkOut = {
   links: number;
   pairs: CrosswalkPair[];
   validation?: CrosswalkValidation;
+  embedding?: { links: number; pairs: EmbeddingPair[] };
 };
+
+/** A consensus topic group: labels tied together by exact, published
+ * or co-assignment links; usable as a map axis row. */
+export type ConsensusGroup = {
+  label: string;
+  terms: string[];
+  sources: string[];
+  support: number;
+  methods: string[];
+};
+export type ConsensusOut = { groups: ConsensusGroup[] };
 
 export type OptionsStatus = Schemas["OptionsStatusOut"];
 export type SapbertOut = Schemas["SynonymsOut"];

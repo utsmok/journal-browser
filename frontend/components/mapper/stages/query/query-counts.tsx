@@ -1,22 +1,32 @@
 "use client";
 
+import { useState } from "react";
+
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import type { CountsOut } from "@/lib/mapper/query-api";
 
-/** Counts result: per-block and per-term hit counts, the year
-histogram, the missed-core panel, and refinement warnings. */
+/** Counts result: per-block and per-term hit counts with unique
+yields, the year histogram, the missed-core panel with one-click
+repair terms, and refinement warnings. */
 export function QueryCounts({
   counts,
   labels,
+  disabled,
   onDisableBlock,
+  onAddTerm,
 }: {
   counts: CountsOut;
   labels: Record<string, string>;
+  disabled?: boolean;
   onDisableBlock: (blockId: string) => void;
+  onAddTerm: (text: string, blockId: string, mesh?: string) => void;
 }) {
+  const [target, setTarget] = useState<Record<string, string>>({});
   const missed = counts.core.missed;
   const years = counts.years.slice(0, 12);
   const maxYear = Math.max(1, ...years.map((y) => y.count));
+  const blocks = counts.per_block.map((row) => row.id);
 
   return (
     <div className="space-y-4 text-sm">
@@ -50,6 +60,11 @@ export function QueryCounts({
               <Badge variant="outline">{block.core} core</Badge>
             ) : (
               <span className="text-xs text-[var(--muted-foreground)]">no core papers</span>
+            )}
+            {block.expand > 0 && (
+              <span className="text-xs tabular-nums text-[var(--muted-foreground)]">
+                turning it off adds {block.expand.toLocaleString()}
+              </span>
             )}
             {block.refine && (
               <button
@@ -91,7 +106,7 @@ export function QueryCounts({
             Every core paper matches at least one block.
           </p>
         ) : (
-          <ul className="mt-1 space-y-1">
+          <ul className="mt-1 space-y-2">
             {missed.map((row) => (
               <li key={row.work_id} className="text-[var(--muted-foreground)]">
                 <span className="text-[var(--foreground)]">{row.title || "Untitled"}</span>
@@ -101,6 +116,47 @@ export function QueryCounts({
                   <span>{row.present_terms.length} query term(s) from other blocks</span>
                 ) : (
                   <span>none of the query terms</span>
+                )}
+                {row.candidates.length > 0 && (
+                  <ul className="mt-1 space-y-1">
+                    {row.candidates.map((candidate) => (
+                      <li key={candidate.text} className="flex flex-wrap items-center gap-2">
+                        <span className="text-[var(--foreground)]">{candidate.text}</span>
+                        <span className="text-xs tabular-nums">
+                          in {candidate.works} of your papers
+                          {candidate.source !== "term" ? ` (${candidate.source})` : ""}
+                        </span>
+                        <select
+                          value={target[candidate.text] ?? blocks[0] ?? ""}
+                          onChange={(e) =>
+                            setTarget({ ...target, [candidate.text]: e.target.value })
+                          }
+                          className="h-8 rounded-[var(--radius)] border border-[var(--border)] bg-transparent px-2 text-xs"
+                          aria-label={`Block for ${candidate.text}`}
+                        >
+                          {blocks.map((id) => (
+                            <option key={id} value={id}>
+                              {labels[id] || id}
+                            </option>
+                          ))}
+                        </select>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={disabled || blocks.length === 0}
+                          onClick={() =>
+                            onAddTerm(
+                              candidate.text,
+                              target[candidate.text] ?? blocks[0],
+                              candidate.mesh ?? undefined,
+                            )
+                          }
+                        >
+                          Add
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
                 )}
               </li>
             ))}

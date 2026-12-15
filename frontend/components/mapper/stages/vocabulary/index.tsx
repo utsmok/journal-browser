@@ -106,7 +106,7 @@ export default function Stage() {
           onChange={setVocab}
           onSendToQuery={(concept) => void sendToQuery(concept)}
         />
-        <VocabularyTopics projectId={projectId} papers={papers} />
+        <VocabularyTopics projectId={projectId} papers={papers} vocab={vocab} onChange={setVocab} />
       </div>
       <div className="space-y-6">
         <VocabularyPhrases

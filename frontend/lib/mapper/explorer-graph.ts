@@ -14,12 +14,55 @@ export const GRAPH_NODE_CAP = 500;
  * worker at this size. */
 export const GRAPH_LAYOUT_ITERATIONS = 80;
 
+/** ForceAtlas2 iterations when the layout starts from stored positions
+ * (DESIGN.md 329-330: a warm start needs only a short re-layout). */
+export const WARM_LAYOUT_ITERATIONS = 20;
+
 export type GraphCandidate = Scored<{
   work_id: number;
   state: "core" | "included" | "candidate" | "excluded";
   title: string;
   features: Feature;
 }>;
+
+export type GraphPosition = { x: number; y: number };
+
+/** localStorage key prefix; the project id completes it. One prefix
+ * keeps save and load in lockstep. */
+const LAYOUT_KEY_PREFIX = "mapper.explore-layout.";
+
+/** Node positions persisted per project (localStorage), so a re-layout
+ * warm-starts FA2. Anything unreadable counts as no layout. */
+export function loadGraphLayout(projectId: string): Record<string, GraphPosition> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(LAYOUT_KEY_PREFIX + projectId);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null) return {};
+    const out: Record<string, GraphPosition> = {};
+    for (const [id, value] of Object.entries(parsed as Record<string, unknown>)) {
+      const pos = value as { x?: unknown; y?: unknown };
+      if (typeof pos?.x === "number" && typeof pos?.y === "number") {
+        out[id] = { x: pos.x, y: pos.y };
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** Persist one layout round for the next mount. Quota or privacy-mode
+ * failures just mean a cold layout next time. */
+export function saveGraphLayout(projectId: string, positions: Record<string, GraphPosition>): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(LAYOUT_KEY_PREFIX + projectId, JSON.stringify(positions));
+  } catch {
+    // Storage unavailable: the next layout starts cold.
+  }
+}
 
 /** Mean-of-ranks combined score: lower is better; unscored rows last. */
 function combinedRank(row: { scores: { combined: number | null; linkCount: number } }): number {

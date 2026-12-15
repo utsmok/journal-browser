@@ -12,6 +12,7 @@ export const EXPORT_ENGINES: { id: string; label: string }[] = [
   // language rejects; the basic-search engine emits the valid AND NOT.
   { id: "Scopus (basic search)", label: "Scopus" },
   { id: "Web of Science", label: "Web of Science" },
+  { id: "Ovid MEDLINE", label: "Ovid MEDLINE" },
 ];
 
 export function exportQueries(queryString: string): ExportRow[] {

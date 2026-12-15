@@ -21,7 +21,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useProject } from "@/components/mapper/workspace/project-context";
+import { useProject, useNextAction } from "@/components/mapper/workspace/project-context";
 import { pickedGraphEdges, pickedGraphNodes } from "@/lib/mapper/explorer-graph";
 import { ApiError, mapperGet, mapperPost, mapperPut } from "@/lib/mapper/api";
 import {
@@ -32,15 +32,21 @@ import {
   type SortKey,
 } from "@/lib/mapper/scoring";
 import { useJob } from "@/lib/mapper/use-job";
+import { useShortcuts } from "@/lib/mapper/use-shortcuts";
 import type { components } from "@/lib/api-types";
 
 import type { GraphDatum } from "./graph";
+import CandidateTimeline, { type TimelineDatum } from "./timeline";
 
 type ExplorerOut = components["schemas"]["ExplorerOut"];
 type ConnectorOut = components["schemas"]["ConnectorOut"];
 type ExpandMode = components["schemas"]["ExploreIn"]["mode"];
+type ExplorePrice = components["schemas"]["ExplorePriceOut"];
+type ProjectState = components["schemas"]["PaperPut"]["state"];
+type CitingStat = components["schemas"]["CitingStat"];
 
-type SortField = SortKey | "title" | "year" | "round";
+type SortField = SortKey | "title" | "year" | "round" | "foundational" | "recent";
+type ViewMode = "table" | "timeline" | "graph";
 type Candidate = Scored<components["schemas"]["CandidateOut"]>;
 
 const MODES: { value: ExpandMode; label: string; hint: string }[] = [
@@ -60,6 +66,28 @@ const MODES: { value: ExpandMode; label: string; hint: string }[] = [
     label: "Recommendations",
     hint: "Semantic Scholar recommendations, with excluded papers as negatives.",
   },
+  {
+    value: "query",
+    label: "Query",
+    hint: "Top results of your current query from the Query stage.",
+  },
+  {
+    value: "all",
+    label: "All",
+    hint: "One round of every direction: references, citing works, related works, recommendations, and query results.",
+  },
+];
+
+/** Work types offered to the explorer scope (OpenAlex `type` values). */
+const WORK_TYPES = [
+  "article",
+  "review",
+  "preprint",
+  "book-chapter",
+  "monograph",
+  "conference-paper",
+  "report",
+  "dataset",
 ];
 
 const SCORE_COLUMNS: {
@@ -161,6 +189,12 @@ export default function Stage() {
           return row.scores.similarity ?? -1;
         case "combined":
           return row.scores.combined ?? Number.POSITIVE_INFINITY;
+        case "foundational":
+        case "recent":
+          // Cohort rank ascending; rows outside the band sort last.
+          return row.scores.band === sort.key && row.scores.bandRank != null
+            ? row.scores.bandRank
+            : Number.POSITIVE_INFINITY;
       }
     };
     return [...scored].sort((a, b) => {
@@ -179,9 +213,43 @@ export default function Stage() {
   }, [exploreKey, projectId, queryClient]);
 
   const setState = useMutation({
-    mutationFn: ({ workId, state }: { workId: number; state: "included" | "excluded" }) =>
+    mutationFn: ({ workId, state }: { workId: number; state: ProjectState }) =>
       mapperPut(`/projects/${projectId}/papers/${workId}`, { state }),
     onSuccess: refreshViews,
+  });
+
+  // j/k highlight a row, c/i/x/u act on it; u restores the row's state
+  // from before the last change, whatever set it.
+  const [cursor, setCursor] = React.useState(0);
+  const cursorRow = rows.length > 0 ? Math.min(cursor, rows.length - 1) : 0;
+  const cursorRef = React.useRef<HTMLTableRowElement | null>(null);
+  React.useEffect(() => {
+    cursorRef.current?.scrollIntoView({ block: "nearest" });
+  }, [cursorRow]);
+  const lastChange = React.useRef<{ workId: number; from: ProjectState } | null>(null);
+  const applyState = (row: Candidate, state: ProjectState) => {
+    if (setState.isPending) return;
+    lastChange.current = { workId: row.work_id, from: row.state };
+    setState.mutate({ workId: row.work_id, state });
+  };
+  useShortcuts({
+    onMove: (delta) => setCursor((index) => Math.max(Math.min(index + delta, rows.length - 1), 0)),
+    onCore: () => {
+      const row = rows[cursorRow];
+      if (row) applyState(row, "core");
+    },
+    onInclude: () => {
+      const row = rows[cursorRow];
+      if (row) applyState(row, "included");
+    },
+    onExclude: () => {
+      const row = rows[cursorRow];
+      if (row) applyState(row, "excluded");
+    },
+    onUndo: () => {
+      const last = lastChange.current;
+      if (last && !setState.isPending) setState.mutate({ workId: last.workId, state: last.from });
+    },
   });
 
   // Expansion round as a job; a finished round changes the candidates,
@@ -194,17 +262,66 @@ export default function Stage() {
     onDone: () => void queryClient.invalidateQueries({ queryKey: exploreKey }),
   });
 
-  const startExpansion = async () => {
+  // Year-range and work-type scope applied before the graph is built
+  // (DESIGN.md 321-323); sent with every round request.
+  const [yearFrom, setYearFrom] = React.useState("");
+  const [yearTo, setYearTo] = React.useState("");
+  const [types, setTypes] = React.useState<string[]>([]);
+  const scope = React.useMemo(
+    () => ({
+      year_from: yearFrom ? Number(yearFrom) : undefined,
+      year_to: yearTo ? Number(yearTo) : undefined,
+      types,
+    }),
+    [yearFrom, yearTo, types],
+  );
+
+  const startRound = async (body: { mode: ExpandMode; round: number; page?: number }) => {
     setStartError(null);
     try {
       const { job_id } = await mapperPost<{ job_id: string }>(`/projects/${projectId}/explore`, {
-        mode,
-        round: nextRound,
+        ...body,
+        ...scope,
       });
-      setJobRound(nextRound);
+      setJobRound(body.round);
       setJobId(job_id);
     } catch (err) {
       setStartError(errorText(err, "The expansion could not start."));
+    }
+  };
+
+  const startExpansion = () => void startRound({ mode, round: nextRound });
+
+  // Load more citing works for one selection paper: the next page as a
+  // new round (DESIGN.md 321-325). A full page holds 100 works.
+  const loadMoreCiting = (stat: CitingStat) =>
+    void startRound({ mode: "new", round: nextRound, page: Math.floor(stat.loaded / 100) + 1 });
+
+  // Price preview before run, like the other paid modes. The bottom bar
+  // shows the same numbers through useNextAction.
+  const [price, setPrice] = React.useState<ExplorePrice | null>(null);
+  const [priceBusy, setPriceBusy] = React.useState(false);
+  const { publish } = useNextAction();
+  React.useEffect(() => {
+    if (price) {
+      publish({ label: `Start round ${nextRound}`, usd: price.usd, calls: price.calls });
+    } else {
+      publish(null);
+    }
+    return () => publish(null);
+  }, [price, publish, nextRound]);
+
+  const estimate = async () => {
+    setPriceBusy(true);
+    try {
+      const data = await mapperPost<ExplorePrice>(`/projects/${projectId}/explore/price`, {
+        mode,
+      });
+      setPrice(data);
+    } catch {
+      setPrice(null);
+    } finally {
+      setPriceBusy(false);
     }
   };
 
@@ -238,8 +355,11 @@ export default function Stage() {
     }
   };
 
+  // View mode: the ranked table is the default and the accessible
+  // reference; timeline and graph are alternatives over the same rows.
+  const [viewMode, setViewMode] = React.useState<ViewMode>("table");
+
   // Graph data, built only while the graph is shown.
-  const [showGraph, setShowGraph] = React.useState(false);
   const graphData = React.useMemo(() => {
     if (!view) return { nodes: [] as GraphDatum[], edges: [] as [number, number][] };
     const picked = pickedGraphNodes(
@@ -266,6 +386,19 @@ export default function Stage() {
       edges: pickedGraphEdges(view.edges, picked),
     };
   }, [view, scored, selection]);
+
+  // Timeline rows (x = year, y = links score, color = band).
+  const timelineRows = React.useMemo<TimelineDatum[]>(
+    () =>
+      scored.map((row) => ({
+        work_id: row.work_id,
+        title: row.title,
+        year: row.year,
+        score: row.scores.linkCount,
+        band: row.scores.band,
+      })),
+    [scored],
+  );
 
   const sortHead = (field: SortField, label: string, natural: "asc" | "desc", hint?: string) => {
     const active = sort.key === field;
@@ -312,6 +445,11 @@ export default function Stage() {
         <h2 className="text-base font-semibold">Explore</h2>
         <span className="text-sm text-[var(--muted-foreground)]">
           {selection.length} selection papers, {scored.length} candidates.
+          <InfoTip
+            label="Keyboard shortcuts"
+            content="j highlights the next row and k the previous one. i includes the highlighted row, x excludes it, c marks it core, u undoes the last change. Shortcuts do nothing while you type in a field."
+            className="ml-1 align-middle"
+          />
         </span>
         {stopSuggested && (
           <Badge variant="secondary">
@@ -323,15 +461,19 @@ export default function Stage() {
             />
           </Badge>
         )}
-        <div className="ml-auto">
-          <Button
-            variant={showGraph ? "outline" : "default"}
-            size="sm"
-            onClick={() => setShowGraph((value) => !value)}
-            aria-pressed={showGraph}
-          >
-            {showGraph ? "Hide graph" : "Show graph"}
-          </Button>
+        <div className="ml-auto flex items-center gap-1" role="group" aria-label="Candidate view">
+          {(["table", "timeline", "graph"] as const).map((option) => (
+            <Button
+              key={option}
+              variant={viewMode === option ? "default" : "outline"}
+              size="sm"
+              aria-pressed={viewMode === option}
+              onClick={() => setViewMode(option)}
+              disabled={rows.length === 0 && option !== "table"}
+            >
+              {option === "table" ? "Table" : option === "timeline" ? "Timeline" : "Graph"}
+            </Button>
+          ))}
         </div>
       </div>
 
@@ -363,7 +505,10 @@ export default function Stage() {
           <select
             id="explore-mode"
             value={mode}
-            onChange={(e) => setMode(e.target.value as ExpandMode)}
+            onChange={(e) => {
+              setMode(e.target.value as ExpandMode);
+              setPrice(null); // the old estimate was for another mode
+            }}
             className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] px-2 py-1.5 text-sm"
           >
             {MODES.map((m) => (
@@ -376,7 +521,71 @@ export default function Stage() {
             label={MODES.find((m) => m.value === mode)?.label ?? "Direction"}
             content={MODES.find((m) => m.value === mode)?.hint ?? ""}
           />
-          <Button size="sm" disabled={job.running} onClick={() => void startExpansion()}>
+          <label htmlFor="explore-year-from" className="text-sm font-medium">
+            From year
+          </label>
+          <input
+            id="explore-year-from"
+            type="number"
+            inputMode="numeric"
+            value={yearFrom}
+            onChange={(e) => setYearFrom(e.target.value)}
+            placeholder="e.g. 2015"
+            className="w-24 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] px-2 py-1.5 text-sm"
+          />
+          <label htmlFor="explore-year-to" className="text-sm font-medium">
+            To year
+          </label>
+          <input
+            id="explore-year-to"
+            type="number"
+            inputMode="numeric"
+            value={yearTo}
+            onChange={(e) => setYearTo(e.target.value)}
+            placeholder="e.g. 2026"
+            className="w-24 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] px-2 py-1.5 text-sm"
+          />
+          <label htmlFor="explore-types" className="text-sm font-medium">
+            Types
+          </label>
+          <select
+            id="explore-types"
+            multiple
+            size={3}
+            value={types}
+            onChange={(e) =>
+              setTypes(Array.from(e.target.selectedOptions, (option) => option.value))
+            }
+            className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] px-2 py-1.5 text-sm"
+          >
+            {WORK_TYPES.map((type) => (
+              <option key={type} value={type}>
+                {type}
+              </option>
+            ))}
+          </select>
+          <InfoTip
+            label="Scope"
+            content="Year range and work types are applied before the round builds the network: the citing and query searches filter server-side, stored reference and related lists filter locally."
+          />
+          <Button variant="outline" size="sm" disabled={priceBusy} onClick={() => void estimate()}>
+            Estimate cost
+          </Button>
+          {price && (
+            <span className="text-[var(--muted-foreground)]">
+              ${price.usd.toFixed(4)} (
+              {Object.entries(price.calls)
+                .map(([cls, n]) => `${n} ${cls}`)
+                .join(", ")}
+              )
+            </span>
+          )}
+          <Button
+            size="sm"
+            disabled={job.running}
+            onClick={startExpansion}
+            title={price ? undefined : "Estimate the cost first"}
+          >
             Start round {nextRound}
           </Button>
         </div>
@@ -411,10 +620,73 @@ export default function Stage() {
         )}
       </section>
 
+      {(view?.citing.length ?? 0) > 0 && (
+        <section aria-labelledby="explore-citing-heading">
+          <h2 id="explore-citing-heading" className="text-sm font-semibold">
+            Citing works
+          </h2>
+          <ul className="mt-2 space-y-1 text-sm">
+            {(view?.citing ?? []).map((stat) => (
+              <li key={stat.work_id} className="flex flex-wrap items-center gap-2">
+                <span className="max-w-72 truncate">
+                  {titleById.get(stat.work_id) ?? `Work #${stat.work_id}`}
+                </span>
+                <span className="tabular-nums text-[var(--muted-foreground)]">
+                  {stat.loaded.toLocaleString()} of {stat.total.toLocaleString()} citing works
+                  loaded
+                </span>
+                {stat.loaded < stat.total && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={job.running}
+                    onClick={() => loadMoreCiting(stat)}
+                  >
+                    Load more
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {rows.length === 0 ? (
         <p className="text-sm text-[var(--muted-foreground)]">
           No candidates yet. Run a round above to find work related to your selection.
         </p>
+      ) : viewMode === "timeline" ? (
+        <section aria-labelledby="explore-timeline-heading">
+          <h2 id="explore-timeline-heading" className="text-sm font-semibold">
+            Timeline
+          </h2>
+          <div className="mt-2">
+            <CandidateTimeline
+              rows={timelineRows}
+              onSelect={(workId) => select({ kind: "paper", id: String(workId) })}
+            />
+          </div>
+        </section>
+      ) : viewMode === "graph" && graphData.nodes.length > 0 ? (
+        <section aria-labelledby="explore-graph-heading">
+          <h2 id="explore-graph-heading" className="mb-2 text-sm font-semibold">
+            Network
+          </h2>
+          <React.Suspense
+            fallback={<p className="text-sm text-[var(--muted-foreground)]">Loading the graph…</p>}
+          >
+            <CandidateGraph
+              projectId={projectId}
+              nodes={graphData.nodes}
+              edges={graphData.edges}
+              onSelect={(workId) => select({ kind: "paper", id: String(workId) })}
+            />
+          </React.Suspense>
+          <p className="mt-1 text-xs text-[var(--muted-foreground)]">
+            Showing {graphData.nodes.length} papers, the most connected first; the table view lists
+            all candidates.
+          </p>
+        </section>
       ) : (
         <section aria-labelledby="explore-candidates-heading">
           <h2 id="explore-candidates-heading" className="text-sm font-semibold">
@@ -437,18 +709,37 @@ export default function Stage() {
                     column.hint,
                   ),
                 )}
+                {sortHead(
+                  "foundational",
+                  "Foundational",
+                  "asc",
+                  "Rank within the older cohort, by link score (the Oignon foundational path). Rows outside the cohort show a dash.",
+                )}
+                {sortHead(
+                  "recent",
+                  "Recent",
+                  "asc",
+                  "Rank within the last three years' cohort, by link score (the Oignon recent path). Rows outside the cohort show a dash.",
+                )}
                 <TableHead>
                   <span className="sr-only">Actions</span>
                 </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map((row) => (
-                <TableRow key={row.work_id}>
+              {rows.map((row, index) => (
+                <TableRow
+                  key={row.work_id}
+                  ref={index === cursorRow ? cursorRef : undefined}
+                  className={index === cursorRow ? "bg-[var(--muted)]" : undefined}
+                >
                   <TableCell>
                     <button
                       type="button"
-                      onClick={() => select({ kind: "paper", id: String(row.work_id) })}
+                      onClick={() => {
+                        setCursor(index);
+                        select({ kind: "paper", id: String(row.work_id) });
+                      }}
                       className="text-left hover:text-[var(--primary-text)] hover:underline"
                     >
                       {row.title}
@@ -466,13 +757,19 @@ export default function Stage() {
                       {column.format(row)}
                     </TableCell>
                   ))}
+                  <TableCell className="text-right tabular-nums">
+                    {row.scores.band === "foundational" ? (row.scores.bandRank ?? "—") : "—"}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {row.scores.band === "recent" ? (row.scores.bandRank ?? "—") : "—"}
+                  </TableCell>
                   <TableCell>
                     <div className="flex justify-end gap-2">
                       <Button
                         variant="outline"
                         size="sm"
                         disabled={setState.isPending}
-                        onClick={() => setState.mutate({ workId: row.work_id, state: "included" })}
+                        onClick={() => applyState(row, "included")}
                       >
                         Include
                       </Button>
@@ -480,7 +777,7 @@ export default function Stage() {
                         variant="outline"
                         size="sm"
                         disabled={setState.isPending}
-                        onClick={() => setState.mutate({ workId: row.work_id, state: "excluded" })}
+                        onClick={() => applyState(row, "excluded")}
                       >
                         Exclude
                       </Button>
@@ -490,27 +787,6 @@ export default function Stage() {
               ))}
             </TableBody>
           </Table>
-        </section>
-      )}
-
-      {showGraph && graphData.nodes.length > 0 && (
-        <section aria-labelledby="explore-graph-heading">
-          <h2 id="explore-graph-heading" className="mb-2 text-sm font-semibold">
-            Network
-          </h2>
-          <React.Suspense
-            fallback={<p className="text-sm text-[var(--muted-foreground)]">Loading the graph…</p>}
-          >
-            <CandidateGraph
-              nodes={graphData.nodes}
-              edges={graphData.edges}
-              onSelect={(workId) => select({ kind: "paper", id: String(workId) })}
-            />
-          </React.Suspense>
-          <p className="mt-1 text-xs text-[var(--muted-foreground)]">
-            Showing {graphData.nodes.length} papers, the most connected first; the table above lists
-            all candidates.
-          </p>
         </section>
       )}
 

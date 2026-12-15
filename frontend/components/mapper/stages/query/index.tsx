@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { useProject } from "@/components/mapper/workspace/project-context";
+import { useNextAction, useProject } from "@/components/mapper/workspace/project-context";
 import { ApiError, mapperGet, mapperPatch, mapperPost } from "@/lib/mapper/api";
 import type {
   BlockCount,
@@ -69,7 +69,13 @@ export default function Stage() {
   const job = useJob(projectId, jobId, { onDone: loadLatest });
 
   // Preview and save on tree edits; preview is local on the server, the
-  // save keeps the stored tree for the next visit.
+  // save keeps the stored tree for the next visit. The counts price
+  // rides along (a free local call) so the bottom bar can show it.
+  const { publish } = useNextAction();
+  const [countsPrice, setCountsPrice] = React.useState<{
+    usd: number;
+    calls: Record<string, number>;
+  } | null>(null);
   React.useEffect(() => {
     dirtyRef.current = tree;
     const timer = setTimeout(async () => {
@@ -81,12 +87,26 @@ export default function Stage() {
           tree: current,
         });
         setPreview(data);
+        const priced = await mapperPost<{ usd: number; calls: Record<string, number> }>(
+          `/projects/${projectId}/query/price`,
+          { action: "counts", tree: current },
+        );
+        setCountsPrice(priced.usd > 0 ? priced : null);
       } catch {
         // keep the editor usable when a save fails; the next edit retries
       }
     }, 700);
     return () => clearTimeout(timer);
   }, [tree, projectId]);
+
+  React.useEffect(() => {
+    if (!countsPrice) {
+      publish(null);
+      return;
+    }
+    publish({ label: "Count hits", usd: countsPrice.usd, calls: countsPrice.calls });
+    return () => publish(null);
+  }, [countsPrice, publish]);
 
   const runCounts = async () => {
     setBusy("counts");
@@ -205,6 +225,7 @@ export default function Stage() {
             <QueryCounts
               counts={counts}
               labels={blockLabels}
+              disabled={busy !== null}
               onDisableBlock={(blockId) =>
                 setTree({
                   ...tree,
@@ -212,6 +233,20 @@ export default function Stage() {
                     c.id === blockId ? { ...c, enabled: false } : c,
                   ),
                 })
+              }
+              onAddTerm={(text, blockId, mesh) =>
+                setTree(
+                  addTermToConcept(
+                    tree,
+                    blockId,
+                    newTerm(
+                      text,
+                      "ta",
+                      text.includes(" ") ? "phrase" : "stem",
+                      mesh ? { mesh } : undefined,
+                    ),
+                  ),
+                )
               }
             />
           </section>
@@ -223,10 +258,10 @@ export default function Stage() {
             <QuerySuggestions
               suggestions={suggestions}
               tree={tree}
-              onAddToBlock={(text, blockId) =>
-                setTree(addTermToConcept(tree, blockId, newTerm(text)))
+              onAddToBlock={(text, blockId, mode) =>
+                setTree(addTermToConcept(tree, blockId, newTerm(text, "ta", mode)))
               }
-              onAddNotTerm={(text) => setTree(addNotTerm(tree, newTerm(text)))}
+              onAddNotTerm={(text, mode) => setTree(addNotTerm(tree, newTerm(text, "ta", mode)))}
             />
           </section>
         )}
@@ -266,7 +301,11 @@ export default function Stage() {
 
         <section>
           <h3 className="mb-2 text-sm font-semibold">Export</h3>
-          <QueryExport queryString={preview?.query_string ?? ""} />
+          <QueryExport
+            projectId={projectId}
+            queryString={preview?.query_string ?? ""}
+            dialects={preview?.dialects}
+          />
         </section>
       </div>
     </div>

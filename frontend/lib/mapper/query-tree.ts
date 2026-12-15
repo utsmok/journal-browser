@@ -9,12 +9,28 @@ creates and edits the tree, so browser and server agree on the shape.
 export type TermMode = "phrase" | "stem";
 export type TermField = "ta" | "title" | "abstract" | "fulltext";
 
+/** Ids a term carries from its vocabulary grounding. `mesh` marks the
+term as a MeSH heading; the compilers query the heading name. */
+export type TermIds = { mesh?: string };
+
+export type GroundingEntry = { id: string; name: string };
+
+/** A concept block's curated grounding: MeSH headings and OpenAlex
+topics/keywords. With `groundingFilter` on, the block compiles from
+these filter clauses instead of its text terms. */
+export type ConceptGrounding = {
+  mesh?: GroundingEntry[];
+  topics?: GroundingEntry[];
+  keywords?: GroundingEntry[];
+};
+
 export type QueryTerm = {
   id: string;
   text: string;
   field: TermField;
   mode: TermMode;
   enabled: boolean;
+  ids?: TermIds;
 };
 
 export type QueryConcept = {
@@ -22,6 +38,8 @@ export type QueryConcept = {
   label: string;
   enabled: boolean;
   terms: QueryTerm[];
+  grounding?: ConceptGrounding;
+  groundingFilter?: boolean;
 };
 
 export type QueryTree = {
@@ -47,13 +65,38 @@ export function newId(prefix: string): string {
 function readTerm(raw: unknown): QueryTerm {
   const o = (raw ?? {}) as Record<string, unknown>;
   const field = TERM_FIELDS.some((f) => f.value === o.field) ? (o.field as TermField) : "ta";
+  const ids = (o.ids ?? null) as Record<string, unknown> | null;
+  const mesh = typeof ids?.mesh === "string" && ids.mesh.trim() ? ids.mesh.trim() : undefined;
   return {
     id: typeof o.id === "string" && o.id ? o.id : newId("t"),
     text: typeof o.text === "string" ? o.text : "",
     field,
     mode: o.mode === "stem" ? "stem" : "phrase",
     enabled: o.enabled !== false,
+    ...(mesh ? { ids: { mesh } } : {}),
   };
+}
+
+function readGrounding(raw: unknown): ConceptGrounding | undefined {
+  if (raw === null || typeof raw !== "object") return undefined;
+  const o = raw as Record<string, unknown>;
+  const out: ConceptGrounding = {};
+  let any = false;
+  for (const kind of ["mesh", "topics", "keywords"] as const) {
+    const entries = Array.isArray(o[kind]) ? o[kind] : [];
+    const kept: GroundingEntry[] = [];
+    for (const item of entries) {
+      const e = (item ?? {}) as Record<string, unknown>;
+      const id = typeof e.id === "string" ? e.id.trim() : "";
+      const name = typeof e.name === "string" ? e.name.trim() : "";
+      if (id || name) kept.push({ id, name });
+    }
+    if (kept.length > 0) {
+      out[kind] = kept;
+      any = true;
+    }
+  }
+  return any ? out : undefined;
 }
 
 /** Tolerant read of the stored JSONB (missing keys get defaults). */
@@ -67,6 +110,8 @@ export function readTree(raw: unknown): QueryTree {
           label: typeof o.label === "string" ? o.label : "",
           enabled: o.enabled !== false,
           terms: Array.isArray(o.terms) ? o.terms.map(readTerm) : [],
+          ...(readGrounding(o.grounding) ? { grounding: readGrounding(o.grounding) } : {}),
+          ...(o.groundingFilter === true ? { groundingFilter: true } : {}),
         };
       })
     : [];
@@ -79,8 +124,13 @@ export function emptyTree(): QueryTree {
   return { concepts: [], not: { terms: [] } };
 }
 
-export function newTerm(text = "", field: TermField = "ta", mode: TermMode = "phrase"): QueryTerm {
-  return { id: newId("t"), text, field, mode, enabled: true };
+export function newTerm(
+  text = "",
+  field: TermField = "ta",
+  mode: TermMode = "phrase",
+  ids?: TermIds,
+): QueryTerm {
+  return { id: newId("t"), text, field, mode, enabled: true, ...(ids ? { ids } : {}) };
 }
 
 export function newConcept(): QueryConcept {

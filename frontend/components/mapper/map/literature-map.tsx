@@ -4,7 +4,15 @@ import * as React from "react";
 
 import { Segmented } from "@/components/mapper/map/segmented";
 import { ABSTRACTION_COLOR } from "@/components/mapper/map/colors";
-import type { Cluster, LitFilter, MapData, Paper } from "@/components/mapper/map/types";
+import type { LitFilter, MapData, Paper } from "@/components/mapper/map/types";
+import { TOPIC_SCHEME_LABELS } from "@/lib/mapper/vocabulary-api";
+import {
+  effectiveClusters,
+  mergedTarget,
+  type ClusterCuration,
+  type Curation,
+} from "@/lib/mapper/curation";
+import { EyeOff, Merge, Pencil, Undo2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -49,10 +57,15 @@ type ViewMode = (typeof VIEW_OPTIONS)[number]["value"];
 const NOISE_COLOR = "#94a3b8";
 const radius = (cites: number) => Math.min(9, Math.max(2.2, Math.sqrt(cites)));
 
+const chipBtnClass =
+  "flex size-6 cursor-pointer items-center justify-center rounded-full text-[var(--muted-foreground)] hover:bg-[var(--muted)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]";
+
 const selectClass =
   "h-11 rounded-[var(--radius)] border border-[var(--input)] bg-[var(--card)] px-2 py-2 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] min-[1024px]:h-10 min-[1024px]:text-sm";
 
-function placeClusterLabels(clusters: Cluster[]): { c: Cluster; lx: number; ly: number }[] {
+function placeClusterLabels(
+  clusters: { id: number; label: string; x: number; y: number; n: number }[],
+): { c: { id: number; label: string; x: number; y: number; n: number }; lx: number; ly: number }[] {
   const placed = clusters.map((c) => ({
     c,
     lx: Math.max(MARGIN.left + 80, Math.min(W - MARGIN.right - 80, MARGIN.left + c.x * PW)),
@@ -96,19 +109,24 @@ function yearColor(year: number, minY: number, maxY: number): string {
 
 /** Scatter of papers by topic similarity or log-citations timeline, with
  * zoom/pan, approach/year coloring, citation neighborhoods, and a paginated
- * list. */
+ * list. Cluster renames, hides and merges, the cluster topic panel and the
+ * browser UMAP re-layout persist through the project curation. */
 export function LiteratureMap({
   data,
   externalFilter,
   selectedPaperId,
   onClearExternalFilter,
   onOpenPaper,
+  curation,
+  onCuration,
 }: {
   data: MapData;
   externalFilter: LitFilter | null;
   selectedPaperId: string | null;
   onClearExternalFilter: () => void;
   onOpenPaper: (paper: Paper) => void;
+  curation: Curation;
+  onCuration: (next: Curation) => void;
 }) {
   const [query, setQuery] = React.useState("");
   const [onlyInst, setOnlyInst] = React.useState(false);
@@ -124,6 +142,35 @@ export function LiteratureMap({
   const [selected, setSelected] = React.useState<Paper | null>(null);
   const [page, setPage] = React.useState(0);
   const [sortBy, setSortBy] = React.useState<"cites" | "year">("cites");
+  const [editingCluster, setEditingCluster] = React.useState<number | null>(null);
+  const [renameDraft, setRenameDraft] = React.useState("");
+  const [mergeSource, setMergeSource] = React.useState<number | null>(null);
+  // Browser UMAP re-layout over the stored 2D projection of the papers that
+  // remain after hiding or merging; null until the user rearranges.
+  const [customPositions, setCustomPositions] = React.useState<Map<
+    string,
+    { x: number; y: number }
+  > | null>(null);
+  const [layoutBusy, setLayoutBusy] = React.useState(false);
+
+  const posOf = React.useCallback(
+    (p: Paper) => customPositions?.get(p.id) ?? { x: p.x, y: p.y },
+    [customPositions],
+  );
+  const positionedPapers = React.useMemo(
+    () => (customPositions ? data.papers.map((p) => ({ ...p, ...posOf(p) })) : data.papers),
+    [data.papers, customPositions, posOf],
+  );
+  // Clusters after curation: renames applied, merges folded, centroids as
+  // medians over the current member positions.
+  const effective = React.useMemo(
+    () => effectiveClusters(data.clusters, positionedPapers, curation),
+    [data.clusters, positionedPapers, curation],
+  );
+  const effById = React.useMemo(
+    () => new Map(effective.map((c) => [c.id, c] as const)),
+    [effective],
+  );
 
   // Zoom / pan state in SVG coordinate space.
   const [zoom, setZoom] = React.useState(1);
@@ -157,13 +204,9 @@ export function LiteratureMap({
     () => new Map(data.methods.map((m) => [m.id, m.abstraction] as const)),
     [data],
   );
-  const noiseIds = React.useMemo(
-    () => new Set(data.clusters.filter((c) => c.noise).map((c) => c.id)),
-    [data.clusters],
-  );
   const noiseCount = React.useMemo(
-    () => data.clusters.filter((c) => c.noise).reduce((sum, c) => sum + c.n, 0),
-    [data.clusters],
+    () => effective.reduce((sum, c) => sum + (c.noise ? c.n : 0), 0),
+    [effective],
   );
   // Spread hues over the topical clusters only and alternate lightness so neighbours in
   // hue still differ; noise clusters stay grey.
@@ -178,12 +221,8 @@ export function LiteratureMap({
   }, [data.clusters]);
   const clusterColor = (id: number) => clusterColors.get(id) ?? NOISE_COLOR;
   const clusterLabels = React.useMemo(
-    () => placeClusterLabels(data.clusters.filter((c) => showNoise || !c.noise)),
-    [data.clusters, showNoise],
-  );
-  const clusterNameMap = React.useMemo(
-    () => new Map(data.clusters.map((c) => [c.id, c.label] as const)),
-    [data.clusters],
+    () => placeClusterLabels(effective.filter((c) => !c.hidden && (showNoise || !c.noise))),
+    [effective, showNoise],
   );
 
   React.useEffect(() => {
@@ -195,22 +234,22 @@ export function LiteratureMap({
       const p = byId.get(externalFilter.selectedPaperId);
       if (p) {
         setSelected(p);
-        if (noiseIds.has(p.cluster)) setShowNoise(true);
+        if (effById.get(mergedTarget(p.cluster, curation))?.noise) setShowNoise(true);
       }
     }
     setCluster(null);
     setPage(0);
-  }, [externalFilter, byId, noiseIds]);
+  }, [externalFilter, byId, effById, curation]);
 
   React.useEffect(() => {
     if (selectedPaperId) {
       const p = byId.get(selectedPaperId);
       if (p) {
         setSelected(p);
-        if (noiseIds.has(p.cluster)) setShowNoise(true);
+        if (effById.get(mergedTarget(p.cluster, curation))?.noise) setShowNoise(true);
       }
     }
-  }, [selectedPaperId, byId, noiseIds]);
+  }, [selectedPaperId, byId, effById, curation]);
 
   const ql = query.trim().toLowerCase();
   const matchesQuery = React.useCallback(
@@ -224,18 +263,22 @@ export function LiteratureMap({
 
   const visible = React.useMemo(
     () =>
-      data.papers.filter(
-        (p) =>
+      data.papers.filter((p) => {
+        const eff = effById.get(mergedTarget(p.cluster, curation));
+        return (
+          eff !== undefined &&
+          !eff.hidden &&
           (!onlyInst || p.inst) &&
           (methodId === "all" || p.methods.includes(methodId)) &&
           (targetId === "all" || p.targets.includes(targetId)) &&
-          (cluster === null || p.cluster === cluster) &&
-          (showNoise || cluster === p.cluster || !noiseIds.has(p.cluster)) &&
+          (cluster === null || eff.id === cluster) &&
+          (showNoise || cluster === eff.id || !eff.noise) &&
           p.year !== null &&
           p.year >= yMin &&
-          p.year <= yMax,
-      ),
-    [data, onlyInst, methodId, targetId, cluster, showNoise, noiseIds, yMin, yMax],
+          p.year <= yMax
+        );
+      }),
+    [data, effById, curation, onlyInst, methodId, targetId, cluster, showNoise, yMin, yMax],
   );
 
   const filteredAndSearched = React.useMemo(
@@ -285,16 +328,16 @@ export function LiteratureMap({
   const sx = React.useCallback(
     (p: Paper) =>
       layout === "topics"
-        ? MARGIN.left + p.x * PW
+        ? MARGIN.left + posOf(p).x * PW
         : MARGIN.left + (((p.year ?? minYear) - yMin) / Math.max(1, yMax - yMin)) * PW,
-    [layout, yMin, yMax, minYear],
+    [layout, yMin, yMax, minYear, posOf],
   );
   const sy = React.useCallback(
     (p: Paper) =>
       layout === "topics"
-        ? MARGIN.top + p.y * PH
+        ? MARGIN.top + posOf(p).y * PH
         : MARGIN.top + (1 - Math.log10(1 + p.cites) / maxLogCites) * PH,
-    [layout, maxLogCites],
+    [layout, maxLogCites, posOf],
   );
 
   const dotColor = (p: Paper) => {
@@ -308,6 +351,77 @@ export function LiteratureMap({
   const toggleCluster = (id: number) => {
     setCluster((c) => (c === id ? null : id));
     setPage(0);
+  };
+
+  const updateCluster = (id: number, patch: ClusterCuration | null) => {
+    const clusters = { ...(curation.clusters ?? {}) };
+    const idStr = String(id);
+    if (patch === null) delete clusters[idStr];
+    else clusters[idStr] = { ...clusters[idStr], ...patch };
+    onCuration({ ...curation, clusters });
+  };
+
+  const baseLabel = (id: number) => data.clusters.find((c) => c.id === id)?.label ?? "";
+
+  const commitRename = (id: number) => {
+    const next = renameDraft.trim();
+    setEditingCluster(null);
+    if (!next) {
+      // An empty draft resets to the built label.
+      if (curation.clusters?.[String(id)]?.label) updateCluster(id, { label: undefined });
+      return;
+    }
+    if (next !== baseLabel(id)) updateCluster(id, { label: next });
+  };
+
+  const clearFlag = (id: number, flag: "hidden" | "mergedInto") => {
+    const idStr = String(id);
+    const entry = { ...(curation.clusters?.[idStr] ?? {}) };
+    delete entry[flag];
+    const clusters = { ...(curation.clusters ?? {}) };
+    if (entry.label === undefined || entry.label === "") delete clusters[idStr];
+    else clusters[idStr] = entry;
+    onCuration({ ...curation, clusters });
+  };
+
+  // Re-run UMAP in the browser over the stored 2D projection of the papers
+  // that remain, so hiding or merging clusters does not leave holes.
+  const relayout = async () => {
+    if (layoutBusy || visible.length < 4) return;
+    setLayoutBusy(true);
+    try {
+      // Lazy like the sigma.js graph (client-only load): the layout engine
+      // is only needed on demand and should not sit in the main bundle.
+      const { UMAP } = await import("umap-js");
+      const umap = new UMAP({
+        nNeighbors: Math.min(15, visible.length - 1),
+        minDist: 0.08,
+        nComponents: 2,
+      });
+      const inputs = visible.map((p) => [posOf(p).x, posOf(p).y]);
+      const embedding: number[][] = await Promise.resolve(umap.fit(inputs));
+      let xMin = Infinity;
+      let xMax = -Infinity;
+      let yLo = Infinity;
+      let yHi = -Infinity;
+      for (const [x, y] of embedding) {
+        xMin = Math.min(xMin, x);
+        xMax = Math.max(xMax, x);
+        yLo = Math.min(yLo, y);
+        yHi = Math.max(yHi, y);
+      }
+      const spanX = Math.max(1e-9, xMax - xMin);
+      const spanY = Math.max(1e-9, yHi - yLo);
+      const next = new Map<string, { x: number; y: number }>();
+      visible.forEach((p, i) => {
+        next.set(p.id, { x: (embedding[i][0] - xMin) / spanX, y: (embedding[i][1] - yLo) / spanY });
+      });
+      setCustomPositions(next);
+    } catch {
+      // The re-layout is best-effort; the stored projection stays in place.
+    } finally {
+      setLayoutBusy(false);
+    }
   };
 
   const resetAllFilters = () => {
@@ -331,6 +445,14 @@ export function LiteratureMap({
     cluster !== null ||
     yMin !== minYear ||
     yMax !== maxYear;
+
+  const panelCluster = cluster !== null ? (effById.get(cluster) ?? null) : null;
+  const panelBase = cluster !== null ? data.clusters.find((c) => c.id === cluster) : undefined;
+  const schemeEntries = Object.entries(panelBase?.topics ?? {});
+  const consensusNames = panelBase?.consensus ?? [];
+  const curatedClusters = Object.entries(curation.clusters ?? {})
+    .filter(([, entry]) => entry.hidden || entry.mergedInto !== undefined)
+    .map(([idStr, entry]) => ({ id: Number(idStr), entry }));
 
   const yearTicks: number[] = [];
   const span = Math.max(1, yMax - yMin);
@@ -574,6 +696,27 @@ export function LiteratureMap({
             {zoom > 1 && (
               <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={resetZoom}>
                 Reset ({zoom.toFixed(1)}×)
+              </Button>
+            )}
+            {layout === "topics" && curatedClusters.length > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 px-2 text-xs"
+                onClick={() => void relayout()}
+                disabled={layoutBusy}
+              >
+                {layoutBusy ? "Rearranging…" : "Rearrange map"}
+              </Button>
+            )}
+            {customPositions !== null && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-xs"
+                onClick={() => setCustomPositions(null)}
+              >
+                Reset layout
               </Button>
             )}
           </div>
@@ -854,7 +997,7 @@ export function LiteratureMap({
                       {p.venue ?? "–"}
                     </TableCell>
                     <TableCell className="text-xs text-[var(--muted-foreground)]">
-                      {clusterNameMap.get(p.cluster) ?? ""}
+                      {effById.get(mergedTarget(p.cluster, curation))?.label ?? ""}
                     </TableCell>
                     <TableCell className="text-right text-xs tabular-nums">
                       {formatInt(p.cites)}
@@ -931,35 +1074,209 @@ export function LiteratureMap({
         </div>
       ) : null}
 
-      <div className="mt-3 flex flex-wrap gap-2">
-        {data.clusters
-          .filter((c) => showNoise || !c.noise)
-          .map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              aria-pressed={cluster === c.id}
-              onClick={() => toggleCluster(c.id)}
-              className={cn(
-                "flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border)] px-3 py-1.5 text-xs min-[1024px]:min-h-0",
-                cluster === c.id
-                  ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)]"
-                  : "text-[var(--muted-foreground)] hover:bg-[var(--muted)]",
-              )}
+      {cluster !== null && panelCluster && (
+        <div
+          className="mt-3 rounded-[var(--radius)] border border-[var(--border)] p-3 text-xs"
+          role="region"
+          aria-label="Selected cluster topics"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">
+              {panelCluster.label} ({formatInt(panelCluster.n)} papers)
+            </h3>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-auto px-2 py-0.5 text-xs"
+              onClick={() => setCluster(null)}
             >
+              Close
+            </Button>
+          </div>
+          {schemeEntries.length > 0 ? (
+            <div className="mt-2 space-y-1.5">
+              {schemeEntries.map(([scheme, names]) => (
+                <div key={scheme} className="flex flex-wrap items-center gap-1.5">
+                  <span className="w-28 shrink-0 text-[var(--muted-foreground)]">
+                    {TOPIC_SCHEME_LABELS[scheme] ?? scheme}
+                  </span>
+                  {names.map((name) => (
+                    <span
+                      key={name}
+                      className="rounded-full border border-[var(--border)] px-2 py-0.5"
+                    >
+                      {name}
+                    </span>
+                  ))}
+                </div>
+              ))}
+              {consensusNames.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="w-28 shrink-0 text-[var(--muted-foreground)]">Consensus</span>
+                  {consensusNames.map((name) => (
+                    <span
+                      key={name}
+                      className="rounded-full border border-[var(--primary)] px-2 py-0.5 font-medium text-[var(--primary-text)]"
+                    >
+                      {name}
+                    </span>
+                  ))}
+                  <span className="text-[var(--muted-foreground)]">
+                    supported by two or more sources
+                  </span>
+                </div>
+              )}
+            </div>
+          ) : (
+            <p className="mt-1 text-[var(--muted-foreground)]">
+              No topic labels stored for this cluster.
+            </p>
+          )}
+        </div>
+      )}
+
+      <div className="mt-3 flex flex-wrap gap-2">
+        {effective
+          .filter((c) => !c.hidden && (showNoise || !c.noise))
+          .map((c) => {
+            const isMergeTarget = mergeSource !== null && mergeSource !== c.id;
+            return (
               <span
-                aria-hidden
-                className="size-2.5 shrink-0 rounded-full"
-                style={{ backgroundColor: clusterColor(c.id) }}
-              />
-              {c.label}
-              <span className="tabular-nums opacity-70">
-                {formatInt(c.n)}
-                {c.inst > 0 ? ` · ${formatInt(c.inst)} home` : ""}
+                key={c.id}
+                className={cn(
+                  "flex min-h-11 items-center gap-1 rounded-full border border-[var(--border)] py-1 pl-3 pr-1.5 text-xs min-[1024px]:min-h-0",
+                  cluster === c.id && "border-[var(--primary)]",
+                  isMergeTarget && "border-dashed",
+                )}
+              >
+                {editingCluster === c.id ? (
+                  <Input
+                    value={renameDraft}
+                    autoFocus
+                    onChange={(e) => setRenameDraft(e.target.value)}
+                    onBlur={() => commitRename(c.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") commitRename(c.id);
+                      if (e.key === "Escape") setEditingCluster(null);
+                    }}
+                    aria-label={`Rename cluster ${c.label}`}
+                    className="h-6 w-40 px-1 py-0 text-xs"
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    aria-pressed={cluster === c.id}
+                    onClick={() => {
+                      if (isMergeTarget && mergeSource !== null) {
+                        updateCluster(mergeSource, { mergedInto: c.id });
+                        setMergeSource(null);
+                        if (cluster === mergeSource || cluster === c.id) setCluster(null);
+                      } else {
+                        toggleCluster(c.id);
+                      }
+                    }}
+                    aria-label={
+                      isMergeTarget && mergeSource !== null
+                        ? `Merge ${baseLabel(mergeSource) || mergeSource} into ${c.label}`
+                        : undefined
+                    }
+                    className={cn(
+                      "flex cursor-pointer items-center gap-1.5 rounded-full py-1 text-xs",
+                      cluster === c.id
+                        ? "bg-[var(--primary)] px-2 text-[var(--primary-foreground)]"
+                        : "text-[var(--muted-foreground)] hover:bg-[var(--muted)]",
+                    )}
+                  >
+                    <span
+                      aria-hidden
+                      className="size-2.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: clusterColor(c.id) }}
+                    />
+                    {c.label}
+                    <span className="tabular-nums opacity-70">
+                      {formatInt(c.n)}
+                      {c.inst > 0 ? ` · ${formatInt(c.inst)} home` : ""}
+                    </span>
+                  </button>
+                )}
+                {editingCluster !== c.id && (
+                  <span className="flex items-center gap-0.5">
+                    <button
+                      type="button"
+                      aria-label={`Rename ${c.label}`}
+                      className={chipBtnClass}
+                      onClick={() => {
+                        setEditingCluster(c.id);
+                        setRenameDraft(c.label === baseLabel(c.id) ? "" : c.label);
+                      }}
+                    >
+                      <Pencil aria-hidden className="size-3" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={
+                        mergeSource === c.id
+                          ? "Cancel merge"
+                          : `Merge ${c.label} into another cluster`
+                      }
+                      aria-pressed={mergeSource === c.id}
+                      className={cn(
+                        chipBtnClass,
+                        mergeSource === c.id &&
+                          "bg-[var(--primary)] text-[var(--primary-foreground)] hover:text-[var(--primary-foreground)]",
+                      )}
+                      onClick={() => setMergeSource((s) => (s === c.id ? null : c.id))}
+                    >
+                      <Merge aria-hidden className="size-3" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Hide ${c.label}`}
+                      className={chipBtnClass}
+                      onClick={() => {
+                        updateCluster(c.id, { hidden: true });
+                        if (cluster === c.id) setCluster(null);
+                        if (mergeSource === c.id) setMergeSource(null);
+                      }}
+                    >
+                      <EyeOff aria-hidden className="size-3" />
+                    </button>
+                  </span>
+                )}
               </span>
-            </button>
-          ))}
+            );
+          })}
       </div>
+
+      {curatedClusters.length > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[var(--muted-foreground)]">
+          <span>Hidden or merged clusters:</span>
+          {curatedClusters.map(({ id, entry }) => {
+            const name = entry.label ?? baseLabel(id);
+            const target =
+              entry.mergedInto !== undefined
+                ? (effById.get(entry.mergedInto)?.label ?? baseLabel(entry.mergedInto))
+                : null;
+            return (
+              <span
+                key={id}
+                className="flex items-center gap-1.5 rounded-full border border-dashed border-[var(--border)] px-2.5 py-1"
+              >
+                {name}
+                {target !== null && <span aria-hidden>merged into {target}</span>}
+                <button
+                  type="button"
+                  aria-label={target !== null ? `Undo merge of ${name}` : `Show ${name} again`}
+                  className={chipBtnClass}
+                  onClick={() => clearFlag(id, target !== null ? "mergedInto" : "hidden")}
+                >
+                  <Undo2 aria-hidden className="size-3" />
+                </button>
+              </span>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
