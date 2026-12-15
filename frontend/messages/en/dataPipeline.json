@@ -377,7 +377,7 @@
   },
   "database": {
     "heading": "Database reference",
-    "lead": "The schema has {tables} tables and {columns} columns. <code>backend/scripts/dump_db_schema.py</code> generated it from the live database on {date}. The alembic_version bookkeeping table is excluded. After a schema change, regenerate the file with this command.",
+    "lead": "The schema has {tables} tables and {columns} columns. <code>backend/scripts/dump_db_schema.py</code> generated it from the live database on {date}. Only base tables are listed, so the alembic_version bookkeeping table and the pg_stat_statements monitoring views are left out. After a schema change, regenerate the file with this command.",
     "fkNote": "Most tables also carry an institution_id foreign key into institutions. Those {count} edges are left out of the map so it stays readable.",
     "countSummary": "{tables} tables, {columns} columns",
     "otherTables": "Other tables",

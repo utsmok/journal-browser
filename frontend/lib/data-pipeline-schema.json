@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-14",
+  "generatedAt": "2026-12-15",
   "tables": [
     {
       "name": "ai_policies",
@@ -13,31 +13,31 @@
         },
         {
           "name": "gptbot",
-          "type": "character varying",
+          "type": "varchar(8)",
           "nullable": true,
           "default": null
         },
         {
           "name": "ccbot",
-          "type": "character varying",
+          "type": "varchar(8)",
           "nullable": true,
           "default": null
         },
         {
           "name": "google_extended",
-          "type": "character varying",
+          "type": "varchar(8)",
           "nullable": true,
           "default": null
         },
         {
           "name": "claudebot",
-          "type": "character varying",
+          "type": "varchar(8)",
           "nullable": true,
           "default": null
         },
         {
           "name": "star",
-          "type": "character varying",
+          "type": "varchar(8)",
           "nullable": true,
           "default": null
         },
@@ -55,7 +55,7 @@
         },
         {
           "name": "tdm_reservation",
-          "type": "character varying",
+          "type": "varchar(8)",
           "nullable": true,
           "default": null
         },
@@ -67,7 +67,7 @@
         },
         {
           "name": "tdm_source",
-          "type": "character varying",
+          "type": "varchar(8)",
           "nullable": true,
           "default": null
         },
@@ -174,7 +174,7 @@
         },
         {
           "name": "issn_l",
-          "type": "character varying",
+          "type": "varchar(9)",
           "nullable": true,
           "default": null
         },
@@ -421,9 +421,9 @@
       "foreignKeys": [
         {
           "name": "author_orcid_candidates_institution_id_author_pure_uuid_fkey",
-          "columns": ["institution_id", "institution_id", "author_pure_uuid", "author_pure_uuid"],
+          "columns": ["institution_id", "author_pure_uuid"],
           "toTable": "authors",
-          "toColumns": ["pure_uuid", "institution_id", "pure_uuid", "institution_id"],
+          "toColumns": ["institution_id", "pure_uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         },
@@ -525,9 +525,9 @@
       "foreignKeys": [
         {
           "name": "author_orcid_employments_institution_id_author_pure_uuid_fkey",
-          "columns": ["institution_id", "institution_id", "author_pure_uuid", "author_pure_uuid"],
+          "columns": ["institution_id", "author_pure_uuid"],
           "toTable": "authors",
-          "toColumns": ["pure_uuid", "institution_id", "institution_id", "pure_uuid"],
+          "toColumns": ["institution_id", "pure_uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         },
@@ -606,9 +606,9 @@
       "foreignKeys": [
         {
           "name": "author_orcid_records_institution_id_author_pure_uuid_fkey",
-          "columns": ["institution_id", "institution_id", "author_pure_uuid", "author_pure_uuid"],
+          "columns": ["institution_id", "author_pure_uuid"],
           "toTable": "authors",
-          "toColumns": ["institution_id", "pure_uuid", "pure_uuid", "institution_id"],
+          "toColumns": ["institution_id", "pure_uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         },
@@ -680,9 +680,9 @@
       "foreignKeys": [
         {
           "name": "author_orcid_works_institution_id_author_pure_uuid_fkey",
-          "columns": ["institution_id", "institution_id", "author_pure_uuid", "author_pure_uuid"],
+          "columns": ["institution_id", "author_pure_uuid"],
           "toTable": "authors",
-          "toColumns": ["pure_uuid", "institution_id", "institution_id", "pure_uuid"],
+          "toColumns": ["institution_id", "pure_uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         },
@@ -696,9 +696,9 @@
         },
         {
           "name": "author_orcid_works_institution_id_work_pure_uuid_fkey",
-          "columns": ["institution_id", "institution_id", "work_pure_uuid", "work_pure_uuid"],
+          "columns": ["institution_id", "work_pure_uuid"],
           "toTable": "works",
-          "toColumns": ["institution_id", "pure_uuid", "institution_id", "pure_uuid"],
+          "toColumns": ["institution_id", "pure_uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         }
@@ -743,9 +743,9 @@
       "foreignKeys": [
         {
           "name": "author_works_institution_id_author_pure_uuid_fkey",
-          "columns": ["institution_id", "institution_id", "author_pure_uuid", "author_pure_uuid"],
+          "columns": ["institution_id", "author_pure_uuid"],
           "toTable": "authors",
-          "toColumns": ["pure_uuid", "institution_id", "institution_id", "pure_uuid"],
+          "toColumns": ["institution_id", "pure_uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         },
@@ -759,9 +759,9 @@
         },
         {
           "name": "author_works_institution_id_work_pure_uuid_fkey",
-          "columns": ["institution_id", "institution_id", "work_pure_uuid", "work_pure_uuid"],
+          "columns": ["institution_id", "work_pure_uuid"],
           "toTable": "works",
-          "toColumns": ["institution_id", "pure_uuid", "institution_id", "pure_uuid"],
+          "toColumns": ["institution_id", "pure_uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         }
@@ -954,7 +954,7 @@
         },
         {
           "name": "key_hash",
-          "type": "character varying",
+          "type": "varchar(40)",
           "nullable": false,
           "default": null
         },
@@ -966,7 +966,7 @@
         },
         {
           "name": "build",
-          "type": "character varying",
+          "type": "varchar(12)",
           "nullable": false,
           "default": null
         },
@@ -1230,9 +1230,9 @@
         },
         {
           "name": "cited_reference_facts_institution_id_pure_uuid_fkey",
-          "columns": ["institution_id", "institution_id", "pure_uuid", "pure_uuid"],
+          "columns": ["institution_id", "pure_uuid"],
           "toTable": "works",
-          "toColumns": ["pure_uuid", "institution_id", "institution_id", "pure_uuid"],
+          "toColumns": ["institution_id", "pure_uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         },
@@ -1911,9 +1911,9 @@
         },
         {
           "name": "citing_work_refs_institution_id_pure_uuid_fkey",
-          "columns": ["institution_id", "institution_id", "pure_uuid", "pure_uuid"],
+          "columns": ["institution_id", "pure_uuid"],
           "toTable": "works",
-          "toColumns": ["pure_uuid", "institution_id", "pure_uuid", "institution_id"],
+          "toColumns": ["institution_id", "pure_uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         }
@@ -2023,13 +2023,13 @@
         },
         {
           "name": "issn",
-          "type": "character varying",
+          "type": "varchar(9)",
           "nullable": false,
           "default": null
         },
         {
           "name": "issn_l",
-          "type": "character varying",
+          "type": "varchar(9)",
           "nullable": true,
           "default": null
         },
@@ -2315,7 +2315,7 @@
         },
         {
           "name": "contract_text_sha256",
-          "type": "character varying",
+          "type": "varchar(64)",
           "nullable": true,
           "default": null
         },
@@ -3203,7 +3203,7 @@
         },
         {
           "name": "issn_l",
-          "type": "character varying",
+          "type": "varchar(9)",
           "nullable": false,
           "default": null
         },
@@ -3443,13 +3443,13 @@
       "columns": [
         {
           "name": "issn",
-          "type": "character varying",
+          "type": "varchar(9)",
           "nullable": false,
           "default": null
         },
         {
           "name": "issn_l",
-          "type": "character varying",
+          "type": "varchar(9)",
           "nullable": false,
           "default": null
         },
@@ -3549,7 +3549,7 @@
         },
         {
           "name": "country",
-          "type": "character varying",
+          "type": "varchar(2)",
           "nullable": true,
           "default": null
         },
@@ -3743,7 +3743,7 @@
         },
         {
           "name": "issn_l",
-          "type": "character varying",
+          "type": "varchar(9)",
           "nullable": true,
           "default": null
         },
@@ -3795,7 +3795,7 @@
         },
         {
           "name": "country",
-          "type": "character varying",
+          "type": "varchar(2)",
           "nullable": true,
           "default": null
         },
@@ -3935,7 +3935,7 @@
       "columns": [
         {
           "name": "issn_l",
-          "type": "character varying",
+          "type": "varchar(9)",
           "nullable": false,
           "default": null
         },
@@ -4005,7 +4005,7 @@
       "columns": [
         {
           "name": "issn_l",
-          "type": "character varying",
+          "type": "varchar(9)",
           "nullable": false,
           "default": null
         },
@@ -4017,7 +4017,7 @@
         },
         {
           "name": "source",
-          "type": "character varying",
+          "type": "varchar(16)",
           "nullable": false,
           "default": null
         },
@@ -4095,7 +4095,7 @@
         },
         {
           "name": "issn_l",
-          "type": "character varying",
+          "type": "varchar(9)",
           "nullable": false,
           "default": null
         },
@@ -4222,7 +4222,7 @@
       "columns": [
         {
           "name": "issn_l",
-          "type": "character varying",
+          "type": "varchar(9)",
           "nullable": false,
           "default": null
         },
@@ -4246,7 +4246,7 @@
         },
         {
           "name": "model_revision",
-          "type": "character varying",
+          "type": "varchar(40)",
           "nullable": false,
           "default": null
         },
@@ -4292,7 +4292,7 @@
       "columns": [
         {
           "name": "issn_l",
-          "type": "character varying",
+          "type": "varchar(9)",
           "nullable": false,
           "default": null
         },
@@ -4420,7 +4420,7 @@
           "name": "search_vector",
           "type": "tsvector",
           "nullable": true,
-          "default": null
+          "default": "to_tsvector('english'::regconfig, COALESCE(search_text, ''::text))"
         },
         {
           "name": "last_active_year",
@@ -4442,13 +4442,13 @@
         },
         {
           "name": "latest_quartile",
-          "type": "character varying",
+          "type": "varchar(4)",
           "nullable": true,
           "default": null
         },
         {
           "name": "embedding",
-          "type": "vector",
+          "type": "vector(384)",
           "nullable": true,
           "default": null
         },
@@ -4466,7 +4466,7 @@
         },
         {
           "name": "oa_status_observed",
-          "type": "character varying",
+          "type": "varchar(16)",
           "nullable": true,
           "default": null
         },
@@ -4490,7 +4490,7 @@
         },
         {
           "name": "doaj_apc_currency",
-          "type": "character varying",
+          "type": "varchar(3)",
           "nullable": true,
           "default": null
         },
@@ -4562,7 +4562,7 @@
         },
         {
           "name": "language",
-          "type": "character varying",
+          "type": "varchar(8)",
           "nullable": true,
           "default": null
         },
@@ -4586,7 +4586,7 @@
         },
         {
           "name": "list_price_currency",
-          "type": "character varying",
+          "type": "varchar(3)",
           "nullable": true,
           "default": null
         },
@@ -4718,7 +4718,7 @@
         },
         {
           "name": "fused_oa_model",
-          "type": "character varying",
+          "type": "varchar(8)",
           "nullable": true,
           "default": null
         },
@@ -4766,7 +4766,7 @@
         },
         {
           "name": "hkdir_level",
-          "type": "character varying",
+          "type": "varchar(3)",
           "nullable": true,
           "default": null
         },
@@ -5024,6 +5024,937 @@
       ]
     },
     {
+      "name": "mapper_artifacts",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "project_id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "key",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "data",
+          "type": "jsonb",
+          "nullable": false,
+          "default": "'{}'::jsonb"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primaryKey": ["id"],
+      "uniques": [
+        {
+          "name": "uq_mapper_artifacts_key",
+          "columns": ["project_id", "kind", "key"]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "mapper_artifacts_project_id_fkey",
+          "columns": ["project_id"],
+          "toTable": "mapper_projects",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [],
+      "indexes": [
+        {
+          "name": "mapper_artifacts_pkey",
+          "definition": "CREATE UNIQUE INDEX mapper_artifacts_pkey ON public.mapper_artifacts USING btree (id)"
+        },
+        {
+          "name": "uq_mapper_artifacts_key",
+          "definition": "CREATE UNIQUE INDEX uq_mapper_artifacts_key ON public.mapper_artifacts USING btree (project_id, kind, key)"
+        }
+      ]
+    },
+    {
+      "name": "mapper_citation_edges",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "citing_id",
+          "type": "bigint",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "cited_id",
+          "type": "bigint",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "source",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "from_reference_list",
+          "type": "boolean",
+          "nullable": false,
+          "default": "false"
+        },
+        {
+          "name": "observed_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primaryKey": ["citing_id", "cited_id", "source"],
+      "uniques": [],
+      "foreignKeys": [
+        {
+          "name": "fk_mapper_citation_edges_cited",
+          "columns": ["cited_id"],
+          "toTable": "mapper_works",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        },
+        {
+          "name": "fk_mapper_citation_edges_citing",
+          "columns": ["citing_id"],
+          "toTable": "mapper_works",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [],
+      "indexes": [
+        {
+          "name": "ix_mapper_citation_edges_cited_id",
+          "definition": "CREATE INDEX ix_mapper_citation_edges_cited_id ON public.mapper_citation_edges USING btree (cited_id)"
+        },
+        {
+          "name": "mapper_citation_edges_pkey",
+          "definition": "CREATE UNIQUE INDEX mapper_citation_edges_pkey ON public.mapper_citation_edges USING btree (citing_id, cited_id, source)"
+        }
+      ]
+    },
+    {
+      "name": "mapper_expansions",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "work_id",
+          "type": "bigint",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "direction",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "source",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "expanded_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        },
+        {
+          "name": "n_results",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        }
+      ],
+      "primaryKey": ["work_id", "direction", "source"],
+      "uniques": [],
+      "foreignKeys": [
+        {
+          "name": "mapper_expansions_work_id_fkey",
+          "columns": ["work_id"],
+          "toTable": "mapper_works",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "ck_mapper_expansions_direction",
+          "definition": "CHECK ((direction = ANY (ARRAY['references'::text, 'citing'::text, 'related'::text, 'recommendations'::text])))"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "mapper_expansions_pkey",
+          "definition": "CREATE UNIQUE INDEX mapper_expansions_pkey ON public.mapper_expansions USING btree (work_id, direction, source)"
+        }
+      ]
+    },
+    {
+      "name": "mapper_jobs",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "project_id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "progress",
+          "type": "jsonb",
+          "nullable": false,
+          "default": "'{}'::jsonb"
+        },
+        {
+          "name": "result",
+          "type": "jsonb",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "error",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        },
+        {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "finished_at",
+          "type": "timestamp with time zone",
+          "nullable": true,
+          "default": null
+        }
+      ],
+      "primaryKey": ["id"],
+      "uniques": [],
+      "foreignKeys": [
+        {
+          "name": "mapper_jobs_project_id_fkey",
+          "columns": ["project_id"],
+          "toTable": "mapper_projects",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "ck_mapper_jobs_status",
+          "definition": "CHECK ((status = ANY (ARRAY['queued'::text, 'running'::text, 'done'::text, 'failed'::text, 'interrupted'::text, 'cancelled'::text])))"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "mapper_jobs_pkey",
+          "definition": "CREATE UNIQUE INDEX mapper_jobs_pkey ON public.mapper_jobs USING btree (id)"
+        }
+      ]
+    },
+    {
+      "name": "mapper_project_events",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "project_id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "payload",
+          "type": "jsonb",
+          "nullable": false,
+          "default": "'{}'::jsonb"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primaryKey": ["id"],
+      "uniques": [],
+      "foreignKeys": [
+        {
+          "name": "mapper_project_events_project_id_fkey",
+          "columns": ["project_id"],
+          "toTable": "mapper_projects",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [],
+      "indexes": [
+        {
+          "name": "mapper_project_events_pkey",
+          "definition": "CREATE UNIQUE INDEX mapper_project_events_pkey ON public.mapper_project_events USING btree (id)"
+        }
+      ]
+    },
+    {
+      "name": "mapper_project_papers",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "project_id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "work_id",
+          "type": "bigint",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "state",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "provenance",
+          "type": "jsonb",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "round",
+          "type": "integer",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "note",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "screening_label",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primaryKey": ["project_id", "work_id"],
+      "uniques": [],
+      "foreignKeys": [
+        {
+          "name": "mapper_project_papers_project_id_fkey",
+          "columns": ["project_id"],
+          "toTable": "mapper_projects",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        },
+        {
+          "name": "mapper_project_papers_work_id_fkey",
+          "columns": ["work_id"],
+          "toTable": "mapper_works",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "ck_mapper_project_papers_screening_label",
+          "definition": "CHECK (((screening_label IS NULL) OR (screening_label = ANY (ARRAY['relevant'::text, 'irrelevant'::text]))))"
+        },
+        {
+          "name": "ck_mapper_project_papers_state",
+          "definition": "CHECK ((state = ANY (ARRAY['core'::text, 'included'::text, 'candidate'::text, 'excluded'::text])))"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "mapper_project_papers_pkey",
+          "definition": "CREATE UNIQUE INDEX mapper_project_papers_pkey ON public.mapper_project_papers USING btree (project_id, work_id)"
+        }
+      ]
+    },
+    {
+      "name": "mapper_projects",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "brief",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "institution_code",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "settings",
+          "type": "jsonb",
+          "nullable": false,
+          "default": "'{}'::jsonb"
+        },
+        {
+          "name": "vocabulary",
+          "type": "jsonb",
+          "nullable": false,
+          "default": "'{}'::jsonb"
+        },
+        {
+          "name": "query_tree",
+          "type": "jsonb",
+          "nullable": false,
+          "default": "'{}'::jsonb"
+        },
+        {
+          "name": "map_spec",
+          "type": "jsonb",
+          "nullable": false,
+          "default": "'{}'::jsonb"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        },
+        {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primaryKey": ["id"],
+      "uniques": [],
+      "foreignKeys": [],
+      "checks": [],
+      "indexes": [
+        {
+          "name": "mapper_projects_pkey",
+          "definition": "CREATE UNIQUE INDEX mapper_projects_pkey ON public.mapper_projects USING btree (id)"
+        }
+      ]
+    },
+    {
+      "name": "mapper_requests",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "project_id",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "source",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "method",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "endpoint",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "params",
+          "type": "jsonb",
+          "nullable": false,
+          "default": "'{}'::jsonb"
+        },
+        {
+          "name": "status",
+          "type": "integer",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "call_class",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "cost_usd",
+          "type": "numeric(10,6)",
+          "nullable": false,
+          "default": "0"
+        },
+        {
+          "name": "cache_hit",
+          "type": "boolean",
+          "nullable": false,
+          "default": "false"
+        },
+        {
+          "name": "credential",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "body",
+          "type": "jsonb",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primaryKey": ["id"],
+      "uniques": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "ck_mapper_requests_call_class",
+          "definition": "CHECK ((call_class = ANY (ARRAY['search'::text, 'filter'::text, 'group_by'::text, 'single'::text, 'semantic'::text, 'autocomplete'::text, 'text'::text, 'content'::text, 'other'::text])))"
+        },
+        {
+          "name": "ck_mapper_requests_credential",
+          "definition": "CHECK ((credential = ANY (ARRAY['server'::text, 'user'::text, 'anonymous'::text, 'registered'::text])))"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "ix_mapper_requests_project_created",
+          "definition": "CREATE INDEX ix_mapper_requests_project_created ON public.mapper_requests USING btree (project_id, created_at)"
+        },
+        {
+          "name": "ix_mapper_requests_source_created",
+          "definition": "CREATE INDEX ix_mapper_requests_source_created ON public.mapper_requests USING btree (source, created_at)"
+        },
+        {
+          "name": "mapper_requests_pkey",
+          "definition": "CREATE UNIQUE INDEX mapper_requests_pkey ON public.mapper_requests USING btree (id)"
+        }
+      ]
+    },
+    {
+      "name": "mapper_topic_links",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "project_id",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "scheme_a",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "term_a",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "scheme_b",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "term_b",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "p_b_given_a",
+          "type": "double precision",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "pmi",
+          "type": "double precision",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "jaccard",
+          "type": "double precision",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "support",
+          "type": "integer",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "method",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "source",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "computed_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primaryKey": ["id"],
+      "uniques": [
+        {
+          "name": "uq_mapper_topic_links_pair",
+          "columns": ["project_id", "scheme_a", "term_a", "scheme_b", "term_b", "method"]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "mapper_topic_links_project_id_fkey",
+          "columns": ["project_id"],
+          "toTable": "mapper_projects",
+          "toColumns": ["id"],
+          "onUpdate": "NO ACTION",
+          "onDelete": "CASCADE"
+        }
+      ],
+      "checks": [
+        {
+          "name": "ck_mapper_topic_links_method",
+          "definition": "CHECK ((method = ANY (ARRAY['co-assignment'::text, 'published'::text, 'embedding'::text, 'exact'::text])))"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "mapper_topic_links_pkey",
+          "definition": "CREATE UNIQUE INDEX mapper_topic_links_pkey ON public.mapper_topic_links USING btree (id)"
+        },
+        {
+          "name": "uq_mapper_topic_links_pair",
+          "definition": "CREATE UNIQUE INDEX uq_mapper_topic_links_pair ON public.mapper_topic_links USING btree (project_id, scheme_a, term_a, scheme_b, term_b, method) NULLS NOT DISTINCT"
+        }
+      ]
+    },
+    {
+      "name": "mapper_works",
+      "kind": "table",
+      "columns": [
+        {
+          "name": "id",
+          "type": "bigint",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "canonical_id",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "doi",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "openalex_id",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "pmid",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "pmcid",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "arxiv_id",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "s2_id",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "title",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "year",
+          "type": "integer",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "type",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "venue",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "abstract",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "language",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "is_retracted",
+          "type": "boolean",
+          "nullable": false,
+          "default": "false"
+        },
+        {
+          "name": "cited_by",
+          "type": "jsonb",
+          "nullable": false,
+          "default": "'{}'::jsonb"
+        },
+        {
+          "name": "topics",
+          "type": "jsonb",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "authors",
+          "type": "jsonb",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "referenced_openalex_ids",
+          "type": "text[]",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "related_openalex_ids",
+          "type": "text[]",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "per_source",
+          "type": "jsonb",
+          "nullable": false,
+          "default": "'{}'::jsonb"
+        },
+        {
+          "name": "sources",
+          "type": "text[]",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "tier",
+          "type": "text",
+          "nullable": false,
+          "default": null
+        },
+        {
+          "name": "embedding",
+          "type": "vector(384)",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "embedding_text_hash",
+          "type": "text",
+          "nullable": true,
+          "default": null
+        },
+        {
+          "name": "fetched_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        },
+        {
+          "name": "fused_at",
+          "type": "timestamp with time zone",
+          "nullable": false,
+          "default": "now()"
+        }
+      ],
+      "primaryKey": ["id"],
+      "uniques": [],
+      "foreignKeys": [],
+      "checks": [
+        {
+          "name": "ck_mapper_works_tier",
+          "definition": "CHECK ((tier = ANY (ARRAY['light'::text, 'full'::text])))"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "mapper_works_pkey",
+          "definition": "CREATE UNIQUE INDEX mapper_works_pkey ON public.mapper_works USING btree (id)"
+        },
+        {
+          "name": "uq_mapper_works_doi",
+          "definition": "CREATE UNIQUE INDEX uq_mapper_works_doi ON public.mapper_works USING btree (doi) WHERE (doi IS NOT NULL)"
+        },
+        {
+          "name": "uq_mapper_works_openalex_id",
+          "definition": "CREATE UNIQUE INDEX uq_mapper_works_openalex_id ON public.mapper_works USING btree (openalex_id) WHERE (openalex_id IS NOT NULL)"
+        },
+        {
+          "name": "uq_mapper_works_pmid",
+          "definition": "CREATE UNIQUE INDEX uq_mapper_works_pmid ON public.mapper_works USING btree (pmid) WHERE (pmid IS NOT NULL)"
+        }
+      ]
+    },
+    {
       "name": "openaire_funder_streams",
       "kind": "table",
       "columns": [
@@ -5188,9 +6119,9 @@
       "foreignKeys": [
         {
           "name": "openaire_persons_institution_id_author_pure_uuid_fkey",
-          "columns": ["institution_id", "institution_id", "author_pure_uuid", "author_pure_uuid"],
+          "columns": ["institution_id", "author_pure_uuid"],
           "toTable": "authors",
-          "toColumns": ["institution_id", "pure_uuid", "institution_id", "pure_uuid"],
+          "toColumns": ["institution_id", "pure_uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         },
@@ -5307,9 +6238,9 @@
         },
         {
           "name": "openaire_work_facts_institution_id_pure_uuid_fkey",
-          "columns": ["institution_id", "institution_id", "pure_uuid", "pure_uuid"],
+          "columns": ["institution_id", "pure_uuid"],
           "toTable": "works",
-          "toColumns": ["pure_uuid", "institution_id", "pure_uuid", "institution_id"],
+          "toColumns": ["institution_id", "pure_uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         }
@@ -5912,17 +6843,17 @@
         },
         {
           "name": "people_utwente_person_orgs_institution_id_org_uuid_fkey",
-          "columns": ["institution_id", "institution_id", "org_uuid", "org_uuid"],
+          "columns": ["institution_id", "org_uuid"],
           "toTable": "pure_orgs",
-          "toColumns": ["uuid", "institution_id", "uuid", "institution_id"],
+          "toColumns": ["institution_id", "uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         },
         {
           "name": "people_utwente_person_orgs_institution_id_person_uuid_fkey",
-          "columns": ["institution_id", "institution_id", "person_uuid", "person_uuid"],
+          "columns": ["institution_id", "person_uuid"],
           "toTable": "pure_persons",
-          "toColumns": ["institution_id", "uuid", "uuid", "institution_id"],
+          "toColumns": ["institution_id", "uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         }
@@ -6049,9 +6980,9 @@
         },
         {
           "name": "people_utwente_persons_institution_id_person_uuid_fkey",
-          "columns": ["institution_id", "institution_id", "person_uuid", "person_uuid"],
+          "columns": ["institution_id", "person_uuid"],
           "toTable": "pure_persons",
-          "toColumns": ["institution_id", "uuid", "uuid", "institution_id"],
+          "toColumns": ["institution_id", "uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         }
@@ -6072,334 +7003,6 @@
           "definition": "CREATE UNIQUE INDEX ux_people_utwente_persons_inst_slug ON public.people_utwente_persons USING btree (institution_id, slug) WHERE (slug IS NOT NULL)"
         }
       ]
-    },
-    {
-      "name": "pg_stat_statements",
-      "kind": "view",
-      "columns": [
-        {
-          "name": "userid",
-          "type": "oid",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "dbid",
-          "type": "oid",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "toplevel",
-          "type": "boolean",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "queryid",
-          "type": "bigint",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "query",
-          "type": "text",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "plans",
-          "type": "bigint",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "total_plan_time",
-          "type": "double precision",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "min_plan_time",
-          "type": "double precision",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "max_plan_time",
-          "type": "double precision",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "mean_plan_time",
-          "type": "double precision",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "stddev_plan_time",
-          "type": "double precision",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "calls",
-          "type": "bigint",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "total_exec_time",
-          "type": "double precision",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "min_exec_time",
-          "type": "double precision",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "max_exec_time",
-          "type": "double precision",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "mean_exec_time",
-          "type": "double precision",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "stddev_exec_time",
-          "type": "double precision",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "rows",
-          "type": "bigint",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "shared_blks_hit",
-          "type": "bigint",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "shared_blks_read",
-          "type": "bigint",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "shared_blks_dirtied",
-          "type": "bigint",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "shared_blks_written",
-          "type": "bigint",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "local_blks_hit",
-          "type": "bigint",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "local_blks_read",
-          "type": "bigint",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "local_blks_dirtied",
-          "type": "bigint",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "local_blks_written",
-          "type": "bigint",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "temp_blks_read",
-          "type": "bigint",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "temp_blks_written",
-          "type": "bigint",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "shared_blk_read_time",
-          "type": "double precision",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "shared_blk_write_time",
-          "type": "double precision",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "local_blk_read_time",
-          "type": "double precision",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "local_blk_write_time",
-          "type": "double precision",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "temp_blk_read_time",
-          "type": "double precision",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "temp_blk_write_time",
-          "type": "double precision",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "wal_records",
-          "type": "bigint",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "wal_fpi",
-          "type": "bigint",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "wal_bytes",
-          "type": "numeric",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "jit_functions",
-          "type": "bigint",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "jit_generation_time",
-          "type": "double precision",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "jit_inlining_count",
-          "type": "bigint",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "jit_inlining_time",
-          "type": "double precision",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "jit_optimization_count",
-          "type": "bigint",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "jit_optimization_time",
-          "type": "double precision",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "jit_emission_count",
-          "type": "bigint",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "jit_emission_time",
-          "type": "double precision",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "jit_deform_count",
-          "type": "bigint",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "jit_deform_time",
-          "type": "double precision",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "stats_since",
-          "type": "timestamp with time zone",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "minmax_stats_since",
-          "type": "timestamp with time zone",
-          "nullable": true,
-          "default": null
-        }
-      ],
-      "primaryKey": [],
-      "uniques": [],
-      "foreignKeys": [],
-      "checks": [],
-      "indexes": []
-    },
-    {
-      "name": "pg_stat_statements_info",
-      "kind": "view",
-      "columns": [
-        {
-          "name": "dealloc",
-          "type": "bigint",
-          "nullable": true,
-          "default": null
-        },
-        {
-          "name": "stats_reset",
-          "type": "timestamp with time zone",
-          "nullable": true,
-          "default": null
-        }
-      ],
-      "primaryKey": [],
-      "uniques": [],
-      "foreignKeys": [],
-      "checks": [],
-      "indexes": []
     },
     {
       "name": "publishers",
@@ -6547,9 +7150,9 @@
         },
         {
           "name": "pure_org_parents_institution_id_org_uuid_fkey",
-          "columns": ["institution_id", "institution_id", "org_uuid", "org_uuid"],
+          "columns": ["institution_id", "org_uuid"],
           "toTable": "pure_orgs",
-          "toColumns": ["uuid", "institution_id", "uuid", "institution_id"],
+          "toColumns": ["institution_id", "uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         }
@@ -6683,17 +7286,17 @@
         },
         {
           "name": "pure_person_orgs_institution_id_org_uuid_fkey",
-          "columns": ["institution_id", "institution_id", "org_uuid", "org_uuid"],
+          "columns": ["institution_id", "org_uuid"],
           "toTable": "pure_orgs",
-          "toColumns": ["institution_id", "uuid", "institution_id", "uuid"],
+          "toColumns": ["institution_id", "uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         },
         {
           "name": "pure_person_orgs_institution_id_person_uuid_fkey",
-          "columns": ["institution_id", "institution_id", "person_uuid", "person_uuid"],
+          "columns": ["institution_id", "person_uuid"],
           "toTable": "pure_persons",
-          "toColumns": ["uuid", "institution_id", "uuid", "institution_id"],
+          "toColumns": ["institution_id", "uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         }
@@ -7120,9 +7723,9 @@
       "foreignKeys": [
         {
           "name": "research_output_authors_institution_id_author_pure_uuid_fkey",
-          "columns": ["institution_id", "institution_id", "author_pure_uuid", "author_pure_uuid"],
+          "columns": ["institution_id", "author_pure_uuid"],
           "toTable": "authors",
-          "toColumns": ["pure_uuid", "institution_id", "pure_uuid", "institution_id"],
+          "toColumns": ["institution_id", "pure_uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         },
@@ -7240,7 +7843,7 @@
       "columns": [
         {
           "name": "issn_l",
-          "type": "character varying",
+          "type": "varchar(9)",
           "nullable": false,
           "default": null
         },
@@ -7853,9 +8456,9 @@
       "foreignKeys": [
         {
           "name": "work_funders_institution_id_pure_uuid_fkey",
-          "columns": ["institution_id", "institution_id", "pure_uuid", "pure_uuid"],
+          "columns": ["institution_id", "pure_uuid"],
           "toTable": "works",
-          "toColumns": ["pure_uuid", "institution_id", "pure_uuid", "institution_id"],
+          "toColumns": ["institution_id", "pure_uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         }
@@ -7961,9 +8564,9 @@
         },
         {
           "name": "work_identity_work_fkey",
-          "columns": ["institution_id", "institution_id", "work_id", "work_id"],
+          "columns": ["institution_id", "work_id"],
           "toTable": "works",
-          "toColumns": ["pure_uuid", "institution_id", "institution_id", "pure_uuid"],
+          "toColumns": ["institution_id", "pure_uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         }
@@ -8079,9 +8682,9 @@
         },
         {
           "name": "work_partners_institution_id_work_pure_uuid_fkey",
-          "columns": ["institution_id", "institution_id", "work_pure_uuid", "work_pure_uuid"],
+          "columns": ["institution_id", "work_pure_uuid"],
           "toTable": "works",
-          "toColumns": ["pure_uuid", "institution_id", "institution_id", "pure_uuid"],
+          "toColumns": ["institution_id", "pure_uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         }
@@ -8167,9 +8770,9 @@
         },
         {
           "name": "work_pure_authors_institution_id_work_pure_uuid_fkey",
-          "columns": ["institution_id", "institution_id", "work_pure_uuid", "work_pure_uuid"],
+          "columns": ["institution_id", "work_pure_uuid"],
           "toTable": "works",
-          "toColumns": ["institution_id", "pure_uuid", "pure_uuid", "institution_id"],
+          "toColumns": ["institution_id", "pure_uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         }
@@ -8226,9 +8829,9 @@
         },
         {
           "name": "work_references_institution_id_pure_uuid_fkey",
-          "columns": ["institution_id", "institution_id", "pure_uuid", "pure_uuid"],
+          "columns": ["institution_id", "pure_uuid"],
           "toTable": "works",
-          "toColumns": ["pure_uuid", "institution_id", "pure_uuid", "institution_id"],
+          "toColumns": ["institution_id", "pure_uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         }
@@ -8287,9 +8890,9 @@
         },
         {
           "name": "work_research_links_institution_id_work_pure_uuid_fkey",
-          "columns": ["institution_id", "institution_id", "work_pure_uuid", "work_pure_uuid"],
+          "columns": ["institution_id", "work_pure_uuid"],
           "toTable": "works",
-          "toColumns": ["pure_uuid", "institution_id", "pure_uuid", "institution_id"],
+          "toColumns": ["institution_id", "pure_uuid"],
           "onUpdate": "NO ACTION",
           "onDelete": "CASCADE"
         },

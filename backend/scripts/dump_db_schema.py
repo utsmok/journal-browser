@@ -2,15 +2,16 @@
 
 The /data-pipeline page renders the database section from this dump, so the
 page cannot drift from the real schema. The script only runs SELECT queries
-against information_schema and pg_catalog; it never writes.
+against pg_catalog; it never writes.
 
 Usage:
     cd backend && uv run python scripts/dump_db_schema.py \
         --dsn postgresql://journal:journal@127.0.0.1:5434/journalbrowser \
         --out ../frontend/lib/data-pipeline-schema.json
+    cd ../frontend && npx biome format --write lib/data-pipeline-schema.json
 
-The alembic_version table is excluded: it is migration bookkeeping, not
-domain data.
+Only base tables are dumped. That excludes the alembic_version bookkeeping
+table, and the pg_stat_statements views, which an extension owns.
 """
 
 from __future__ import annotations
@@ -24,51 +25,57 @@ from pathlib import Path
 import asyncpg
 
 TABLES_SQL = """
-select table_name, table_type
-from information_schema.tables
-where table_schema = 'public' and table_name <> 'alembic_version'
-order by table_name
+select c.relname as table_name
+from pg_class c
+join pg_namespace n on n.oid = c.relnamespace
+where n.nspname = 'public' and c.relkind = 'r' and c.relname <> 'alembic_version'
+order by c.relname
 """
 
 COLUMNS_SQL = """
-select table_name, column_name, data_type, udt_name, is_nullable,
-       column_default, ordinal_position, character_maximum_length,
-       numeric_precision, numeric_scale
-from information_schema.columns
-where table_schema = 'public'
-order by table_name, ordinal_position
+select c.relname as table_name, a.attname as column_name,
+       replace(format_type(a.atttypid, a.atttypmod), 'character varying', 'varchar') as data_type,
+       a.attnotnull as not_null,
+       pg_get_expr(ad.adbin, ad.adrelid) as column_default,
+       a.attnum as ordinal_position
+from pg_class c
+join pg_namespace n on n.oid = c.relnamespace
+join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+left join pg_attrdef ad on ad.adrelid = c.oid and ad.adnum = a.attnum
+where n.nspname = 'public' and c.relkind = 'r' and c.relname <> 'alembic_version'
+order by c.relname, a.attnum
 """
 
+# pg_constraint keeps the column pairs of a composite key side by side in
+# conkey and confkey. information_schema loses that pairing, which turns every
+# two-column foreign key into four scrambled columns.
 KEY_CONSTRAINTS_SQL = """
-select tc.table_name, tc.constraint_name, tc.constraint_type,
-       kcu.column_name, kcu.ordinal_position
-from information_schema.table_constraints tc
-join information_schema.key_column_usage kcu
-  on kcu.constraint_name = tc.constraint_name
- and kcu.constraint_schema = tc.constraint_schema
-where tc.table_schema = 'public'
-  and tc.constraint_type in ('PRIMARY KEY', 'UNIQUE')
-order by tc.table_name, tc.constraint_name, kcu.ordinal_position
+select c.relname as table_name, con.conname as constraint_name,
+       con.contype::text as constraint_type,
+       a.attname as column_name, k.ord as ordinal_position
+from pg_constraint con
+join pg_class c on c.oid = con.conrelid
+join pg_namespace n on n.oid = c.relnamespace
+cross join lateral unnest(con.conkey) with ordinality as k(attnum, ord)
+join pg_attribute a on a.attrelid = con.conrelid and a.attnum = k.attnum
+where n.nspname = 'public' and con.contype in ('p', 'u')
+order by c.relname, con.conname, k.ord
 """
 
 FOREIGN_KEYS_SQL = """
-select tc.table_name, tc.constraint_name,
-       kcu.column_name, kcu.ordinal_position,
-       ccu.table_name as foreign_table, ccu.column_name as foreign_column,
-       rc.update_rule, rc.delete_rule
-from information_schema.table_constraints tc
-join information_schema.key_column_usage kcu
-  on kcu.constraint_name = tc.constraint_name
- and kcu.constraint_schema = tc.constraint_schema
-join information_schema.constraint_column_usage ccu
-  on ccu.constraint_name = tc.constraint_name
- and ccu.constraint_schema = tc.constraint_schema
-join information_schema.referential_constraints rc
-  on rc.constraint_name = tc.constraint_name
- and rc.constraint_schema = 'public'
-where tc.table_schema = 'public'
-  and tc.constraint_type = 'FOREIGN KEY'
-order by tc.table_name, tc.constraint_name, kcu.ordinal_position
+select c.relname as table_name, con.conname as constraint_name,
+       a.attname as column_name, k.ord as ordinal_position,
+       rc.relname as foreign_table, b.attname as foreign_column,
+       con.confupdtype::text as update_rule, con.confdeltype::text as delete_rule
+from pg_constraint con
+join pg_class c on c.oid = con.conrelid
+join pg_namespace n on n.oid = c.relnamespace
+cross join lateral unnest(con.conkey, con.confkey) with ordinality as k(attnum, fattnum, ord)
+join pg_class rc on rc.oid = con.confrelid
+join pg_attribute a on a.attrelid = con.conrelid and a.attnum = k.attnum
+join pg_attribute b on b.attrelid = con.confrelid and b.attnum = k.fattnum
+where n.nspname = 'public' and con.contype = 'f'
+order by c.relname, con.conname, k.ord
 """
 
 CHECKS_SQL = """
@@ -89,25 +96,14 @@ order by tablename, indexname
 """
 
 
-def render_type(row: asyncpg.Record) -> str:
-    data_type = row["data_type"]
-    udt = row["udt_name"]
-    if data_type == "ARRAY":
-        base = udt.lstrip("_")
-        return f"{base}[]"
-    if data_type == "USER-DEFINED":
-        return udt
-    if data_type == "character":
-        length = row["character_maximum_length"]
-        return f"varchar({length})" if length is not None else "varchar"
-    if data_type == "numeric":
-        precision, scale = row["numeric_precision"], row["numeric_scale"]
-        if precision is None:
-            return "numeric"
-        if scale:
-            return f"numeric({precision},{scale})"
-        return f"numeric({precision})"
-    return data_type
+# pg_constraint stores the referential action as a single letter.
+FK_ACTIONS = {
+    "a": "NO ACTION",
+    "r": "RESTRICT",
+    "c": "CASCADE",
+    "n": "SET NULL",
+    "d": "SET DEFAULT",
+}
 
 
 async def dump(dsn: str) -> dict:
@@ -128,10 +124,10 @@ async def dump(dsn: str) -> dict:
 
     result: dict[str, dict] = {}
     for row in tables:
-        kind = "view" if row["table_type"] == "VIEW" else "table"
+        # Every row is a base table; the key stays for the frontend type.
         result[row["table_name"]] = {
             "name": row["table_name"],
-            "kind": kind,
+            "kind": "table",
             "columns": [],
             "primaryKey": [],
             "uniques": [],
@@ -148,8 +144,8 @@ async def dump(dsn: str) -> dict:
         table["columns"].append(
             {
                 "name": row["column_name"],
-                "type": render_type(row),
-                "nullable": row["is_nullable"] == "YES",
+                "type": row["data_type"],
+                "nullable": not row["not_null"],
                 "default": default,
             }
         )
@@ -158,7 +154,7 @@ async def dump(dsn: str) -> dict:
         table = result.get(row["table_name"])
         if table is None:
             continue
-        if row["constraint_type"] == "PRIMARY KEY":
+        if row["constraint_type"] == "p":
             table["primaryKey"].append(row["column_name"])
         else:
             existing = next(
@@ -187,8 +183,8 @@ async def dump(dsn: str) -> dict:
                     "columns": [row["column_name"]],
                     "toTable": row["foreign_table"],
                     "toColumns": [row["foreign_column"]],
-                    "onUpdate": row["update_rule"],
-                    "onDelete": row["delete_rule"],
+                    "onUpdate": FK_ACTIONS[row["update_rule"]],
+                    "onDelete": FK_ACTIONS[row["delete_rule"]],
                 }
             )
         else:
