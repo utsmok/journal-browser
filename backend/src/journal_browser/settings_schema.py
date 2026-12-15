@@ -197,6 +197,28 @@ SETTINGS_REGISTRY: list[FieldDef] = [
         "Cited-works dashboard over the reference lists of the institution's "
         "works; off = the /cited endpoints answer 404.",
     ),
+    _f(
+        "enable_mapper",
+        "global",
+        "bool",
+        "Literature mapper",
+        "The /mapper workspace and its API; off = every mapper endpoint answers 404.",
+    ),
+    _f(
+        "mapper_server_budget_usd",
+        "global",
+        "number",
+        "Mapper server budget (USD/day)",
+        "What one project may draw from the server OpenAlex key per UTC day "
+        "before the tool asks for the user's own key.",
+    ),
+    _f(
+        "mapper_freshness_days",
+        "global",
+        "number",
+        "Mapper freshness window (days)",
+        "Works and API answers younger than this are reused instead of refetched.",
+    ),
     # ── Institution-backed (institutions table, PUT /admin/institutions/{code})
     _f(
         "institution_code",

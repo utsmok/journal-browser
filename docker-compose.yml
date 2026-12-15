@@ -41,9 +41,15 @@ x-backend-env: &backend-env
   JB_ENABLE_JOURNAL_CITATIONS: ${JB_ENABLE_JOURNAL_CITATIONS:-false}
   # Cited-works dashboard (/cited/...): off 404s the whole surface.
   JB_ENABLE_CITED_WORKS: ${JB_ENABLE_CITED_WORKS:-false}
+  # Literature mapper (/mapper/...): off 404s the whole surface.
+  JB_ENABLE_MAPPER: ${JB_ENABLE_MAPPER:-false}
+  JB_MAPPER_SERVER_BUDGET_USD: ${JB_MAPPER_SERVER_BUDGET_USD:-}
   JB_JISC_API_KEY: ${JB_JISC_API_KEY:-}
   JB_ADMIN_PASSWORD: ${JB_ADMIN_PASSWORD:-}
   OPENALEX_API_KEY: ${OPENALEX_API_KEY:-}
+  # OpenAIRE registered service client; empty values mean anonymous access.
+  OPENAIRE_CLIENT_ID: ${OPENAIRE_CLIENT_ID:-}
+  OPENAIRE_CLIENT_SECRET: ${OPENAIRE_CLIENT_SECRET:-}
   # OpenAlex client pacing: JB_OPENALEX_MIN_INTERVAL_S maps to 1/interval rps
   # unless OPENALEX_MAX_REQUESTS_PER_SECOND is set. Bare key passes through
   # only when set (empty string fails OpenAlexSettings float validation).

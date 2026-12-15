@@ -35,6 +35,7 @@ MAX_TRACKED_KEYS = 50_000
 MAX_BODY_BYTES = 2_000_000
 
 # Endpoints that run the embedding model, large batches/maps, or stream a full CSV export.
+# The mapper's /works/lookup and /keys/check trigger live fetches, so they count as heavy too.
 _HEAVY_SUFFIXES = (
     ".csv",
     "/similar",
@@ -42,6 +43,8 @@ _HEAVY_SUFFIXES = (
     "/journals/recommend",
     "/journals/batch",
     "/collaborations/map",
+    "/works/lookup",
+    "/keys/check",
 )
 
 

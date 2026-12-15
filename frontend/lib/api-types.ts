@@ -525,6 +525,232 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mapper/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Status
+         * @description Feature on plus the knobs a client needs before its first call.
+         */
+        get: operations["status_api_v1_mapper_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mapper/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Project */
+        post: operations["create_project_api_v1_mapper_projects_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mapper/projects/{project_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Project */
+        get: operations["get_project_api_v1_mapper_projects__project_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Patch Project */
+        patch: operations["patch_project_api_v1_mapper_projects__project_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/mapper/projects/{project_id}/papers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Papers */
+        get: operations["list_papers_api_v1_mapper_projects__project_id__papers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mapper/projects/{project_id}/papers/{work_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put Paper */
+        put: operations["put_paper_api_v1_mapper_projects__project_id__papers__work_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mapper/projects/{project_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Events */
+        get: operations["list_events_api_v1_mapper_projects__project_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mapper/projects/{project_id}/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Job */
+        get: operations["get_job_api_v1_mapper_projects__project_id__jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mapper/projects/{project_id}/jobs/{job_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Job */
+        post: operations["cancel_job_api_v1_mapper_projects__project_id__jobs__job_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mapper/projects/{project_id}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Usage
+         * @description Bottom-bar numbers: calls and cost today by source and class,
+         *     cache hits, the remaining server budget, and the OpenAlex /
+         *     OpenAIRE limits a user key or the registered client runs against.
+         */
+        get: operations["usage_api_v1_mapper_projects__project_id__usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mapper/keys/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Keys
+         * @description Validate the browser's keys: OpenAlex through rate_limit, Semantic
+         *     Scholar through one call. Sources without a key are absent-ok (they
+         *     fall back to the shared pool).
+         */
+        post: operations["check_keys_api_v1_mapper_keys_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mapper/works/{work_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Work
+         * @description The inspector record of one fused work.
+         */
+        get: operations["get_work_api_v1_mapper_works__work_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mapper/projects/{project_id}/works/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lookup Works
+         * @description Resolve ids to mapper_works rows. Up to 25 ids answer inline;
+         *     larger lists run as a job (the response names it). The job copies
+         *     this request's context, so its API calls use the requester's keys.
+         */
+        post: operations["lookup_works_api_v1_mapper_projects__project_id__works_lookup_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/{institution_code}/journals": {
         parameters: {
             query?: never;
@@ -2921,6 +3147,15 @@ export interface components {
             /** Share */
             share: number;
         };
+        /** BudgetOut */
+        BudgetOut: {
+            /** Server Budget Usd */
+            server_budget_usd: number;
+            /** Server Spent Today */
+            server_spent_today: number;
+            /** Server Remaining Usd */
+            server_remaining_usd: number | null;
+        };
         /**
          * CanonicalOa
          * @description ut-metadata oa_status distribution over a journal's works.
@@ -5237,6 +5472,22 @@ export interface components {
             /** Status */
             status?: number | null;
         };
+        /** EventOut */
+        EventOut: {
+            /** Id */
+            id: number;
+            /** Kind */
+            kind: string;
+            /** Payload */
+            payload: {
+                [key: string]: unknown;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
         /**
          * FacetCount
          * @description One facet value and the number of works in the result set that
@@ -5991,6 +6242,37 @@ export interface components {
              */
             by_year: components["schemas"]["IntegrityRetractionYear"][];
         };
+        /** JobOut */
+        JobOut: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "done" | "failed" | "interrupted" | "cancelled";
+            /** Progress */
+            progress: {
+                [key: string]: unknown;
+            };
+            /** Result */
+            result: {
+                [key: string]: unknown;
+            } | null;
+            /** Error */
+            error: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Started At */
+            started_at: string | null;
+            /** Finished At */
+            finished_at: string | null;
+        };
         /**
          * JournalBatchDeal
          * @description A current deal that covers the journal for the requesting institution.
@@ -6433,6 +6715,14 @@ export interface components {
              */
             subfields: number;
         };
+        /** KeysCheckOut */
+        KeysCheckOut: {
+            /** Sources */
+            sources: {
+                [key: string]: boolean;
+            };
+            budget: components["schemas"]["BudgetOut"];
+        };
         /** LimitationOut */
         LimitationOut: {
             /** Code */
@@ -6452,6 +6742,35 @@ export interface components {
         LoginIn: {
             /** Password */
             password: string;
+        };
+        /** LookupIn */
+        LookupIn: {
+            /** Ids */
+            ids: string[];
+            /**
+             * Tier
+             * @default light
+             * @enum {string}
+             */
+            tier: "light" | "full";
+        };
+        /**
+         * LookupJob
+         * @description A large lookup runs as a job; poll the jobs endpoint.
+         */
+        LookupJob: {
+            /** Job Id */
+            job_id: string;
+        };
+        /**
+         * LookupSync
+         * @description A small lookup answered now: requested id -> mapper_works id.
+         */
+        LookupSync: {
+            /** Works */
+            works: {
+                [key: string]: number;
+            };
         };
         /**
          * NeighbourEdge
@@ -7096,6 +7415,48 @@ export interface components {
             /** Ref Id */
             ref_id?: string | null;
         };
+        /** PaperOut */
+        PaperOut: {
+            /** Work Id */
+            work_id: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "core" | "included" | "candidate" | "excluded";
+            /** Round */
+            round: number;
+            /** Note */
+            note: string | null;
+            /** Screening Label */
+            screening_label: ("relevant" | "irrelevant") | null;
+            /** Provenance */
+            provenance: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            work: components["schemas"]["WorkSummary"];
+        };
+        /** PaperPut */
+        PaperPut: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "core" | "included" | "candidate" | "excluded";
+            /** Note */
+            note?: string | null;
+            /** Round */
+            round?: number | null;
+            /** Provenance */
+            provenance?: {
+                [key: string]: unknown;
+            }[] | null;
+        };
         /**
          * PartnerSummary
          * @description Compact partner rollup shown on org-unit and author detail pages.
@@ -7178,6 +7539,80 @@ export interface components {
             last_year?: number | null;
             /** Url */
             url?: string | null;
+        };
+        /** ProjectCreate */
+        ProjectCreate: {
+            /** Name */
+            name: string;
+            /**
+             * Brief
+             * @default
+             */
+            brief: string;
+            /** Institution Code */
+            institution_code?: string | null;
+        };
+        /** ProjectOut */
+        ProjectOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Brief */
+            brief: string;
+            /** Institution Code */
+            institution_code: string | null;
+            /** Settings */
+            settings: {
+                [key: string]: unknown;
+            };
+            /** Vocabulary */
+            vocabulary: {
+                [key: string]: unknown;
+            };
+            /** Query Tree */
+            query_tree: {
+                [key: string]: unknown;
+            };
+            /** Map Spec */
+            map_spec: {
+                [key: string]: unknown;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** ProjectPatch */
+        ProjectPatch: {
+            /** Name */
+            name?: string | null;
+            /** Brief */
+            brief?: string | null;
+            /** Institution Code */
+            institution_code?: string | null;
+            /** Settings */
+            settings?: {
+                [key: string]: unknown;
+            } | null;
+            /** Vocabulary */
+            vocabulary?: {
+                [key: string]: unknown;
+            } | null;
+            /** Query Tree */
+            query_tree?: {
+                [key: string]: unknown;
+            } | null;
+            /** Map Spec */
+            map_spec?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** PublisherApcSummary */
         PublisherApcSummary: {
@@ -7723,6 +8158,15 @@ export interface components {
              */
             changed_at: string;
         };
+        /** StatusOut */
+        StatusOut: {
+            /** Enabled */
+            enabled: boolean;
+            /** Server Budget Usd */
+            server_budget_usd: number;
+            /** Sources */
+            sources: string[];
+        };
         /**
          * SubjectDiversity
          * @description Shannon (natural log) and Gini-Simpson diversity over the
@@ -7908,6 +8352,41 @@ export interface components {
             total: number;
             /** Items */
             items: components["schemas"]["UsageEventOut"][];
+        };
+        /** UsageOut */
+        UsageOut: {
+            /** Rows */
+            rows: components["schemas"]["UsageRow"][];
+            /** Cost Today */
+            cost_today: number;
+            /** Cache Hits Today */
+            cache_hits_today: number;
+            /** Server Budget Usd */
+            server_budget_usd: number;
+            /** Server Spent Today */
+            server_spent_today: number;
+            /** Server Remaining Usd */
+            server_remaining_usd: number | null;
+            /** Openalex Daily Remaining Usd */
+            openalex_daily_remaining_usd?: number | null;
+            /**
+             * Openaire Calls This Hour
+             * @default 0
+             */
+            openaire_calls_this_hour: number;
+        };
+        /** UsageRow */
+        UsageRow: {
+            /** Source */
+            source: string;
+            /** Call Class */
+            call_class: string;
+            /** Calls */
+            calls: number;
+            /** Cost Usd */
+            cost_usd: number;
+            /** Cache Hits */
+            cache_hits: number;
         };
         /**
          * UsageSearchSplit
@@ -8213,6 +8692,77 @@ export interface components {
             openaire?: components["schemas"]["OpenaireFactsOut"] | null;
         };
         /**
+         * WorkOut
+         * @description The inspector record: per-source values, topics per scheme,
+         *     citation counts per source.
+         */
+        WorkOut: {
+            /** Id */
+            id: number;
+            /** Canonical Id */
+            canonical_id: string;
+            /** Doi */
+            doi: string | null;
+            /** Openalex Id */
+            openalex_id: string | null;
+            /** Pmid */
+            pmid: string | null;
+            /** Pmcid */
+            pmcid: string | null;
+            /** Arxiv Id */
+            arxiv_id: string | null;
+            /** S2 Id */
+            s2_id: string | null;
+            /** Title */
+            title: string;
+            /** Year */
+            year: number | null;
+            /** Type */
+            type: string | null;
+            /** Venue */
+            venue: string | null;
+            /** Abstract */
+            abstract: string | null;
+            /** Language */
+            language: string | null;
+            /** Is Retracted */
+            is_retracted: boolean;
+            /** Cited By */
+            cited_by: {
+                [key: string]: unknown;
+            };
+            /** Topics */
+            topics: {
+                [key: string]: unknown;
+            }[];
+            /** Authors */
+            authors: {
+                [key: string]: unknown;
+            }[];
+            /** Referenced Openalex Ids */
+            referenced_openalex_ids: string[];
+            /** Related Openalex Ids */
+            related_openalex_ids: string[];
+            /** Per Source */
+            per_source: {
+                [key: string]: unknown;
+            };
+            /** Sources */
+            sources: string[];
+            /** Tier */
+            tier: string;
+            /**
+             * Fetched At
+             * Format: date-time
+             */
+            fetched_at: string;
+            /**
+             * Fused At
+             * Format: date-time
+             */
+            fused_at: string;
+        };
+        /**
          * WorkParent
          * @description One parent work of a store row (compact {id, name, rel}): id is
          *     the bare OpenAlex W-id, rel one of volume/component/data-series/part
@@ -8225,6 +8775,31 @@ export interface components {
             name?: string | null;
             /** Rel */
             rel?: string | null;
+        };
+        /** WorkSummary */
+        WorkSummary: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            /** Year */
+            year: number | null;
+            /** Type */
+            type: string | null;
+            /** Venue */
+            venue: string | null;
+            /** Doi */
+            doi: string | null;
+            /** Openalex Id */
+            openalex_id: string | null;
+            /** Cited By */
+            cited_by: {
+                [key: string]: unknown;
+            };
+            /** Sources */
+            sources: string[];
+            /** Is Retracted */
+            is_retracted: boolean;
         };
         /** WorkUtAuthor */
         WorkUtAuthor: {
@@ -9299,6 +9874,410 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    status_api_v1_mapper_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusOut"];
+                };
+            };
+        };
+    };
+    create_project_api_v1_mapper_projects_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_project_api_v1_mapper_projects__project_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_project_api_v1_mapper_projects__project_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_papers_api_v1_mapper_projects__project_id__papers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": string[] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_paper_api_v1_mapper_projects__project_id__papers__work_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: number;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaperPut"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_events_api_v1_mapper_projects__project_id__events_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_job_api_v1_mapper_projects__project_id__jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_job_api_v1_mapper_projects__project_id__jobs__job_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    usage_api_v1_mapper_projects__project_id__usage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_keys_api_v1_mapper_keys_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeysCheckOut"];
+                };
+            };
+        };
+    };
+    get_work_api_v1_mapper_works__work_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lookup_works_api_v1_mapper_projects__project_id__works_lookup_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LookupIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LookupSync"] | components["schemas"]["LookupJob"];
+                };
             };
             /** @description Validation Error */
             422: {

@@ -33,6 +33,7 @@ from .routers import (
     funders,
     institutions,
     journals,
+    mapper,
     meta,
     orgunits,
     publishers,
@@ -67,6 +68,9 @@ api_router.include_router(docs.router)
 api_router.include_router(usage.router)
 # Public API reference before the scoped router, same reason as /admin.
 api_router.include_router(api_docs.router)
+# Literature mapper before the scoped router, same reason as /admin: the
+# whole surface 404s while JB_ENABLE_MAPPER is off.
+api_router.include_router(mapper.router)
 # Institution-scoped surface: /api/v1/{code}/journals|deals|meta/...
 scoped_router = APIRouter(prefix="/{institution_code}")
 scoped_router.include_router(journals.router)
@@ -325,6 +329,22 @@ async def _lifespan(app: FastAPI):
     days = get_settings().usage_retention_days
     # Before the warmers: their builds land in the persistent cache too.
     enable_store(get_engine())
+    if get_settings().enable_mapper:
+        from .services.mapper import clients as mapper_clients
+        from .services.mapper import jobs as mapper_jobs
+
+        # Jobs of a previous process can no longer run; the user restarts
+        # them. The pooled clients and the request log flush on shutdown.
+        _mapper_shutdown = mapper_clients.close_all
+        try:
+            async with async_sessionmaker(get_engine(), expire_on_commit=False)() as session:
+                interrupted = await mapper_jobs.mark_interrupted(session)
+            if interrupted:
+                logger.info("mapper: %d job(s) marked interrupted", interrupted)
+        except Exception:
+            logger.exception("mapper job interruption sweep failed")
+    else:
+        _mapper_shutdown = None
     if os.environ.get("JB_CACHE_STORE_RESET") == "1":
         # A deployment that must change answers at once starts cold.
         await truncate_store()
@@ -339,6 +359,9 @@ async def _lifespan(app: FastAPI):
             t.cancel()
             with suppress(asyncio.CancelledError):
                 await t
+    if _mapper_shutdown is not None:
+        with suppress(Exception):
+            await _mapper_shutdown()
     await disable_store()
 
 
@@ -375,6 +398,15 @@ def create_app() -> "FastAPI":
     @app.exception_handler(ValueError)
     async def value_error_to_400(request, exc: ValueError):
         return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+    # The mapper raises BudgetExceeded when a project drew its daily
+    # server-key OpenAlex budget; every mapper endpoint answers 402 with
+    # the machine-readable detail the UI keys on.
+    from .services.mapper.clients import BudgetExceeded
+
+    @app.exception_handler(BudgetExceeded)
+    async def budget_exceeded_to_402(request, exc: BudgetExceeded):
+        return JSONResponse(status_code=402, content={"detail": "openalex_budget"})
 
     _warm_embedding_model()
     return app

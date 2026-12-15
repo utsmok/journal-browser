@@ -45,6 +45,18 @@ from .jisc import (
 )
 from .journal_integrity import DoajWithdrawal, HijackedJournalEntry, JournalIntegrity
 from .journals import Journal, JournalFlags, ScimagojrMetric
+from .mapper import (
+    MapperArtifact,
+    MapperCitationEdge,
+    MapperExpansion,
+    MapperJob,
+    MapperProject,
+    MapperProjectEvent,
+    MapperProjectPaper,
+    MapperRequest,
+    MapperTopicLink,
+    MapperWork,
+)
 from .openaire import OpenaireFunder, OpenaireFunderStream, OpenairePerson
 from .openalex import (
     AuthorIdentity,
@@ -137,6 +149,16 @@ __all__ = [
     "JournalScopeTag",
     "Limitation",
     "ManualOverride",
+    "MapperArtifact",
+    "MapperCitationEdge",
+    "MapperExpansion",
+    "MapperJob",
+    "MapperProject",
+    "MapperProjectEvent",
+    "MapperProjectPaper",
+    "MapperRequest",
+    "MapperTopicLink",
+    "MapperWork",
     "OpenaireFunder",
     "OpenaireFunderStream",
     "OpenairePerson",

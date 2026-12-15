@@ -1617,6 +1617,628 @@
         }
       }
     },
+    "/api/v1/mapper/status": {
+      "get": {
+        "tags": [
+          "mapper",
+          "mapper"
+        ],
+        "summary": "Status",
+        "description": "Feature on plus the knobs a client needs before its first call.",
+        "operationId": "status_api_v1_mapper_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mapper/projects": {
+      "post": {
+        "tags": [
+          "mapper",
+          "mapper"
+        ],
+        "summary": "Create Project",
+        "operationId": "create_project_api_v1_mapper_projects_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mapper/projects/{project_id}": {
+      "get": {
+        "tags": [
+          "mapper",
+          "mapper"
+        ],
+        "summary": "Get Project",
+        "operationId": "get_project_api_v1_mapper_projects__project_id__get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "mapper",
+          "mapper"
+        ],
+        "summary": "Patch Project",
+        "operationId": "patch_project_api_v1_mapper_projects__project_id__patch",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mapper/projects/{project_id}/papers": {
+      "get": {
+        "tags": [
+          "mapper",
+          "mapper"
+        ],
+        "summary": "List Papers",
+        "operationId": "list_papers_api_v1_mapper_projects__project_id__papers_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "State"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PaperOut"
+                  },
+                  "title": "Response List Papers Api V1 Mapper Projects  Project Id  Papers Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mapper/projects/{project_id}/papers/{work_id}": {
+      "put": {
+        "tags": [
+          "mapper",
+          "mapper"
+        ],
+        "summary": "Put Paper",
+        "operationId": "put_paper_api_v1_mapper_projects__project_id__papers__work_id__put",
+        "parameters": [
+          {
+            "name": "work_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Work Id"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaperPut"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaperOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mapper/projects/{project_id}/events": {
+      "get": {
+        "tags": [
+          "mapper",
+          "mapper"
+        ],
+        "summary": "List Events",
+        "operationId": "list_events_api_v1_mapper_projects__project_id__events_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 100,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EventOut"
+                  },
+                  "title": "Response List Events Api V1 Mapper Projects  Project Id  Events Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mapper/projects/{project_id}/jobs/{job_id}": {
+      "get": {
+        "tags": [
+          "mapper",
+          "mapper"
+        ],
+        "summary": "Get Job",
+        "operationId": "get_job_api_v1_mapper_projects__project_id__jobs__job_id__get",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mapper/projects/{project_id}/jobs/{job_id}/cancel": {
+      "post": {
+        "tags": [
+          "mapper",
+          "mapper"
+        ],
+        "summary": "Cancel Job",
+        "operationId": "cancel_job_api_v1_mapper_projects__project_id__jobs__job_id__cancel_post",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mapper/projects/{project_id}/usage": {
+      "get": {
+        "tags": [
+          "mapper",
+          "mapper"
+        ],
+        "summary": "Usage",
+        "description": "Bottom-bar numbers: calls and cost today by source and class,\ncache hits, the remaining server budget, and the OpenAlex /\nOpenAIRE limits a user key or the registered client runs against.",
+        "operationId": "usage_api_v1_mapper_projects__project_id__usage_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mapper/keys/check": {
+      "post": {
+        "tags": [
+          "mapper",
+          "mapper"
+        ],
+        "summary": "Check Keys",
+        "description": "Validate the browser's keys: OpenAlex through rate_limit, Semantic\nScholar through one call. Sources without a key are absent-ok (they\nfall back to the shared pool).",
+        "operationId": "check_keys_api_v1_mapper_keys_check_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeysCheckOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mapper/works/{work_id}": {
+      "get": {
+        "tags": [
+          "mapper",
+          "mapper"
+        ],
+        "summary": "Get Work",
+        "description": "The inspector record of one fused work.",
+        "operationId": "get_work_api_v1_mapper_works__work_id__get",
+        "parameters": [
+          {
+            "name": "work_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Work Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mapper/projects/{project_id}/works/lookup": {
+      "post": {
+        "tags": [
+          "mapper",
+          "mapper"
+        ],
+        "summary": "Lookup Works",
+        "description": "Resolve ids to mapper_works rows. Up to 25 ids answer inline;\nlarger lists run as a job (the response names it). The job copies\nthis request's context, so its API calls use the requester's keys.",
+        "operationId": "lookup_works_api_v1_mapper_projects__project_id__works_lookup_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LookupIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/LookupSync"
+                    },
+                    {
+                      "$ref": "#/components/schemas/LookupJob"
+                    }
+                  ],
+                  "title": "Response Lookup Works Api V1 Mapper Projects  Project Id  Works Lookup Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/{institution_code}/journals": {
       "get": {
         "tags": [
@@ -26377,6 +26999,36 @@
         "title": "BibliodiversityShare",
         "description": "One work-weighted row of a publisher type or country breakdown.\n\nShares divide by the works resolved to a store journal with a known\npublisher, so rows plus the unknown row sum to 1."
       },
+      "BudgetOut": {
+        "properties": {
+          "server_budget_usd": {
+            "type": "number",
+            "title": "Server Budget Usd"
+          },
+          "server_spent_today": {
+            "type": "number",
+            "title": "Server Spent Today"
+          },
+          "server_remaining_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Remaining Usd"
+          }
+        },
+        "type": "object",
+        "required": [
+          "server_budget_usd",
+          "server_spent_today",
+          "server_remaining_usd"
+        ],
+        "title": "BudgetOut"
+      },
       "CanonicalOa": {
         "properties": {
           "gold": {
@@ -32474,6 +33126,36 @@
         ],
         "title": "ErrorIn"
       },
+      "EventOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Payload"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "payload",
+          "created_at"
+        ],
+        "title": "EventOut"
+      },
       "FacetCount": {
         "properties": {
           "value": {
@@ -34572,6 +35254,100 @@
         "title": "IntegrityRetractions",
         "description": "Retraction signals over the journal's works in the local store;\nnumerator and denominator cover the same rows."
       },
+      "JobOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "failed",
+              "interrupted",
+              "cancelled"
+            ],
+            "title": "Status"
+          },
+          "progress": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Progress"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "progress",
+          "result",
+          "error",
+          "created_at",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "JobOut"
+      },
       "JournalBatchDeal": {
         "properties": {
           "id": {
@@ -35940,6 +36716,26 @@
         "title": "JournalTopicDiversity",
         "description": "Shannon (natural log) and Gini-Simpson diversity over the\njournal's OpenAlex topic shares, labeled by subfield (see\ntopics.topic_shares). None without any topic counts."
       },
+      "KeysCheckOut": {
+        "properties": {
+          "sources": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "type": "object",
+            "title": "Sources"
+          },
+          "budget": {
+            "$ref": "#/components/schemas/BudgetOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sources",
+          "budget"
+        ],
+        "title": "KeysCheckOut"
+      },
       "LimitationOut": {
         "properties": {
           "code": {
@@ -35997,6 +36793,64 @@
           "password"
         ],
         "title": "LoginIn"
+      },
+      "LookupIn": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Ids"
+          },
+          "tier": {
+            "type": "string",
+            "enum": [
+              "light",
+              "full"
+            ],
+            "title": "Tier",
+            "default": "light"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ids"
+        ],
+        "title": "LookupIn"
+      },
+      "LookupJob": {
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "title": "Job Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "job_id"
+        ],
+        "title": "LookupJob",
+        "description": "A large lookup runs as a job; poll the jobs endpoint."
+      },
+      "LookupSync": {
+        "properties": {
+          "works": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Works"
+          }
+        },
+        "type": "object",
+        "required": [
+          "works"
+        ],
+        "title": "LookupSync",
+        "description": "A small lookup answered now: requested id -> mapper_works id."
       },
       "NeighbourEdge": {
         "properties": {
@@ -37711,6 +38565,138 @@
         ],
         "title": "PageViewIn"
       },
+      "PaperOut": {
+        "properties": {
+          "work_id": {
+            "type": "integer",
+            "title": "Work Id"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "core",
+              "included",
+              "candidate",
+              "excluded"
+            ],
+            "title": "State"
+          },
+          "round": {
+            "type": "integer",
+            "title": "Round"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "screening_label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "relevant",
+                  "irrelevant"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screening Label"
+          },
+          "provenance": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Provenance"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "work": {
+            "$ref": "#/components/schemas/WorkSummary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "work_id",
+          "state",
+          "round",
+          "note",
+          "screening_label",
+          "provenance",
+          "updated_at",
+          "work"
+        ],
+        "title": "PaperOut"
+      },
+      "PaperPut": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "core",
+              "included",
+              "candidate",
+              "excluded"
+            ],
+            "title": "State"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "round": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Round"
+          },
+          "provenance": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provenance"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "title": "PaperPut"
+      },
       "PartnerSummary": {
         "properties": {
           "ror": {
@@ -37897,6 +38883,197 @@
         ],
         "title": "PreservationSource",
         "description": "One archive's holdings statement about the journal, as one source\nrecorded it (journal_archives row)."
+      },
+      "ProjectCreate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "brief": {
+            "type": "string",
+            "title": "Brief",
+            "default": ""
+          },
+          "institution_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Institution Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "ProjectCreate"
+      },
+      "ProjectOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "brief": {
+            "type": "string",
+            "title": "Brief"
+          },
+          "institution_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Institution Code"
+          },
+          "settings": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Settings"
+          },
+          "vocabulary": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Vocabulary"
+          },
+          "query_tree": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Query Tree"
+          },
+          "map_spec": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Map Spec"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "brief",
+          "institution_code",
+          "settings",
+          "vocabulary",
+          "query_tree",
+          "map_spec",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ProjectOut"
+      },
+      "ProjectPatch": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "brief": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brief"
+          },
+          "institution_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Institution Code"
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settings"
+          },
+          "vocabulary": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vocabulary"
+          },
+          "query_tree": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Query Tree"
+          },
+          "map_spec": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Map Spec"
+          }
+        },
+        "type": "object",
+        "title": "ProjectPatch"
       },
       "PublisherApcSummary": {
         "properties": {
@@ -39445,6 +40622,32 @@
         "title": "StatusChangeOut",
         "description": "One audited admin status flip (status_changes rows)."
       },
+      "StatusOut": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "server_budget_usd": {
+            "type": "number",
+            "title": "Server Budget Usd"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "server_budget_usd",
+          "sources"
+        ],
+        "title": "StatusOut"
+      },
       "SubjectDiversity": {
         "properties": {
           "shannon": {
@@ -40010,6 +41213,103 @@
         ],
         "title": "UsageEventsPageOut",
         "description": "One offset page of the admin usage event list."
+      },
+      "UsageOut": {
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/UsageRow"
+            },
+            "type": "array",
+            "title": "Rows"
+          },
+          "cost_today": {
+            "type": "number",
+            "title": "Cost Today"
+          },
+          "cache_hits_today": {
+            "type": "integer",
+            "title": "Cache Hits Today"
+          },
+          "server_budget_usd": {
+            "type": "number",
+            "title": "Server Budget Usd"
+          },
+          "server_spent_today": {
+            "type": "number",
+            "title": "Server Spent Today"
+          },
+          "server_remaining_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Remaining Usd"
+          },
+          "openalex_daily_remaining_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Openalex Daily Remaining Usd"
+          },
+          "openaire_calls_this_hour": {
+            "type": "integer",
+            "title": "Openaire Calls This Hour",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "rows",
+          "cost_today",
+          "cache_hits_today",
+          "server_budget_usd",
+          "server_spent_today",
+          "server_remaining_usd"
+        ],
+        "title": "UsageOut"
+      },
+      "UsageRow": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "call_class": {
+            "type": "string",
+            "title": "Call Class"
+          },
+          "calls": {
+            "type": "integer",
+            "title": "Calls"
+          },
+          "cost_usd": {
+            "type": "number",
+            "title": "Cost Usd"
+          },
+          "cache_hits": {
+            "type": "integer",
+            "title": "Cache Hits"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "call_class",
+          "calls",
+          "cost_usd",
+          "cache_hits"
+        ],
+        "title": "UsageRow"
       },
       "UsageSearchSplit": {
         "properties": {
@@ -40850,6 +42150,238 @@
         "type": "object",
         "title": "WorkItem"
       },
+      "WorkOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "canonical_id": {
+            "type": "string",
+            "title": "Canonical Id"
+          },
+          "doi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doi"
+          },
+          "openalex_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Openalex Id"
+          },
+          "pmid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pmid"
+          },
+          "pmcid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pmcid"
+          },
+          "arxiv_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arxiv Id"
+          },
+          "s2_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "S2 Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          },
+          "venue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Venue"
+          },
+          "abstract": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abstract"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "is_retracted": {
+            "type": "boolean",
+            "title": "Is Retracted"
+          },
+          "cited_by": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Cited By"
+          },
+          "topics": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Topics"
+          },
+          "authors": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Authors"
+          },
+          "referenced_openalex_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Referenced Openalex Ids"
+          },
+          "related_openalex_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Related Openalex Ids"
+          },
+          "per_source": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Per Source"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "tier": {
+            "type": "string",
+            "title": "Tier"
+          },
+          "fetched_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Fetched At"
+          },
+          "fused_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Fused At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "canonical_id",
+          "doi",
+          "openalex_id",
+          "pmid",
+          "pmcid",
+          "arxiv_id",
+          "s2_id",
+          "title",
+          "year",
+          "type",
+          "venue",
+          "abstract",
+          "language",
+          "is_retracted",
+          "cited_by",
+          "topics",
+          "authors",
+          "referenced_openalex_ids",
+          "related_openalex_ids",
+          "per_source",
+          "sources",
+          "tier",
+          "fetched_at",
+          "fused_at"
+        ],
+        "title": "WorkOut",
+        "description": "The inspector record: per-source values, topics per scheme,\ncitation counts per source."
+      },
       "WorkParent": {
         "properties": {
           "id": {
@@ -40889,6 +42421,103 @@
         "type": "object",
         "title": "WorkParent",
         "description": "One parent work of a store row (compact {id, name, rel}): id is\nthe bare OpenAlex W-id, rel one of volume/component/data-series/part\n(chapter of a book, figure of a paper, ...)."
+      },
+      "WorkSummary": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          },
+          "venue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Venue"
+          },
+          "doi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doi"
+          },
+          "openalex_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Openalex Id"
+          },
+          "cited_by": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Cited By"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "is_retracted": {
+            "type": "boolean",
+            "title": "Is Retracted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "year",
+          "type",
+          "venue",
+          "doi",
+          "openalex_id",
+          "cited_by",
+          "sources",
+          "is_retracted"
+        ],
+        "title": "WorkSummary"
       },
       "WorkUtAuthor": {
         "properties": {

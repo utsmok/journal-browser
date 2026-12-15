@@ -180,6 +180,17 @@ class Settings(BaseSettings):
     # Cited-works dashboard (/cited/...): the reference lists of the
     # institution's works. False 404s the whole surface.
     enable_cited_works: bool = False
+    # Literature mapper (/mapper and /api/v1/mapper). False 404s the
+    # whole surface; flip on only when the mapper ships.
+    enable_mapper: bool = False
+    # Daily USD budget a project may draw from the server OpenAlex key
+    # (mapper_requests costs since 00:00 UTC); above it the API answers
+    # 402 openalex_budget and the UI asks for the user's own key.
+    mapper_server_budget_usd: float = 0.10
+    # Mapper freshness window in days: works fetched (or canon asks
+    # answered) within it are reused, not re-fetched. The shared HTTP
+    # cache TTL matches it.
+    mapper_freshness_days: int = 30
     # Null raw usage-event IPs older than this many days (rows and country
     # stay). 0 disables the nightly prune loop entirely.
     usage_retention_days: int = 90

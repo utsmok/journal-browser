@@ -32,10 +32,12 @@ REQUEST_ID_HEADER = "x-request-id"
 
 _SECRET_KEY_RE = re.compile(
     r"(?i)((?<![\w-])(?:[a-z0-9_-]*[_-])?"
-    r"(?:password|passwd|secret|token|api[_-]?key|authorization))\s*([=:])\s*\S+"
+    r"(?:password|passwd|secret|token|api[_-]?key|authorization|mapper[_-]?keys))"
+    r"\s*([=:])\s*\S+"
 )
 _SECRET_JSON_RE = re.compile(
-    r'(?i)"(password|passwd|secret|token|api[_-]?key|authorization)"\s*:\s*"[^"]*"'
+    r'(?i)"((?:[a-z0-9_-]*-)?(?:password|passwd|secret|token|api[_-]?key|authorization|mapper[_-]?keys))"'
+    r'\s*:\s*"[^"]*"'
 )
 _BEARER_RE = re.compile(r"(?i)\bbearer\s+[a-z0-9._-]+")
 
@@ -43,9 +45,9 @@ _BEARER_RE = re.compile(r"(?i)\bbearer\s+[a-z0-9._-]+")
 def redact(message: str) -> str:
     """Mask credential-looking substrings: key=value pairs, JSON fields,
     and Bearer tokens."""
+    message = _BEARER_RE.sub("Bearer ***", message)
     message = _SECRET_KEY_RE.sub(r"\1\2***", message)
-    message = _SECRET_JSON_RE.sub(r'"\1": "***"', message)
-    return _BEARER_RE.sub("Bearer ***", message)
+    return _SECRET_JSON_RE.sub(r'"\1": "***"', message)
 
 
 def new_request_id() -> str:

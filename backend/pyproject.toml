@@ -24,6 +24,12 @@ dependencies = [
     "pydantic>=2.14.1",
     "maxminddb>=3.3.0",
     "bibliocanon>=0.2.0,<0.3",
+    # Mapper numeric stack (UMAP layout, clustering, unit parsing for
+    # quantity extraction). numpy also arrives with fastembed.
+    "numpy>=2.1",
+    "scikit-learn>=1.6",
+    "umap-learn>=0.5.7",
+    "quantulum3>=0.9",
 ]
 
 
@@ -60,7 +66,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/journal_browser", "src/websources"]
+packages = ["src/journal_browser", "src/websources", "src/canon_trial"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
@@ -97,9 +103,11 @@ allowed-unresolved-imports = ["docling.**", "torch", "gliclass", "transformers"]
 # read it; shared helpers live below both (identifiers, queries, topics).
 # websources is the second root package: the page-scrape modules. It may be
 # imported by harvest and jobs, never by services/routers (a request can
-# never end in a scrape), and it never imports journal_browser.
+# never end in a scrape), and it never imports journal_browser. canon_trial
+# is the third root package: generic merge methods on their way into
+# bibliocanon; they never touch journal_browser.
 [tool.importlinter]
-root_packages = ["journal_browser", "websources"]
+root_packages = ["journal_browser", "websources", "canon_trial"]
 
 [[tool.importlinter.contracts]]
 name = "harvest and services do not import each other"
@@ -110,6 +118,12 @@ modules = ["journal_browser.harvest", "journal_browser.services"]
 name = "websources never imports journal_browser"
 type = "forbidden"
 source_modules = ["websources"]
+forbidden_modules = ["journal_browser"]
+
+[[tool.importlinter.contracts]]
+name = "canon_trial never imports journal_browser"
+type = "forbidden"
+source_modules = ["canon_trial"]
 forbidden_modules = ["journal_browser"]
 
 [[tool.importlinter.contracts]]
@@ -154,7 +168,7 @@ type = "acyclic_siblings"
 ancestors = ["journal_browser", "journal_browser.**"]
 
 [tool.deptry]
-known_first_party = ["journal_browser", "websources"]
+known_first_party = ["journal_browser", "websources", "canon_trial"]
 
 [tool.deptry.package_module_name_map]
 pyyaml = ["yaml"]
@@ -172,5 +186,7 @@ DEP002 = ["uvicorn", "lxml"]
 # torch/transformers arrive with gliclass. docling and gliclass are the
 # opt-in `docling`/`scope-tags` groups, imported lazily inside the two
 # offline jobs that need them, so they never ship in the images.
-DEP001 = ["starlette", "numpy", "anyio", "torch", "transformers"]
-DEP004 = ["docling", "gliclass"]
+# numpy/scikit-learn/umap-learn/quantulum3 are the mapper numeric stack,
+# added for the later mapper slices that import them.
+DEP001 = ["starlette", "anyio", "torch", "transformers"]
+DEP004 = ["docling", "gliclass", "numpy", "scikit-learn", "umap-learn", "quantulum3"]
