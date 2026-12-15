@@ -1,10 +1,13 @@
 """Staleness: snapshot comparison for the harvest and the map artifacts,
 the degraded-routing lookup event, and the /jobs listing."""
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from journal_browser.models import MapperArtifact, MapperJob, MapperProject, MapperProjectEvent
 from journal_browser.services.mapper import jobs, projects
@@ -107,6 +110,26 @@ def test_map_staleness_on_institution_change(project) -> None:
     assert out == {"stale": True, "reasons": ["institution_changed"]}
     project.institution_code = "utwente"
     assert projects.map_staleness(project, None, map_json) == {"stale": False, "reasons": []}
+
+
+async def test_concurrent_artifact_writes_upsert_one_row(db_engine, db, project) -> None:
+    """Two jobs saving the same key at once used to race select-then-insert
+    into a UniqueViolation; a rewrite must also move created_at."""
+    maker = async_sessionmaker(db_engine, expire_on_commit=False)
+
+    async def write(n: int) -> None:
+        async with maker() as session:
+            await projects.put_artifact(session, project.id, "map", "harvest", {"n": n})
+
+    await asyncio.gather(write(1), write(2))
+    rows = (await db.execute(select(MapperArtifact))).scalars().all()
+    assert len(rows) == 1 and rows[0].data["n"] in (1, 2)
+    first_at = rows[0].created_at
+
+    await write(3)
+    db.expire_all()
+    row = (await db.execute(select(MapperArtifact))).scalar_one()
+    assert row.data == {"n": 3} and row.created_at > first_at
 
 
 async def test_staleness_endpoint_reports_fresh_results(mapper_client, db, project) -> None:

@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from ...db import get_engine, get_session
 from ...models import MapperProject
 from ...services.mapper import context, institution, jobs, mapbuild, mapspec, projects
-from ...services.mapper.mapbuild import harvest_price, load_artifact, save_artifact
+from ...services.mapper.mapbuild import harvest_price, load_artifact
 
 router = APIRouter(tags=["mapper"])
 
@@ -161,7 +161,7 @@ async def put_overrides(
 ) -> dict[str, Any]:
     """Per-cell view state (dismissed gaps, notes); the map reads it back
     on GET /map."""
-    await save_artifact(session, project.id, "overrides", body.overrides)
+    await projects.put_artifact(session, project.id, "map", "overrides", body.overrides)
     await projects.log_event(session, project.id, "map_overrides", {"cells": len(body.overrides)})
     return {"overrides": body.overrides}
 

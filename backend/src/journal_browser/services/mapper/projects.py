@@ -11,7 +11,8 @@ import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...models import (
@@ -68,6 +69,22 @@ async def update(session: AsyncSession, project: MapperProject, **fields: Any) -
     project.updated_at = datetime.now(UTC)
     await session.commit()
     return project
+
+
+async def put_artifact(
+    session: AsyncSession, project_id: str, kind: str, key: str, data: dict[str, Any]
+) -> None:
+    """Write one artifact and commit. A single upsert, so two jobs saving
+    the same key cannot collide on uq_mapper_artifacts_key; created_at
+    moves to the write time because staleness compares it."""
+    stmt = pg_insert(MapperArtifact).values(project_id=project_id, kind=kind, key=key, data=data)
+    await session.execute(
+        stmt.on_conflict_do_update(
+            constraint="uq_mapper_artifacts_key",
+            set_={"data": stmt.excluded.data, "created_at": func.now()},
+        )
+    )
+    await session.commit()
 
 
 async def log_event(

@@ -12,11 +12,12 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...models import MapperArtifact, MapperProject, MapperProjectPaper, MapperWork
+from ...models import MapperProject, MapperProjectPaper, MapperWork
 from . import clients as mapper_clients
+from . import projects
 from .compile import scope_filters, term_clause
 from .phrases import plural_of
 from .works import embed_texts
@@ -77,22 +78,7 @@ async def run_checks(
         "checked_at": datetime.now(UTC).isoformat(),
         "results": list(results),
     }
-    await session.execute(
-        delete(MapperArtifact).where(
-            MapperArtifact.project_id == project.id,
-            MapperArtifact.kind == "termchecks",
-            MapperArtifact.key == "latest",
-        )
-    )
-    session.add(
-        MapperArtifact(
-            project_id=project.id,
-            kind="termchecks",
-            key="latest",
-            data=report,
-        )
-    )
-    await session.commit()
+    await projects.put_artifact(session, project.id, "termchecks", "latest", report)
     return report
 
 

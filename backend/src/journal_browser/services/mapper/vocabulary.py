@@ -14,12 +14,13 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ...db import get_engine
 from ...models import MapperArtifact, MapperProject, MapperProjectPaper, MapperWork
 from . import clients as mapper_clients
+from . import projects
 from .compile import scope_filters, term_clause
 from .phrases import abbreviations, candidates_from_texts, min_core_papers, mmr, s_stem
 from .termchecks import SEARCH_KEY, normalize_work_id
@@ -160,22 +161,9 @@ async def harvest_background(handle: Any) -> dict[str, Any]:
     }
     maker = async_sessionmaker(get_engine(), expire_on_commit=False)
     async with maker() as session:
-        await session.execute(
-            delete(MapperArtifact).where(
-                MapperArtifact.project_id == handle.project_id,
-                MapperArtifact.kind == BACKGROUND_KIND,
-                MapperArtifact.key == BACKGROUND_KEY,
-            )
+        await projects.put_artifact(
+            session, handle.project_id, BACKGROUND_KIND, BACKGROUND_KEY, payload
         )
-        session.add(
-            MapperArtifact(
-                project_id=handle.project_id,
-                kind=BACKGROUND_KIND,
-                key=BACKGROUND_KEY,
-                data=payload,
-            )
-        )
-        await session.commit()
     return {"abstracts": len(texts), "sample": BACKGROUND_SIZE, "seed": BACKGROUND_SEED}
 
 
@@ -240,15 +228,7 @@ async def run_keyness(
         "g2_threshold": G2_THRESHOLD,
         "results": results,
     }
-    await session.execute(
-        delete(MapperArtifact).where(
-            MapperArtifact.project_id == project.id,
-            MapperArtifact.kind == "keyness",
-            MapperArtifact.key == "latest",
-        )
-    )
-    session.add(MapperArtifact(project_id=project.id, kind="keyness", key="latest", data=report))
-    await session.commit()
+    await projects.put_artifact(session, project.id, "keyness", "latest", report)
     return report
 
 

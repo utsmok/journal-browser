@@ -55,24 +55,6 @@ async def load_artifact(session: AsyncSession, project_id: str, key: str) -> dic
     return row.data if row is not None else None
 
 
-async def save_artifact(
-    session: AsyncSession, project_id: str, key: str, data: dict[str, Any]
-) -> None:
-    result = await session.execute(
-        select(MapperArtifact).where(
-            MapperArtifact.project_id == project_id,
-            MapperArtifact.kind == "map",
-            MapperArtifact.key == key,
-        )
-    )
-    row = result.scalar_one_or_none()
-    if row is None:
-        session.add(MapperArtifact(project_id=project_id, kind="map", key=key, data=data))
-    else:
-        row.data = data
-    await session.commit()
-
-
 def _short_id(openalex_url_or_id: str) -> str:
     return str(openalex_url_or_id).rsplit("/", 1)[-1]
 
@@ -313,7 +295,7 @@ async def run_harvest(handle: Any, project: MapperProject, spec: dict[str, Any])
             out["inst_dois"] = sorted(set(out["inst_dois"]))
 
     async with maker() as session:
-        await save_artifact(session, project.id, "harvest", out)
+        await projects.put_artifact(session, project.id, "map", "harvest", out)
         await projects.log_event(session, project.id, "map_harvest", {"cells": len(out["cells"])})
     return {"cells": len(out["cells"]), "works": len(out["openalex_ids"])}
 
@@ -558,7 +540,8 @@ async def run_build(handle: Any, project: MapperProject, spec: dict[str, Any]) -
 
     # Closest works and quotes per probe (rerank failures keep order)
     try:
-        rerank_fn = _rerank_fn()
+        # First call downloads and loads the ONNX model: keep it off the loop.
+        rerank_fn = await asyncio.to_thread(_rerank_fn)
     except Exception:
         logger.info("cross-encoder unavailable; keeping citation order", exc_info=True)
         rerank_fn = None
@@ -625,7 +608,10 @@ async def run_build(handle: Any, project: MapperProject, spec: dict[str, Any]) -
             work_row = by_oaid.get(paper["id"])
             if method_id in row_texts and work_row is not None and len(row_texts[method_id]) < 300:
                 row_texts[method_id].append(f"{work_row.title} {work_row.abstract or ''}")
-    measured = {axis_id: scales.measure_texts(texts) for axis_id, texts in row_texts.items()}
+    # quantulum3 is pure Python and takes minutes on a full map: off the loop.
+    measured = await asyncio.to_thread(
+        lambda: {axis_id: scales.measure_texts(texts) for axis_id, texts in row_texts.items()}
+    )
 
     map_json = {
         "generated": project.updated_at.date().isoformat() if project.updated_at else None,
@@ -679,7 +665,7 @@ async def run_build(handle: Any, project: MapperProject, spec: dict[str, Any]) -
     }
 
     async with maker() as session:
-        await save_artifact(session, project.id, "map.json", map_json)
+        await projects.put_artifact(session, project.id, "map", "map.json", map_json)
         await projects.log_event(
             session,
             project.id,

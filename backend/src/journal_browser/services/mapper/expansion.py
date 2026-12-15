@@ -498,9 +498,10 @@ async def _query_results(
         page = None
     results = list(page.results) if page else []
     projected = await works.upsert_openalex(session, results) if results else {}
-    await _save_explore_artifact(
+    await projects.put_artifact(
         session,
         project_id,
+        "explore",
         QUERY_ARTIFACT,
         {"queried_at": datetime.now(UTC).isoformat(), "n": len(results)},
     )
@@ -587,7 +588,7 @@ async def _save_citing_stats(
     """Merge per-work citing counts into the explorer artifact."""
     data = await _load_explore_artifact(session, project_id, CITING_ARTIFACT)
     data.update(stats)
-    await _save_explore_artifact(session, project_id, CITING_ARTIFACT, data)
+    await projects.put_artifact(session, project_id, "explore", CITING_ARTIFACT, data)
 
 
 async def load_citing_stats(session: AsyncSession, project_id: str) -> dict[str, dict[str, int]]:
@@ -607,24 +608,6 @@ async def _load_explore_artifact(
     )
     row = result.scalar_one_or_none()
     return dict(row.data) if row is not None and row.data else {}
-
-
-async def _save_explore_artifact(
-    session: AsyncSession, project_id: str, key: str, data: dict[str, Any]
-) -> None:
-    result = await session.execute(
-        select(MapperArtifact).where(
-            MapperArtifact.project_id == project_id,
-            MapperArtifact.kind == "explore",
-            MapperArtifact.key == key,
-        )
-    )
-    row = result.scalar_one_or_none()
-    if row is None:
-        session.add(MapperArtifact(project_id=project_id, kind="explore", key=key, data=data))
-    else:
-        row.data = data
-    await session.commit()
 
 
 async def _query_fresh(session: AsyncSession, project_id: str) -> bool:
