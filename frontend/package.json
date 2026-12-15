@@ -16,10 +16,16 @@
     "generate": "openapi-typescript ../openapi.json -o lib/api-types.ts"
   },
   "dependencies": {
+    "@citation-js/core": "^0.9.0",
+    "@citation-js/plugin-bibtex": "^0.9.0",
+    "@citation-js/plugin-ris": "^0.9.0",
+    "@iebh/polyglot": "^5.3.2",
     "@tanstack/react-query": "^5.62.0",
     "@tanstack/react-table": "^9.3.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "graphology": "^0.26.0",
+    "graphology-layout-forceatlas2": "^0.10.1",
     "lucide-react": "^1.67.0",
     "maplibre-gl": "^6.19.0",
     "mermaid": "^12.2.0",
@@ -27,6 +33,7 @@
     "next-intl": "^4.15.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "sigma": "^4.1.1",
     "tailwind-merge": "^3.4.0"
   },
   "devDependencies": {
@@ -39,6 +46,7 @@
     "@types/react-dom": "^19",
     "eslint": "^10.14.0",
     "eslint-config-next": "16.4.6",
+    "graphology-types": "^0.24.8",
     "jsdom": "^31.3.0",
     "madge": "8.0.0",
     "openapi-typescript": "^7.13.0",

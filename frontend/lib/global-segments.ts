@@ -7,6 +7,7 @@
 export const GLOBAL_SEGMENTS: Record<string, true> = {
   admin: true,
   "data-pipeline": true,
+  mapper: true,
 };
 
 /** Institution segment for a top-level path segment: "" when global. */

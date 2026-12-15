@@ -5,6 +5,18 @@
    are relative to this file. */
 @source "../components/luuk";
 
+/* Modal dialogs (components/mapper/workspace/dialog.tsx): keep scroll
+   gestures inside the dialog and over the backdrop from scrolling the page
+   behind it. */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: color-mix(in srgb, black 50%, transparent);
+}
+
 /* Theme switching is class-based; the dark: variant must match the class
    itself and everything inside it. */
 @custom-variant dark (&:where(.dark, .dark *));

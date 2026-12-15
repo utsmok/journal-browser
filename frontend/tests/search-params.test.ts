@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { publisherDirectoryParams } from "@/app/[inst]/publisher/params";
+import { publisherDirectoryParams } from "@/app/(site)/[inst]/publisher/params";
 import { journalsLandingParams } from "@/components/search/params";
 import { publishersRequest } from "@/lib/api";
 

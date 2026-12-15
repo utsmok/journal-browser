@@ -14,6 +14,7 @@ import docs from "../messages/en/docs.json";
 import funders from "../messages/en/funders.json";
 import guide from "../messages/en/guide.json";
 import home from "../messages/en/home.json";
+import mapper from "../messages/en/mapper.json";
 import journals from "../messages/en/journals.json";
 import orgunits from "../messages/en/orgunits.json";
 import publishers from "../messages/en/publishers.json";
@@ -50,5 +51,6 @@ export default getRequestConfig(async () => ({
     search,
     shortlist,
     workSignals,
+    mapper,
   },
 }));

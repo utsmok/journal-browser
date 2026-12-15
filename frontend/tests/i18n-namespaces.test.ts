@@ -127,7 +127,12 @@ describe("client message namespaces", () => {
   });
 
   it("keeps the shell at common only", () => {
-    const root = usedNamespaces([path.join(APP, "layout.tsx"), path.join(APP, "error.tsx")]);
+    // The root layout and the site error boundary (app/(site)/error.tsx is
+    // the app's only error boundary since the route-group move).
+    const root = usedNamespaces([
+      path.join(APP, "layout.tsx"),
+      path.join(APP, "(site)", "error.tsx"),
+    ]);
     expect([...root.used].sort()).toEqual(["common"]);
   });
 
