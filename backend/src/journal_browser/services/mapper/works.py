@@ -20,7 +20,6 @@ import asyncio
 import hashlib
 import logging
 import math
-import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
@@ -40,6 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...config import get_settings
 from ...models import MapperWork
+from .. import embeddings
 from . import clients as mapper_clients
 from . import costs, projects, requestlog
 from .context import current_project
@@ -708,24 +708,15 @@ def _text_hash(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-_passage_model: Any = None
-
-
-def _model() -> Any:
-    global _passage_model
-    if _passage_model is None:
-        from ..embeddings import load_model
-
-        _passage_model = load_model(len(os.sched_getaffinity(0)))
-    return _passage_model
-
-
 async def embed_texts(texts: list[str]) -> list[list[float]]:
     """bge-small-en-v1.5 passage embeddings (no query prompt), computed in
     a thread so the event loop stays responsive."""
 
     def _run() -> list[list[float]]:
-        return [[float(v) for v in vec] for vec in _model().embed(texts, batch_size=64)]
+        # batch 16, not 64: on 2000-char abstracts 64 grew the ONNX arena by
+        # 1.6 GB (never returned) and the backend hit its 2 GB limit.
+        vectors = embeddings.model().embed(texts, batch_size=16)
+        return [[float(v) for v in vec] for vec in vectors]
 
     return await asyncio.to_thread(_run)
 

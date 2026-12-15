@@ -375,7 +375,7 @@ def test_encode_query_threads_from_affinity(monkeypatch):
         def query_embed(self, texts):
             return iter([[0.5, 0.5]])
 
-    monkeypatch.setattr(embeddings, "_query_model", None)
+    monkeypatch.setattr(embeddings, "_model", None)
     monkeypatch.setattr("fastembed.TextEmbedding", FakeModel)
     assert embeddings.encode_query("nematology") == [0.5, 0.5]
     assert seen["model_name"] == embeddings.MODEL_NAME

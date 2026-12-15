@@ -8,6 +8,7 @@ same model via model.embed.
 import logging
 import os
 import re
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +30,8 @@ PINNED_MODEL_REPO = "Qdrant/bge-small-en-v1.5-onnx-Q"
 PINNED_MODEL_REVISION = "aa8f8b060edb00e03bfdd08813a2949946c8ba55"
 PINNED_MODEL_DIR = Path("/app/models/bge-small-en-v1.5")
 
-_query_model: Any = None
+_model: Any = None
+_model_lock = threading.Lock()
 
 
 def load_model(threads: int) -> Any:
@@ -51,18 +53,25 @@ def load_model(threads: int) -> Any:
     return TextEmbedding(model_name=MODEL_NAME, threads=threads)
 
 
+def model() -> Any:
+    """The process-wide model, shared by query search and the mapper's
+    passage embeddings (one copy in memory). Lazy: the ONNX model (~130 MB,
+    pre-downloaded into the image) loads on first call."""
+    global _model
+    with _model_lock:
+        if _model is None:
+            # One inference thread per CPU this process may use: under a cpuset
+            # onnxruntime defaults to one thread per host CPU and floods the log
+            # with pthread_setaffinity_np failures (see jobs/embed_journals.py).
+            _model = load_model(len(os.sched_getaffinity(0)))
+    return _model
+
+
 def encode_query(text: str) -> list[float]:
-    """Encode a free-text search query. Lazy: the ONNX model (~130 MB,
-    pre-downloaded into the image) loads on first call. fastembed's
-    query_embed applies the BGE query prompt; passages in the DB are
-    unprefixed, matching the BGE recipe."""
-    global _query_model
-    if _query_model is None:
-        # One inference thread per CPU this process may use: under a cpuset
-        # onnxruntime defaults to one thread per host CPU and floods the log
-        # with pthread_setaffinity_np failures (see jobs/embed_journals.py).
-        _query_model = load_model(len(os.sched_getaffinity(0)))
-    return [float(v) for v in next(iter(_query_model.query_embed([text])))]
+    """Encode a free-text search query. fastembed's query_embed applies the
+    BGE query prompt; passages in the DB are unprefixed, matching the BGE
+    recipe."""
+    return [float(v) for v in next(iter(model().query_embed([text])))]
 
 
 #: Journal-title boilerplate that carries no subject signal (owner request:

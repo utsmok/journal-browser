@@ -346,7 +346,8 @@ def _rerank_fn() -> Any:
         model = TextCrossEncoder(
             "Xenova/ms-marco-MiniLM-L-6-v2", threads=len(os.sched_getaffinity(0))
         )
-        _reranker = lambda query, documents: model.rerank(query, documents)  # noqa: E731
+        # Small batches bound the ONNX arena (see works.embed_texts).
+        _reranker = lambda query, documents: model.rerank(query, documents, batch_size=16)  # noqa: E731
     return _reranker
 
 
