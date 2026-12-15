@@ -20,8 +20,8 @@ step-by-step install on an Ubuntu VM that covers HTTPS, alerts, and
 backups. For a local instance, follow these steps:
 
 1. Install Docker (Compose v2.24+). For a full-scale instance, allocate at
-   least 12 to 16 GB RAM (`db` 6 GB, `scheduler` and `bootstrap` 3 GB,
-   `backend` 2 GB, `frontend` 512 MB) and see disk notes in
+   least 12 to 16 GB RAM (`db` 6 GB, `scheduler`, `bootstrap` and `backend`
+   3 GB, `frontend` 512 MB) and see disk notes in
    [DEPLOYMENT.md](DEPLOYMENT.md).
 2. Run `cp .env.example .env` and set the institution variables. At minimum,
    set `JB_DB_PASSWORD`, `JB_INSTITUTION_CODE`, `JB_INSTITUTION_NAME`,

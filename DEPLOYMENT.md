@@ -31,7 +31,7 @@ repository root unless noted.
 - Docker with Compose v2.24+ (the test and per-institution overrides use the
   `!override` merging feature).
 - Memory: 12 to 16 GB RAM (`db` 6g with `shared_buffers=1GB` and
-  `effective_cache_size=4GB`, `scheduler` 3g, `bootstrap` 3g, `backend` 2g,
+  `effective_cache_size=4GB`, `scheduler` 3g, `bootstrap` 3g, `backend` 3g,
   `frontend` 512m). The `db` cap came from two out-of-memory kills on the
   live instance in November 2026; do not lower it.
 - Disk, measured on 2026-12-01. The live instance (Twente from 2010 plus
@@ -124,7 +124,7 @@ in citation links on journal pages. Set it in `.env` before the first
 | `JB_RATE_LIMIT_FEEDBACK_PER_MINUTE` | Separate per-IP limit for feedback submissions | `10` |
 | `JB_CORS_ORIGINS` | JSON list of the origins the API accepts cross-origin requests from (CORS) | `["http://localhost:3000"]` |
 | `JB_STATEMENT_TIMEOUT_MS` | Longest API statement, in ms, before it fails instead of holding a pool connection | `60000` |
-| `JB_CACHE_MAX_MB` | RAM the three in-process caches (search facets, list snapshots, stale detail bundles) may hold together, estimated from the cached objects. Above it the least recently used entry goes, whichever cache holds it. An entry that the `cache_store` table holds goes before one that exists only in memory, because a miss on the second rebuilds it. One orgunit snapshot holds about 100 MB, so leave room for it inside the backend's 2 GB container limit. A warm pass builds about 600 MB for two institutions, so the 640 MB default holds the full warm set without evicting early entries mid-pass. Any evicted entry can still be read back from `cache_store`, which takes 10 to 45 ms for most entries and about a second for the largest (28 MB) | `640` |
+| `JB_CACHE_MAX_MB` | RAM the three in-process caches (search facets, list snapshots, stale detail bundles) may hold together, estimated from the cached objects. Above it the least recently used entry goes, whichever cache holds it. An entry that the `cache_store` table holds goes before one that exists only in memory, because a miss on the second rebuilds it. One orgunit snapshot holds about 100 MB, so leave room for it inside the backend's 3 GB container limit, of which a literature-map build takes about 1.3 GB. A warm pass builds about 600 MB for two institutions, so the 640 MB default holds the full warm set without evicting early entries mid-pass. Any evicted entry can still be read back from `cache_store`, which takes 10 to 45 ms for most entries and about a second for the largest (28 MB) | `640` |
 | `JB_CACHE_STORE_RESET` | `1` empties the response cache table (`cache_store`) when the backend starts. Set it for one deployment that must change answers at once; leave it empty otherwise. See [Response caches](#response-caches) | empty |
 | `JB_WORK_FUNDERS_TTL_DAYS` | Days before `harvest_work_funders` re-fetches a work's funder records. The job reads it from the environment; it is not part of the admin settings schema | `30` |
 | `JB_WORK_CITATIONS_TTL_DAYS` | Days before `harvest_work_citations` asks a DOI's citation count again | `30` |
