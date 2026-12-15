@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 
+import { DetailLoading } from "@/components/detail-loading";
 import { Seed } from "@/components/seed";
 import type { FunderDetailResponse } from "@/lib/api";
 import { docPage, pageContext } from "@/lib/page-meta";
@@ -34,11 +36,21 @@ export async function generateMetadata({ params }: FunderRoute): Promise<Metadat
   });
 }
 
-/** Seeds the cache, so the page renders its content on the server. */
-export default async function FunderLayout({
+/** Shows the skeleton while the document loads. `loading.tsx` cannot do it
+ * here, because it sits inside this layout. */
+export default function FunderLayout({
   children,
   params,
 }: FunderRoute & { children: React.ReactNode }) {
+  return (
+    <Suspense fallback={<DetailLoading />}>
+      <SeedFunder params={params}>{children}</SeedFunder>
+    </Suspense>
+  );
+}
+
+/** Seeds the cache, so the page renders its content on the server. */
+async function SeedFunder({ children, params }: FunderRoute & { children: React.ReactNode }) {
   const { inst, id } = await params;
   const numericId = funderId(id);
   return (

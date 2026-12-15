@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
+import { DetailLoading } from "@/components/detail-loading";
 import { Seed } from "@/components/seed";
 import type { AuthorProfile } from "@/lib/api";
 import { docPage, pageContext } from "@/lib/page-meta";
@@ -30,11 +32,21 @@ export async function generateMetadata({ params }: AuthorRoute): Promise<Metadat
   });
 }
 
-/** Seeds the cache, so the page renders its content on the server. */
-export default async function AuthorProfileLayout({
+/** Shows the skeleton while the document loads. `loading.tsx` cannot do it
+ * here, because it sits inside this layout. */
+export default function AuthorProfileLayout({
   children,
   params,
 }: AuthorRoute & { children: React.ReactNode }) {
+  return (
+    <Suspense fallback={<DetailLoading />}>
+      <SeedAuthor params={params}>{children}</SeedAuthor>
+    </Suspense>
+  );
+}
+
+/** Seeds the cache, so the page renders its content on the server. */
+async function SeedAuthor({ children, params }: AuthorRoute & { children: React.ReactNode }) {
   const { inst, authorId } = await params;
   const id = decodeURIComponent(authorId);
   return (

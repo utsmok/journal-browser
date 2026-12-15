@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
+import { DetailLoading } from "@/components/detail-loading";
 import { Seed } from "@/components/seed";
 import { encodeNamePath, type PublisherDetailResponse } from "@/lib/api";
 import { docPage, pageContext } from "@/lib/page-meta";
@@ -31,11 +33,21 @@ export async function generateMetadata({ params }: PublisherRoute): Promise<Meta
   });
 }
 
-/** Seeds the cache, so the page renders its content on the server. */
-export default async function PublisherProfileLayout({
+/** Shows the skeleton while the document loads. `loading.tsx` cannot do it
+ * here, because it sits inside this layout. */
+export default function PublisherProfileLayout({
   children,
   params,
 }: PublisherRoute & { children: React.ReactNode }) {
+  return (
+    <Suspense fallback={<DetailLoading />}>
+      <SeedPublisher params={params}>{children}</SeedPublisher>
+    </Suspense>
+  );
+}
+
+/** Seeds the cache, so the page renders its content on the server. */
+async function SeedPublisher({ children, params }: PublisherRoute & { children: React.ReactNode }) {
   const { inst, slug } = await params;
   const name = slug.map(decodeURIComponent).join("/");
   return (
