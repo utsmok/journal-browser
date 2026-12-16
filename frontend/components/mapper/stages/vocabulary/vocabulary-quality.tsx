@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { useQueryClient } from "@tanstack/react-query";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,7 +16,6 @@ import { useJob } from "@/lib/mapper/use-job";
 import { ApiError, mapperGet, mapperPost } from "@/lib/mapper/api";
 import type { BackgroundStatus, ChecksOut, KeynessOut } from "@/lib/mapper/vocabulary-api";
 import type { Vocabulary } from "@/lib/mapper/vocabulary";
-import { VOCAB_CHECKS_KEY } from "@/components/mapper/inspector";
 
 const BUDGET_ERROR = "The server OpenAlex budget is used up for today; add your own key.";
 
@@ -33,7 +31,6 @@ export default function VocabularyQuality({
   /** Saves a pending vocabulary edit before the server-side runs. */
   flushSave: () => Promise<void>;
 }) {
-  const queryClient = useQueryClient();
   const [background, setBackground] = React.useState<BackgroundStatus>(null);
   const [loaded, setLoaded] = React.useState(false);
   const [keyness, setKeyness] = React.useState<KeynessOut | null>(null);
@@ -101,8 +98,6 @@ export default function VocabularyQuality({
       await flushSave();
       const data = await mapperPost<ChecksOut>(`/projects/${projectId}/vocabulary/checks`, {});
       setChecks(data);
-      // Shared with the inspector so a selected term can show its flags.
-      queryClient.setQueryData<ChecksOut>(VOCAB_CHECKS_KEY(projectId), data);
     } catch (err) {
       setError(
         err instanceof ApiError && err.status === 402 ? BUDGET_ERROR : "The term checks failed.",

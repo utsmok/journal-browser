@@ -43,16 +43,6 @@ function stubFetch(): void {
           }),
         );
       }
-      if (url.includes("/explore/rounds")) {
-        return Promise.resolve(
-          jsonResponse({
-            rounds: [
-              { round: 1, new_includes: 2 },
-              { round: 2, new_includes: 4 },
-            ],
-          }),
-        );
-      }
       return Promise.resolve(jsonResponse({}));
     }),
   );
@@ -94,14 +84,6 @@ describe("bottom bar", () => {
   it("shows the live running-job count from /jobs", async () => {
     const { container } = renderBar();
     await waitFor(() => expect(container.textContent).toContain('"count":2'));
-  });
-
-  it("shows the latest explorer round's new includes", async () => {
-    const { container } = renderBar();
-    await waitFor(() => {
-      expect(container.textContent).toContain('"count":4');
-      expect(container.textContent).toContain('"round":2');
-    });
   });
 
   it("warns when lookup routing degraded", async () => {

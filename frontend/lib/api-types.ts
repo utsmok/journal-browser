@@ -861,99 +861,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/mapper/projects/{project_id}/explore": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Explorer View
-         * @description Selection, candidates with their score features, stored edges,
-         *     the per-round include counts (the stopping line), and the per-paper
-         *     citing counts behind the cap note.
-         */
-        get: operations["explorer_view_api_v1_mapper_projects__project_id__explore_get"];
-        put?: never;
-        /**
-         * Start Expansion
-         * @description Run one expansion round (foundations, new work, similar,
-         *     recommendations, query, all) over the current selection as a job.
-         *     The body carries the explorer's year/type scope and, for a
-         *     load-more round, the citing page.
-         */
-        post: operations["start_expansion_api_v1_mapper_projects__project_id__explore_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/mapper/projects/{project_id}/explore/price": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Explore Price
-         * @description The price of the next round before running it, from the OpenAlex
-         *     price list. Load-more rounds (page above the default) fetch one
-         *     citing page per selection paper.
-         */
-        post: operations["explore_price_api_v1_mapper_projects__project_id__explore_price_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/mapper/projects/{project_id}/explore/rounds": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Round Counts
-         * @description New includes per round (the bottom bar's round breakdown),
-         *     stored data only.
-         */
-        get: operations["round_counts_api_v1_mapper_projects__project_id__explore_rounds_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/mapper/projects/{project_id}/explore/connector": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Connector
-         * @description Shortest citation paths bridging the two groups, over stored
-         *     edges only.
-         */
-        post: operations["connector_api_v1_mapper_projects__project_id__explore_connector_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/mapper/projects/{project_id}/vocabulary/phrases": {
         parameters: {
             query?: never;
@@ -1588,6 +1495,127 @@ export interface paths {
          *     question): the project must opt in with ``settings.sapbert: true``.
          */
         post: operations["options_synonyms_api_v1_mapper_projects__project_id__options_synonyms_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mapper/projects/{project_id}/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Search
+         * @description Run every enabled method on the stored inputs, then rank.
+         */
+        post: operations["start_search_api_v1_mapper_projects__project_id__search_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mapper/projects/{project_id}/search/price": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Search Price
+         * @description The estimate of the next run; no network.
+         */
+        post: operations["search_price_api_v1_mapper_projects__project_id__search_price_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mapper/projects/{project_id}/search/expand": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Expand
+         * @description Add the references or citing works of these results, then run.
+         */
+        post: operations["expand_api_v1_mapper_projects__project_id__search_expand_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mapper/projects/{project_id}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Results
+         * @description The ranked union of every method's hits, with reasons, clusters,
+         *     edges among the top results, run status and suggestions.
+         */
+        get: operations["results_api_v1_mapper_projects__project_id__results_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mapper/projects/{project_id}/papers/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Papers Bulk
+         * @description Set one state on many papers (use as seed, keep, exclude).
+         */
+        post: operations["papers_bulk_api_v1_mapper_projects__project_id__papers_bulk_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mapper/autocomplete/works": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Autocomplete Works
+         * @description OpenAlex work autocomplete for the seed box (free).
+         */
+        get: operations["autocomplete_works_api_v1_mapper_autocomplete_works_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3980,6 +4008,20 @@ export interface components {
             diamond: number;
         };
         /**
+         * AutocompleteWork
+         * @description One OpenAlex autocomplete row for the seed box (free).
+         */
+        AutocompleteWork: {
+            /** Openalex Id */
+            openalex_id: string;
+            /** Title */
+            title: string;
+            /** Hint */
+            hint: string | null;
+            /** Cited By Count */
+            cited_by_count: number | null;
+        };
+        /**
          * BibliodiversityResponse
          * @description The institution's publishing-portfolio indicators.
          *
@@ -4059,41 +4101,6 @@ export interface components {
             server_spent_today: number;
             /** Server Remaining Usd */
             server_remaining_usd: number | null;
-        };
-        /** CandidateOut */
-        CandidateOut: {
-            /** Work Id */
-            work_id: number;
-            /**
-             * State
-             * @enum {string}
-             */
-            state: "core" | "included" | "candidate" | "excluded";
-            /** Round */
-            round: number;
-            /** Title */
-            title: string;
-            /** Year */
-            year: number | null;
-            /** Type */
-            type: string | null;
-            /** Venue */
-            venue: string | null;
-            /** Doi */
-            doi: string | null;
-            /** Openalex Id */
-            openalex_id: string | null;
-            /** Cited By */
-            cited_by: {
-                [key: string]: unknown;
-            };
-            /** Sources */
-            sources: string[];
-            /** Is Retracted */
-            is_retracted: boolean;
-            features: components["schemas"]["ExplorerFeature"];
-            /** Connections */
-            connections: components["schemas"]["ConnectionOut"][];
         };
         /**
          * CanonicalOa
@@ -5465,19 +5472,6 @@ export interface components {
             /** Complete Max */
             complete_max?: number | null;
         };
-        /**
-         * CitingStat
-         * @description Per selection paper: citing works loaded so far vs the total
-         *     OpenAlex reports (the cap note and load-more button).
-         */
-        CitingStat: {
-            /** Work Id */
-            work_id: number;
-            /** Total */
-            total: number;
-            /** Loaded */
-            loaded: number;
-        };
         /** ClientInfo */
         ClientInfo: {
             /** Tz */
@@ -6072,52 +6066,6 @@ export interface components {
             oa_closed: number;
         };
         /**
-         * ConnectionOut
-         * @description One selection paper a candidate links to, and through which
-         *     sources (the inspector's "cited by k selected papers").
-         */
-        ConnectionOut: {
-            /** Work Id */
-            work_id: number;
-            /** Cites */
-            cites: boolean;
-            /** Cited By */
-            cited_by: boolean;
-            /**
-             * Sources
-             * @default []
-             */
-            sources: string[];
-        };
-        /** ConnectorIn */
-        ConnectorIn: {
-            /** Group A */
-            group_a: number[];
-            /** Group B */
-            group_b: number[];
-            /**
-             * Max Paths
-             * @default 5
-             */
-            max_paths: number;
-        };
-        /** ConnectorOut */
-        ConnectorOut: {
-            /** Paths */
-            paths: components["schemas"]["ConnectorPath"][];
-        };
-        /**
-         * ConnectorPath
-         * @description Work ids from group A to group B; hops[i] names the direction of
-         *     the edge from path[i] to path[i+1] ("cites" or "cited_by").
-         */
-        ConnectorPath: {
-            /** Path */
-            path: number[];
-            /** Hops */
-            hops: string[];
-        };
-        /**
          * ContractTextIndexRow
          * @description One deal's stored contract text as plain markdown, for the deals
          *     page's client-side search (fetched lazily, only once the reader
@@ -6591,103 +6539,6 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
-        };
-        /** ExploreIn */
-        ExploreIn: {
-            /**
-             * Mode
-             * @enum {string}
-             */
-            mode: "foundations" | "new" | "similar" | "recommendations" | "query" | "all";
-            /**
-             * Round
-             * @default 1
-             */
-            round: number;
-            /**
-             * Page
-             * @default 1
-             */
-            page: number;
-            /** Year From */
-            year_from?: number | null;
-            /** Year To */
-            year_to?: number | null;
-            /**
-             * Types
-             * @default []
-             */
-            types: string[];
-        };
-        /** ExploreJob */
-        ExploreJob: {
-            /** Job Id */
-            job_id: string;
-        };
-        /** ExplorePriceIn */
-        ExplorePriceIn: {
-            /**
-             * Mode
-             * @enum {string}
-             */
-            mode: "foundations" | "new" | "similar" | "recommendations" | "query" | "all";
-        };
-        /**
-         * ExplorePriceOut
-         * @description The price of one expansion round, from the OpenAlex price list.
-         */
-        ExplorePriceOut: {
-            /** Action */
-            action: string;
-            /** Calls */
-            calls: {
-                [key: string]: number;
-            };
-            /** Usd */
-            usd: number;
-        };
-        /**
-         * ExplorerFeature
-         * @description The raw per-score numbers; the browser turns them into scores.
-         */
-        ExplorerFeature: {
-            /** Out Links */
-            out_links: number;
-            /** In Links */
-            in_links: number;
-            /** Cocitation */
-            cocitation: number;
-            /** Coupling */
-            coupling: number;
-            /** Similarity */
-            similarity: number | null;
-            /** Excluded Share */
-            excluded_share: number;
-            /** Year */
-            year: number | null;
-        };
-        /**
-         * ExplorerOut
-         * @description Selection, candidates with features, stored edges among the shown
-         *     papers, and the per-round include counts for the stopping line.
-         */
-        ExplorerOut: {
-            /** Selection */
-            selection: components["schemas"]["PaperLite"][];
-            /** Candidates */
-            candidates: components["schemas"]["CandidateOut"][];
-            /** Edges */
-            edges: [
-                number,
-                number
-            ][];
-            /** Rounds */
-            rounds: components["schemas"]["RoundStat"][];
-            /**
-             * Citing
-             * @default []
-             */
-            citing: components["schemas"]["CitingStat"][];
         };
         /**
          * ExportIn
@@ -8075,6 +7926,20 @@ export interface components {
              */
             authors: string[];
         };
+        /** MethodSummary */
+        MethodSummary: {
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "keyword" | "semantic" | "references" | "citing" | "related" | "recommended";
+            /** Enabled */
+            enabled: boolean;
+            /** Found */
+            found: number;
+            /** Note */
+            note?: string | null;
+        };
         /** MissedCandidateOut */
         MissedCandidateOut: {
             /** Text */
@@ -8103,6 +7968,13 @@ export interface components {
              * @default []
              */
             candidates: components["schemas"]["MissedCandidateOut"][];
+        };
+        /** MissedSeed */
+        MissedSeed: {
+            /** Work Id */
+            work_id: number;
+            /** Words */
+            words: string[];
         };
         /**
          * NeighbourEdge
@@ -8767,41 +8639,6 @@ export interface components {
             /** Ref Id */
             ref_id?: string | null;
         };
-        /**
-         * PaperLite
-         * @description A paper row without inspector detail.
-         */
-        PaperLite: {
-            /** Work Id */
-            work_id: number;
-            /**
-             * State
-             * @enum {string}
-             */
-            state: "core" | "included" | "candidate" | "excluded";
-            /** Round */
-            round: number;
-            /** Title */
-            title: string;
-            /** Year */
-            year: number | null;
-            /** Type */
-            type: string | null;
-            /** Venue */
-            venue: string | null;
-            /** Doi */
-            doi: string | null;
-            /** Openalex Id */
-            openalex_id: string | null;
-            /** Cited By */
-            cited_by: {
-                [key: string]: unknown;
-            };
-            /** Sources */
-            sources: string[];
-            /** Is Retracted */
-            is_retracted: boolean;
-        };
         /** PaperOut */
         PaperOut: {
             /** Work Id */
@@ -8843,6 +8680,21 @@ export interface components {
             provenance?: {
                 [key: string]: unknown;
             }[] | null;
+        };
+        /** PapersBulkIn */
+        PapersBulkIn: {
+            /** Work Ids */
+            work_ids: number[];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "core" | "included" | "candidate" | "excluded";
+        };
+        /** PapersBulkOut */
+        PapersBulkOut: {
+            /** Updated */
+            updated: number;
         };
         /**
          * PartnerSummary
@@ -9512,20 +9364,176 @@ export interface components {
             /** Candidates */
             candidates: components["schemas"]["MatchCandidate"][];
         };
-        /** RoundStat */
-        RoundStat: {
-            /** Round */
-            round: number;
-            /** New Includes */
-            new_includes: number;
+        /** ResultCluster */
+        ResultCluster: {
+            /** Id */
+            id: number;
+            /** Label */
+            label: string;
+            /** Terms */
+            terms: string[];
+            /** Size */
+            size: number;
+            /** Seeds */
+            seeds: number;
+            /** Kept */
+            kept: number;
+            /** Mean Score */
+            mean_score: number;
+        };
+        /** ResultCounts */
+        ResultCounts: {
+            /** Seeds */
+            seeds: number;
+            /** Kept */
+            kept: number;
+            /** Excluded */
+            excluded: number;
+            /** Candidates */
+            candidates: number;
         };
         /**
-         * RoundsOut
-         * @description New includes per round; the bottom bar's round breakdown.
+         * ResultReason
+         * @description One plain-language reason; the browser words it from the kind.
+         *     ``value`` is the count, rank or similarity, ``of`` the total it is
+         *     out of (for example 3 of 5 seeds).
          */
-        RoundsOut: {
-            /** Rounds */
-            rounds: components["schemas"]["RoundStat"][];
+        ResultReason: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "cited_by_seeds" | "cites_seeds" | "keyword_rank" | "semantic_rank" | "similar" | "cocited" | "shared_refs" | "cited_in_list" | "related" | "recommended" | "many_methods";
+            /** Value */
+            value: number;
+            /** Of */
+            of?: number | null;
+        };
+        /** ResultRow */
+        ResultRow: {
+            /** Work Id */
+            work_id: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "core" | "included" | "candidate" | "excluded";
+            /** Rank */
+            rank: number;
+            /** Score */
+            score: number;
+            /** Title */
+            title: string;
+            /** Authors */
+            authors: string[];
+            /** Year */
+            year: number | null;
+            /** Type */
+            type: string | null;
+            /** Venue */
+            venue: string | null;
+            /** Doi */
+            doi: string | null;
+            /** Openalex Id */
+            openalex_id: string | null;
+            /** Cited By Count */
+            cited_by_count: number;
+            /** Is Retracted */
+            is_retracted: boolean;
+            /** Has Abstract */
+            has_abstract: boolean;
+            /** Topic */
+            topic: string | null;
+            /** Methods */
+            methods: ("keyword" | "semantic" | "references" | "citing" | "related" | "recommended")[];
+            /** Via */
+            via: components["schemas"]["ResultVia"][];
+            signals: components["schemas"]["ResultSignals"];
+            /** Reasons */
+            reasons: components["schemas"]["ResultReason"][];
+            /** Cluster */
+            cluster: number | null;
+            /** X */
+            x: number | null;
+            /** Y */
+            y: number | null;
+            /** New */
+            new: boolean;
+        };
+        /**
+         * ResultSignals
+         * @description The raw signals behind a score; null when the signal is absent.
+         */
+        ResultSignals: {
+            /** Keyword Rank */
+            keyword_rank: number | null;
+            /** Semantic Rank */
+            semantic_rank: number | null;
+            /** Cites Seeds */
+            cites_seeds: number;
+            /** Cited By Seeds */
+            cited_by_seeds: number;
+            /** Cocitation */
+            cocitation: number;
+            /** Coupling */
+            coupling: number;
+            /** Similarity */
+            similarity: number | null;
+            /** Cited In List */
+            cited_in_list: number;
+            /** Excluded Share */
+            excluded_share: number;
+        };
+        /** ResultSuggestions */
+        ResultSuggestions: {
+            /** Seeds */
+            seeds: number[];
+            /** Terms */
+            terms: components["schemas"]["TermSuggestion"][];
+            /** Missed Seeds */
+            missed_seeds: components["schemas"]["MissedSeed"][];
+            /** Off Topic Clusters */
+            off_topic_clusters: number[];
+            saturation: components["schemas"]["Saturation"];
+        };
+        /**
+         * ResultVia
+         * @description How one method found the work: the method, the input paper that
+         *     led to it (null for keyword and meaning search), and its rank in that
+         *     method's list when the method ranks.
+         */
+        ResultVia: {
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "keyword" | "semantic" | "references" | "citing" | "related" | "recommended";
+            /** From Work Id */
+            from_work_id?: number | null;
+            /** Rank */
+            rank?: number | null;
+        };
+        /** ResultsOut */
+        ResultsOut: {
+            run: components["schemas"]["SearchRunOut"];
+            /** Results */
+            results: components["schemas"]["ResultRow"][];
+            /** Clusters */
+            clusters: components["schemas"]["ResultCluster"][];
+            /** Edges */
+            edges: [
+                number,
+                number
+            ][];
+            suggestions: components["schemas"]["ResultSuggestions"];
+            counts: components["schemas"]["ResultCounts"];
+        };
+        /** Saturation */
+        Saturation: {
+            /** New In Top50 */
+            new_in_top50: number;
+            /** Has Previous */
+            has_previous: boolean;
         };
         /** ScimagojrOut */
         ScimagojrOut: {
@@ -9589,6 +9597,20 @@ export interface components {
             /** Reason */
             reason?: string | null;
         };
+        /**
+         * SearchExpandIn
+         * @description Add the references or the citing works of these results to the
+         *     next run (stored in settings.expanded), then start the run.
+         */
+        SearchExpandIn: {
+            /** Work Ids */
+            work_ids: number[];
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "references" | "citing";
+        };
         /** SearchIn */
         SearchIn: {
             /**
@@ -9615,6 +9637,52 @@ export interface components {
             filters?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /** SearchJob */
+        SearchJob: {
+            /** Job Id */
+            job_id: string;
+        };
+        /**
+         * SearchPriceOut
+         * @description The estimate of the next run, from the OpenAlex price list. The
+         *     per-method map holds the USD each enabled method adds.
+         */
+        SearchPriceOut: {
+            /** Calls */
+            calls: {
+                [key: string]: number;
+            };
+            /** Usd */
+            usd: number;
+            /** Methods */
+            methods: {
+                [key: string]: number;
+            };
+            /** Budget Remaining Usd */
+            budget_remaining_usd: number | null;
+        };
+        /** SearchRunOut */
+        SearchRunOut: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "idle" | "running" | "done" | "failed";
+            /** Job Id */
+            job_id: string | null;
+            /** Stage */
+            stage: string | null;
+            /** Started At */
+            started_at: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Inputs Changed */
+            inputs_changed: boolean;
+            /** Usd */
+            usd: number;
+            /** Methods */
+            methods: components["schemas"]["MethodSummary"][];
         };
         /** SeedImportIn */
         SeedImportIn: {
@@ -9917,6 +9985,18 @@ export interface components {
             unique: number;
             /** Unique Local */
             unique_local: number;
+        };
+        /** TermSuggestion */
+        TermSuggestion: {
+            /** Term */
+            term: string;
+            /** Count */
+            count: number;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "seeds" | "results";
         };
         /** TopicLinkRow */
         TopicLinkRow: {
@@ -12291,173 +12371,6 @@ export interface operations {
             };
         };
     };
-    explorer_view_api_v1_mapper_projects__project_id__explore_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ExplorerOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    start_expansion_api_v1_mapper_projects__project_id__explore_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ExploreIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ExploreJob"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    explore_price_api_v1_mapper_projects__project_id__explore_price_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ExplorePriceIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ExplorePriceOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    round_counts_api_v1_mapper_projects__project_id__explore_rounds_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RoundsOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    connector_api_v1_mapper_projects__project_id__explore_connector_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ConnectorIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConnectorOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     suggest_phrases_api_v1_mapper_projects__project_id__vocabulary_phrases_post: {
         parameters: {
             query?: never;
@@ -13510,6 +13423,200 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SynonymsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_search_api_v1_mapper_projects__project_id__search_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchJob"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_price_api_v1_mapper_projects__project_id__search_price_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchPriceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    expand_api_v1_mapper_projects__project_id__search_expand_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SearchExpandIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchJob"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    results_api_v1_mapper_projects__project_id__results_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    papers_bulk_api_v1_mapper_projects__project_id__papers_bulk_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PapersBulkIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PapersBulkOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    autocomplete_works_api_v1_mapper_autocomplete_works_get: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutocompleteWork"][];
                 };
             };
             /** @description Validation Error */

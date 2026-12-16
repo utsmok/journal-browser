@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { useQueryClient } from "@tanstack/react-query";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -28,7 +27,6 @@ import { QueryEditor } from "./query-editor";
 import { QueryExport } from "./query-export";
 import { QueryHarvest } from "./query-harvest";
 import { QuerySuggestions } from "./query-suggestions";
-import { TERM_COUNTS_KEY } from "@/components/mapper/inspector";
 import { useJob } from "@/lib/mapper/use-job";
 import type { HarvestOut } from "@/lib/mapper/query-api";
 
@@ -38,7 +36,6 @@ The tree auto-saves to the project (debounced); counts and suggestions
 run on demand because they cost API calls. */
 export default function Stage() {
   const { project } = useProject();
-  const queryClient = useQueryClient();
   const projectId = project.id;
 
   const [tree, setTree] = React.useState<QueryTree>(() => readTree(project.query_tree));
@@ -116,8 +113,6 @@ export default function Stage() {
         tree,
       });
       setCounts(data);
-      // Shared with the inspector so a selected term can show its coverage.
-      queryClient.setQueryData<TermCount[]>(TERM_COUNTS_KEY(projectId), data.per_term);
     } catch (err) {
       setError(
         err instanceof ApiError && err.status === 402

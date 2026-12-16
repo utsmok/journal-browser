@@ -5,14 +5,12 @@ import * as React from "react";
 
 import type { MapperPaper, MapperProject } from "@/lib/mapper/api";
 
-export const STAGES = ["seeds", "explore", "vocabulary", "query", "screen", "map"] as const;
+/** Tabs of the search workspace; the Results tab is the default. */
+export const TABS = ["results", "screen", "query", "map"] as const;
 
-export type StageId = (typeof STAGES)[number];
+export type TabId = (typeof TABS)[number];
 
-/** What the inspector shows: one paper, vocabulary term, or query clause. */
-export type Selection = { kind: "paper" | "term" | "clause"; id: string };
-
-/** The price of the paid action the current stage offers; stages publish
+/** The price of the paid action the current tab offers; tabs publish
  * it with useNextAction().publish and clear it with publish(null). */
 export type NextAction = {
   label: string;
@@ -32,14 +30,14 @@ const NextActionContext = React.createContext<NextActionValue>({
 });
 
 /** Holds the published price; ProjectProvider mounts it around the whole
- * workspace. Stages publish through useNextAction(). */
+ * workspace. Tabs publish through useNextAction(). */
 export function NextActionProvider({ children }: { children: React.ReactNode }) {
   const [price, setPrice] = React.useState<NextAction | null>(null);
   const value = React.useMemo(() => ({ price, publish: setPrice }), [price]);
   return <NextActionContext.Provider value={value}>{children}</NextActionContext.Provider>;
 }
 
-/** The next paid action's price. Only the bottom bar reads it; stages
+/** The next paid action's price. Only the bottom bar reads it; tabs
  * publish through the same context, so a price change re-renders them
  * and the bar, not the whole workspace. */
 export function useNextAction(): NextActionValue {
@@ -49,10 +47,8 @@ export function useNextAction(): NextActionValue {
 type ProjectContextValue = {
   project: MapperProject;
   papers: MapperPaper[];
-  selected: Selection | null;
-  select: (selection: Selection | null) => void;
-  stage: StageId;
-  setStage: (stage: StageId) => void;
+  tab: TabId;
+  setTab: (tab: TabId) => void;
 };
 
 const ProjectContext = React.createContext<ProjectContextValue | null>(null);
@@ -63,10 +59,10 @@ export function useProject(): ProjectContextValue {
   return value;
 }
 
-/** The stage of a workspace URL; unknown or missing ?stage= values fall back
- * to the first stage. */
-export function stageFromSearch(search: string | null): StageId {
-  return STAGES.find((stage) => stage === search) ?? STAGES[0];
+/** The tab of a workspace URL; unknown or missing ?tab= values fall back
+ * to the Results tab. */
+export function tabFromSearch(search: string | null): TabId {
+  return TABS.find((tab) => tab === search) ?? TABS[0];
 }
 
 export function ProjectProvider({
@@ -81,28 +77,20 @@ export function ProjectProvider({
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const [selected, setSelected] = React.useState<Selection | null>(null);
-  const stage = stageFromSearch(searchParams.get("stage"));
+  const tab = tabFromSearch(searchParams.get("tab"));
 
-  const setStage = React.useCallback(
-    (next: StageId) => {
+  const setTab = React.useCallback(
+    (next: TabId) => {
       const params = new URLSearchParams(searchParams);
-      params.set("stage", next);
+      params.set("tab", next);
       router.push(`${pathname}?${params}`, { scroll: false });
     },
     [router, pathname, searchParams],
   );
 
   const value = React.useMemo(
-    () => ({
-      project,
-      papers,
-      selected,
-      select: setSelected,
-      stage,
-      setStage,
-    }),
-    [project, papers, selected, stage, setStage],
+    () => ({ project, papers, tab, setTab }),
+    [project, papers, tab, setTab],
   );
 
   return (

@@ -27,7 +27,7 @@ const EXCLUSION_REASON_KEYS = [
 
 export default function ScreenStage() {
   const t = useTranslations("mapper");
-  const { project, select } = useProject();
+  const { project } = useProject();
   const queryClient = useQueryClient();
   const itemsKey = React.useMemo(
     () => ["mapper", "project", project.id, "screening-items"] as const,
@@ -192,13 +192,7 @@ export default function ScreenStage() {
         <p className="text-sm text-[var(--muted-foreground)]">{t("screen.queueDone")}</p>
       ) : (
         <article className="flex flex-col gap-3 border border-[var(--border)] bg-[var(--card)] p-4">
-          <button
-            type="button"
-            onClick={() => select({ kind: "paper", id: String(current.work_id) })}
-            className="text-left text-lg font-semibold leading-snug hover:underline"
-          >
-            {current.title}
-          </button>
+          <h2 className="text-lg font-semibold leading-snug">{current.title}</h2>
           <p className="text-xs text-[var(--muted-foreground)]">
             {[current.year, current.venue, current.doi].filter(Boolean).join(" · ")}
           </p>

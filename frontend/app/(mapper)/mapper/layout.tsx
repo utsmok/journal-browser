@@ -5,7 +5,7 @@ import { SectionMessages } from "@/i18n/section-messages";
  * host that every mapper page can open. */
 export default function MapperLayout({ children }: { children: React.ReactNode }) {
   return (
-    <SectionMessages namespaces={["mapper"]}>
+    <SectionMessages namespaces={["mapper", "mapperWorkspace", "mapperResults", "mapperViews"]}>
       <div className="flex h-dvh flex-col">
         {children}
         <KeysDialogHost />

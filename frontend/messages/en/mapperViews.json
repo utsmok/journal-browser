@@ -1,0 +1,47 @@
+{
+  "hover": {
+    "title": "{title} ({year}), score {score}",
+    "noYear": "{title}, score {score}"
+  },
+  "empty": "No results yet.",
+  "loading": "Drawing the network…",
+  "network": {
+    "byYear": "Line up by year",
+    "aria": "Network of {count} papers placed by citation links. Larger dots have higher scores. The list view shows the same papers.",
+    "legendSeeds": "Seed",
+    "legendKept": "Kept",
+    "legendNoCluster": "No topic group",
+    "legendChecked": "Checked papers show their label",
+    "legendSize": "Larger dot, higher score"
+  },
+  "clusters": {
+    "aria": "Map of {count} papers by wording similarity, in {clusters} topic groups. Choose a group in the legend to filter the list.",
+    "unplaced": "Not yet placed: {count}",
+    "legendMeta": "{seeds} seeds, {kept} kept, mean score {mean}",
+    "empty": "No papers are placed yet."
+  },
+  "timeline": {
+    "aria": "Timeline of {count} papers from {min} to {max}. Dot size shows citation counts. Drag across years to filter.",
+    "axisScore": "Score",
+    "hoverCited": "{title} ({year}), score {score}, cited {cited} times",
+    "legendCites": "Larger dot, more citations",
+    "empty": "No papers with a publication year yet."
+  },
+  "overview": {
+    "years": "Publication years",
+    "venues": "Venues",
+    "authors": "Authors",
+    "topics": "Topics",
+    "methods": "Found by",
+    "clusters": "Topic groups",
+    "methodLabels": {
+      "keyword": "Keyword search",
+      "semantic": "Meaning search",
+      "references": "References",
+      "citing": "Citing papers",
+      "related": "Related work",
+      "recommended": "Recommended"
+    },
+    "more": "{count} more"
+  }
+}

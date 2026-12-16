@@ -59,7 +59,7 @@ type TabId = (typeof TABS)[number][0];
  * institution, scale, report) once map.json exists, with the shared paper
  * panel and the CSV/JSON/PNG/SVG exports. */
 export default function Stage() {
-  const { project, setStage } = useProject();
+  const { project, setTab: setWorkspaceTab } = useProject();
   const projectId = project.id;
 
   const [view, setView] = React.useState<MapViewOut | null>(null);
@@ -448,7 +448,7 @@ export default function Stage() {
               <Report
                 data={map}
                 onShowView={(view: ReportViewId) => {
-                  if (view === "query") setStage("query");
+                  if (view === "query") setWorkspaceTab("query");
                   else setTab(view);
                 }}
               />

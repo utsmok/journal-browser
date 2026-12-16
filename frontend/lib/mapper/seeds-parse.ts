@@ -93,3 +93,31 @@ export function chunk<T>(rows: T[], size: number): T[][] {
   for (let i = 0; i < rows.length; i += size) out.push(rows.slice(i, i + size));
   return out;
 }
+
+const ID_TOKEN =
+  /^(doi:)?(https?:\/\/(?:(dx\.)?doi\.org\/)?)?10\.\d{4,9}\/\S+$|^pmid:?\d{5,9}$|^\d{5,9}$|^pmcid:?(pmc)?id?\d+$|^arxiv:\S+$|^openalex:?\S+$|^[Ww]\d+$/i;
+
+/** True for tokens the seed import endpoint can resolve (DOIs, PMIDs,
+ * PMCIDs, arXiv and OpenAlex ids). */
+export function looksLikeId(token: string): boolean {
+  return ID_TOKEN.test(token.trim());
+}
+
+/** Split the paste box into resolvable ids and reference lines. A line
+ * whose every token looks like an id goes to the import endpoint; any
+ * other line is one pasted reference for title matching. */
+export function splitPasteEntries(text: string): { ids: string[]; refs: string[] } {
+  const ids: string[] = [];
+  const refs: string[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const tokens = line.split(/[\s,;]+/).filter(Boolean);
+    if (tokens.length > 0 && tokens.every(looksLikeId)) {
+      ids.push(...splitSeedIds(line));
+    } else {
+      refs.push(line);
+    }
+  }
+  return { ids, refs };
+}

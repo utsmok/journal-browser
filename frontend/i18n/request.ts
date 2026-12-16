@@ -15,6 +15,9 @@ import funders from "../messages/en/funders.json";
 import guide from "../messages/en/guide.json";
 import home from "../messages/en/home.json";
 import mapper from "../messages/en/mapper.json";
+import mapperResults from "../messages/en/mapperResults.json";
+import mapperViews from "../messages/en/mapperViews.json";
+import mapperWorkspace from "../messages/en/mapperWorkspace.json";
 import journals from "../messages/en/journals.json";
 import orgunits from "../messages/en/orgunits.json";
 import publishers from "../messages/en/publishers.json";
@@ -52,5 +55,8 @@ export default getRequestConfig(async () => ({
     shortlist,
     workSignals,
     mapper,
+    mapperWorkspace,
+    mapperResults,
+    mapperViews,
   },
 }));
