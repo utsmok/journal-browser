@@ -178,7 +178,7 @@ The semantic search does not query Postgres. The backend holds the embeddings of
 
 ### Literature mapper
 
-The literature mapper at `/mapper` helps one person build a literature map for a research question: seed papers, citation expansion, vocabulary, a Boolean query, a methods-by-targets gap matrix, and screening. It is off by default; `JB_ENABLE_MAPPER=false` answers 404 on `/mapper` and `/api/v1/mapper`.
+The literature mapper at `/mapper` is a search workspace for one research question. You enter a question, papers you already know (seeds), search terms and a scope; **Update results** runs keyword search, OpenAlex meaning search, references and citing works of your papers, OpenAlex related works and Semantic Scholar recommendations, then ranks the combined list with a weighted reciprocal rank fusion and explains each result. Tabs keep screening, the Boolean search string with its exports, and the methods-by-targets gap map. A typical run costs about $0.01 of OpenAlex spend; repeated runs reuse stored data. It is off by default; `JB_ENABLE_MAPPER=false` answers 404 on `/mapper` and `/api/v1/mapper`.
 
 | Variable | What it is | Default |
 |---|---|---|
@@ -189,7 +189,7 @@ The literature mapper at `/mapper` helps one person build a literature map for a
 
 Users' own API keys (OpenAlex, Semantic Scholar, PubMed, OpenCitations, CORE) stay in their browser and travel in the `X-Mapper-Keys` request header. The server never stores them; the logging setup redacts the header, and API clients are pooled under a hash of the key. Every outgoing call is recorded in `mapper_requests` with its source, price class and cost; the budget and the usage figures in the workspace's bottom bar count these rows. Fetched works live in `mapper_works` and are shared by all projects, so a second project or a repeated expansion round reads them from the database instead of the network. The HTTP cache and the bibliocanon store live under `landing/mapper/`.
 
-Two optional models run on the server. Embeddings for the explorer and the map reuse the journal search model. SapBERT synonym suggestions download about 120 MB from Hugging Face the first time a project switches them on (its weights come from UMLS, which has license terms, so each project opts in). GLiNER entity extraction is not available on the server.
+Two optional models run on the server. Embeddings for result similarity, result clusters and the map reuse the journal search model. SapBERT synonym suggestions download about 120 MB from Hugging Face the first time a project switches them on (its weights come from UMLS, which has license terms, so each project opts in). GLiNER entity extraction is not available on the server.
 
 ## First boot
 
