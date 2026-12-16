@@ -2505,254 +2505,6 @@
         }
       }
     },
-    "/api/v1/mapper/projects/{project_id}/explore": {
-      "post": {
-        "tags": [
-          "mapper",
-          "mapper"
-        ],
-        "summary": "Start Expansion",
-        "description": "Run one expansion round (foundations, new work, similar,\nrecommendations, query, all) over the current selection as a job.\nThe body carries the explorer's year/type scope and, for a\nload-more round, the citing page.",
-        "operationId": "start_expansion_api_v1_mapper_projects__project_id__explore_post",
-        "parameters": [
-          {
-            "name": "project_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Project Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ExploreIn"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ExploreJob"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      },
-      "get": {
-        "tags": [
-          "mapper",
-          "mapper"
-        ],
-        "summary": "Explorer View",
-        "description": "Selection, candidates with their score features, stored edges,\nthe per-round include counts (the stopping line), and the per-paper\nciting counts behind the cap note.",
-        "operationId": "explorer_view_api_v1_mapper_projects__project_id__explore_get",
-        "parameters": [
-          {
-            "name": "project_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Project Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ExplorerOut"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/mapper/projects/{project_id}/explore/price": {
-      "post": {
-        "tags": [
-          "mapper",
-          "mapper"
-        ],
-        "summary": "Explore Price",
-        "description": "The price of the next round before running it, from the OpenAlex\nprice list. Load-more rounds (page above the default) fetch one\nciting page per selection paper.",
-        "operationId": "explore_price_api_v1_mapper_projects__project_id__explore_price_post",
-        "parameters": [
-          {
-            "name": "project_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Project Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ExplorePriceIn"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ExplorePriceOut"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/mapper/projects/{project_id}/explore/rounds": {
-      "get": {
-        "tags": [
-          "mapper",
-          "mapper"
-        ],
-        "summary": "Round Counts",
-        "description": "New includes per round (the bottom bar's round breakdown),\nstored data only.",
-        "operationId": "round_counts_api_v1_mapper_projects__project_id__explore_rounds_get",
-        "parameters": [
-          {
-            "name": "project_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Project Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RoundsOut"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/mapper/projects/{project_id}/explore/connector": {
-      "post": {
-        "tags": [
-          "mapper",
-          "mapper"
-        ],
-        "summary": "Connector",
-        "description": "Shortest citation paths bridging the two groups, over stored\nedges only.",
-        "operationId": "connector_api_v1_mapper_projects__project_id__explore_connector_post",
-        "parameters": [
-          {
-            "name": "project_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Project Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ConnectorIn"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConnectorOut"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/mapper/projects/{project_id}/vocabulary/phrases": {
       "post": {
         "tags": [
@@ -4354,6 +4106,296 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SynonymsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mapper/projects/{project_id}/search": {
+      "post": {
+        "tags": [
+          "mapper",
+          "mapper"
+        ],
+        "summary": "Start Search",
+        "description": "Run every enabled method on the stored inputs, then rank.",
+        "operationId": "start_search_api_v1_mapper_projects__project_id__search_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchJob"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mapper/projects/{project_id}/search/price": {
+      "post": {
+        "tags": [
+          "mapper",
+          "mapper"
+        ],
+        "summary": "Search Price",
+        "description": "The estimate of the next run; no network.",
+        "operationId": "search_price_api_v1_mapper_projects__project_id__search_price_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchPriceOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mapper/projects/{project_id}/search/expand": {
+      "post": {
+        "tags": [
+          "mapper",
+          "mapper"
+        ],
+        "summary": "Expand",
+        "description": "Add the references or citing works of these results, then run.",
+        "operationId": "expand_api_v1_mapper_projects__project_id__search_expand_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchExpandIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchJob"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mapper/projects/{project_id}/results": {
+      "get": {
+        "tags": [
+          "mapper",
+          "mapper"
+        ],
+        "summary": "Results",
+        "description": "The ranked union of every method's hits, with reasons, clusters,\nedges among the top results, run status and suggestions.",
+        "operationId": "results_api_v1_mapper_projects__project_id__results_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mapper/projects/{project_id}/papers/bulk": {
+      "post": {
+        "tags": [
+          "mapper",
+          "mapper"
+        ],
+        "summary": "Papers Bulk",
+        "description": "Set one state on many papers (use as seed, keep, exclude).",
+        "operationId": "papers_bulk_api_v1_mapper_projects__project_id__papers_bulk_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PapersBulkIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PapersBulkOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mapper/autocomplete/works": {
+      "get": {
+        "tags": [
+          "mapper",
+          "mapper"
+        ],
+        "summary": "Autocomplete Works",
+        "description": "OpenAlex work autocomplete for the seed box (free).",
+        "operationId": "autocomplete_works_api_v1_mapper_autocomplete_works_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 300,
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AutocompleteWork"
+                  },
+                  "title": "Response Autocomplete Works Api V1 Mapper Autocomplete Works Get"
                 }
               }
             }
@@ -29115,6 +29157,49 @@
         ],
         "title": "AuthorYearRow"
       },
+      "AutocompleteWork": {
+        "properties": {
+          "openalex_id": {
+            "type": "string",
+            "title": "Openalex Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint"
+          },
+          "cited_by_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cited By Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "openalex_id",
+          "title",
+          "hint",
+          "cited_by_count"
+        ],
+        "title": "AutocompleteWork",
+        "description": "One OpenAlex autocomplete row for the seed box (free)."
+      },
       "BibliodiversityResponse": {
         "properties": {
           "window_start": {
@@ -29291,131 +29376,6 @@
           "server_remaining_usd"
         ],
         "title": "BudgetOut"
-      },
-      "CandidateOut": {
-        "properties": {
-          "work_id": {
-            "type": "integer",
-            "title": "Work Id"
-          },
-          "state": {
-            "type": "string",
-            "enum": [
-              "core",
-              "included",
-              "candidate",
-              "excluded"
-            ],
-            "title": "State"
-          },
-          "round": {
-            "type": "integer",
-            "title": "Round"
-          },
-          "title": {
-            "type": "string",
-            "title": "Title"
-          },
-          "year": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Year"
-          },
-          "type": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Type"
-          },
-          "venue": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Venue"
-          },
-          "doi": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Doi"
-          },
-          "openalex_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Openalex Id"
-          },
-          "cited_by": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Cited By"
-          },
-          "sources": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Sources"
-          },
-          "is_retracted": {
-            "type": "boolean",
-            "title": "Is Retracted"
-          },
-          "features": {
-            "$ref": "#/components/schemas/ExplorerFeature"
-          },
-          "connections": {
-            "items": {
-              "$ref": "#/components/schemas/ConnectionOut"
-            },
-            "type": "array",
-            "title": "Connections"
-          }
-        },
-        "type": "object",
-        "required": [
-          "work_id",
-          "state",
-          "round",
-          "title",
-          "year",
-          "type",
-          "venue",
-          "doi",
-          "openalex_id",
-          "cited_by",
-          "sources",
-          "is_retracted",
-          "features",
-          "connections"
-        ],
-        "title": "CandidateOut"
       },
       "CanonicalOa": {
         "properties": {
@@ -32976,30 +32936,6 @@
         "type": "object",
         "title": "CitedYearRange"
       },
-      "CitingStat": {
-        "properties": {
-          "work_id": {
-            "type": "integer",
-            "title": "Work Id"
-          },
-          "total": {
-            "type": "integer",
-            "title": "Total"
-          },
-          "loaded": {
-            "type": "integer",
-            "title": "Loaded"
-          }
-        },
-        "type": "object",
-        "required": [
-          "work_id",
-          "total",
-          "loaded"
-        ],
-        "title": "CitingStat",
-        "description": "Per selection paper: citing works loaded so far vs the total\nOpenAlex reports (the cap note and load-more button)."
-      },
       "ClientInfo": {
         "properties": {
           "tz": {
@@ -34416,114 +34352,6 @@
         ],
         "title": "CollaborationYearCount"
       },
-      "ConnectionOut": {
-        "properties": {
-          "work_id": {
-            "type": "integer",
-            "title": "Work Id"
-          },
-          "cites": {
-            "type": "boolean",
-            "title": "Cites"
-          },
-          "cited_by": {
-            "type": "boolean",
-            "title": "Cited By"
-          },
-          "sources": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Sources",
-            "default": []
-          }
-        },
-        "type": "object",
-        "required": [
-          "work_id",
-          "cites",
-          "cited_by"
-        ],
-        "title": "ConnectionOut",
-        "description": "One selection paper a candidate links to, and through which\nsources (the inspector's \"cited by k selected papers\")."
-      },
-      "ConnectorIn": {
-        "properties": {
-          "group_a": {
-            "items": {
-              "type": "integer"
-            },
-            "type": "array",
-            "maxItems": 100,
-            "minItems": 1,
-            "title": "Group A"
-          },
-          "group_b": {
-            "items": {
-              "type": "integer"
-            },
-            "type": "array",
-            "maxItems": 100,
-            "minItems": 1,
-            "title": "Group B"
-          },
-          "max_paths": {
-            "type": "integer",
-            "maximum": 20.0,
-            "minimum": 1.0,
-            "title": "Max Paths",
-            "default": 5
-          }
-        },
-        "type": "object",
-        "required": [
-          "group_a",
-          "group_b"
-        ],
-        "title": "ConnectorIn"
-      },
-      "ConnectorOut": {
-        "properties": {
-          "paths": {
-            "items": {
-              "$ref": "#/components/schemas/ConnectorPath"
-            },
-            "type": "array",
-            "title": "Paths"
-          }
-        },
-        "type": "object",
-        "required": [
-          "paths"
-        ],
-        "title": "ConnectorOut"
-      },
-      "ConnectorPath": {
-        "properties": {
-          "path": {
-            "items": {
-              "type": "integer"
-            },
-            "type": "array",
-            "title": "Path"
-          },
-          "hops": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Hops"
-          }
-        },
-        "type": "object",
-        "required": [
-          "path",
-          "hops"
-        ],
-        "title": "ConnectorPath",
-        "description": "Work ids from group A to group B; hops[i] names the direction of\nthe edge from path[i] to path[i+1] (\"cites\" or \"cited_by\")."
-      },
       "ContractTextIndexRow": {
         "properties": {
           "deal_id": {
@@ -35920,254 +35748,6 @@
           "created_at"
         ],
         "title": "EventOut"
-      },
-      "ExploreIn": {
-        "properties": {
-          "mode": {
-            "type": "string",
-            "enum": [
-              "foundations",
-              "new",
-              "similar",
-              "recommendations",
-              "query",
-              "all"
-            ],
-            "title": "Mode"
-          },
-          "round": {
-            "type": "integer",
-            "maximum": 999.0,
-            "minimum": 1.0,
-            "title": "Round",
-            "default": 1
-          },
-          "page": {
-            "type": "integer",
-            "maximum": 100.0,
-            "minimum": 1.0,
-            "title": "Page",
-            "default": 1
-          },
-          "year_from": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 3000.0,
-                "minimum": 1000.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Year From"
-          },
-          "year_to": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 3000.0,
-                "minimum": 1000.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Year To"
-          },
-          "types": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "maxItems": 20,
-            "title": "Types",
-            "default": []
-          }
-        },
-        "type": "object",
-        "required": [
-          "mode"
-        ],
-        "title": "ExploreIn"
-      },
-      "ExploreJob": {
-        "properties": {
-          "job_id": {
-            "type": "string",
-            "title": "Job Id"
-          }
-        },
-        "type": "object",
-        "required": [
-          "job_id"
-        ],
-        "title": "ExploreJob"
-      },
-      "ExplorePriceIn": {
-        "properties": {
-          "mode": {
-            "type": "string",
-            "enum": [
-              "foundations",
-              "new",
-              "similar",
-              "recommendations",
-              "query",
-              "all"
-            ],
-            "title": "Mode"
-          }
-        },
-        "type": "object",
-        "required": [
-          "mode"
-        ],
-        "title": "ExplorePriceIn"
-      },
-      "ExplorePriceOut": {
-        "properties": {
-          "action": {
-            "type": "string",
-            "title": "Action"
-          },
-          "calls": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "type": "object",
-            "title": "Calls"
-          },
-          "usd": {
-            "type": "number",
-            "title": "Usd"
-          }
-        },
-        "type": "object",
-        "required": [
-          "action",
-          "calls",
-          "usd"
-        ],
-        "title": "ExplorePriceOut",
-        "description": "The price of one expansion round, from the OpenAlex price list."
-      },
-      "ExplorerFeature": {
-        "properties": {
-          "out_links": {
-            "type": "integer",
-            "title": "Out Links"
-          },
-          "in_links": {
-            "type": "integer",
-            "title": "In Links"
-          },
-          "cocitation": {
-            "type": "number",
-            "title": "Cocitation"
-          },
-          "coupling": {
-            "type": "number",
-            "title": "Coupling"
-          },
-          "similarity": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Similarity"
-          },
-          "excluded_share": {
-            "type": "number",
-            "title": "Excluded Share"
-          },
-          "year": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Year"
-          }
-        },
-        "type": "object",
-        "required": [
-          "out_links",
-          "in_links",
-          "cocitation",
-          "coupling",
-          "similarity",
-          "excluded_share",
-          "year"
-        ],
-        "title": "ExplorerFeature",
-        "description": "The raw per-score numbers; the browser turns them into scores."
-      },
-      "ExplorerOut": {
-        "properties": {
-          "selection": {
-            "items": {
-              "$ref": "#/components/schemas/PaperLite"
-            },
-            "type": "array",
-            "title": "Selection"
-          },
-          "candidates": {
-            "items": {
-              "$ref": "#/components/schemas/CandidateOut"
-            },
-            "type": "array",
-            "title": "Candidates"
-          },
-          "edges": {
-            "items": {
-              "prefixItems": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "integer"
-                }
-              ],
-              "type": "array",
-              "maxItems": 2,
-              "minItems": 2
-            },
-            "type": "array",
-            "title": "Edges"
-          },
-          "rounds": {
-            "items": {
-              "$ref": "#/components/schemas/RoundStat"
-            },
-            "type": "array",
-            "title": "Rounds"
-          },
-          "citing": {
-            "items": {
-              "$ref": "#/components/schemas/CitingStat"
-            },
-            "type": "array",
-            "title": "Citing",
-            "default": []
-          }
-        },
-        "type": "object",
-        "required": [
-          "selection",
-          "candidates",
-          "edges",
-          "rounds"
-        ],
-        "title": "ExplorerOut",
-        "description": "Selection, candidates with features, stored edges among the shown\npapers, and the per-round include counts for the stopping line."
       },
       "ExportIn": {
         "properties": {
@@ -40102,6 +39682,48 @@
         ],
         "title": "MatchCandidate"
       },
+      "MethodSummary": {
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "keyword",
+              "semantic",
+              "references",
+              "citing",
+              "related",
+              "recommended"
+            ],
+            "title": "Method"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "found": {
+            "type": "integer",
+            "title": "Found"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "method",
+          "enabled",
+          "found"
+        ],
+        "title": "MethodSummary"
+      },
       "MissedCandidateOut": {
         "properties": {
           "text": {
@@ -40196,6 +39818,27 @@
           "present_terms"
         ],
         "title": "MissedCoreOut"
+      },
+      "MissedSeed": {
+        "properties": {
+          "work_id": {
+            "type": "integer",
+            "title": "Work Id"
+          },
+          "words": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Words"
+          }
+        },
+        "type": "object",
+        "required": [
+          "work_id",
+          "words"
+        ],
+        "title": "MissedSeed"
       },
       "NeighbourEdge": {
         "properties": {
@@ -41970,120 +41613,6 @@
         ],
         "title": "PageViewIn"
       },
-      "PaperLite": {
-        "properties": {
-          "work_id": {
-            "type": "integer",
-            "title": "Work Id"
-          },
-          "state": {
-            "type": "string",
-            "enum": [
-              "core",
-              "included",
-              "candidate",
-              "excluded"
-            ],
-            "title": "State"
-          },
-          "round": {
-            "type": "integer",
-            "title": "Round"
-          },
-          "title": {
-            "type": "string",
-            "title": "Title"
-          },
-          "year": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Year"
-          },
-          "type": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Type"
-          },
-          "venue": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Venue"
-          },
-          "doi": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Doi"
-          },
-          "openalex_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Openalex Id"
-          },
-          "cited_by": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Cited By"
-          },
-          "sources": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Sources"
-          },
-          "is_retracted": {
-            "type": "boolean",
-            "title": "Is Retracted"
-          }
-        },
-        "type": "object",
-        "required": [
-          "work_id",
-          "state",
-          "round",
-          "title",
-          "year",
-          "type",
-          "venue",
-          "doi",
-          "openalex_id",
-          "cited_by",
-          "sources",
-          "is_retracted"
-        ],
-        "title": "PaperLite",
-        "description": "A paper row without inspector detail."
-      },
       "PaperOut": {
         "properties": {
           "work_id": {
@@ -42215,6 +41744,48 @@
           "state"
         ],
         "title": "PaperPut"
+      },
+      "PapersBulkIn": {
+        "properties": {
+          "work_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Work Ids"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "core",
+              "included",
+              "candidate",
+              "excluded"
+            ],
+            "title": "State"
+          }
+        },
+        "type": "object",
+        "required": [
+          "work_ids",
+          "state"
+        ],
+        "title": "PapersBulkIn"
+      },
+      "PapersBulkOut": {
+        "properties": {
+          "updated": {
+            "type": "integer",
+            "title": "Updated"
+          }
+        },
+        "type": "object",
+        "required": [
+          "updated"
+        ],
+        "title": "PapersBulkOut"
       },
       "PartnerSummary": {
         "properties": {
@@ -43996,40 +43567,568 @@
         ],
         "title": "ReferenceMatchRow"
       },
-      "RoundStat": {
+      "ResultCluster": {
         "properties": {
-          "round": {
+          "id": {
             "type": "integer",
-            "title": "Round"
+            "title": "Id"
           },
-          "new_includes": {
-            "type": "integer",
-            "title": "New Includes"
-          }
-        },
-        "type": "object",
-        "required": [
-          "round",
-          "new_includes"
-        ],
-        "title": "RoundStat"
-      },
-      "RoundsOut": {
-        "properties": {
-          "rounds": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "terms": {
             "items": {
-              "$ref": "#/components/schemas/RoundStat"
+              "type": "string"
             },
             "type": "array",
-            "title": "Rounds"
+            "title": "Terms"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          },
+          "seeds": {
+            "type": "integer",
+            "title": "Seeds"
+          },
+          "kept": {
+            "type": "integer",
+            "title": "Kept"
+          },
+          "mean_score": {
+            "type": "number",
+            "title": "Mean Score"
           }
         },
         "type": "object",
         "required": [
-          "rounds"
+          "id",
+          "label",
+          "terms",
+          "size",
+          "seeds",
+          "kept",
+          "mean_score"
         ],
-        "title": "RoundsOut",
-        "description": "New includes per round; the bottom bar's round breakdown."
+        "title": "ResultCluster"
+      },
+      "ResultCounts": {
+        "properties": {
+          "seeds": {
+            "type": "integer",
+            "title": "Seeds"
+          },
+          "kept": {
+            "type": "integer",
+            "title": "Kept"
+          },
+          "excluded": {
+            "type": "integer",
+            "title": "Excluded"
+          },
+          "candidates": {
+            "type": "integer",
+            "title": "Candidates"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seeds",
+          "kept",
+          "excluded",
+          "candidates"
+        ],
+        "title": "ResultCounts"
+      },
+      "ResultReason": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "cited_by_seeds",
+              "cites_seeds",
+              "keyword_rank",
+              "semantic_rank",
+              "similar",
+              "cocited",
+              "shared_refs",
+              "cited_in_list",
+              "related",
+              "recommended",
+              "many_methods"
+            ],
+            "title": "Kind"
+          },
+          "value": {
+            "type": "number",
+            "title": "Value"
+          },
+          "of": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Of"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "value"
+        ],
+        "title": "ResultReason",
+        "description": "One plain-language reason; the browser words it from the kind.\n``value`` is the count, rank or similarity, ``of`` the total it is\nout of (for example 3 of 5 seeds)."
+      },
+      "ResultRow": {
+        "properties": {
+          "work_id": {
+            "type": "integer",
+            "title": "Work Id"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "core",
+              "included",
+              "candidate",
+              "excluded"
+            ],
+            "title": "State"
+          },
+          "rank": {
+            "type": "integer",
+            "title": "Rank"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "authors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Authors"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          },
+          "venue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Venue"
+          },
+          "doi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doi"
+          },
+          "openalex_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Openalex Id"
+          },
+          "cited_by_count": {
+            "type": "integer",
+            "title": "Cited By Count"
+          },
+          "is_retracted": {
+            "type": "boolean",
+            "title": "Is Retracted"
+          },
+          "has_abstract": {
+            "type": "boolean",
+            "title": "Has Abstract"
+          },
+          "topic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topic"
+          },
+          "methods": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "keyword",
+                "semantic",
+                "references",
+                "citing",
+                "related",
+                "recommended"
+              ]
+            },
+            "type": "array",
+            "title": "Methods"
+          },
+          "via": {
+            "items": {
+              "$ref": "#/components/schemas/ResultVia"
+            },
+            "type": "array",
+            "title": "Via"
+          },
+          "signals": {
+            "$ref": "#/components/schemas/ResultSignals"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ResultReason"
+            },
+            "type": "array",
+            "title": "Reasons"
+          },
+          "cluster": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cluster"
+          },
+          "x": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "X"
+          },
+          "y": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Y"
+          },
+          "new": {
+            "type": "boolean",
+            "title": "New"
+          }
+        },
+        "type": "object",
+        "required": [
+          "work_id",
+          "state",
+          "rank",
+          "score",
+          "title",
+          "authors",
+          "year",
+          "type",
+          "venue",
+          "doi",
+          "openalex_id",
+          "cited_by_count",
+          "is_retracted",
+          "has_abstract",
+          "topic",
+          "methods",
+          "via",
+          "signals",
+          "reasons",
+          "cluster",
+          "x",
+          "y",
+          "new"
+        ],
+        "title": "ResultRow"
+      },
+      "ResultSignals": {
+        "properties": {
+          "keyword_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keyword Rank"
+          },
+          "semantic_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Semantic Rank"
+          },
+          "cites_seeds": {
+            "type": "integer",
+            "title": "Cites Seeds"
+          },
+          "cited_by_seeds": {
+            "type": "integer",
+            "title": "Cited By Seeds"
+          },
+          "cocitation": {
+            "type": "number",
+            "title": "Cocitation"
+          },
+          "coupling": {
+            "type": "number",
+            "title": "Coupling"
+          },
+          "similarity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Similarity"
+          },
+          "cited_in_list": {
+            "type": "integer",
+            "title": "Cited In List"
+          },
+          "excluded_share": {
+            "type": "number",
+            "title": "Excluded Share"
+          }
+        },
+        "type": "object",
+        "required": [
+          "keyword_rank",
+          "semantic_rank",
+          "cites_seeds",
+          "cited_by_seeds",
+          "cocitation",
+          "coupling",
+          "similarity",
+          "cited_in_list",
+          "excluded_share"
+        ],
+        "title": "ResultSignals",
+        "description": "The raw signals behind a score; null when the signal is absent."
+      },
+      "ResultSuggestions": {
+        "properties": {
+          "seeds": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Seeds"
+          },
+          "terms": {
+            "items": {
+              "$ref": "#/components/schemas/TermSuggestion"
+            },
+            "type": "array",
+            "title": "Terms"
+          },
+          "missed_seeds": {
+            "items": {
+              "$ref": "#/components/schemas/MissedSeed"
+            },
+            "type": "array",
+            "title": "Missed Seeds"
+          },
+          "off_topic_clusters": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Off Topic Clusters"
+          },
+          "saturation": {
+            "$ref": "#/components/schemas/Saturation"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seeds",
+          "terms",
+          "missed_seeds",
+          "off_topic_clusters",
+          "saturation"
+        ],
+        "title": "ResultSuggestions"
+      },
+      "ResultVia": {
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "keyword",
+              "semantic",
+              "references",
+              "citing",
+              "related",
+              "recommended"
+            ],
+            "title": "Method"
+          },
+          "from_work_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Work Id"
+          },
+          "rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank"
+          }
+        },
+        "type": "object",
+        "required": [
+          "method"
+        ],
+        "title": "ResultVia",
+        "description": "How one method found the work: the method, the input paper that\nled to it (null for keyword and meaning search), and its rank in that\nmethod's list when the method ranks."
+      },
+      "ResultsOut": {
+        "properties": {
+          "run": {
+            "$ref": "#/components/schemas/SearchRunOut"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/ResultRow"
+            },
+            "type": "array",
+            "title": "Results"
+          },
+          "clusters": {
+            "items": {
+              "$ref": "#/components/schemas/ResultCluster"
+            },
+            "type": "array",
+            "title": "Clusters"
+          },
+          "edges": {
+            "items": {
+              "prefixItems": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "integer"
+                }
+              ],
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "type": "array",
+            "title": "Edges"
+          },
+          "suggestions": {
+            "$ref": "#/components/schemas/ResultSuggestions"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ResultCounts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run",
+          "results",
+          "clusters",
+          "edges",
+          "suggestions",
+          "counts"
+        ],
+        "title": "ResultsOut"
+      },
+      "Saturation": {
+        "properties": {
+          "new_in_top50": {
+            "type": "integer",
+            "title": "New In Top50"
+          },
+          "has_previous": {
+            "type": "boolean",
+            "title": "Has Previous"
+          }
+        },
+        "type": "object",
+        "required": [
+          "new_in_top50",
+          "has_previous"
+        ],
+        "title": "Saturation"
       },
       "ScimagojrOut": {
         "properties": {
@@ -44260,6 +44359,34 @@
         "title": "ScreeningLabelIn",
         "description": "One screening decision. ``null`` undoes a label; ``reason`` is the\nexclusion note (kept on the paper)."
       },
+      "SearchExpandIn": {
+        "properties": {
+          "work_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Work Ids"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "references",
+              "citing"
+            ],
+            "title": "Direction"
+          }
+        },
+        "type": "object",
+        "required": [
+          "work_ids",
+          "direction"
+        ],
+        "title": "SearchExpandIn",
+        "description": "Add the references or the citing works of these results to the\nnext run (stored in settings.expanded), then start the run."
+      },
       "SearchIn": {
         "properties": {
           "type": {
@@ -44346,6 +44473,148 @@
           "path"
         ],
         "title": "SearchIn"
+      },
+      "SearchJob": {
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "title": "Job Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "job_id"
+        ],
+        "title": "SearchJob"
+      },
+      "SearchPriceOut": {
+        "properties": {
+          "calls": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Calls"
+          },
+          "usd": {
+            "type": "number",
+            "title": "Usd"
+          },
+          "methods": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Methods"
+          },
+          "budget_remaining_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Remaining Usd"
+          }
+        },
+        "type": "object",
+        "required": [
+          "calls",
+          "usd",
+          "methods",
+          "budget_remaining_usd"
+        ],
+        "title": "SearchPriceOut",
+        "description": "The estimate of the next run, from the OpenAlex price list. The\nper-method map holds the USD each enabled method adds."
+      },
+      "SearchRunOut": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "idle",
+              "running",
+              "done",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "inputs_changed": {
+            "type": "boolean",
+            "title": "Inputs Changed"
+          },
+          "usd": {
+            "type": "number",
+            "title": "Usd"
+          },
+          "methods": {
+            "items": {
+              "$ref": "#/components/schemas/MethodSummary"
+            },
+            "type": "array",
+            "title": "Methods"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "job_id",
+          "stage",
+          "started_at",
+          "finished_at",
+          "inputs_changed",
+          "usd",
+          "methods"
+        ],
+        "title": "SearchRunOut"
       },
       "SeedImportIn": {
         "properties": {
@@ -45175,6 +45444,33 @@
           "unique_local"
         ],
         "title": "TermCountOut"
+      },
+      "TermSuggestion": {
+        "properties": {
+          "term": {
+            "type": "string",
+            "title": "Term"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "seeds",
+              "results"
+            ],
+            "title": "Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "term",
+          "count",
+          "source"
+        ],
+        "title": "TermSuggestion"
       },
       "TopicLinkRow": {
         "properties": {

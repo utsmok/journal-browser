@@ -409,124 +409,192 @@ class EnrichOut(BaseModel):
     per_source: dict[str, Any]
 
 
-# --- Stage 2: explore (explorer slice) ---
+# --- Search workspace (docs/dev/lit-wizard/REVAMP.md) ---
+
+SearchMethod = Literal["keyword", "semantic", "references", "citing", "related", "recommended"]
+
+ReasonKind = Literal[
+    "cited_by_seeds",
+    "cites_seeds",
+    "keyword_rank",
+    "semantic_rank",
+    "similar",
+    "cocited",
+    "shared_refs",
+    "cited_in_list",
+    "related",
+    "recommended",
+    "many_methods",
+]
 
 
-class ExploreIn(BaseModel):
-    mode: Literal["foundations", "new", "similar", "recommendations", "query", "all"]
-    round: int = Field(default=1, ge=1, le=999)
-    # Load-more page for the citing search (1 = the default round).
-    page: int = Field(default=1, ge=1, le=100)
-    # Year-range and work-type scope applied before the graph is built.
-    year_from: int | None = Field(default=None, ge=1000, le=3000)
-    year_to: int | None = Field(default=None, ge=1000, le=3000)
-    types: list[str] = Field(default=[], max_length=20)
-
-
-class ExploreJob(BaseModel):
+class SearchJob(BaseModel):
     job_id: str
 
 
-class CitingStat(BaseModel):
-    """Per selection paper: citing works loaded so far vs the total
-    OpenAlex reports (the cap note and load-more button)."""
+class SearchPriceOut(BaseModel):
+    """The estimate of the next run, from the OpenAlex price list. The
+    per-method map holds the USD each enabled method adds."""
 
-    work_id: int
-    total: int
-    loaded: int
+    calls: dict[str, int]
+    usd: float
+    methods: dict[str, float]
+    budget_remaining_usd: float | None
 
 
-class ExplorerFeature(BaseModel):
-    """The raw per-score numbers; the browser turns them into scores."""
+class SearchExpandIn(BaseModel):
+    """Add the references or the citing works of these results to the
+    next run (stored in settings.expanded), then start the run."""
 
-    out_links: int
-    in_links: int
+    work_ids: list[int] = Field(min_length=1, max_length=50)
+    direction: Literal["references", "citing"]
+
+
+class PapersBulkIn(BaseModel):
+    work_ids: list[int] = Field(min_length=1, max_length=1000)
+    state: ProjectState
+
+
+class PapersBulkOut(BaseModel):
+    updated: int
+
+
+class AutocompleteWork(BaseModel):
+    """One OpenAlex autocomplete row for the seed box (free)."""
+
+    openalex_id: str
+    title: str
+    hint: str | None
+    cited_by_count: int | None
+
+
+class ResultSignals(BaseModel):
+    """The raw signals behind a score; null when the signal is absent."""
+
+    keyword_rank: int | None
+    semantic_rank: int | None
+    # Seeds and kept papers this work cites / that cite this work.
+    cites_seeds: int
+    cited_by_seeds: int
     cocitation: float
     coupling: float
     similarity: float | None
+    cited_in_list: int
     excluded_share: float
-    year: int | None
 
 
-class ConnectionOut(BaseModel):
-    """One selection paper a candidate links to, and through which
-    sources (the inspector's "cited by k selected papers")."""
+class ResultVia(BaseModel):
+    """How one method found the work: the method, the input paper that
+    led to it (null for keyword and meaning search), and its rank in that
+    method's list when the method ranks."""
 
-    work_id: int
-    cites: bool
-    cited_by: bool
-    sources: list[str] = []
+    method: SearchMethod
+    from_work_id: int | None = None
+    rank: int | None = None
 
 
-class PaperLite(BaseModel):
-    """A paper row without inspector detail."""
+class ResultReason(BaseModel):
+    """One plain-language reason; the browser words it from the kind.
+    ``value`` is the count, rank or similarity, ``of`` the total it is
+    out of (for example 3 of 5 seeds)."""
 
+    kind: ReasonKind
+    value: float
+    of: int | None = None
+
+
+class ResultRow(BaseModel):
     work_id: int
     state: ProjectState
-    round: int
+    rank: int
+    # 0 to 100, relative to the best result.
+    score: float
     title: str
+    authors: list[str]
     year: int | None
     type: str | None
     venue: str | None
     doi: str | None
     openalex_id: str | None
-    cited_by: dict[str, Any]
-    sources: list[str]
+    cited_by_count: int
     is_retracted: bool
+    has_abstract: bool
+    topic: str | None
+    methods: list[SearchMethod]
+    via: list[ResultVia]
+    signals: ResultSignals
+    reasons: list[ResultReason]
+    cluster: int | None
+    x: float | None
+    y: float | None
+    # Not in the top 50 of the previous run.
+    new: bool
 
 
-class CandidateOut(PaperLite):
-    features: ExplorerFeature
-    connections: list[ConnectionOut]
+class ResultCluster(BaseModel):
+    id: int
+    label: str
+    terms: list[str]
+    size: int
+    seeds: int
+    kept: int
+    mean_score: float
 
 
-class RoundStat(BaseModel):
-    round: int
-    new_includes: int
+class MethodSummary(BaseModel):
+    method: SearchMethod
+    enabled: bool
+    found: int
+    note: str | None = None
 
 
-class ExplorerOut(BaseModel):
-    """Selection, candidates with features, stored edges among the shown
-    papers, and the per-round include counts for the stopping line."""
-
-    selection: list[PaperLite]
-    candidates: list[CandidateOut]
-    edges: list[tuple[int, int]]
-    rounds: list[RoundStat]
-    citing: list[CitingStat] = []
-
-
-class RoundsOut(BaseModel):
-    """New includes per round; the bottom bar's round breakdown."""
-
-    rounds: list[RoundStat]
-
-
-class ExplorePriceIn(BaseModel):
-    mode: Literal["foundations", "new", "similar", "recommendations", "query", "all"]
-
-
-class ExplorePriceOut(BaseModel):
-    """The price of one expansion round, from the OpenAlex price list."""
-
-    action: str
-    calls: dict[str, int]
+class SearchRunOut(BaseModel):
+    status: Literal["idle", "running", "done", "failed"]
+    job_id: str | None
+    stage: str | None
+    started_at: datetime | None
+    finished_at: datetime | None
+    # The inputs changed since the last finished run.
+    inputs_changed: bool
     usd: float
+    methods: list[MethodSummary]
 
 
-class ConnectorIn(BaseModel):
-    group_a: list[int] = Field(min_length=1, max_length=100)
-    group_b: list[int] = Field(min_length=1, max_length=100)
-    max_paths: int = Field(default=5, ge=1, le=20)
+class TermSuggestion(BaseModel):
+    term: str
+    count: int
+    source: Literal["seeds", "results"]
 
 
-class ConnectorPath(BaseModel):
-    """Work ids from group A to group B; hops[i] names the direction of
-    the edge from path[i] to path[i+1] ("cites" or "cited_by")."""
-
-    path: list[int]
-    hops: list[str]
+class MissedSeed(BaseModel):
+    work_id: int
+    words: list[str]
 
 
-class ConnectorOut(BaseModel):
-    paths: list[ConnectorPath]
+class Saturation(BaseModel):
+    new_in_top50: int
+    has_previous: bool
+
+
+class ResultSuggestions(BaseModel):
+    seeds: list[int]
+    terms: list[TermSuggestion]
+    missed_seeds: list[MissedSeed]
+    off_topic_clusters: list[int]
+    saturation: Saturation
+
+
+class ResultCounts(BaseModel):
+    seeds: int
+    kept: int
+    excluded: int
+    candidates: int
+
+
+class ResultsOut(BaseModel):
+    run: SearchRunOut
+    results: list[ResultRow]
+    clusters: list[ResultCluster]
+    edges: list[tuple[int, int]]
+    suggestions: ResultSuggestions
+    counts: ResultCounts

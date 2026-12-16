@@ -209,6 +209,8 @@ def core_coverage(
     works: list[MapperWork],
     terms: list[dict[str, Any]],
     background: list[MapperWork] | None = None,
+    *,
+    background_counts: bool = True,
 ) -> dict[str, Any]:
     """Which core papers match which term and block, computed locally
     against title and abstract. Returns ``per_term`` and ``per_block``
@@ -217,8 +219,9 @@ def core_coverage(
     terms and ranked repair candidates), ``unique_term`` (per term: the
     stored papers the term alone keeps in the query) and
     ``expand_block`` (per block: the stored papers disabling the block
-    would add). The last two need ``background`` (every stored paper);
-    without it they stay empty."""
+    would add). The last two need ``background`` (every stored paper)
+    and ``background_counts``; otherwise they stay empty and the
+    background only ranks the repair candidates."""
     block_ids = sorted({t["block_id"] for t in terms if t["block_id"] is not None})
     prepared = [(term, _term_tokens(term)) for term in terms]
     per_term: dict[str, list[int]] = {}
@@ -231,7 +234,7 @@ def core_coverage(
     for work in background or []:
         text_tokens = _tokens(f"{work.title or ''} {work.abstract or ''}")
         background_df.update(_grams(text_tokens))
-        if not block_ids:
+        if not block_ids or not background_counts:
             continue
         matched = [term for term, words in prepared if _match_tokens(text_tokens, words)]
         matched_blocks = {t["block_id"] for t in matched}

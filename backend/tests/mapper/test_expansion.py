@@ -552,21 +552,3 @@ async def test_scope_filters_drop_out_of_range(db, monkeypatch) -> None:
     assert result["added"] == 0
     rows = (await db.execute(MapperProjectPaper.__table__.select())).fetchall()
     assert [row.state for row in rows].count("candidate") == 1
-
-
-def test_price_explore_call_mix() -> None:
-    assert expansion.price_explore("foundations", 2) == {
-        "action": "explore",
-        "calls": {"single": 2},
-        "usd": 0.0,
-    }
-    assert expansion.price_explore("new", 2)["calls"] == {"filter": 4}
-    assert expansion.price_explore("similar", 3) == {
-        "action": "explore",
-        "calls": {},
-        "usd": 0.0,
-    }
-    assert expansion.price_explore("query", 1)["calls"] == {"search": 1}
-    mix = expansion.price_explore("all", 2)
-    assert mix["calls"] == {"single": 2, "filter": 4, "search": 1}
-    assert mix["usd"] == round(4 * 0.0001 + 0.001, 6)

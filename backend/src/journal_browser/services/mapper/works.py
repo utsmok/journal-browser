@@ -666,6 +666,13 @@ async def _datacite_entry(doi: str) -> tuple[str, dict[str, Any]]:
     return "datacite", {"related": related} if related else {}
 
 
+def _oa_key(raw: str | None) -> str | None:
+    """The bare OpenAlex id ("W123") from a full URL or a bare id."""
+    if not raw or not raw.strip():
+        return None
+    return raw.strip().rsplit("/", 1)[-1].upper() or None
+
+
 async def upsert_openalex(session: AsyncSession, works: list[OpenAlexWork]) -> dict[str, int]:
     """Store and project OpenAlex works already fetched (search results):
     adapt through bibliocanon, add to the store, fuse, and merge into
