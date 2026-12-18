@@ -482,3 +482,73 @@ class UsageSummaryOut(BaseModel):
     errors: list[UsageErrorGroup]
     countries: list[UsageCountryCount]
     sessions: int
+
+
+class CorrectionChannel(BaseModel):
+    """Where one source takes corrections (bibliocanon's CORRECTIONS)."""
+
+    who: str
+    url: str | None = None
+    format: str = "text"
+
+
+class VenueDiscrepancyOut(BaseModel):
+    """One journal field on which its sources disagree: each source's
+    value, whose value the fused record uses, and where to report the
+    others (services/venue_discrepancies.py)."""
+
+    issn_l: str
+    title: str | None = None
+    openalex_id: str | None = None
+    field: str
+    level: str
+    chosen: list[str] = []
+    values: dict[str, Any] = {}
+    dissent: list[str] = []
+    fix_at: dict[str, CorrectionChannel] = {}
+
+
+class VenueDiscrepancyGroupOut(BaseModel):
+    """How many disagreements one source dissent on one field."""
+
+    source: str
+    field: str
+    level: str
+    count: int
+
+
+class VenueAgreementOut(BaseModel):
+    """How often two sources agree on one journal field."""
+
+    field: str
+    left: str
+    right: str
+    compared: int
+    agreed: int
+    minor: int
+    conflicted: int
+    rate: float | None = None
+
+
+class VenueDiscrepancyIndex(BaseModel):
+    """Every stored disagreement and the agreement table."""
+
+    rows: list[VenueDiscrepancyOut]
+    agreement: list[VenueAgreementOut]
+
+
+class VenueDiscrepancyPageOut(BaseModel):
+    """One page of journal disagreements with the counts per source."""
+
+    total: int
+    items: list[VenueDiscrepancyOut]
+    groups: list[VenueDiscrepancyGroupOut]
+    agreement: list[VenueAgreementOut]
+
+
+class CorrectionDraftsOut(BaseModel):
+    """The correction text for each dissenting source, ready to send."""
+
+    issn_l: str
+    field: str
+    drafts: dict[str, str]

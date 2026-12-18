@@ -1,0 +1,155 @@
+"""Source disagreements on journals (services/venue_discrepancies.py):
+the stored venue-fusion provenance read as bibliocanon discrepancies, with
+agreement rates and the correction text for each dissenting source."""
+
+import pytest
+from sqlalchemy import select
+
+from conftest import journal_factory, requires_db
+from journal_browser.models import Journal
+from journal_browser.queries import bump_cache_epoch
+from journal_browser.schemas import VenueDiscrepancyPageOut
+from journal_browser.services.venue_discrepancies import correction_drafts, venue_discrepancies
+
+#: Provenance entries as harvest/venue_fusion.py stores them: DOAJ and
+#: OpenAlex both say the journal is open; DOAJ lists it and OpenAlex does
+#: not; DOAJ declares 1200 EUR and OpenAlex lists 1490 USD.
+_LISTED = [
+    {
+        "field": "open_access",
+        "strategy": "authority",
+        "chosen": ["doaj"],
+        "values": {"doaj": True, "openalex": True},
+        "dissent": [],
+        "conflict": "none",
+        "pinned": False,
+    },
+    {
+        "field": "in_doaj",
+        "strategy": "any_true",
+        "chosen": ["doaj", "openalex"],
+        "values": {"doaj": True, "openalex": False},
+        "dissent": ["openalex"],
+        "conflict": "conflict",
+        "pinned": False,
+    },
+    {
+        "field": "apc",
+        "strategy": "authority",
+        "chosen": ["doaj"],
+        "values": {
+            "doaj": {"value": 1200.0, "currency": "EUR"},
+            "openalex": {"value": 1490.0, "currency": "USD"},
+        },
+        "dissent": ["openalex"],
+        "conflict": "conflict",
+        "pinned": False,
+    },
+]
+
+
+def _apc(level: str) -> dict:
+    return {
+        "field": "apc",
+        "strategy": "authority",
+        "chosen": ["doaj"],
+        "values": {
+            "doaj": {"value": 1200.0, "currency": "EUR"},
+            "openalex": {"value": 1210.0, "currency": "EUR"},
+        },
+        "dissent": ["openalex"],
+        "conflict": level,
+        "pinned": False,
+    }
+
+
+@requires_db
+async def test_discrepancies_group_by_source_and_count_agreement(db):
+    db.add(journal_factory("1234-5679", openalex_id="S123456789", fused_provenance=_LISTED))
+    db.add(journal_factory("2345-6781", openalex_id="S234567890", fused_provenance=[_apc("minor")]))
+    db.add(journal_factory("3456-7892", openalex_id="S345678901", fused_provenance=[_apc("none")]))
+    await db.commit()
+
+    page = await venue_discrepancies(db)
+    assert isinstance(page, VenueDiscrepancyPageOut)
+    assert page.total == 2
+    assert [(item.issn_l, item.field) for item in page.items] == [
+        ("1234-5679", "apc"),
+        ("1234-5679", "in_doaj"),
+    ]
+    assert [(g.source, g.field, g.level, g.count) for g in page.groups] == [
+        ("openalex", "apc", "conflict", 1),
+        ("openalex", "in_doaj", "conflict", 1),
+    ]
+    apc = next(row for row in page.agreement if row.field == "apc")
+    assert (apc.left, apc.right, apc.compared, apc.agreed, apc.minor, apc.conflicted) == (
+        "doaj",
+        "openalex",
+        3,
+        1,
+        1,
+        1,
+    )
+    assert apc.rate == pytest.approx(1 / 3)
+    open_access = next(row for row in page.agreement if row.field == "open_access")
+    assert (open_access.compared, open_access.agreed, open_access.rate) == (1, 1, 1.0)
+
+    item = page.items[0]
+    assert item.title == "Journal 1234-5679" and item.openalex_id == "S123456789"
+    assert item.chosen == ["doaj"] and item.dissent == ["openalex"]
+    assert item.values["openalex"] == {"value": 1490.0, "currency": "USD"}
+    assert item.fix_at["openalex"].url == "https://help.openalex.org/access/fixing-errors/works"
+    assert item.fix_at["openalex"].format == "openalex"
+
+
+@requires_db
+async def test_discrepancies_filter_and_page(db):
+    db.add(journal_factory("1234-5679", fused_provenance=_LISTED))
+    db.add(journal_factory("2345-6781", fused_provenance=[_apc("minor")]))
+    await db.commit()
+
+    assert (await venue_discrepancies(db, field="in_doaj")).total == 1
+    assert (await venue_discrepancies(db, source="doaj")).total == 0
+    minor = await venue_discrepancies(db, include_minor=True)
+    assert minor.total == 3
+    assert [(g.source, g.field, g.level, g.count) for g in minor.groups] == [
+        ("openalex", "apc", "conflict", 1),
+        ("openalex", "apc", "minor", 1),
+        ("openalex", "in_doaj", "conflict", 1),
+    ]
+    first = await venue_discrepancies(db, include_minor=True, limit=2)
+    rest = await venue_discrepancies(db, include_minor=True, limit=2, offset=2)
+    assert [item.issn_l for item in first.items + rest.items] == [
+        "1234-5679",
+        "1234-5679",
+        "2345-6781",
+    ]
+
+
+@requires_db
+async def test_correction_drafts_name_the_record_and_the_values(db):
+    db.add(journal_factory("1234-5679", openalex_id="S123456789", fused_provenance=_LISTED))
+    await db.commit()
+
+    drafts = await correction_drafts(db, "1234-5679", "in_doaj")
+    assert list(drafts) == ["openalex"]
+    assert "Where: https://openalex.org/S123456789" in drafts["openalex"]
+    assert "OpenAlex says false. Other sources disagree: doaj says true." in drafts["openalex"]
+    # A field both sources agree on, and an unknown journal, have no draft.
+    assert await correction_drafts(db, "1234-5679", "open_access") is None
+    assert await correction_drafts(db, "9999-999X", "apc") is None
+
+
+@requires_db
+async def test_discrepancies_follow_a_new_fusion(db):
+    """The index is built per cache epoch: a fusion that stamps new
+    provenance and bumps the epoch changes the listing."""
+    db.add(journal_factory("1234-5679", fused_provenance=_LISTED))
+    await db.commit()
+    assert (await venue_discrepancies(db)).total == 2
+
+    row = (await db.scalars(select(Journal).where(Journal.issn_l == "1234-5679"))).one()
+    row.fused_provenance = [_apc("none")]
+    await bump_cache_epoch(db)
+    await db.commit()
+    assert (await venue_discrepancies(db)).total == 0

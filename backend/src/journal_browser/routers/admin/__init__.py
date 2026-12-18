@@ -20,6 +20,7 @@ from . import (
     auth,
     authors_admin,
     deals_admin,
+    discrepancies_admin,
     docs_admin,
     feedback_admin,
     ops_admin,
@@ -47,6 +48,7 @@ for sub in (
     authors_admin,
     work_identity_admin,
     audit_admin,
+    discrepancies_admin,
     ops_admin,
     usage_admin,
 ):

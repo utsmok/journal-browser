@@ -406,6 +406,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/venue-discrepancies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Venue Discrepancies */
+        get: operations["list_venue_discrepancies_api_v1_admin_venue_discrepancies_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/venue-discrepancies/{issn_l}/{field}/corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Correction Drafts */
+        get: operations["get_correction_drafts_api_v1_admin_venue_discrepancies__issn_l___field__corrections_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/ops/status": {
         parameters: {
             query?: never;
@@ -6105,6 +6139,35 @@ export interface components {
             /** Missed */
             missed: components["schemas"]["MissedCoreOut"][];
         };
+        /**
+         * CorrectionChannel
+         * @description Where one source takes corrections (bibliocanon's CORRECTIONS).
+         */
+        CorrectionChannel: {
+            /** Who */
+            who: string;
+            /** Url */
+            url?: string | null;
+            /**
+             * Format
+             * @default text
+             */
+            format: string;
+        };
+        /**
+         * CorrectionDraftsOut
+         * @description The correction text for each dissenting source, ready to send.
+         */
+        CorrectionDraftsOut: {
+            /** Issn L */
+            issn_l: string;
+            /** Field */
+            field: string;
+            /** Drafts */
+            drafts: {
+                [key: string]: string;
+            };
+        };
         /** CountsOut */
         CountsOut: {
             /** Empty */
@@ -10280,6 +10343,98 @@ export interface components {
             ctx?: Record<string, never>;
         };
         /**
+         * VenueAgreementOut
+         * @description How often two sources agree on one journal field.
+         */
+        VenueAgreementOut: {
+            /** Field */
+            field: string;
+            /** Left */
+            left: string;
+            /** Right */
+            right: string;
+            /** Compared */
+            compared: number;
+            /** Agreed */
+            agreed: number;
+            /** Minor */
+            minor: number;
+            /** Conflicted */
+            conflicted: number;
+            /** Rate */
+            rate?: number | null;
+        };
+        /**
+         * VenueDiscrepancyGroupOut
+         * @description How many disagreements one source dissent on one field.
+         */
+        VenueDiscrepancyGroupOut: {
+            /** Source */
+            source: string;
+            /** Field */
+            field: string;
+            /** Level */
+            level: string;
+            /** Count */
+            count: number;
+        };
+        /**
+         * VenueDiscrepancyOut
+         * @description One journal field on which its sources disagree: each source's
+         *     value, whose value the fused record uses, and where to report the
+         *     others (services/venue_discrepancies.py).
+         */
+        VenueDiscrepancyOut: {
+            /** Issn L */
+            issn_l: string;
+            /** Title */
+            title?: string | null;
+            /** Openalex Id */
+            openalex_id?: string | null;
+            /** Field */
+            field: string;
+            /** Level */
+            level: string;
+            /**
+             * Chosen
+             * @default []
+             */
+            chosen: string[];
+            /**
+             * Values
+             * @default {}
+             */
+            values: {
+                [key: string]: unknown;
+            };
+            /**
+             * Dissent
+             * @default []
+             */
+            dissent: string[];
+            /**
+             * Fix At
+             * @default {}
+             */
+            fix_at: {
+                [key: string]: components["schemas"]["CorrectionChannel"];
+            };
+        };
+        /**
+         * VenueDiscrepancyPageOut
+         * @description One page of journal disagreements with the counts per source.
+         */
+        VenueDiscrepancyPageOut: {
+            /** Total */
+            total: number;
+            /** Items */
+            items: components["schemas"]["VenueDiscrepancyOut"][];
+            /** Groups */
+            groups: components["schemas"]["VenueDiscrepancyGroupOut"][];
+            /** Agreement */
+            agreement: components["schemas"]["VenueAgreementOut"][];
+        };
+        /**
          * VenueFieldProvenance
          * @description One fused OA-model field's per-source values (bibliocanon venue
          *     fusion, harvest/venue_fusion.py): which source chose the value, what
@@ -11560,6 +11715,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StatusChangeOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_venue_discrepancies_api_v1_admin_venue_discrepancies_get: {
+        parameters: {
+            query?: {
+                source?: string | null;
+                field?: string | null;
+                include_minor?: boolean;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VenueDiscrepancyPageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_correction_drafts_api_v1_admin_venue_discrepancies__issn_l___field__corrections_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                issn_l: string;
+                field: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorrectionDraftsOut"];
                 };
             };
             /** @description Validation Error */

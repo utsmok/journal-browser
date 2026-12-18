@@ -1324,6 +1324,157 @@
         }
       }
     },
+    "/api/v1/admin/venue-discrepancies": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "List Venue Discrepancies",
+        "operationId": "list_venue_discrepancies_api_v1_admin_venue_discrepancies_get",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 32
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source"
+            }
+          },
+          {
+            "name": "field",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Field"
+            }
+          },
+          {
+            "name": "include_minor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Minor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VenueDiscrepancyPageOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/venue-discrepancies/{issn_l}/{field}/corrections": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get Correction Drafts",
+        "operationId": "get_correction_drafts_api_v1_admin_venue_discrepancies__issn_l___field__corrections_get",
+        "parameters": [
+          {
+            "name": "issn_l",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Issn L"
+            }
+          },
+          {
+            "name": "field",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Field"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorrectionDraftsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/ops/status": {
       "get": {
         "tags": [
@@ -34400,6 +34551,63 @@
         ],
         "title": "CoreCoverageOut"
       },
+      "CorrectionChannel": {
+        "properties": {
+          "who": {
+            "type": "string",
+            "title": "Who"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "format": {
+            "type": "string",
+            "title": "Format",
+            "default": "text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "who"
+        ],
+        "title": "CorrectionChannel",
+        "description": "Where one source takes corrections (bibliocanon's CORRECTIONS)."
+      },
+      "CorrectionDraftsOut": {
+        "properties": {
+          "issn_l": {
+            "type": "string",
+            "title": "Issn L"
+          },
+          "field": {
+            "type": "string",
+            "title": "Field"
+          },
+          "drafts": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Drafts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "issn_l",
+          "field",
+          "drafts"
+        ],
+        "title": "CorrectionDraftsOut",
+        "description": "The correction text for each dissenting source, ready to send."
+      },
       "CountsOut": {
         "properties": {
           "empty": {
@@ -46231,6 +46439,204 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "VenueAgreementOut": {
+        "properties": {
+          "field": {
+            "type": "string",
+            "title": "Field"
+          },
+          "left": {
+            "type": "string",
+            "title": "Left"
+          },
+          "right": {
+            "type": "string",
+            "title": "Right"
+          },
+          "compared": {
+            "type": "integer",
+            "title": "Compared"
+          },
+          "agreed": {
+            "type": "integer",
+            "title": "Agreed"
+          },
+          "minor": {
+            "type": "integer",
+            "title": "Minor"
+          },
+          "conflicted": {
+            "type": "integer",
+            "title": "Conflicted"
+          },
+          "rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "field",
+          "left",
+          "right",
+          "compared",
+          "agreed",
+          "minor",
+          "conflicted"
+        ],
+        "title": "VenueAgreementOut",
+        "description": "How often two sources agree on one journal field."
+      },
+      "VenueDiscrepancyGroupOut": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "field": {
+            "type": "string",
+            "title": "Field"
+          },
+          "level": {
+            "type": "string",
+            "title": "Level"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "field",
+          "level",
+          "count"
+        ],
+        "title": "VenueDiscrepancyGroupOut",
+        "description": "How many disagreements one source dissent on one field."
+      },
+      "VenueDiscrepancyOut": {
+        "properties": {
+          "issn_l": {
+            "type": "string",
+            "title": "Issn L"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "openalex_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Openalex Id"
+          },
+          "field": {
+            "type": "string",
+            "title": "Field"
+          },
+          "level": {
+            "type": "string",
+            "title": "Level"
+          },
+          "chosen": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Chosen",
+            "default": []
+          },
+          "values": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Values",
+            "default": {}
+          },
+          "dissent": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Dissent",
+            "default": []
+          },
+          "fix_at": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CorrectionChannel"
+            },
+            "type": "object",
+            "title": "Fix At",
+            "default": {}
+          }
+        },
+        "type": "object",
+        "required": [
+          "issn_l",
+          "field",
+          "level"
+        ],
+        "title": "VenueDiscrepancyOut",
+        "description": "One journal field on which its sources disagree: each source's\nvalue, whose value the fused record uses, and where to report the\nothers (services/venue_discrepancies.py)."
+      },
+      "VenueDiscrepancyPageOut": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VenueDiscrepancyOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/VenueDiscrepancyGroupOut"
+            },
+            "type": "array",
+            "title": "Groups"
+          },
+          "agreement": {
+            "items": {
+              "$ref": "#/components/schemas/VenueAgreementOut"
+            },
+            "type": "array",
+            "title": "Agreement"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "items",
+          "groups",
+          "agreement"
+        ],
+        "title": "VenueDiscrepancyPageOut",
+        "description": "One page of journal disagreements with the counts per source."
       },
       "VenueFieldProvenance": {
         "properties": {
