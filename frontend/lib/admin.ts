@@ -180,6 +180,9 @@ export type VenueDiscrepancyPage = Schemas["VenueDiscrepancyPageOut"];
 /** GET /admin/venue-discrepancies/{issn_l}/{field}/corrections: text to send per source. */
 export type CorrectionDrafts = Schemas["CorrectionDraftsOut"];
 
+/** GET /admin/venue-discrepancies/{issn_l}/{field}/preview: what pinning the field to one source changes. */
+export type PinPreview = Schemas["PinPreviewOut"];
+
 /** GET /admin/status-changes: one audited admin status flip. */
 export type StatusChange = Schemas["StatusChangeOut"];
 

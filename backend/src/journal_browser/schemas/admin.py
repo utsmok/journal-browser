@@ -3,6 +3,7 @@
 from datetime import datetime
 from typing import Any
 
+from bibliocanon.curation import FusionChange
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..vocab import (
@@ -552,3 +553,16 @@ class CorrectionDraftsOut(BaseModel):
     issn_l: str
     field: str
     drafts: dict[str, str]
+
+
+class PinPreviewOut(BaseModel):
+    """What the next fusion would change with one field of the journal
+    pinned to one source's value, and the OA model that follows from it;
+    no changes when that source gave no value."""
+
+    issn_l: str
+    field: str
+    source: str
+    changes: list[FusionChange]
+    oa_model_before: str | None
+    oa_model_after: str | None

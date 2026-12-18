@@ -18,6 +18,7 @@ import {
   AdminError,
   adminGet,
   type CorrectionDrafts,
+  type PinPreview,
   type VenueDiscrepancy,
   type VenueDiscrepancyPage,
 } from "@/lib/admin";
@@ -39,6 +40,12 @@ const SOURCE_KEYS: Record<string, string> = {
 const LEVEL_KEYS: Record<string, string> = {
   conflict: "discrepancies.level_conflict",
   minor: "discrepancies.level_minor",
+};
+
+const MODEL_KEYS: Record<string, string> = {
+  gold: "discrepancies.model_gold",
+  diamond: "discrepancies.model_diamond",
+  open: "discrepancies.model_open",
 };
 
 /** A source or field without a message key shows its stored spelling. */
@@ -107,6 +114,101 @@ function CorrectionButton({
       </Button>
       <span role="status" className="sr-only">
         {state === "idle" ? "" : message}
+      </span>
+    </span>
+  );
+}
+
+/** Shows what the next fusion would change if one source were right about
+ * the field: the values that move and the OA model that follows. */
+function PinPreviewButton({
+  item,
+  source,
+  token,
+  onUnauthorized,
+}: {
+  item: VenueDiscrepancy;
+  source: string;
+  token: string;
+  onUnauthorized: () => void;
+}) {
+  const t = useTranslations("admin");
+  const [open, setOpen] = useState(false);
+  const [preview, setPreview] = useState<PinPreview | null>(null);
+  const [message, setMessage] = useState("");
+  const yes = t("discrepancies.valueYes");
+  const no = t("discrepancies.valueNo");
+  const model = (name: string | null | undefined) =>
+    name ? labelOf(t, MODEL_KEYS, name) : t("discrepancies.model_none");
+
+  async function toggle() {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    try {
+      const result = await adminGet<PinPreview>(
+        `/venue-discrepancies/${encodeURIComponent(item.issn_l)}/${item.field}/preview?source=${encodeURIComponent(source)}`,
+        token,
+      );
+      setPreview(result);
+      setMessage("");
+      setOpen(true);
+    } catch (err) {
+      if (err instanceof AdminError && err.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      if (err instanceof AdminError && err.status === 404) {
+        setMessage(t("discrepancies.previewNoRecord"));
+        return;
+      }
+      setMessage(
+        t("discrepancies.previewFailed", {
+          message: err instanceof Error ? err.message : String(err),
+        }),
+      );
+    }
+  }
+
+  const sameModel = preview !== null && preview.oa_model_before === preview.oa_model_after;
+  const unchanged = sameModel && preview.changes.length === 0;
+
+  return (
+    <span className="flex basis-full flex-col items-start gap-1">
+      <Button size="sm" variant="outline" aria-expanded={open} onClick={() => void toggle()}>
+        {t("discrepancies.previewIf", { source: labelOf(t, SOURCE_KEYS, source) })}
+      </Button>
+      {message && <span className="text-xs text-destructive">{message}</span>}
+      {open && preview && (
+        <ul className="list-inside list-disc text-xs">
+          {unchanged && <li>{t("discrepancies.previewNothing")}</li>}
+          {preview.changes.map((change) => (
+            <li key={change.field}>
+              {t("discrepancies.previewChange", {
+                field: labelOf(t, FIELD_KEYS, change.field),
+                before: valueText(change.before, yes, no),
+                after: valueText(change.after, yes, no),
+              })}
+            </li>
+          ))}
+          {!unchanged && sameModel && (
+            <li>
+              {t("discrepancies.previewModelSame", { model: model(preview.oa_model_before) })}
+            </li>
+          )}
+          {!sameModel && (
+            <li>
+              {t("discrepancies.previewModel", {
+                before: model(preview.oa_model_before),
+                after: model(preview.oa_model_after),
+              })}
+            </li>
+          )}
+        </ul>
+      )}
+      <span role="status" className="sr-only">
+        {message}
       </span>
     </span>
   );
@@ -286,6 +388,15 @@ export function DiscrepanciesPanel({
                   <TableCell>
                     <div className="flex flex-wrap items-center gap-3">
                       <CorrectionButton item={item} token={token} onUnauthorized={onUnauthorized} />
+                      {item.dissent.map((name) => (
+                        <PinPreviewButton
+                          key={name}
+                          item={item}
+                          source={name}
+                          token={token}
+                          onUnauthorized={onUnauthorized}
+                        />
+                      ))}
                       {item.dissent.map((name) => {
                         const url = item.fix_at[name]?.url;
                         return url ? (

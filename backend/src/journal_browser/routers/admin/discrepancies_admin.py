@@ -1,13 +1,17 @@
 """GET /admin/venue-discrepancies: where DOAJ and OpenAlex disagree about
 a journal, grouped by the source to tell, with the agreement rate per
 field; /{issn_l}/{field}/corrections returns the text to send each
-dissenting source (services/venue_discrepancies.py)."""
+dissenting source, and /{issn_l}/{field}/preview what pinning the field to
+one source's value would change (services/venue_discrepancies.py
+and harvest/venue_fusion.py)."""
 
 from typing import Annotated
 
+from bibliocanon.curation import compare_fusions
 from fastapi import APIRouter, HTTPException, Query
 
-from ...schemas import CorrectionDraftsOut, VenueDiscrepancyPageOut
+from ...harvest.venue_fusion import preview_pin
+from ...schemas import CorrectionDraftsOut, PinPreviewOut, VenueDiscrepancyPageOut
 from ...services.venue_discrepancies import correction_drafts, venue_discrepancies
 from .auth import AdminDep, SessionDep
 
@@ -42,3 +46,25 @@ async def get_correction_drafts(
     if drafts is None:
         raise HTTPException(404, f"{issn_l} has no disagreement on {field}")
     return CorrectionDraftsOut(issn_l=issn_l, field=field, drafts=drafts)
+
+
+@router.get("/venue-discrepancies/{issn_l}/{field}/preview", response_model=PinPreviewOut)
+async def get_pin_preview(
+    session: SessionDep,
+    _: AdminDep,
+    issn_l: str,
+    field: str,
+    source: Annotated[str, Query(max_length=32)],
+) -> PinPreviewOut:
+    pair = await preview_pin(session, issn_l, field, source)
+    if pair is None:
+        raise HTTPException(404, f"No stored source record to fuse for {issn_l}")
+    venue, pinned = pair
+    return PinPreviewOut(
+        issn_l=issn_l,
+        field=field,
+        source=source,
+        changes=compare_fusions([venue], [pinned]),
+        oa_model_before=venue.oa_model,
+        oa_model_after=pinned.oa_model,
+    )

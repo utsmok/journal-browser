@@ -440,6 +440,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/venue-discrepancies/{issn_l}/{field}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Pin Preview */
+        get: operations["get_pin_preview_api_v1_admin_venue_discrepancies__issn_l___field__preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/ops/status": {
         parameters: {
             query?: never;
@@ -7021,6 +7038,24 @@ export interface components {
             n_works: number;
         };
         /**
+         * FusionChange
+         * @description One field that a different fusion policy would set to another value.
+         */
+        FusionChange: {
+            /** Canonical Id */
+            canonical_id: string;
+            /** Field */
+            field: string;
+            /** Before */
+            before: unknown;
+            /** After */
+            after: unknown;
+            /** Before Sources */
+            before_sources: string[];
+            /** After Sources */
+            after_sources: string[];
+        };
+        /**
          * GapGroupParent
          * @description The main work a group entry's missing parts belong to: the parts'
          *     primary parent (the first rel=volume parent among a part's
@@ -8790,6 +8825,26 @@ export interface components {
              * @default []
              */
             books: components["schemas"]["ChapterBook"][];
+        };
+        /**
+         * PinPreviewOut
+         * @description What the next fusion would change with one field of the journal
+         *     pinned to one source's value, and the OA model that follows from it;
+         *     no changes when that source gave no value.
+         */
+        PinPreviewOut: {
+            /** Issn L */
+            issn_l: string;
+            /** Field */
+            field: string;
+            /** Source */
+            source: string;
+            /** Changes */
+            changes: components["schemas"]["FusionChange"][];
+            /** Oa Model Before */
+            oa_model_before: string | null;
+            /** Oa Model After */
+            oa_model_after: string | null;
         };
         /**
          * Preservation
@@ -11782,6 +11837,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CorrectionDraftsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_pin_preview_api_v1_admin_venue_discrepancies__issn_l___field__preview_get: {
+        parameters: {
+            query: {
+                source: string;
+            };
+            header?: never;
+            path: {
+                issn_l: string;
+                field: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PinPreviewOut"];
                 };
             };
             /** @description Validation Error */

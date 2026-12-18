@@ -4,6 +4,7 @@ DOAJ's no-fee declaration beats an OpenAlex list price."""
 
 from datetime import UTC, datetime
 
+from bibliocanon.curation import compare_fusions
 from sqlalchemy import select, update
 
 from conftest import journal_factory, requires_db
@@ -13,6 +14,7 @@ from journal_browser.harvest.venue_fusion import (
     fuse_journal,
     fuse_venues,
     openalex_record,
+    preview_pin,
     venue_provenance,
 )
 from journal_browser.ingest import content_hash
@@ -268,3 +270,83 @@ async def test_fuse_venues_skips_listed_journal_without_stored_record(db, instit
     assert cursor is None
     row = (await db.scalars(select(Journal).where(Journal.issn_l == "1234-5679"))).one()
     assert (row.fused_has_apc, row.fused_oa_model, row.fused_at) == (False, "diamond", None)
+
+
+@requires_db
+async def test_preview_pin_fuses_the_stored_records_again(db):
+    """The preview builds the venue from the stored records again and pins
+    one field to a source's value; the OA model follows the pinned fields."""
+    db.add(journal_factory("1234-5679", openalex_id="S123456789", doaj_in_doaj=True))
+    await _store(db, "doaj", "journal", "1234-5679", DOAJ)
+    await _store(db, "openalex", "sources", "S123456789", PAYLOAD)
+    await db.commit()
+
+    venue, pinned = await preview_pin(db, "1234-5679", "in_doaj", "openalex")
+    changes = compare_fusions([venue], [pinned])
+    assert [(c.field, c.before, c.after, c.after_sources) for c in changes] == [
+        ("in_doaj", True, False, ["openalex"])
+    ]
+    # OpenAlex gives no charge answer, so pinning has_apc to it changes nothing.
+    venue, pinned = await preview_pin(db, "1234-5679", "has_apc", "openalex")
+    assert compare_fusions([venue], [pinned]) == []
+
+    # A pin can move the OA model: DOAJ says the journal is OA without
+    # charges, OpenAlex that it is not OA, so OpenAlex's answer removes it.
+    db.add(journal_factory("3456-7895", openalex_id="S345678901", doaj_in_doaj=True))
+    relisted = {**DOAJ, "bibjson": {**DOAJ["bibjson"], "pissn": "3456-7895"}}
+    await _store(db, "doaj", "journal", "3456-7895", relisted)
+    await _store(
+        db,
+        "openalex",
+        "sources",
+        "S345678901",
+        {
+            **PAYLOAD,
+            "id": "https://openalex.org/S345678901",
+            "issn_l": "3456-7895",
+            "is_oa": False,
+        },
+    )
+    await db.commit()
+    venue, pinned = await preview_pin(db, "3456-7895", "open_access", "openalex")
+    assert (venue.oa_model, pinned.oa_model) == ("diamond", None)
+
+    # A source pin on a structured field: the APC becomes OpenAlex's amount.
+    db.add(journal_factory("4567-8901", openalex_id="S456789012", doaj_in_doaj=True))
+    priced = {
+        **DOAJ,
+        "bibjson": {
+            **DOAJ["bibjson"],
+            "pissn": "4567-8901",
+            "apc": {"has_apc": True, "max": [{"price": 1200, "currency": "EUR"}]},
+        },
+    }
+    await _store(db, "doaj", "journal", "4567-8901", priced)
+    await _store(
+        db,
+        "openalex",
+        "sources",
+        "S456789012",
+        {**PAYLOAD, "id": "https://openalex.org/S456789012", "issn_l": "4567-8901"},
+    )
+    await db.commit()
+    venue, pinned = await preview_pin(db, "4567-8901", "apc", "openalex")
+    changes = compare_fusions([venue], [pinned])
+    assert [(c.before, c.after) for c in changes] == [
+        ({"value": 1200.0, "currency": "EUR"}, {"value": 1490.0, "currency": "USD"})
+    ]
+    assert (venue.oa_model, pinned.oa_model) == ("gold", "gold")
+
+    # Like the fusion pass: a DOAJ listing without its stored record keeps
+    # its last fusion, so there is nothing to preview.
+    db.add(journal_factory("5678-9009", openalex_id="S567890123", doaj_in_doaj=True))
+    await _store(
+        db,
+        "openalex",
+        "sources",
+        "S567890123",
+        {**PAYLOAD, "id": "https://openalex.org/S567890123", "issn_l": "5678-9009"},
+    )
+    await db.commit()
+    assert await preview_pin(db, "5678-9009", "open_access", "openalex") is None
+    assert await preview_pin(db, "9999-999X", "apc", "openalex") is None

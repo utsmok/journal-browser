@@ -40,6 +40,7 @@ from typing import Any, cast
 
 from bibliocanon.adapters.venue.doaj import doaj_venue
 from bibliocanon.adapters.venue.openalex import OpenAlexSource, openalex_venue
+from bibliocanon.curation import Pin, apply_pins
 from bibliocanon.fusion import fuse
 from bibliocanon.record import SourceRecord
 from bibliofabric.doaj.models import Journal as DoajJournal
@@ -47,6 +48,7 @@ from bibliofabric.openalex.models import Source
 from pydantic import ValidationError
 from sqlalchemy import Table, TextClause, bindparam, func, or_, select, text
 from sqlalchemy.engine import Connection
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import Journal
 
@@ -141,6 +143,47 @@ def fuse_journal(
             logger.info("venue fusion: openalex payload re-keyed away from %s", issn_l)
             records = [doaj]
     return fuse(records)[0]
+
+
+async def _stored_payload(
+    session: AsyncSession, source: str, entity_type: str, key: str
+) -> tuple[Any, datetime] | None:
+    """The newest stored (payload, harvested_at) of one record, read the
+    way the fusion pass reads a batch."""
+    conn = await session.connection()
+    stored = await conn.run_sync(_stored_payloads, source, entity_type, [key])
+    return stored.get(key)
+
+
+async def preview_pin(
+    session: AsyncSession, issn_l: str, field: str, source: str
+) -> tuple[Any, Any] | None:
+    """The journal's venue as the fusion pass builds it from the stored
+    records, and the same venue with ``field`` pinned to ``source``'s value
+    (bibliocanon apply_pins). None when there is no stored record to fuse:
+    like the pass, a DOAJ listing whose record has not landed keeps its last
+    fusion."""
+    row = (
+        await session.execute(
+            select(Journal.doaj_in_doaj, Journal.openalex_id).where(Journal.issn_l == issn_l)
+        )
+    ).one_or_none()
+    if row is None:
+        return None
+    doaj = openalex = None
+    if row.doaj_in_doaj is True:
+        stored = await _stored_payload(session, "doaj", "journal", issn_l)
+        doaj = doaj_record(*stored) if stored is not None else None
+        if doaj is None:
+            return None
+    if row.openalex_id:
+        stored = await _stored_payload(session, "openalex", "sources", row.openalex_id)
+        openalex = openalex_record(*stored) if stored is not None else None
+    venue = fuse_journal(issn_l, doaj, openalex)
+    if venue is None:
+        return None
+    pin = Pin(kind=venue.KIND, canonical_id=venue.canonical_id, field=field, source=source)
+    return venue, apply_pins(venue, [pin])
 
 
 def venue_provenance(venue: Any) -> list[dict[str, Any]]:
