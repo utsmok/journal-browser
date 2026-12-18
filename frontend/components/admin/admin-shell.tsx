@@ -17,6 +17,7 @@ const NAV_GROUPS: { labelKey: string; items: NavItem[] }[] = [
     items: [
       { path: "runs", labelKey: "nav.runs" },
       { path: "deals", labelKey: "nav.deals" },
+      { path: "discrepancies", labelKey: "nav.discrepancies" },
       { path: "identities", labelKey: "nav.authorIdentities" },
       { path: "work-identities", labelKey: "nav.workIdentities" },
     ],

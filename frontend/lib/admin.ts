@@ -171,6 +171,15 @@ export type WorkIdentityAdmin = Schemas["WorkIdentityAdminOut"];
 /** GET /admin/work-identities is now an offset page (total = unpaginated count). */
 export type WorkIdentityPage = Schemas["WorkIdentityPageOut"];
 
+/** GET /admin/venue-discrepancies: one journal field on which its sources disagree. */
+export type VenueDiscrepancy = Schemas["VenueDiscrepancyOut"];
+
+/** GET /admin/venue-discrepancies is an offset page; groups count each source per field. */
+export type VenueDiscrepancyPage = Schemas["VenueDiscrepancyPageOut"];
+
+/** GET /admin/venue-discrepancies/{issn_l}/{field}/corrections: text to send per source. */
+export type CorrectionDrafts = Schemas["CorrectionDraftsOut"];
+
 /** GET /admin/status-changes: one audited admin status flip. */
 export type StatusChange = Schemas["StatusChangeOut"];
 
