@@ -23,7 +23,7 @@ dependencies = [
     "levenshtein>=0.27.5",
     "pydantic>=2.14.1",
     "maxminddb>=3.3.0",
-    "bibliocanon>=0.3.2,<0.4",
+    "bibliocanon>=0.4.0,<0.5",
     # Mapper numeric stack (UMAP layout, clustering, unit parsing for
     # quantity extraction). numpy also arrives with fastembed.
     "numpy>=2.1",
