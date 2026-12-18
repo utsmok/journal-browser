@@ -5,9 +5,10 @@ hash (`keys.credential_id`), the server's keys under fixed ids. All
 mapper clients share one SQLite HTTP cache at
 ``{landing_dir}/mapper/http-cache.sqlite`` (TTL = the 30-day freshness
 window) and attach the request-log listener, so every call is priced and
-counted. bibliocanon builds its own clients per ask; `_bridge_cache_env`
-points those at the same cache file through each settings class's env
-prefix before the first mapper client exists.
+counted. The pooled clients are injected into bibliocanon's Canon by
+`works.make_canon`, so canon asks share the cache and the request log;
+a source outside the pool falls back to bibliocanon's own client,
+uncached, built from its usual environment.
 
 Without a browser OpenAlex key the server key serves, up to
 `mapper_server_budget_usd` per project per UTC day (`costs.spent_today`);
@@ -19,7 +20,6 @@ import asyncio
 import contextlib
 import json
 import logging
-import os
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -90,31 +90,12 @@ def _mapper_dir() -> Path:
     if _cache_dir is None:
         path = Path(get_settings().landing_dir) / "mapper"
         path.mkdir(parents=True, exist_ok=True)
-        # Set _cache_dir first: _bridge_cache_env reads cache_path(),
-        # which comes back through here.
         _cache_dir = path
-        _bridge_cache_env()
     return _cache_dir
 
 
 def cache_path() -> str:
     return str(_mapper_dir() / "http-cache.sqlite")
-
-
-def _bridge_cache_env() -> None:
-    """Point bibliocanon's internally built clients at the shared mapper
-    cache through their settings env prefix (explicit env still wins).
-    bibliofabric clients read these once at construction."""
-    try:
-        specs = _client_classes()
-    except ImportError:
-        return
-    for _source, (_client_cls, settings_cls) in specs.items():
-        prefix = (settings_cls.model_config.get("env_prefix") or "").upper()
-        if not prefix:
-            continue
-        os.environ.setdefault(f"{prefix}CACHE_SQLITE_PATH", cache_path())
-        os.environ.setdefault(f"{prefix}CACHE_TTL", str(CACHE_TTL_S))
 
 
 def _cache_kwargs() -> dict[str, Any]:
