@@ -34,6 +34,12 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
+from bibliofabric.crossref import CrossrefClient
+from bibliofabric.crossref.models.work import Work as CrossrefWork
+from bibliofabric.doaj import DoajClient
+from bibliofabric.doaj.filters import issn_query
+from bibliofabric.openalex import OpenAlexClient, OpenAlexSettings
+from bibliofabric.openalex.models.work import Work
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -103,60 +109,33 @@ def allocate(counts: dict[tuple[str, str], int], total: int, cap: int, floor: in
     return pairs, sizes
 
 
-async def _get_json(client: httpx.AsyncClient, url: str) -> object | None:
-    for attempt in range(2):
-        try:
-            r = await client.get(url)
-            if r.status_code == 429 and attempt == 0:
-                await asyncio.sleep(3.0)
-                continue
-            r.raise_for_status()
-            return r.json()
-        except (httpx.HTTPError, ValueError) as exc:
-            if attempt == 1:
-                return {"__error__": str(exc)[:120]}
-            await asyncio.sleep(1.5)
-    return None
-
-
-async def fetch_openalex(client: httpx.AsyncClient, doi: str, mailto: str) -> Evidence:
+def openalex_evidence(work: Work | None) -> Evidence:
+    """Structural facts from an OpenAlex work; its own OA verdict is audit-only."""
     ev = Evidence()
-    payload = await _get_json(client, f"https://api.openalex.org/works/doi:{doi}?mailto={mailto}")
-    if not isinstance(payload, dict) or payload.get("__error__") or payload.get("id") is None:
-        ev.errors.append(f"openalex: {payload}")
+    if work is None:
+        ev.errors.append("openalex: not found")
         return ev
-    oa = payload.get("open_access") or {}
-    ev.record_oa = oa.get("oa_status")
-    ev.is_oa_record = bool(oa.get("is_oa"))
-    sources = [
-        loc.get("source") or {} for loc in (payload.get("locations") or []) if isinstance(loc, dict)
-    ]
-    ev.repo_present = any(s.get("type") == "repository" for s in sources)
-    best = payload.get("best_oa_location") or {}
-    ev.oa_at_publisher = (best.get("source") or {}).get("type") == "journal"
-    ev.doaj = any(s.get("is_in_doaj") is True for s in sources)
+    oa = work.open_access
+    ev.record_oa = oa.oa_status if oa else None
+    ev.is_oa_record = bool(oa and oa.is_oa)
+    sources = [loc.source for loc in work.locations if loc and loc.source]
+    ev.repo_present = any(s.type == "repository" for s in sources)
+    best = work.best_oa_location
+    ev.oa_at_publisher = bool(best and best.source and best.source.type == "journal")
+    ev.doaj = any(s.is_in_doaj is True for s in sources)
     return ev
 
 
-async def fetch_crossref(client: httpx.AsyncClient, doi: str, mailto: str) -> str | None:
-    payload = await _get_json(client, f"https://api.crossref.org/works/{doi}?mailto={mailto}")
-    if not isinstance(payload, dict) or payload.get("__error__"):
-        return None
-    msg = payload.get("message") or {}
-    for lic in msg.get("license") or []:
-        url = lic.get("URL") or ""
-        if CC_RE.search(url):
-            return url
+def crossref_licence(work: CrossrefWork | None) -> str | None:
+    for lic in work.license if work else []:
+        if lic.url and CC_RE.search(lic.url):
+            return lic.url
     return None
 
 
-async def fetch_doaj(client: httpx.AsyncClient, issn: str) -> bool | None:
-    payload = await _get_json(
-        client, f"https://doaj.org/api/search/journals/issn%3A{issn}?pageSize=1"
-    )
-    if not isinstance(payload, dict) or payload.get("__error__"):
-        return None
-    return bool(payload.get("total"))
+async def in_doaj(client: DoajClient, issn: str) -> bool:
+    page = await client.journals.search(query=issn_query(issn), page_size=1)
+    return bool(page.total)
 
 
 async def fetch_landing(client: httpx.AsyncClient, doi: str) -> str | None:
@@ -241,34 +220,59 @@ async def main() -> None:
             sample.append(dict(r))
 
     mailto = args.mailto or get_settings().contact_email or "oa-colour-audit@localhost"
-    doaj_cache: dict[str, bool | None] = {}
-    landing_left = [args.landing_cap]
+    dois = list(dict.fromkeys(row["doi"] for row in sample))
     sem = asyncio.Semaphore(6)
-    async with httpx.AsyncClient(timeout=BUDGET_TIMEOUT, follow_redirects=True) as client:
+    async with (
+        OpenAlexClient(OpenAlexSettings(mailto=mailto)) as openalex,
+        CrossrefClient(mailto=mailto) as crossref,
+        DoajClient() as doaj,
+        httpx.AsyncClient(timeout=BUDGET_TIMEOUT, follow_redirects=True) as landing,
+    ):
+        works = await openalex.works.batch_get_by_doi(dois)
+        licences = await crossref.works.batch_get_by_doi(dois)
+        pending: list[tuple[dict, Evidence]] = []
+        for row in sample:
+            ev = openalex_evidence(works.get(row["doi"]))
+            ev.licence = crossref_licence(licences.get(row["doi"]))
+            pending.append((row, ev))
 
-        async def gather(row: dict) -> dict:
+        # DOAJ confirms a fully OA journal only where OpenAlex's flag did not.
+        async def confirm(issn: str) -> tuple[str, bool]:
             async with sem:
-                ev = await fetch_openalex(client, row["doi"], mailto)
-                ev.licence = await fetch_crossref(client, row["doi"], mailto)
-                if ev.doaj is not True and row["issn_l"] and row["issn_l"] not in doaj_cache:
-                    doaj_cache[row["issn_l"]] = await fetch_doaj(client, row["issn_l"])
-                if ev.doaj is not True and row["issn_l"] in doaj_cache:
-                    ev.doaj = doaj_cache[row["issn_l"]]
-                tier, acceptable = classify(ev, row["openaire"], row["openalex"])
-                # Landing grep only while a publisher-OA claim is unproven:
-                # unresolved tiers, or repo-only tiers where OpenAIRE still
-                # claims a publisher-side colour.
-                needs_landing = acceptable is None or (
-                    acceptable == {"green"} and row["openaire"] in {"gold", "hybrid"}
-                )
-                if landing_left[0] > 0 and needs_landing:
-                    landing_left[0] -= 1
-                    ev.landing_tried = True
-                    ev.licence = await fetch_landing(client, row["doi"])
-                tier, acceptable = classify(ev, row["openaire"], row["openalex"])
-            return {"row": row, "ev": ev, "tier": tier, "acceptable": acceptable}
+                return issn, await in_doaj(doaj, issn)
 
-        results = await asyncio.gather(*(gather(r) for r in sample))
+        unconfirmed = {
+            row["issn_l"] for row, ev in pending if row["issn_l"] and ev.doaj is not True
+        }
+        doaj_cache = dict(await asyncio.gather(*(confirm(issn) for issn in sorted(unconfirmed))))
+        for row, ev in pending:
+            if ev.doaj is not True and row["issn_l"] in doaj_cache:
+                ev.doaj = doaj_cache[row["issn_l"]]
+
+        async def grep_landing(row: dict, ev: Evidence) -> None:
+            async with sem:
+                ev.landing_tried = True
+                ev.licence = await fetch_landing(landing, row["doi"])
+
+        landing_jobs = []
+        landing_left = args.landing_cap
+        for row, ev in pending:
+            _, acceptable = classify(ev, row["openaire"], row["openalex"])
+            # Landing grep only while a publisher-OA claim is unproven:
+            # unresolved tiers, or repo-only tiers where OpenAIRE still
+            # claims a publisher-side colour.
+            needs_landing = acceptable is None or (
+                acceptable == {"green"} and row["openaire"] in {"gold", "hybrid"}
+            )
+            if landing_left > 0 and needs_landing:
+                landing_left -= 1
+                landing_jobs.append(grep_landing(row, ev))
+        await asyncio.gather(*landing_jobs)
+
+        results: list[dict] = []
+        for row, ev in pending:
+            tier, acceptable = classify(ev, row["openaire"], row["openalex"])
+            results.append({"row": row, "ev": ev, "tier": tier, "acceptable": acceptable})
 
     tally: dict[str, dict[str, dict[str, int]]] = {
         "openaire": defaultdict(lambda: {"correct": 0, "wrong": 0, "unverifiable": 0}),

@@ -76,7 +76,7 @@ Class names in the table: a *scrape* parses a page built for people. An *interna
 | 14 | DB-IP Country Lite | `jobs/enrich_usage_geo.py:34` | Export (documented monthly download) | Broken host name | Fix in place (section 6.7) |
 | 15 | ECB exchange rates | `currency.py` through the `currencyconverter` wheel | Bundled file | Stale after 2026-10-30 | ECB history zip, verified (section 6.7) |
 | 16 | Embedding model | `backend/Dockerfile` | Build-time download | Works | Pin a revision (section 6.7) |
-| 17 | `scripts/analyze_oa_conflicts.py` | One-off audit script | Hand-written API calls plus DOI landing-page grep | Not scheduled | Out of scope. A read-only diagnostic |
+| 17 | `scripts/analyze_oa_conflicts.py` | One-off audit script | bibliofabric batch clients for OpenAlex and Crossref works and for the DOAJ journal search, plus a DOI landing-page grep | Not scheduled | Only the landing-page grep stays hand-written. A read-only diagnostic |
 | 18 | Frontend | `partner-map.tsx`, `layout.tsx` | Browser-side map tiles. Fonts at build time | Works | Out of scope |
 | 19 | Manual files | Read-deals YAML, curation bundle, Emerald xlsx, ut-metadata database | Local files | Works | Out of scope |
 
