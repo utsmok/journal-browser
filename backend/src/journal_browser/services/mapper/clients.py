@@ -13,12 +13,6 @@ Without a browser OpenAlex key the server key serves, up to
 `mapper_server_budget_usd` per project per UTC day (`costs.spent_today`);
 above that `openalex()` raises BudgetExceeded (the API answers 402
 {"detail": "openalex_budget"}).
-
-bibliofabric 0.18 has no `shared_pacing` settings field and no cache-hit
-listener; the former is passed when the installed settings class grows
-it (0.19), so all mapper users share one limiter per credential. The
-PubTator and OLS clients do not exist in 0.18; their accessors raise
-NotImplementedErrorPending until that release ships.
 """
 
 import asyncio
@@ -49,10 +43,6 @@ CACHE_TTL_S = 30 * 24 * 3600
 
 class BudgetExceeded(Exception):
     """The project drew its server-key OpenAlex budget for today."""
-
-
-class NotImplementedErrorPending(NotImplementedError):
-    """A client bibliofabric does not ship yet (PubTator, OLS in 0.18)."""
 
 
 def _client_classes() -> dict[str, tuple[type, type[BaseModel]]]:
@@ -127,16 +117,14 @@ def _bridge_cache_env() -> None:
         os.environ.setdefault(f"{prefix}CACHE_TTL", str(CACHE_TTL_S))
 
 
-def _cache_kwargs(settings_cls: type[BaseModel]) -> dict[str, Any]:
-    kwargs: dict[str, Any] = {
+def _cache_kwargs() -> dict[str, Any]:
+    return {
         "cache_enabled": True,
         "cache_sqlite_path": cache_path(),
         "cache_ttl": CACHE_TTL_S,
+        "shared_pacing": True,
         "timeout": 30.0,
     }
-    if "shared_pacing" in settings_cls.model_fields:
-        kwargs["shared_pacing"] = True
-    return kwargs
 
 
 _SENSITIVE_PARAMS = {"api_key", "apikey", "api-key", "mailto", "access_token", "token"}
@@ -167,7 +155,7 @@ def sanitize_url(url: str) -> str:
 def _listener(source: str, credential: str) -> Any:
     """Sync response listener: enqueue one mapper_requests row. Never
     raises into the client. Cache hits send no request, so they reach no
-    listener; bibliofabric 0.19's add_cache_hit_listener covers them."""
+    listener; add_cache_hit_listener covers them."""
 
     def _on_response(response: httpx.Response) -> None:
         request = response.request
@@ -199,10 +187,7 @@ _pool_lock = asyncio.Lock()
 
 
 async def _get(source: str, credential: str, api_key: str | None) -> Any:
-    specs = _client_classes()
-    if source not in specs:
-        raise NotImplementedErrorPending(f"no bibliofabric client for {source}")
-    client_cls, settings_cls = specs[source]
+    client_cls, settings_cls = _client_classes()[source]
     # Browser keys pool under their hash but log as 'user'
     # (ck_mapper_requests_credential); the hash never reaches the table.
     logged = credential if credential in ("server", "anonymous", "registered") else "user"
@@ -210,27 +195,26 @@ async def _get(source: str, credential: str, api_key: str | None) -> Any:
         key = (source, credential)
         client = _pool.get(key)
         if client is None:
-            kwargs = _cache_kwargs(settings_cls)
+            kwargs = _cache_kwargs()
             if api_key:
                 kwargs["api_key"] = api_key
             client = client_cls(settings_cls(**kwargs))
             client.add_response_listener(_listener(source, logged))
-            if hasattr(client, "add_cache_hit_listener"):  # bibliofabric 0.19+
-                client.add_cache_hit_listener(
-                    lambda _request: requestlog.log_request(
-                        project_id=current_project.get(),
-                        source=source,
-                        method="GET",
-                        endpoint=_split_url(str(_request.url))[0],
-                        params={},
-                        status=None,
-                        call_class="other",
-                        cost_usd=0.0,
-                        cache_hit=True,
-                        credential=logged,
-                        body=None,
-                    )
+            client.add_cache_hit_listener(
+                lambda _request: requestlog.log_request(
+                    project_id=current_project.get(),
+                    source=source,
+                    method="GET",
+                    endpoint=_split_url(str(_request.url))[0],
+                    params={},
+                    status=None,
+                    call_class="other",
+                    cost_usd=0.0,
+                    cache_hit=True,
+                    credential=logged,
+                    body=None,
                 )
+            )
             _pool[key] = client
         return client
 

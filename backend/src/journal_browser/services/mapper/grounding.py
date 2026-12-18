@@ -1,7 +1,6 @@
 """Ground vocabulary terms against controlled vocabularies: OpenAlex
-autocomplete and keywords, MeSH, PubMed term mapping, OLS and PubTator
-(both need bibliofabric 0.19), plus embedding-similar candidates from
-the phrase pool.
+autocomplete and keywords, MeSH, PubMed term mapping, OLS and PubTator,
+plus embedding-similar candidates from the phrase pool.
 
 Every source that fails or is unavailable degrades to an ``unavailable``
 note; grounding never fails as a whole. Matches carry the evidence type
@@ -14,7 +13,6 @@ import logging
 from typing import Any
 
 from . import clients as mapper_clients
-from .clients import NotImplementedErrorPending
 
 logger = logging.getLogger(__name__)
 
@@ -61,8 +59,6 @@ async def _ground_one(
             async with _SEMAPHORE:
                 rows = await handler(term)
             matches.extend(rows)
-        except NotImplementedErrorPending as error:
-            unavailable.append({"source": source, "reason": str(error)})
         except Exception as error:
             logger.info("grounding source %s failed for %r: %s", source, term, error)
             unavailable.append({"source": source, "reason": f"{error.__class__.__name__}: {error}"})
