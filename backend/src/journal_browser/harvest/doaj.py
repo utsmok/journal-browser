@@ -5,6 +5,9 @@ pagination at 1,000 records). The file lands verbatim in the landing store,
 then every row denormalizes onto journals by ISSN match (print/eISSN
 against journals.issn_l and journals.issns). DOAJ's own APC declaration
 becomes the gold/diamond canon, and its journal URL the canon homepage.
+Each matched row also lands in source_records as a DOAJ journal record
+(``doaj``/``journal``, keyed by ISSN-L) in the shape DOAJ's API serves,
+so harvest/venue_fusion.py runs bibliocanon's own DOAJ adapter on it.
 
 OA candidates that the CSV does not list stamp doaj_in_doaj=false, so NULL
 means "never swept" and classification only trusts swept rows.
@@ -19,6 +22,7 @@ import logging
 import re
 import time
 from datetime import UTC, datetime
+from itertools import zip_longest
 from pathlib import Path
 from typing import Any, cast
 from uuid import uuid4
@@ -90,6 +94,9 @@ _PRINCIPLES_C = {
     "record_url": "URL in DOAJ",
 }
 
+#: Columns of the stored DOAJ record that the journals row does not keep.
+_PAYLOAD_C = {"id": "URL in DOAJ", "alternative_title": "Alternative title", "lcc": "LCC Codes"}
+
 #: The DOAJ CSV joins the values of a multi-value cell with ", " (licenses,
 #: languages, preservation services, keywords) or with " | " (subjects,
 #: whose labels contain commas, e.g. "Geography. Anthropology. Recreation:
@@ -111,14 +118,59 @@ def _single_cell(raw: str | None) -> list[str]:
     return [value] if value else []
 
 
+def _medium_issns(row: dict[str, str]) -> dict[str, str]:
+    """``pissn``/``eissn`` as DOAJ's API names them, checksum-valid only."""
+    found: dict[str, str] = {}
+    for key in ("pissn", "eissn"):
+        value = normalize_issn(row.get(_C[key]))
+        if value and issn_checksum_ok(value):
+            found[key] = value
+    return found
+
+
+def journal_payload(row: dict[str, str], fields: dict[str, Any]) -> dict[str, Any]:
+    """One CSV row as the DOAJ record its API serves (the ``bibjson``
+    shape), the form bibliocanon's DOAJ adapter reads. The publisher
+    country stays out: the CSV names countries and the adapter takes ISO
+    codes only, which OpenAlex's record carries."""
+    prices = []
+    for amount in (row.get(_C["apc_amount"]) or "").split(";"):
+        parts = amount.strip().split()
+        if len(parts) == 2 and parts[0].replace(".", "", 1).isdigit():
+            prices.append({"price": float(parts[0]), "currency": parts[1][:3].upper()})
+    subjects = _split_cell(row.get(_C["subjects"]), _PIPE_LIST)
+    codes = [code.strip() for code in (row.get(_PAYLOAD_C["lcc"]) or "").split("|")]
+    return {
+        "id": (row.get(_PAYLOAD_C["id"]) or "").rstrip("/").rsplit("/", 1)[-1] or None,
+        "bibjson": {
+            "title": (row.get(_C["title"]) or "").strip() or None,
+            "alternative_title": (row.get(_PAYLOAD_C["alternative_title"]) or "").strip() or None,
+            **_medium_issns(row),
+            "publisher": {"name": (row.get(_C["publisher"]) or "").strip() or None},
+            "license": [{"type": value} for value in fields["licenses"] or []],
+            "language": fields["languages"],
+            "subject": [
+                {"scheme": "LCC", "term": term, "code": code}
+                for term, code in zip_longest(subjects, codes, fillvalue=None)
+            ],
+            "keywords": _split_cell(row.get(_C["keywords"])),
+            "oa_start": fields["oa_start"],
+            "boai": fields["boai"],
+            "apc": {"has_apc": fields["has_apc"], "max": prices},
+            "preservation": {"has_preservation": True, "service": fields["persistence"]}
+            if fields["persistence"]
+            else None,
+            "editorial": {"review_process": _split_cell(row.get(_C["review"]))},
+            "ref": {"journal": fields["homepage_url"]},
+        },
+        "admin": {"in_doaj": True},
+    }
+
+
 def journal_fields(row: dict[str, str]) -> dict[str, Any] | None:
     """Normalize one CSV row into journals column values; None without any
     checksum-valid ISSN (nothing to match on)."""
-    issns = [
-        i
-        for i in (normalize_issn(row.get(_C[k])) for k in ("pissn", "eissn"))
-        if i and issn_checksum_ok(i)
-    ]
+    issns = list(_medium_issns(row).values())
     if not issns:
         return None
     has_apc = (row.get(_C["apc"]) or "").strip().lower() == "yes"
@@ -160,17 +212,22 @@ def journal_fields(row: dict[str, str]) -> dict[str, Any] | None:
     }
 
 
-def issn_index(fields_list: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+def issn_index(
+    records: list[tuple[dict[str, Any], dict[str, Any]]],
+) -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
     """ISSN -> the first CSV record listing it (CSV order, as before)."""
-    index: dict[str, dict[str, Any]] = {}
-    for fields in fields_list:
-        for issn in fields["issns"]:
-            index.setdefault(issn, fields)
+    index: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
+    for record in records:
+        for issn in record[0]["issns"]:
+            index.setdefault(issn, record)
     return index
 
 
 async def _apply_batch(
-    session: AsyncSession, index: dict[str, dict[str, Any]], journals: list[Any]
+    session: AsyncSession,
+    index: dict[str, tuple[dict[str, Any], dict[str, Any]]],
+    journals: list[Any],
+    ingest: IngestSession | None = None,
 ) -> tuple[int, int, int]:
     """Denormalize the CSV onto one batch of journals (rows with issn_l,
     issns, is_oa, is_in_doaj, doaj_in_doaj and the doaj_* value columns).
@@ -180,13 +237,16 @@ async def _apply_batch(
     doaj_harvested_at re-stamped, only when a doaj value differs from the
     stored row — an unchanged CSV produces zero row versions, and
     venue-fusion (which re-fuses rows whose doaj_harvested_at or
-    harvested_at moved) keeps skipping unchanged journals."""
-    matched: dict[str, tuple[Any, dict[str, Any]]] = {}
+    harvested_at moved) keeps skipping unchanged journals. With ``ingest``,
+    every matched journal's DOAJ record also lands in source_records
+    (``journal_payload``), and a journal whose stored record is new is
+    re-stamped like one with a changed column."""
+    matched: dict[str, tuple[Any, dict[str, Any], dict[str, Any]]] = {}
     not_listed: list[str] = []
     for row in journals:
-        fields = next((index[i] for i in (row.issn_l, *(row.issns or ())) if i in index), None)
-        if fields is not None:
-            matched[row.issn_l] = (row, fields)
+        record = next((index[i] for i in (row.issn_l, *(row.issns or ())) if i in index), None)
+        if record is not None:
+            matched[row.issn_l] = (row, *record)
         elif row.doaj_in_doaj is None and (row.is_oa or row.is_in_doaj):
             not_listed.append(row.issn_l)
     if not matched and not not_listed:
@@ -214,7 +274,7 @@ async def _apply_batch(
             "b_principles": f["principles"],
             "b_now": now,
         }
-        for issn_l, (row, f) in sorted(matched.items())
+        for issn_l, (row, f, _payload) in sorted(matched.items())
         # Change guard: skip rows whose stored doaj columns already hold
         # exactly these values (including doaj_in_doaj=True).
         if row.doaj_in_doaj is not True
@@ -244,6 +304,19 @@ async def _apply_batch(
             ),
             params,
         )
+    if ingest is not None and matched:
+        # The stored record feeds venue fusion (harvest/venue_fusion.py):
+        # a new payload version re-stamps its journal like a changed
+        # column, so the next fusion pass takes it up.
+        stored = []
+        for issn_l, (_row, _f, payload) in sorted(matched.items()):
+            kind, _hash = await ingest.ingest_record(issn_l, payload)
+            if kind == "new" and not any(p["b_issn_l"] == issn_l for p in params):
+                stored.append(issn_l)
+        if stored:
+            await session.execute(
+                table.update().where(table.c.issn_l.in_(stored)).values(doaj_harvested_at=now)
+            )
     if not_listed:
         await session.execute(
             table.update()
@@ -363,15 +436,16 @@ async def harvest_doaj(
             data = await _download_csv(session, ingest)
         rows = parse_csv_rows(data)
         require_headers(rows, set(_C.values()), "doaj journals")
-        fields_list = [f for row in rows if (f := journal_fields(row))]
-        if not fields_list:
+        records = [(f, journal_payload(row, f)) for row in rows if (f := journal_fields(row))]
+        if not records:
             raise HarvestDataError("DOAJ CSV parsed to zero ISSN-bearing rows")
-        index = issn_index(fields_list)
+        index = issn_index(records)
         matched = stamped = changed = 0
         if follow:
             async for batch in follow_batches(session, FOLLOW_STEP, _BATCH_COLUMNS, BATCH, upto):
-                m, s, c = await _apply_batch(session, index, batch)
+                m, s, c = await _apply_batch(session, index, batch, ingest)
                 matched, stamped, changed = matched + m, stamped + s, changed + c
+                await ingest.commit()
         else:
             newest = await latest_seq(session)
             after = ""
@@ -386,15 +460,15 @@ async def harvest_doaj(
                 ).all()
                 if not batch:
                     break
-                m, s, c = await _apply_batch(session, index, list(batch))
+                m, s, c = await _apply_batch(session, index, list(batch), ingest)
                 matched, stamped, changed = matched + m, stamped + s, changed + c
-                await session.commit()
+                await ingest.commit()
                 after = batch[-1].issn_l
             if newest > await watermark(session, FOLLOW_STEP):
                 await set_watermark(session, FOLLOW_STEP, newest)
         return {
             "rows": len(rows),
-            "issn_rows": len(fields_list),
+            "issn_rows": len(records),
             "journals_matched": matched,
             "journals_changed": changed,
             "stamped_not_listed": stamped,

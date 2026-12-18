@@ -350,7 +350,7 @@ async def test_doaj_row_without_lists_stores_sql_null(db):
         "principles": None,
     }
     rows = list((await db.execute(select(*_BATCH_COLUMNS))).all())
-    assert await _apply_batch(db, issn_index([fields]), rows) == (1, 0, 1)
+    assert await _apply_batch(db, issn_index([(fields, {})]), rows) == (1, 0, 1)
     await db.commit()
     types = (
         await db.execute(

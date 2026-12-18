@@ -75,6 +75,7 @@ async def test_doaj_rerun_unchanged_csv_writes_nothing(db, monkeypatch):
     _serve_doaj(monkeypatch, counter, payload["csv"])
     stats = await harvest_doaj(db)
     assert stats["journals_matched"] == 2 and stats["journals_changed"] == 2
+    assert stats["records_stored"] == 2  # one stored DOAJ record per matched journal
 
     async def _rows():
         # expire_on_commit=False: the identity map would keep run-1 values
@@ -89,6 +90,7 @@ async def test_doaj_rerun_unchanged_csv_writes_nothing(db, monkeypatch):
     _serve_doaj(monkeypatch, counter, payload["csv"])
     stats = await harvest_doaj(db)
     assert stats["journals_matched"] == 2 and stats["journals_changed"] == 0
+    assert stats["records_stored"] == 0  # the same CSV stores no new record version
     second = await _rows()
     assert second["1569-8432"].doaj_harvested_at == stamp_a
     assert second["0303-2434"].doaj_harvested_at == stamp_b
@@ -102,6 +104,19 @@ async def test_doaj_rerun_unchanged_csv_writes_nothing(db, monkeypatch):
     third = await _rows()
     assert third["1569-8432"].doaj_apc_max == 4000.0
     assert third["1569-8432"].doaj_harvested_at > stamp_a
+    stamp_c = third["1569-8432"].doaj_harvested_at
+
+    # A change only the stored record carries (the publisher) stores a new
+    # record version and re-stamps the journal, so venue fusion picks it up.
+    _serve_doaj(
+        monkeypatch,
+        counter,
+        payload["csv"].replace("3610 USD", "4000 USD").replace("Elsevier", "Elsevier Ltd"),
+    )
+    stats = await harvest_doaj(db)
+    assert (stats["journals_changed"], stats["records_stored"]) == (0, 2)
+    fourth = await _rows()
+    assert fourth["1569-8432"].doaj_harvested_at > stamp_c
 
 
 # ── E2: OpenAlex journals page upsert change guard ────────────────────────

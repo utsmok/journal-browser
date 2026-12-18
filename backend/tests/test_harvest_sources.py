@@ -204,6 +204,20 @@ async def test_doaj_harvest(db, monkeypatch):
         assert row.doaj_review_process == "Editorial review, Double anonymous peer review"
     assert rows["9999-9991"].doaj_in_doaj is False  # OA candidate, not listed
     assert rows["3333-3339"].doaj_in_doaj is None  # no OA evidence, untouched
+    # Each matched journal also stores its DOAJ record, keyed by ISSN-L.
+    stored = {
+        record.source_pk: record.payload
+        for record in (
+            await db.scalars(select(SourceRecord).where(SourceRecord.source == "doaj"))
+        ).all()
+    }
+    assert sorted(stored) == ["0303-2434", "1569-8432"]
+    assert stored["0303-2434"]["bibjson"]["apc"] == {
+        "has_apc": True,
+        "max": [{"price": 3610.0, "currency": "USD"}],
+    }
+    assert stored["0303-2434"]["bibjson"]["eissn"] == "1872-826X"
+    assert stored["0303-2434"]["admin"] == {"in_doaj": True}
 
     for csv, match in (
         (payload["renamed_column"], "missing columns"),
