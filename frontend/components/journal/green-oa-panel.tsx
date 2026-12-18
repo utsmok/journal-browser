@@ -11,6 +11,9 @@ import { SourceNote } from "@/components/source-note";
 import type { Attribution } from "@/lib/api";
 import type { GreenOaPolicy } from "@/components/journal/shared";
 
+/** The three standard article versions, in the order the answers show. */
+const STANDARD_VERSIONS = ["submitted", "accepted", "published"] as const;
+
 export const GREEN_OA_VERSION_KEYS: Record<string, string> = {
   submitted: "greenVersions.submitted",
   accepted: "greenVersions.accepted",
@@ -94,7 +97,20 @@ export function GreenOaPanel({
 }) {
   const t = useTranslations("journals");
   const tc = useTranslations("common");
-  const routes = Object.entries(greenOa.routes);
+  // Per-version answers: the three standard versions always answer, a
+  // version without a route says so (Jisc states permitted versions; an
+  // absent version carries no permission). Extra version slugs trail.
+  const routes = greenOa.routes;
+  const rows: { version: string; route: GreenOaPolicy["routes"][string] | null }[] =
+    greenOa.oa_prohibited
+      ? Object.entries(routes).map(([version, route]) => ({ version, route }))
+      : [
+          ...STANDARD_VERSIONS.map((version) => ({ version, route: routes[version] ?? null })),
+          ...Object.entries(routes)
+            .filter(([version]) => !(STANDARD_VERSIONS as readonly string[]).includes(version))
+            .map(([version, route]) => ({ version, route })),
+        ];
+  const hasRoutes = Object.keys(routes).length > 0;
   return (
     <CollapsibleCard
       id="green-oa"
@@ -108,59 +124,68 @@ export function GreenOaPanel({
       {greenOa.oa_prohibited && (
         <p className="font-medium text-red-700 dark:text-red-300">{t("greenOa.prohibited")}</p>
       )}
-      {routes.map(([version, route]) => (
+      {rows.map(({ version, route }) => (
         <div key={version} className="space-y-1">
           <h3 className="flex flex-wrap items-center gap-2 font-semibold">
             {GREEN_OA_VERSION_KEYS[version] ? t(GREEN_OA_VERSION_KEYS[version]) : version}
-            {route.additional_oa_fee === "yes" && (
+            {route?.additional_oa_fee === "yes" && (
               <Hint content={t("greenOa.feeHint")}>
                 <Badge variant="muted">{t("greenOa.feeBadge")}</Badge>
               </Hint>
             )}
           </h3>
-          {route.locations.length > 0 && (
-            <p>
-              {t("greenOa.where")}{" "}
-              {route.locations.map((location, i) => (
-                <React.Fragment key={location}>
-                  {i > 0 && "; "}
-                  {locationPhrase(
-                    GREEN_OA_LOCATION_KEYS[location]
-                      ? t(GREEN_OA_LOCATION_KEYS[location])
-                      : location.charAt(0).toUpperCase() + location.slice(1).replaceAll("_", " "),
-                    location,
-                    route.repositories,
-                    greenOa.repository_links,
-                  )}
-                </React.Fragment>
-              ))}
-              .
-            </p>
-          )}
-          {route.licenses.length > 0 && (
-            <p>{t("greenOa.licence", { licenses: route.licenses.map(licenseLabel).join(", ") })}</p>
-          )}
-          {route.embargo_months != null && (
-            <p>{t("greenOa.embargo", { count: route.embargo_months })}</p>
-          )}
-          {route.conditions.length > 0 && (
-            // Jisc policy text is CC BY-NC-ND: shown verbatim, never paraphrased.
-            <div>
-              <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
-                {t("greenOa.conditionsHeading")}
-              </h4>
-              <ul className="list-disc space-y-1 pl-4">
-                {route.conditions.map((condition) => (
-                  <li key={condition} className="text-pretty">
-                    {condition}
-                  </li>
-                ))}
-              </ul>
-            </div>
+          {!route ? (
+            <p>{t("greenOa.noRoute")}</p>
+          ) : (
+            <>
+              {route.locations.length > 0 && (
+                <p>
+                  {t("greenOa.where")}{" "}
+                  {route.locations.map((location, i) => (
+                    <React.Fragment key={location}>
+                      {i > 0 && "; "}
+                      {locationPhrase(
+                        GREEN_OA_LOCATION_KEYS[location]
+                          ? t(GREEN_OA_LOCATION_KEYS[location])
+                          : location.charAt(0).toUpperCase() +
+                              location.slice(1).replaceAll("_", " "),
+                        location,
+                        route.repositories,
+                        greenOa.repository_links,
+                      )}
+                    </React.Fragment>
+                  ))}
+                  .
+                </p>
+              )}
+              {route.licenses.length > 0 && (
+                <p>
+                  {t("greenOa.licence", { licenses: route.licenses.map(licenseLabel).join(", ") })}
+                </p>
+              )}
+              {route.embargo_months != null && (
+                <p>{t("greenOa.embargo", { count: route.embargo_months })}</p>
+              )}
+              {route.conditions.length > 0 && (
+                // Jisc policy text is CC BY-NC-ND: shown verbatim, never paraphrased.
+                <div>
+                  <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+                    {t("greenOa.conditionsHeading")}
+                  </h4>
+                  <ul className="list-disc space-y-1 pl-4">
+                    {route.conditions.map((condition) => (
+                      <li key={condition} className="text-pretty">
+                        {condition}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </>
           )}
         </div>
       ))}
-      {routes.length === 0 && !greenOa.oa_prohibited && <p>{t("greenOa.empty")}</p>}
+      {!hasRoutes && !greenOa.oa_prohibited && <p>{t("greenOa.empty")}</p>}
       <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-[var(--border)] pt-3">
         {greenOa.policy_uri && (
           <External href={greenOa.policy_uri}>{t("greenOa.jiscLink")}</External>

@@ -83,6 +83,7 @@
     "embargo": "Embargo: after {count, plural, one {# month} other {# months}}.",
     "conditionsHeading": "Conditions",
     "empty": "No self-archiving route is listed for this journal.",
+    "noRoute": "No self-archiving route is stated for this version.",
     "jiscLink": "View on Jisc Open Policy Finder",
     "agreementSlides": "Agreement slides (PPTX)",
     "publisherOaPage": "Publisher OA page"
