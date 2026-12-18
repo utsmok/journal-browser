@@ -257,7 +257,7 @@ function JournalPageInner() {
       return [
         {
           label: t(meta.label),
-          value: cl.level,
+          value: t("header.kpiLevelValue", { level: cl.level }),
           hint: (
             <>
               {t(meta.hint)} {cl.url && <External href={cl.url}>{t(meta.record)}</External>}
