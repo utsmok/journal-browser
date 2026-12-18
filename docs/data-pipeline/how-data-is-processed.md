@@ -69,11 +69,11 @@ Journal similarity compares 384-dimension vectors. Each vector encodes the journ
 
 The browser encodes your search query or abstract on its own server. It doesn't store or log the text, and it doesn't send it to an outside AI service.
 
-The journal finder ranks its candidates by vector similarity plus fixed bonuses. Bonuses go to diamond open access, an active deal (a smaller bonus when the deal has a cap), gold open access within your budget, a funder policy the journal meets, earlier publications by the institution, and a Scimago Q1 or Q2 quartile. The same input always gives the same ranking. When a strict budget or funder filter leaves fewer than three journals, the finder also lists close alternatives and names the rule it relaxed for each.
+The journal finder ranks its candidates by vector similarity plus fixed bonuses. Bonuses go to diamond open access, an active deal (a smaller bonus when the deal has a cap), gold open access within your budget, a funder policy the journal meets, and earlier publications by the institution. The same input always gives the same ranking. When a strict budget or funder filter leaves fewer than three journals, the finder also lists close alternatives and names the rule it relaxed for each.
 
 ## Why a result ranks where it does
 
-Semantic search results and similar-journal lists show one line under each row that explains the match, in the same words as the journal finder. The line can contain the topic match as a percentage, the words of your query that also appear in the journal's title or main topic, and the strongest access fact for the row: an active deal, diamond or gold open access, a green route, or the Scimago quartile. The browser builds the line from the fields the row already shows. Keyword search results have no such line.
+Semantic search results and similar-journal lists show one line under each row that explains the match, in the same words as the journal finder. The line can contain the topic match as a percentage, the words of your query that also appear in the journal's title or main topic, and the strongest access fact for the row: an active deal, diamond or gold open access, or a green route. The browser builds the line from the fields the row already shows. Keyword search results have no such line.
 
 ## The journal neighbourhood map
 

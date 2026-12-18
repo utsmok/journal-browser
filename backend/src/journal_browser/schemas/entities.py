@@ -440,7 +440,6 @@ class PublisherListItem(BaseModel):
     deal_journals: int
     # Journal counts per OA type (gold/diamond/hybrid/subscription).
     oa_types: dict[str, int]
-    quartiles: dict[str, int]
     apc: PublisherApcSummary
     topics: list[TopicMassRow] = []
     external_ids: PublisherExternalIds = PublisherExternalIds()
@@ -511,7 +510,6 @@ class OrgUnitJournalRow(BaseModel):
     n_works: int
     deal_covered: bool
     oa_type: str
-    quartile: str | None
 
 
 class OrgUnitAuthorRow(BaseModel):

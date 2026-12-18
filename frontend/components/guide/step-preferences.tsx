@@ -1,6 +1,6 @@
 "use client";
 
-import { Award, BookOpen, Building2 } from "lucide-react";
+import { BookOpen, Building2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import type { BudgetMode } from "@/lib/api";
@@ -11,7 +11,6 @@ import { cn } from "@/lib/utils";
 /** Step 4: three clean switch cards + compact pre-submit summary. */
 export function StepPreferences({
   preferInstitutionHistory,
-  preferEstablished,
   includeNonJournals,
   instLabel,
   hasFunder,
@@ -19,11 +18,9 @@ export function StepPreferences({
   budgetMode,
   maxApcEur,
   onToggleHistory,
-  onToggleEstablished,
   onToggleNonJournals,
 }: {
   preferInstitutionHistory: boolean;
-  preferEstablished: boolean;
   includeNonJournals: boolean;
   instLabel: string;
   hasFunder: boolean;
@@ -31,7 +28,6 @@ export function StepPreferences({
   budgetMode: BudgetMode;
   maxApcEur: number;
   onToggleHistory: (next: boolean) => void;
-  onToggleEstablished: (next: boolean) => void;
   onToggleNonJournals: (next: boolean) => void;
 }) {
   const t = useTranslations("guide");
@@ -44,14 +40,6 @@ export function StepPreferences({
       desc: t("preferences.historyDesc", { institution: instLabel }),
       checked: preferInstitutionHistory,
       onChange: onToggleHistory,
-    },
-    {
-      id: "pref-established",
-      Icon: Award,
-      title: t("preferences.establishedTitle"),
-      desc: t("preferences.establishedDesc"),
-      checked: preferEstablished,
-      onChange: onToggleEstablished,
     },
     {
       id: "pref-non-journals",

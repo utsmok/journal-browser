@@ -4,10 +4,8 @@
     "title": "Title, A to Z",
     "publisher": "Publisher, A to Z",
     "institutionWorks": "Institution works",
-    "quartile": "Quartile",
     "topic": "Topic, A to Z",
-    "apc": "APC (high to low)",
-    "meanCitedness": "2-year mean citedness"
+    "apc": "APC (high to low)"
   },
 
   "searchIn": {

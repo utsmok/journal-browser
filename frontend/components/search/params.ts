@@ -30,7 +30,6 @@ export type JournalsLandingParams = {
   dealId: number | undefined;
   oa: string | null;
   doaj: string | null;
-  quartiles: string[];
   topics: string[];
   publishers: string[];
   hasApc: string | null;
@@ -75,7 +74,6 @@ export function journalsLandingParams(
   const dealId = dealIdRaw && /^\d+$/.test(dealIdRaw) ? Number(dealIdRaw) : undefined;
   const oa = sp.get("oa");
   const doaj = sp.get("doaj");
-  const quartiles = splitEnum(sp.get("quartile"));
   const topics = splitPipe(sp.get("topic"));
   const publishers = splitPipe(sp.get("publisher"));
   const hasApc = sp.get("has_apc");
@@ -104,7 +102,6 @@ export function journalsLandingParams(
     deal_id: dealId,
     oa: oa === null ? undefined : oa === "true",
     doaj: doaj === null ? undefined : doaj === "true",
-    quartile: quartiles.join("|") || undefined,
     publisher: publishers.join("|") || undefined,
     has_apc: hasApc === null ? undefined : hasApc === "true",
     has_works: hasWorks === null ? undefined : hasWorks === "true",
@@ -139,7 +136,6 @@ export function journalsLandingParams(
     dealId,
     oa,
     doaj,
-    quartiles,
     topics,
     publishers,
     hasApc,

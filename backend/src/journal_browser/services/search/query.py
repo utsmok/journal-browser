@@ -34,13 +34,12 @@ from ..funder_fit import fit_case
 from .classify import oa_type_case
 from .recommendable import active_clause, vouched_clause
 
-# Sort keys: relevance | title | publisher | institution_works | quartile |
-# topic | apc | 2yr_mean_citedness
+# Sort keys: relevance | title | publisher | institution_works | topic | apc
 SortKey = str
 
 #: Sort keys whose order column is numeric; their keyset cursors must cast
 #: the cursor value to Numeric in both directions (text keys cast to String).
-NUMERIC_SORTS = frozenset({"relevance", "institution_works", "2yr_mean_citedness", "apc"})
+NUMERIC_SORTS = frozenset({"relevance", "institution_works", "apc"})
 #: Global corpus cutoff (owner decision 2026-10-23, superseding decision
 #: 12): journals with <= 3 works in the 2020+ window. Used by corpus counts
 #: and the embed job; serving reads the scoped institution's journal_flags
@@ -160,7 +159,6 @@ class BaseQueryFilters(TypedDict):
     deal_id: NotRequired[int | None]
     oa: NotRequired[bool | None]
     doaj: NotRequired[bool | None]
-    quartile: NotRequired[str | Sequence[str] | None]
     topic: NotRequired[str | Sequence[str] | None]
     publisher: NotRequired[str | Sequence[str] | None]
     has_apc: NotRequired[bool | None]
@@ -190,7 +188,6 @@ def base_query(
     deal_id: int | None = None,
     oa: bool | None = None,
     doaj: bool | None = None,
-    quartile: str | Sequence[str] | None = None,
     topic: str | Sequence[str] | None = None,
     publisher: str | Sequence[str] | None = None,
     has_apc: bool | None = None,
@@ -241,8 +238,6 @@ def base_query(
     from journal_browser.services import search
 
     ignored = search.get_settings().ignored_issns
-    # OpenAlex publishes this metric as "two_yr_mean_citedness".
-    twoyr = cast(J.summary_stats.op("->>")("two_yr_mean_citedness"), Numeric).label("twoyr")
     flags = (
         select(
             F.issn_l,
@@ -286,12 +281,11 @@ def base_query(
         # Relevance = title-prefix match tier + FTS rank + two prominence
         # nudges: the journal's global corpus size (works_count) and the
         # scoped institution's own works count (decision 23), so journals
-        # UT publishes in win ties over same-named titles with no UT
-        # works. One expression so keyset pagination can compare
+        # UT publishes in win ties over same-named titles with no UT works.
+        # One expression so keyset pagination can compare
         # (rank, issn_l) tuples; the tier spacing dwarfs the other
         # ranges, so title matches always sort first, and within a tier
-        # an established flagship outranks a niche journal with a
-        # momentarily higher citedness metric.
+        # a larger corpus outranks a smaller journal on the works nudges.
         rank = (
             case((J.title.ilike(f"{escape_like(qstr)}%", escape="\\"), 100.0), else_=0.0)
             + func.ts_rank(J.search_vector, func.websearch_to_tsquery(text("'english'"), qstr))
@@ -314,8 +308,6 @@ def base_query(
             covered.label("deal_covered"),
             flags.c.deal_cap_reached.label("deal_cap_reached"),
             year_works.label("works"),
-            J.latest_quartile.label("quartile"),
-            twoyr,
             oa_type,
             rank,
             # OpenAlex lists topics primary-first; first entry = primary topic.
@@ -464,9 +456,6 @@ def base_query(
         query = query.where(J.is_oa.is_(oa))
     if doaj is not None:
         query = query.where(J.is_in_doaj.is_(doaj))
-    quartiles = [q for q in (as_filter_list(quartile) or []) if q in {"Q1", "Q2", "Q3", "Q4"}]
-    if quartiles:
-        query = query.where(J.latest_quartile.in_(quartiles))
     topics = as_filter_list(topic)
     if topics:
         query = query.where(or_(*[J.topics.contains([{"display_name": t}]) for t in topics]))
@@ -510,8 +499,6 @@ def sort_order(sort: SortKey, subq: Any, direction: str | None = None) -> tuple[
         return func.lower(func.coalesce(subq.c.title, "")), "asc"
     if sort == "publisher":
         return func.lower(func.coalesce(subq.c.publisher_name, "")), "asc"
-    if sort == "quartile":
-        return func.coalesce(subq.c.quartile, ""), "asc"
     if sort == "topic":
         return subq.c.primary_topic, "asc"
     if sort == "apc":
@@ -521,8 +508,6 @@ def sort_order(sort: SortKey, subq: Any, direction: str | None = None) -> tuple[
         return func.coalesce(subq.c.apc_price, null_sentinel), "desc"
     if sort == "institution_works":
         return func.coalesce(subq.c.works, 0), "desc"
-    if sort == "2yr_mean_citedness":
-        return func.coalesce(subq.c.twoyr, 0), "desc"
     return func.coalesce(subq.c.rank, 0), "desc"  # relevance
 
 

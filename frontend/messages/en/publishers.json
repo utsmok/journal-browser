@@ -34,7 +34,6 @@
   "facets": {
     "openAccess": "Open access",
     "deal": "Open access deal",
-    "quartile": "Quartile",
     "apcPrice": "APC price",
     "works": "Works",
     "journalCount": "Journal count",
@@ -79,13 +78,10 @@
     "works": "Works",
     "oaComposition": "OA composition",
     "deals": "Deals",
-    "quartiles": "Quartiles",
     "apc": "APC",
     "topics": "Topics"
   },
   "apcCoverage": "{count, plural, one {# journal has} other {# journals have}} a known APC, either a list price or amounts reported paid to OpenAPC.",
-  "quartileChipHint": "{quartile}: {count, plural, one {# journal} other {# journals}}",
-  "quartileChipNoneHint": "No {quartile} journals",
   "detail": {
     "backToList": "Back to publishers",
     "navOverview": "Overview",
@@ -118,8 +114,6 @@
       "other": "Other"
     },
     "composition": "Open access composition",
-    "quartiles": "Quartiles",
-    "notRanked": "Not ranked",
     "apcCosts": "Article processing charges",
     "noApcPrice": "No APC price is known for the journals of this publisher.",
     "deals": "Open access deals",
@@ -140,7 +134,6 @@
     "journal": "Journal",
     "works": "Works",
     "access": "Access",
-    "quartile": "Q",
     "apc": "APC",
     "showingTopJournals": "Showing the {count, plural, one {# journal} other {# journals}} with the most works, out of {total, number} journals.",
     "searchAllJournals": "Search all journals of this publisher",

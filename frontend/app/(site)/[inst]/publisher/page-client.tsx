@@ -75,7 +75,6 @@ const DEAL_KEYS: Record<string, string> = {
 // group vanishing (the journal page's FilterPanel does the same).
 const OA_TYPE_OPTIONS = ["gold", "diamond", "hybrid", "generic", "subscription"] as const;
 const DEAL_OPTIONS = ["covered", "not_covered"] as const;
-const QUARTILE_OPTIONS = ["Q1", "Q2", "Q3", "Q4"] as const;
 const SIZE_OPTIONS = ["1", "2-4", "5-9", "10+"] as const;
 
 /** Matches the journal page's sort-select styling. */
@@ -96,39 +95,6 @@ function facetValues(
   for (const value of active)
     if (!list.some((v) => v.value === value)) list.unshift({ value, label: label?.(value) });
   return list;
-}
-
-/** Compact Q1–Q4 chips with counts; a quartile with no journals dims out. */
-function QuartileChips({ item }: { item: PublisherListItem }) {
-  const t = useTranslations("publishers");
-  return (
-    <span className="flex flex-wrap gap-1 text-[11px] tabular-nums">
-      {(["q1", "q2", "q3", "q4"] as const).map((q) => {
-        const n = item.quartiles[q] ?? 0;
-        return (
-          <span
-            key={q}
-            className={
-              n
-                ? "rounded bg-[var(--secondary)] px-1 py-0.5 text-[var(--secondary-foreground)]"
-                : "rounded bg-[var(--muted)] px-1 py-0.5 text-[var(--muted-foreground)]"
-            }
-          >
-            <Hint
-              content={
-                n
-                  ? t("quartileChipHint", { quartile: q.toUpperCase(), count: n })
-                  : t("quartileChipNoneHint", { quartile: q.toUpperCase() })
-              }
-            >
-              {q.toUpperCase()}
-              {n > 0 ? ` ${n}` : ""}
-            </Hint>
-          </span>
-        );
-      })}
-    </span>
-  );
 }
 
 /** APC range over the publisher's journals with a known price. */
@@ -170,28 +136,14 @@ function PublishersView() {
   const { year_from, year_to } = useYearRange();
   useSearchShortcut(SEARCH_INPUT_ID);
 
-  const {
-    params,
-    q,
-    oaTypes,
-    deal,
-    quartiles,
-    sizes,
-    topics,
-    hasApc,
-    hasWorks,
-    sort,
-    dir,
-    pageSize,
-    offset,
-  } = publisherDirectoryParams(sp, { year_from, year_to });
+  const { params, q, oaTypes, deal, sizes, topics, hasApc, hasWorks, sort, dir, pageSize, offset } =
+    publisherDirectoryParams(sp, { year_from, year_to });
   const [input, setInput] = React.useState(q);
   const lastCommittedQ = React.useRef(q);
 
   const anyFilter =
     oaTypes.length > 0 ||
     deal !== null ||
-    quartiles.length > 0 ||
     sizes.length > 0 ||
     topics.length > 0 ||
     hasApc !== null ||
@@ -250,15 +202,8 @@ function PublishersView() {
   const total = data?.total ?? 0;
 
   const toggleFacet = (key: string, value: string) => {
-    if (key === "oa_type" || key === "quartile" || key === "size" || key === "topic") {
-      const current =
-        key === "oa_type"
-          ? oaTypes
-          : key === "quartile"
-            ? quartiles
-            : key === "size"
-              ? sizes
-              : topics;
+    if (key === "oa_type" || key === "size" || key === "topic") {
+      const current = key === "oa_type" ? oaTypes : key === "size" ? sizes : topics;
       const next = current.includes(value)
         ? current.filter((v) => v !== value)
         : [...current, value];
@@ -286,7 +231,6 @@ function PublishersView() {
       q: undefined,
       oa_type: undefined,
       deal: undefined,
-      quartile: undefined,
       size: undefined,
       topic: undefined,
       has_apc: undefined,
@@ -340,13 +284,6 @@ function PublishersView() {
         label: value in DEAL_KEYS ? t(DEAL_KEYS[value]) : value,
       })),
       activeValues: deal ? [deal] : [],
-    },
-    {
-      key: "quartile",
-      label: t("facets.quartile"),
-      defaultOpen: true,
-      values: QUARTILE_OPTIONS.map((value) => ({ value, count: facets?.quartile?.[value] })),
-      activeValues: quartiles,
     },
     {
       key: "has_apc",
@@ -423,11 +360,6 @@ function PublishersView() {
           },
         ]
       : []),
-    ...quartiles.map((v) => ({
-      id: `quartile:${v}`,
-      label: `${t("facets.quartile")}: ${v}`,
-      onRemove: () => toggleFacet("quartile", v),
-    })),
     ...(hasApc
       ? [
           {
@@ -701,7 +633,6 @@ function PublishersView() {
                             state={sortHeadState}
                           />
                         </TableHead>
-                        <TableHead>{t("table.quartiles")}</TableHead>
                         <TableHead aria-sort={ariaSortFor("apc")}>
                           <SortHead columnId="apc" label={t("table.apc")} state={sortHeadState} />
                         </TableHead>
@@ -741,9 +672,6 @@ function PublishersView() {
                               {" "}
                               of {p.n_journals.toLocaleString("en")}
                             </span>
-                          </TableCell>
-                          <TableCell>
-                            <QuartileChips item={p} />
                           </TableCell>
                           <TableCell>
                             <ApcCell item={p} />

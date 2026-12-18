@@ -36,7 +36,7 @@ The browser shows one fee per journal and keeps list prices, declared maximums, 
 
 ## Scimago metrics
 
-Scimago Journal Rank supplies the SJR score, the subject quartiles (`Q1` to `Q4`), and the h-index of each matched journal.
+Scimago Journal Rank supplies the SJR score, the subject quartiles (`Q1` to `Q4`), and the h-index of each matched journal. The journal page shows these numbers, together with OpenAlex two-year mean citedness, as context under DORA's principle that research is judged on its own merits rather than on the journal it appears in; they never filter, sort, or rank search results.
 
 When a Scimago export shows a hyphen instead of a quartile, the browser treats the quartile as missing and shows the most recent valid quartile, or none. Scimago counts citations over several years, so its values usually run one to two years behind.
 
@@ -66,7 +66,7 @@ When a funder's policy is only available as text, the browser shows no complianc
 
 ## Journal levels from national registers
 
-Two national registers rate journals, and the journal page shows their levels next to the quartile. The Finnish Publication Forum (JUFO) rates a journal from 0 to 3, where 3 is highest. The Norwegian register of scientific channels, published by HK-dir, uses level 1 for scientific journals, level 2 for the most highly rated ones, and level 0 for journals it doesn't consider scientific. A publisher marked X is being evaluated.
+Two national registers rate journals, and the journal page shows their levels next to the Scimago metrics. The Finnish Publication Forum (JUFO) rates a journal from 0 to 3, where 3 is highest. The Norwegian register of scientific channels, published by HK-dir, uses level 1 for scientific journals, level 2 for the most highly rated ones, and level 0 for journals it doesn't consider scientific. A publisher marked X is being evaluated.
 
 A journal can have both levels, one, or none, because each register lists its own country's selection. Each level links to its entry in the register. Every week the browser downloads both registers, matches their ISSNs to journals, and replaces all stored levels, so a journal that left a register loses its level. The JUFO year is the most recent year in its level history. The Norwegian year is the most recent year with a level.
 

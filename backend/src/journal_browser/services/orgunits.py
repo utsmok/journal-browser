@@ -1119,7 +1119,6 @@ async def _build_unit_bundle(
             func.count(func.distinct(Work.pure_uuid)).label("n_works"),
             flags.c.deal_covered,
             oa_type_case(flags.c.deal_covered, flags.c.openaire_diamond).label("oa_type"),
-            Journal.latest_quartile.label("quartile"),
         )
         .select_from(Author)
         .join(
@@ -1144,7 +1143,6 @@ async def _build_unit_bundle(
             Journal.issn_l,
             Journal.title,
             Journal.is_in_doaj,
-            Journal.latest_quartile,
             flags.c.deal_covered,
             flags.c.openaire_diamond,
         )
@@ -1390,7 +1388,6 @@ async def _build_unit_bundle(
                 "n_works": r.n_works,
                 "deal_covered": bool(r.deal_covered),
                 "oa_type": r.oa_type,
-                "quartile": r.quartile,
             }
             for r in journal_rows
         ],

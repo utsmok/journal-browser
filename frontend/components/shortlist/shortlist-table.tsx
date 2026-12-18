@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import * as React from "react";
 
-import { DealBadge, OaTypeBadge, QuartileBadge } from "@/components/badges";
+import { DealBadge, OaTypeBadge } from "@/components/badges";
 import { Hint, InfoTip } from "@/components/ui/hint";
 import { TableHead } from "@/components/ui/table";
 import { useSiteMeta } from "@/hooks/use-site-meta";
@@ -77,7 +77,6 @@ export interface ShortlistLabels {
     dealName: string;
     oaType: string;
     apc: string;
-    quartile: string;
     works: string;
     doaj: string;
     greenOa: string;
@@ -109,7 +108,6 @@ export function useShortlistLabels(): ShortlistLabels {
       dealName: t("columns.dealName"),
       oaType: t("columns.oaType"),
       apc: t("columns.apc"),
-      quartile: t("columns.quartile"),
       works: t("columns.works", { short: site.short || site.name }),
       doaj: t("columns.doaj"),
       greenOa: t("columns.greenOa"),
@@ -151,7 +149,6 @@ export function shortlistCsv(rows: ShortlistRow[], text: ShortlistLabels): strin
         text.none,
         text.none,
         text.none,
-        text.none,
         ...(withAdded ? [tail] : []),
       ];
     }
@@ -166,7 +163,6 @@ export function shortlistCsv(rows: ShortlistRow[], text: ShortlistLabels): strin
         .join("; "),
       text.oaType(item.oa_type),
       apcCsvText(item, text.none, text.paid),
-      item.quartile ?? text.none,
       item.works,
       item.is_in_doaj ? text.yes : text.no,
       text.greenOa(item.green_oa),
@@ -181,7 +177,6 @@ export function shortlistCsv(rows: ShortlistRow[], text: ShortlistLabels): strin
     c.dealName,
     c.oaType,
     c.apc,
-    c.quartile,
     c.works,
     c.doaj,
     c.greenOa,
@@ -245,7 +240,6 @@ export function ShortlistTable({
             <TableHead className="whitespace-nowrap" hint={th("table.apcTooltip")}>
               {c.apc}
             </TableHead>
-            <TableHead className="whitespace-nowrap">{c.quartile}</TableHead>
             <TableHead
               className="whitespace-nowrap"
               hint={th("table.worksTitle", {
@@ -406,13 +400,6 @@ function JournalRow({
           </span>
         ) : (
           <span className={cn("tabular-nums", MUTED)}>{text.none}</span>
-        )}
-      </Cell>
-      <Cell label={c.quartile} className="whitespace-nowrap">
-        {item?.quartile ? (
-          <QuartileBadge quartile={item.quartile} />
-        ) : (
-          <span className={MUTED}>{text.none}</span>
         )}
       </Cell>
       <Cell label={c.works} className="whitespace-nowrap">

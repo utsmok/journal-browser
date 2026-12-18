@@ -355,11 +355,10 @@ async def test_orgunit_detail_bundles(org_api):
     assert [g["name"] for g in body["groups"]] == ["Quantum Matter", "Nano Lab"]
     # The unit's venues: distinct works per journal, works desc.
     assert [
-        (j["issn_l"], j["n_works"], j["deal_covered"], j["oa_type"], j["quartile"])
-        for j in body["journals"]
+        (j["issn_l"], j["n_works"], j["deal_covered"], j["oa_type"]) for j in body["journals"]
     ] == [
-        ("1234-5678", 2, True, "hybrid", "Q1"),
-        ("2222-2221", 2, False, "subscription", "Q2"),
+        ("1234-5678", 2, True, "hybrid"),
+        ("2222-2221", 2, False, "subscription"),
     ]
     # Top authors, works desc, name tiebreak (Bob before Carol at 5).
     assert [(a["pure_uuid"], a["n_works"]) for a in body["authors"]] == [

@@ -12,10 +12,8 @@ export const SORTS: { value: SortKey; labelKey: string }[] = [
   { value: "title", labelKey: "sorts.title" },
   { value: "publisher", labelKey: "sorts.publisher" },
   { value: "institution_works", labelKey: "sorts.institutionWorks" },
-  { value: "quartile", labelKey: "sorts.quartile" },
   { value: "topic", labelKey: "sorts.topic" },
   { value: "apc", labelKey: "sorts.apc" },
-  { value: "2yr_mean_citedness", labelKey: "sorts.meanCitedness" },
 ];
 
 // Sortable columns: backend key + natural direction. The header button
@@ -24,8 +22,6 @@ export const COLUMN_SORTS: Record<string, { key: SortKey; natural: "asc" | "desc
   title: { key: "title", natural: "asc" },
   publisher: { key: "publisher", natural: "asc" },
   works: { key: "institution_works", natural: "desc" },
-  citedness: { key: "2yr_mean_citedness", natural: "desc" },
-  quartile: { key: "quartile", natural: "asc" },
   apc: { key: "apc", natural: "desc" },
   topic: { key: "topic", natural: "asc" },
 };

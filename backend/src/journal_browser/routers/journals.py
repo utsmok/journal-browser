@@ -117,11 +117,6 @@ def _split_pipe(v: str | None) -> list[str] | None:
 
 #: Delimited multi-select enum filters, validated at the boundary (422).
 OaTypeFilter = Annotated[list[OaType] | None, BeforeValidator(_split_csv), Query(max_length=60)]
-QuartileFilter = Annotated[
-    list[Literal["Q1", "Q2", "Q3", "Q4"]] | None,
-    BeforeValidator(_split_csv),
-    Query(max_length=32),
-]
 GreenOaFilter = Annotated[list[GreenOa] | None, BeforeValidator(_split_csv), Query(max_length=80)]
 FunderFitFilter = Annotated[
     list[Literal["compliant", "check", "no"]] | None,
@@ -267,14 +262,10 @@ ATTRIBUTION = {
 
 
 def _to_list_item(data: dict) -> JournalListItem:
-    # Service output is already converted (twoyr renamed, rank popped);
-    # only raw rows (detail endpoint) need the rename here.
+    # Service output is already converted; only raw rows (detail endpoint)
+    # still carry the internal rank key to drop.
     data = dict(data)
-    if "twoyr" in data:
-        data["twoyr_mean_citedness"] = (
-            float(data.pop("twoyr")) if data.get("twoyr") is not None else None
-        )
-        data.pop("rank", None)
+    data.pop("rank", None)
     return JournalListItem(**data)
 
 
@@ -290,7 +281,6 @@ async def search_journals(
     ] = None,
     oa: bool | None = None,
     doaj: bool | None = None,
-    quartile: QuartileFilter = None,
     topic: Annotated[str | None, Query(max_length=1000)] = None,
     publisher: Annotated[str | None, Query(max_length=1000)] = None,
     has_apc: bool | None = None,
@@ -381,7 +371,6 @@ async def search_journals(
         deal_id=deal_id,
         oa=oa,
         doaj=doaj,
-        quartile=list(quartile) if quartile else None,
         topic=_split_pipe(topic),
         publisher=_split_pipe(publisher),
         has_apc=has_apc,
@@ -1118,8 +1107,6 @@ async def _build_journal_detail(
             deal_covered=bool(deals),
             deal_cap_reached=deal_cap_reached,
             works=preferred_works_count(stats_rows),
-            quartile=journal.latest_quartile,
-            twoyr_mean_citedness=summary_stats.get("two_yr_mean_citedness"),
             oa_type=oa_type_val,
             **apc,
         ),

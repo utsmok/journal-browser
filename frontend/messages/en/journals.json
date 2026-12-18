@@ -18,8 +18,6 @@
     "doajHint": "Listed in DOAJ, the Directory of Open Access Journals",
     "issnLHint": "ISSN-L links the print and online ISSNs of one journal into a single identifier",
     "kpiWorks": "{inst} works",
-    "kpiCitedness": "2-year citedness",
-    "kpiQuartile": "SJR / Quartile",
     "kpiFwci": "FWCI ({short})",
     "kpiApc": "APC",
     "kpiListPrice": "List price",
@@ -170,6 +168,7 @@
   },
   "metrics": {
     "title": "Detailed metrics",
+    "doraNote": "DORA recommends judging research on its own merits instead of on the journal it appears in. Use these numbers as context.",
     "groupOpenAlex": "OpenAlex",
     "groupInst": "{short} works",
     "groupScimago": "Scimago",

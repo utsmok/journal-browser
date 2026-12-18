@@ -78,8 +78,6 @@ def _access_clause(item: dict[str, Any], inst_label: str | None) -> str | None:
     green = item.get("green_oa")
     if green in (GreenOa.SUBMITTED, GreenOa.ACCEPTED, GreenOa.PUBLISHED):
         return f"green open access ({green} version)"
-    if item.get("quartile"):
-        return f"Scimago {item['quartile']}"
     return None
 
 

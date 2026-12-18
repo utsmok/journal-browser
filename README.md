@@ -10,7 +10,7 @@ available data.
 Any Dutch or international institute can run its own instance. Set the
 institution variables in `.env` and run `docker compose up`, and the
 one-shot `bootstrap` service fills the database with journals, the NL deal
-register, your repository's works, APC evidence, quartiles, and
+register, your repository's works, APC evidence, and
 statistics. Every UI label follows the configured institution.
 
 ## Quick start
@@ -51,7 +51,7 @@ cache afterwards.
 
 - **Journal search and guided finder (`/{inst}`, `/{inst}/guide`)**:
   hybrid full-text and semantic (`pgvector`) journal search, deal, OA,
-  quartile, APC, and funder-fit facets, recommendations, and an interactive
+  APC, and funder-fit facets, recommendations, and an interactive
   guided journal finder.
 - **Shortlist (`/{inst}/shortlist`)**: browser-saved journal shortlists
   with live lookup (`/journals/batch`), share links (`?j=`), print view,
@@ -75,7 +75,7 @@ panel, and maintenance is [DEPLOYMENT.md](DEPLOYMENT.md).
 
 One deployment can serve several universities at `/{code}` paths (for
 example `/ut` and `/rug`) with a landing chooser at `/`. The shared layers
-(journal universe, NL deal register, APC evidence, quartiles, embeddings)
+(journal universe, NL deal register, APC evidence, embeddings)
 are stored once. Onboarding a second university is one SQL `UPDATE` plus
 one harvest run, described under "Adding a second institution" in
 [DEPLOYMENT.md](DEPLOYMENT.md).
@@ -125,7 +125,7 @@ cd frontend && npm install && npm run test && npm run build
 
 The bootstrap pipeline (`backend/jobs/bootstrap.py`) runs the harvest jobs as
 a two-layer dependency DAG. Shared global steps (journals, the deal register,
-APC evidence, quartiles, embeddings, and the DOAJ and OpenAlex venue fusion)
+APC evidence, embeddings, and the DOAJ and OpenAlex venue fusion)
 run once, and per-institution steps
 (repository harvest, enrichment, OpenAIRE, statistics, participation, author
 identities) run for every hosted university. `--from <step>` is the serial repair path;

@@ -5685,8 +5685,6 @@ export interface components {
             closed_works: number;
             /** Oa Type */
             oa_type?: string | null;
-            /** Quartile */
-            quartile?: string | null;
             /**
              * Deal Covered
              * @default false
@@ -7454,10 +7452,6 @@ export interface components {
              * @default 0
              */
             works: number;
-            /** Quartile */
-            quartile?: string | null;
-            /** Twoyr Mean Citedness */
-            twoyr_mean_citedness?: number | null;
             /** @default subscription */
             oa_type: components["schemas"]["OaType"];
             /** Pub Type */
@@ -7760,10 +7754,6 @@ export interface components {
              * @default 0
              */
             works: number;
-            /** Quartile */
-            quartile?: string | null;
-            /** Twoyr Mean Citedness */
-            twoyr_mean_citedness?: number | null;
             /** @default subscription */
             oa_type: components["schemas"]["OaType"];
             /** Pub Type */
@@ -8591,8 +8581,6 @@ export interface components {
             deal_covered: boolean;
             /** Oa Type */
             oa_type: string;
-            /** Quartile */
-            quartile: string | null;
         };
         /** OrgUnitSearchResponse */
         OrgUnitSearchResponse: {
@@ -8991,10 +8979,6 @@ export interface components {
             oa_types: {
                 [key: string]: number;
             };
-            /** Quartiles */
-            quartiles: {
-                [key: string]: number;
-            };
             apc: components["schemas"]["PublisherApcSummary"];
             /**
              * Topics
@@ -9236,11 +9220,6 @@ export interface components {
              */
             prefer_institution_history: boolean;
             /**
-             * Prefer Established
-             * @default false
-             */
-            prefer_established: boolean;
-            /**
              * Include Non Journals
              * @default false
              */
@@ -9308,12 +9287,6 @@ export interface components {
             funder_fit?: components["schemas"]["FunderFitOut"] | null;
             /** Green Oa */
             green_oa?: string | null;
-            /** Quartile */
-            quartile?: string | null;
-            /** Twoyr Mean Citedness */
-            twoyr_mean_citedness?: number | null;
-            /** H Index */
-            h_index?: number | null;
             /**
              * Works
              * @default 0
@@ -9747,8 +9720,6 @@ export interface components {
             publisher_name: string | null;
             /** Publisher Canonical */
             publisher_canonical?: string | null;
-            /** Quartile */
-            quartile: string | null;
             /** Is Oa */
             is_oa: boolean | null;
             /** Deal Covered */
@@ -13703,7 +13674,6 @@ export interface operations {
                 deal_id?: number | null;
                 oa?: boolean | null;
                 doaj?: boolean | null;
-                quartile?: ("Q1" | "Q2" | "Q3" | "Q4")[] | null;
                 topic?: string | null;
                 publisher?: string | null;
                 has_apc?: boolean | null;
@@ -13720,7 +13690,7 @@ export interface operations {
                 /** @description Only journals whose DOAJ record names a digital-preservation service */
                 preserved?: boolean | null;
                 /** @description Result sort key */
-                sort?: "relevance" | "title" | "publisher" | "institution_works" | "quartile" | "topic" | "apc" | "2yr_mean_citedness";
+                sort?: "relevance" | "title" | "publisher" | "institution_works" | "topic" | "apc";
                 dir?: string | null;
                 cursor?: string | null;
                 limit?: number;
@@ -14442,7 +14412,6 @@ export interface operations {
                 oa_type?: components["schemas"]["OaType"][] | null;
                 /** @description Deal coverage filter (legacy value none = not_covered) */
                 deal?: ("any" | "covered" | "not_covered") | null;
-                quartile?: ("Q1" | "Q2" | "Q3" | "Q4")[] | null;
                 topic?: string | null;
                 size?: string | null;
                 has_apc?: boolean | null;

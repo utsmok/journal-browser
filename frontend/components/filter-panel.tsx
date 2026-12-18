@@ -11,7 +11,6 @@ import {
   DoajGlyph,
   LockIcon,
   NoDealGlyph,
-  QuartileGlyph,
   WorksGlyph,
 } from "@/components/data-icons";
 import { Hint } from "@/components/ui/hint";
@@ -44,7 +43,6 @@ type FilterSelection = {
   deal: string;
   oa: string | null;
   doaj: string | null;
-  quartiles: string[];
   topics: string[];
   publishers: string[];
   hasApc: string | null;
@@ -126,10 +124,6 @@ const FACET_ICON_TEXT: Record<string, string> = {
   "has_apc:false": ACCESS_TEXT.closed,
   "has_works:true": ACCESS_TEXT.brand,
   "has_works:false": ACCESS_TEXT.closed,
-  "quartile:Q1": ACCESS_TEXT.brand,
-  "quartile:Q2": ACCESS_TEXT.closed,
-  "quartile:Q3": ACCESS_TEXT.closed,
-  "quartile:Q4": ACCESS_TEXT.closed,
 };
 
 /** Icon + selected tint per facet option; unlisted options stay neutral. */
@@ -164,11 +158,6 @@ function facetLook(key: string, value: string): { icon: React.ReactNode; tint: s
       return { icon: null, tint: TINTS.slate };
     default:
       if (key === "deal") return { icon: <NoDealGlyph />, tint: TINTS.slate };
-      if (key === "quartile")
-        return {
-          icon: <QuartileGlyph />,
-          tint: value === "Q1" ? TINTS.brand : TINTS.slate,
-        };
       return { icon: null, tint: TINTS.brand };
   }
 }
@@ -181,7 +170,6 @@ const GROUP_HINT_KEYS: Record<string, string> = {
   license: "facets.hintLicense",
   scope_tag: "facets.hintScopeTags",
   preserved: "facets.hintPreserved",
-  quartile: "facets.hintQuartile",
   has_apc: "facets.hintApc",
   green_oa: "facets.hintGreenOa",
   topic: "facets.hintTopic",
@@ -219,10 +207,6 @@ const FACET_TITLE_KEYS: Record<string, string> = {
   "oa_type:subscription": "facets.titleOaTypeSubscription",
   "doaj:true": "facets.titleDoajYes",
   "doaj:false": "facets.titleDoajNo",
-  "quartile:Q1": "facets.titleQuartileQ1",
-  "quartile:Q2": "facets.titleQuartileQ2",
-  "quartile:Q3": "facets.titleQuartileQ3",
-  "quartile:Q4": "facets.titleQuartileQ4",
   "has_apc:true": "facets.titleApcKnown",
   "has_apc:false": "facets.titleApcUnknown",
   "green_oa:submitted": "facets.titleGreenOaSubmitted",
@@ -820,18 +804,6 @@ export function FilterPanel({
           },
         ]
       : []),
-    // Quartile sits last: it is the least decision-relevant facet and the
-    // list reads better with it at the bottom of the panel.
-    {
-      key: "quartile",
-      label: t("facets.groupQuartile"),
-      defaultOpen: true,
-      values: ["Q1", "Q2", "Q3", "Q4"].map((q) => ({
-        value: q,
-        count: facets?.quartile?.[q],
-      })),
-      activeValues: selection.quartiles,
-    },
   ];
 
   return (

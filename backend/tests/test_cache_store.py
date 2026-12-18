@@ -92,7 +92,6 @@ async def test_entries_survive_a_restart_with_their_types(store):
         n_works=5,
         deal_journals=1,
         oa_counts={"gold": 1},
-        quartile_counts={"q1": 2},
         apc_journals=1,
         eur_min=1000.0,
         eur_max=2000.0,

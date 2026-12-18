@@ -131,15 +131,6 @@ export function GuideResults({
               {instLabel} history
             </button>
           )}
-          {prefs.preferEstablished && (
-            <button
-              type="button"
-              onClick={() => onAdjustStep(4)}
-              className="rounded-md border border-[var(--border)] bg-[var(--muted)] px-2.5 py-1 font-medium text-[var(--foreground)] transition-colors hover:border-[var(--primary)]"
-            >
-              Q1–Q2 nudge
-            </button>
-          )}
           {prefs.includeNonJournals && (
             <button
               type="button"

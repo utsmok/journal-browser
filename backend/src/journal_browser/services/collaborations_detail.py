@@ -168,7 +168,6 @@ async def detail_breakdowns(
                     Journal.title,
                     func.coalesce(JournalFlags.deal_covered, False).label("deal_covered"),
                     oa_expr.label("oa_type"),
-                    Journal.latest_quartile.label("quartile"),
                     func.count(func.distinct(Work.pure_uuid)).label("works"),
                     func.count(func.distinct(Work.pure_uuid))
                     .filter(Work.oa_status == "closed")
@@ -314,7 +313,6 @@ async def detail_breakdowns(
                 works=int(r.works),
                 closed_works=int(r.closed_works),
                 oa_type=r.oa_type,
-                quartile=r.quartile,
                 deal_covered=bool(r.deal_covered),
             )
             for r in journal_rows

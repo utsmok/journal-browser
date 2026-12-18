@@ -47,7 +47,6 @@ _FAST_NULL_FILTERS = (
 )
 
 _FAST_EMPTY_FILTERS = (
-    "quartile",
     "topic",
     "publisher",
     "oa_types",
@@ -132,7 +131,6 @@ def _filtered_sig(p: dict[str, Any]) -> tuple:
                 ("deal_id", p.get("deal_id")),
                 ("oa", p.get("oa")),
                 ("doaj", p.get("doaj")),
-                ("quartile", _norm_seq(p.get("quartile"))),
                 ("topic", _norm_seq(p.get("topic"))),
                 ("publisher", _norm_seq(p.get("publisher"))),
                 ("has_apc", p.get("has_apc")),
@@ -230,7 +228,6 @@ async def facet_counts(
     deal_id: int | None = None,
     oa: bool | None = None,
     doaj: bool | None = None,
-    quartile: str | Sequence[str] | None = None,
     topic: str | Sequence[str] | None = None,
     publisher: str | Sequence[str] | None = None,
     has_apc: bool | None = None,
@@ -295,7 +292,6 @@ async def facet_counts(
         "deal_id": deal_id,
         "oa": oa,
         "doaj": doaj,
-        "quartile": quartile,
         "topic": topic,
         "publisher": publisher,
         "has_apc": has_apc,
@@ -430,10 +426,6 @@ async def facet_counts(
         func.count().filter(counted.c.deal_covered.is_(True)).label("covered"),
         func.count().filter(counted.c.is_oa.is_(True)).label("oa_true"),
         func.count().filter(counted.c.is_in_doaj.is_(True)).label("doaj_true"),
-        func.count().filter(counted.c.quartile == "Q1").label("q1"),
-        func.count().filter(counted.c.quartile == "Q2").label("q2"),
-        func.count().filter(counted.c.quartile == "Q3").label("q3"),
-        func.count().filter(counted.c.quartile == "Q4").label("q4"),
         func.count().filter(counted.c.apc_any).label("apc_true"),
         func.count().filter(counted.c.works > 0).label("works_true"),
         func.jsonb_object_agg(counted.c.oa_type, counted.c.oa_n).label("oa_type_counts"),
@@ -503,24 +495,6 @@ async def facet_counts(
             return {"true": dj_true, "false": dj_total - dj_true}
 
         tasks.append(("doaj", _run_doaj))
-    active_quartiles = [
-        q for q in (as_filter_list(quartile) or []) if q in {"Q1", "Q2", "Q3", "Q4"}
-    ]
-    if active_quartiles:
-
-        async def _run_quartile(own: AsyncSession) -> dict[str, int]:
-            qt = variant_sub("quartile")
-            _qt_total, (w1, w2, w3, w4) = await _flag_counts(
-                own,
-                qt,
-                qt.c.quartile == "Q1",
-                qt.c.quartile == "Q2",
-                qt.c.quartile == "Q3",
-                qt.c.quartile == "Q4",
-            )
-            return {"Q1": w1, "Q2": w2, "Q3": w3, "Q4": w4}
-
-        tasks.append(("quartile", _run_quartile))
     if oa_types:
 
         async def _run_oa_type(own: AsyncSession) -> dict[str, int]:
@@ -686,15 +660,6 @@ async def facet_counts(
         ),
         "oa": results.get("oa", {"true": oa_true, "false": oa_false}),
         "doaj": results.get("doaj", {"true": doaj_true, "false": doaj_false}),
-        "quartile": results.get(
-            "quartile",
-            {
-                "Q1": int(row.q1 or 0),
-                "Q2": int(row.q2 or 0),
-                "Q3": int(row.q3 or 0),
-                "Q4": int(row.q4 or 0),
-            },
-        ),
         "apc": results.get("apc", {"true": apc_true, "false": apc_false}),
         "works": results.get("works", {"true": works_true, "false": works_false}),
         "license": results.get("license", {}),

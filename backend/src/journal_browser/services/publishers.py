@@ -11,7 +11,7 @@ group by publisher_name as before.
 
 Per request the service reads one cached snapshot per institution: a
 single SQL statement aggregates the browsable join per publisher (counts,
-quartiles, APC range) and explodes the topics jsonb into works-weighted
+APC range) and explodes the topics jsonb into works-weighted
 topic mass (harvest.authors.topic_mass semantics) plus the topic label
 set. Filters, sorting and pagination then run in Python over the snapshot,
 and so do the drop-own-dimension facets (facets module), cached per filter
@@ -92,7 +92,6 @@ TOPIC_FACET_LIMIT = 10
 TOPICS_PER_ITEM = 3
 TOPICS_PER_DETAIL = 5
 
-QUARTILES = ("Q1", "Q2", "Q3", "Q4")
 SIZE_BUCKETS = ("1", "2-4", "5-9", "10+")
 SORT_KEYS = ("relevance", "name", "journals", "works", "deals", "apc")
 
@@ -166,7 +165,6 @@ def _snapshot_query(institution_id: int, years: tuple[int, int] | None = None) -
         works,
         F.deal_covered.label("deal_covered"),
         oa_type_case(F.deal_covered, F.openaire_diamond).label("oa_type"),
-        J.latest_quartile.label("quartile"),
         APC_SHOWN.label("apc_any"),
         APC_PRICE_EURO.label("apc_euro"),
         J.topics,
@@ -181,7 +179,6 @@ def _snapshot_query(institution_id: int, years: tuple[int, int] | None = None) -
             func.coalesce(func.sum(rows.c.works), 0).label("n_works"),
             func.count().filter(rows.c.deal_covered.is_(True)).label("deal_journals"),
             *[func.count().filter(rows.c.oa_type == t).label(t) for t in OA_TYPES],
-            *[func.count().filter(rows.c.quartile == q).label(q.lower()) for q in QUARTILES],
             func.count().filter(rows.c.apc_any).label("apc_journals"),
             func.min(rows.c.apc_euro).label("eur_min"),
             func.max(rows.c.apc_euro).label("eur_max"),
@@ -489,7 +486,6 @@ def _slice_snapshot(
             n_works=n_works,
             deal_journals=p.deal_journals,
             oa_counts=p.oa_counts,
-            quartile_counts=p.quartile_counts,
             apc_journals=p.apc_journals,
             eur_min=p.eur_min,
             eur_max=p.eur_max,
@@ -571,7 +567,6 @@ async def _snapshot(
                 n_works=int(r.n_works or 0),
                 deal_journals=r.deal_journals,
                 oa_counts={t: getattr(r, t) for t in OA_TYPES},
-                quartile_counts={q.lower(): getattr(r, q.lower()) for q in QUARTILES},
                 apc_journals=r.apc_journals,
                 eur_min=float(r.eur_min) if r.eur_min is not None else None,
                 eur_max=float(r.eur_max) if r.eur_max is not None else None,
@@ -620,20 +615,12 @@ def _item(
     topics: list[dict[str, Any]],
     external_ids: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    q = p.quartile_counts
     return {
         "name": p.name,
         "n_journals": p.n_journals,
         "n_works": p.n_works,
         "deal_journals": p.deal_journals,
         "oa_types": dict(p.oa_counts),
-        "quartiles": {
-            "q1": q["q1"],
-            "q2": q["q2"],
-            "q3": q["q3"],
-            "q4": q["q4"],
-            "none": p.n_journals - sum(q.values()),
-        },
         "apc": {
             "n_journals": p.apc_journals,
             "eur_min": p.eur_min,
@@ -671,7 +658,7 @@ async def _facets(
     hit = await cache_fetch(FACET_CACHE, key, 3600 if q else 86400)
     if hit is not None:
         return hit
-    facets = publisher_facets(base, preds, quartiles=QUARTILES, oa_types=OA_TYPES)
+    facets = publisher_facets(base, preds, oa_types=OA_TYPES)
     facets["topic"] = publisher_topic_facet(base, preds, TOPIC_FACET_LIMIT)
     cache_put(FACET_CACHE, key, facets)
     return facets
@@ -684,7 +671,6 @@ async def search_publishers(
     q: str | None = None,
     oa_types: list[str] | None = None,
     deal: str = "any",
-    quartiles: list[str] | None = None,
     topic: list[str] | None = None,
     sizes: list[str] | None = None,
     has_apc: bool | None = None,
@@ -715,7 +701,6 @@ async def search_publishers(
     filters: dict[str, Any] = {
         "oa_types": oa_types,
         "deal": deal,
-        "quartiles": quartiles,
         "topic": topic,
         "sizes": sizes,
         "has_apc": has_apc,
@@ -947,9 +932,6 @@ async def _build_publisher_bundle(
     journals = []
     for row in journal_rows:
         item = dict(row._mapping)
-        item["twoyr_mean_citedness"] = (
-            float(item.pop("twoyr")) if item.get("twoyr") is not None else None
-        )
         item.pop("rank", None)
         journals.append(item)
     if journals:

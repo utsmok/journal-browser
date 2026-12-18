@@ -46,12 +46,6 @@ def _split(raw: str | list | None) -> list[str] | None:
 
 #: Pipe-joined oa_type multi-select, validated against OaType (422).
 OaTypeFilter = Annotated[list[OaType] | None, BeforeValidator(_split), Query(max_length=60)]
-#: Pipe-joined quartile multi-select (422 on unknown values).
-QuartileFilter = Annotated[
-    list[Literal["Q1", "Q2", "Q3", "Q4"]] | None,
-    BeforeValidator(_split),
-    Query(max_length=20),
-]
 #: Pipe-joined work-parts multi-select for the CRIS-gap card (422 on
 #: unknown values).
 PartsFilter = Annotated[
@@ -68,7 +62,6 @@ async def search_publishers(
     q: Annotated[str | None, Query(max_length=200)] = None,
     oa_type: OaTypeFilter = None,
     deal: DealFilter = None,
-    quartile: QuartileFilter = None,
     topic: Annotated[str | None, Query(max_length=1000)] = None,
     size: Annotated[str | None, Query(max_length=20)] = None,
     has_apc: bool | None = None,
@@ -103,7 +96,6 @@ async def search_publishers(
     # dimensions. Values validate at the boundary (422); size stays a
     # hand-checked bucket list.
     oa_types = [t.value for t in oa_type] if oa_type else None
-    quartiles = [str(q) for q in quartile] if quartile else None
     sizes = _split(size)
     if unknown := [v for v in sizes or [] if v not in publishers_service.SIZE_BUCKETS]:
         raise HTTPException(status_code=400, detail=f"unknown size: {unknown}")
@@ -113,7 +105,6 @@ async def search_publishers(
         q=q,
         oa_types=oa_types,
         deal=deal or "any",
-        quartiles=quartiles,
         topic=_split(topic),
         sizes=sizes,
         has_apc=has_apc,

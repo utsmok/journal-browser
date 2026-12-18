@@ -31,8 +31,6 @@ class JournalListItem(BaseModel):
     # used >= total; free OA publishing no longer guaranteed (harvest.denorm).
     deal_cap_reached: bool = False
     works: int = 0
-    quartile: str | None = None
-    twoyr_mean_citedness: float | None = None
     oa_type: OaType = OaType.SUBSCRIPTION
     # OpenAlex venue type (journal, book series, conference, ...); NULL for
     # untyped sources.
@@ -121,7 +119,6 @@ class RecommendRequest(BaseModel):
     budget_mode: BudgetMode = "none"
     max_apc_eur: int | None = Field(default=None, ge=0, le=50000)
     prefer_institution_history: bool = True
-    prefer_established: bool = False
     include_non_journals: bool = False
     limit: int = Field(default=8, ge=1, le=20)
 
@@ -188,9 +185,6 @@ class RecommendedJournal(BaseModel):
     apc_display: RecommendApcDisplay | None = None
     funder_fit: FunderFitOut | None = None
     green_oa: str | None = None
-    quartile: str | None = None
-    twoyr_mean_citedness: float | None = None
-    h_index: int | None = None
     works: int = 0
     topics: list[str] = []
     summary: str
@@ -216,7 +210,6 @@ class SimilarJournalItem(BaseModel):
     title: str | None
     publisher_name: str | None
     publisher_canonical: str | None = None
-    quartile: str | None
     is_oa: bool | None
     deal_covered: bool
     deal_cap_reached: bool = False

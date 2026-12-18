@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import * as React from "react";
 
-import { DealBadge, OaTypeBadge, QuartileBadge } from "@/components/badges";
+import { DealBadge, OaTypeBadge } from "@/components/badges";
 import { CollapsibleCard } from "@/components/collapsible-card";
 import { CrisGapsSection } from "@/components/cris-gaps-section";
 import {
@@ -15,7 +15,6 @@ import {
   DataIcon,
   DealGlyph,
   DoajGlyph,
-  QuartileGlyph,
   WorksGlyph,
 } from "@/components/data-icons";
 import { DetailSummaryPanel, type DetailStatItem } from "@/components/detail-summary";
@@ -162,24 +161,6 @@ function JournalPageInner() {
         year_from === undefined
           ? `OpenAlex: ${totals.openalex_institution_filter.toLocaleString("en")}`
           : undefined,
-    },
-    {
-      label: t("header.kpiCitedness"),
-      value: journal.twoyr_mean_citedness != null ? journal.twoyr_mean_citedness.toFixed(1) : "—",
-      hint: t("metrics.citednessHint"),
-      sub: num("h_index") != null ? `h-index ${num("h_index")?.toLocaleString("en")}` : undefined,
-    },
-    {
-      label: t("header.kpiQuartile"),
-      value: latestSjr?.best_quartile ?? journal.quartile ?? "—",
-      icon: (
-        <DataIcon className={`size-3.5 ${ACCESS_TEXT.brand}`}>
-          <QuartileGlyph />
-        </DataIcon>
-      ),
-      hint: t("metrics.sjrHint"),
-      sub:
-        latestSjr?.sjr != null ? `SJR ${latestSjr.sjr.toFixed(3)} (${latestSjr.year})` : undefined,
     },
     {
       label: t("header.kpiFwci", { short: site.short }),
@@ -480,7 +461,6 @@ function JournalPageInner() {
                 </p>
               )}
               <OaTypeBadge oaType={journal.oa_type} isOa={journal.is_oa} />
-              <QuartileBadge quartile={journal.quartile ?? null} />
               <DealBadge covered={journal.deal_covered} capped={journal.deal_cap_reached} />
               {journal.is_in_doaj && (
                 <Hint content={t("header.doajHint")}>
@@ -985,7 +965,6 @@ function JournalPageInner() {
                                     </Hint>
                                   </span>
                                 )}
-                                <QuartileBadge quartile={s.quartile ?? null} />
                                 <span className="text-xs text-[var(--muted-foreground)]">
                                   <Hint content={t("similar.similarityTitle")}>
                                     {s.similarity != null
@@ -1046,16 +1025,16 @@ function JournalPageInner() {
             compact
             contentClassName="space-y-3 text-sm"
           >
+            <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">
+              {t("metrics.doraNote")}
+            </p>
             <InsetPanel title={t("metrics.groupOpenAlex")}>
               <dl className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
                 {[
                   {
                     label: t("metrics.citednessLabel"),
                     hint: t("metrics.citednessHint"),
-                    value:
-                      journal.twoyr_mean_citedness != null
-                        ? journal.twoyr_mean_citedness.toFixed(1)
-                        : "—",
+                    value: num("two_yr_mean_citedness")?.toFixed(1) ?? "—",
                   },
                   {
                     label: t("metrics.hIndexLabel"),

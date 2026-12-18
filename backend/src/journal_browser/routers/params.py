@@ -62,17 +62,10 @@ JournalSort = Annotated[
         "title",
         "publisher",
         "institution_works",
-        "quartile",
         "topic",
         "apc",
-        "2yr_mean_citedness",
     ],
     Query(description="Result sort key"),
-]
-QuartileFilter = Annotated[
-    list[Literal["Q1", "Q2", "Q3", "Q4"]] | None,
-    BeforeValidator(split_multi),
-    Query(max_length=20),
 ]
 PartsFilter = Annotated[
     list[Literal["standalone", "chapter", "part"]] | None,

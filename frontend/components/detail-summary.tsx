@@ -47,7 +47,7 @@ export function DetailSummaryPanel({
 }: {
   id?: string;
   stats: DetailStatItem[];
-  /** Optional slim bar / breakdown rendered directly below the KPI tiles (e.g. OA mix + quartiles). */
+  /** Optional slim bar / breakdown rendered directly below the KPI tiles. */
   belowStats?: React.ReactNode;
   trendStats?: StatsYear[];
   trendTitle?: React.ReactNode;

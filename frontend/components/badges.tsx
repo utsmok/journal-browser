@@ -11,12 +11,11 @@ import {
   GreenGlyph,
   LockIcon,
   type LockState,
-  QuartileGlyph,
 } from "@/components/data-icons";
 import { Hint } from "@/components/ui/hint";
 import type { WorkParent } from "@/lib/api";
 
-export { ACCESS_TEXT, DealGlyph, DoajGlyph, LockIcon, QuartileGlyph };
+export { ACCESS_TEXT, DealGlyph, DoajGlyph, LockIcon };
 
 const WORDMARK_FONT = "var(--font-montserrat), var(--font-inter), ui-sans-serif, sans-serif";
 
@@ -355,22 +354,6 @@ export function DealBadge({ covered, capped = false }: { covered: boolean; cappe
       }
     >
       <DealGlyph />
-    </Lockup>
-  );
-}
-
-export function QuartileBadge({ quartile }: { quartile: string | null }) {
-  const t = useTranslations("common");
-  if (!quartile) return null;
-  const isTop = quartile === "Q1";
-  return (
-    <Lockup
-      label={quartile.toUpperCase()}
-      width={30}
-      title={t("badges.quartileTitle", { quartile })}
-      className={isTop ? "text-[var(--primary-text)]" : "text-[var(--muted-foreground)]"}
-    >
-      <QuartileGlyph />
     </Lockup>
   );
 }

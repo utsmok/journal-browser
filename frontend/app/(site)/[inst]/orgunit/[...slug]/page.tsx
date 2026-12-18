@@ -6,7 +6,7 @@ import Link from "next/link";
 import { notFound, useParams } from "next/navigation";
 import * as React from "react";
 
-import { DealBadge, OaTypeBadge, QuartileBadge } from "@/components/badges";
+import { DealBadge, OaTypeBadge } from "@/components/badges";
 import { CardPager } from "@/components/card-pager";
 import { orgTypeCssVar } from "@/components/collaborations/labels";
 import { CollapsibleCard } from "@/components/collapsible-card";
@@ -390,7 +390,6 @@ function OrgUnitDetail({
                     <TableHead>{t("columns.journal")}</TableHead>
                     <TableHead className="text-right">{t("columns.works")}</TableHead>
                     <TableHead>{t("columns.access")}</TableHead>
-                    <TableHead>{t("columns.quartile")}</TableHead>
                     <TableHead>{t("columns.deal")}</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -410,9 +409,6 @@ function OrgUnitDetail({
                       </TableCell>
                       <TableCell>
                         <OaTypeBadge oaType={j.oa_type} />
-                      </TableCell>
-                      <TableCell>
-                        <QuartileBadge quartile={j.quartile} />
                       </TableCell>
                       <TableCell>
                         <DealBadge covered={j.deal_covered} />

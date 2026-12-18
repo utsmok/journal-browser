@@ -21,7 +21,7 @@ from journal_browser.services.facets import (
     publisher_predicates,
     publisher_topic_facet,
 )
-from journal_browser.services.publishers import QUARTILES, TOPIC_FACET_LIMIT, TOPICS_PER_DETAIL
+from journal_browser.services.publishers import TOPIC_FACET_LIMIT, TOPICS_PER_DETAIL
 from journal_browser.services.search import OA_TYPES
 from journal_browser.services.search import core as search_core
 from journal_browser.services.search import facets as search_facets
@@ -75,7 +75,6 @@ DEFAULT_FILTERS: dict[str, Any] = {
     "deal_id": None,
     "oa": None,
     "doaj": None,
-    "quartile": None,
     "topic": None,
     "publisher": None,
     "has_apc": None,
@@ -180,7 +179,6 @@ async def _sql_snapshot(db, iid: int, years: tuple[int, int]) -> dict[str, Publi
             n_works=int(r.n_works or 0),
             deal_journals=r.deal_journals,
             oa_counts={t: getattr(r, t) for t in OA_TYPES},
-            quartile_counts={q.lower(): getattr(r, q.lower()) for q in QUARTILES},
             apc_journals=r.apc_journals,
             eur_min=float(r.eur_min) if r.eur_min is not None else None,
             eur_max=float(r.eur_max) if r.eur_max is not None else None,
@@ -232,15 +230,12 @@ async def test_publisher_search_matches_sql_facets(db, corpus):
     preds = publisher_predicates(
         oa_types=None,
         deal="any",
-        quartiles=None,
         topic=None,
         sizes=None,
         has_apc=None,
         has_works=None,
     )
-    expected = publisher_facets(
-        list(reference.values()), preds, quartiles=QUARTILES, oa_types=OA_TYPES
-    )
+    expected = publisher_facets(list(reference.values()), preds, oa_types=OA_TYPES)
     expected["topic"] = publisher_topic_facet(list(reference.values()), preds, TOPIC_FACET_LIMIT)
     assert result["facets"] == expected
     assert result["facets"]["has_works"] == {"true": 3, "false": 3}
@@ -273,15 +268,12 @@ async def test_publisher_search_matches_sql_facets(db, corpus):
     preds = publisher_predicates(
         oa_types=None,
         deal="any",
-        quartiles=None,
         topic=None,
         sizes=None,
         has_apc=None,
         has_works=True,
     )
-    expected = publisher_facets(
-        list(reference.values()), preds, quartiles=QUARTILES, oa_types=OA_TYPES
-    )
+    expected = publisher_facets(list(reference.values()), preds, oa_types=OA_TYPES)
     expected["topic"] = publisher_topic_facet(list(reference.values()), preds, TOPIC_FACET_LIMIT)
     assert filtered["facets"] == expected
     assert [i["name"] for i in filtered["items"]] == ["AlphaPress", "BetaPress", "DeltaPress"]

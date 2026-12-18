@@ -130,7 +130,6 @@ const FILTER_KEYS = [
   "deal_id",
   "oa",
   "doaj",
-  "quartile",
   "publisher",
   "has_apc",
   "has_works",

@@ -7,7 +7,7 @@ import { useParams } from "next/navigation";
 import * as React from "react";
 
 import { ApcText } from "@/components/apc-text";
-import { DealBadge, OaTypeBadge, QuartileBadge } from "@/components/badges";
+import { DealBadge, OaTypeBadge } from "@/components/badges";
 import { CardPager } from "@/components/card-pager";
 import { CollapsibleCard } from "@/components/collapsible-card";
 import { CrisGapsSection } from "@/components/cris-gaps-section";
@@ -110,7 +110,7 @@ function DealRow({ deal, inst }: { deal: DealOut; inst: string }) {
   );
 }
 
-/** Slim composition bar + compact quartile pill row embedded inside Overview. */
+/** Slim OA composition bar embedded inside Overview. */
 function PublisherBreakdowns({ publisher }: { publisher: PublisherListItem }) {
   const t = useTranslations("publishers");
   return (
@@ -126,27 +126,6 @@ function PublisherBreakdowns({ publisher }: { publisher: PublisherListItem }) {
           className="h-2.5"
         />
         <OaCompositionLegend counts={publisher.oa_types} />
-      </div>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs tabular-nums">
-        <span className="font-medium text-[var(--muted-foreground)]">{t("detail.quartiles")}:</span>
-        {(["q1", "q2", "q3", "q4", "none"] as const).map((q) => {
-          const n = publisher.quartiles[q] ?? 0;
-          return (
-            <span
-              key={q}
-              className={`inline-flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-0.5 ${
-                n ? "bg-[var(--card)]" : "opacity-50"
-              }`}
-            >
-              {q === "none" ? (
-                <span>{t("detail.notRanked")}</span>
-              ) : (
-                <QuartileBadge quartile={q.toUpperCase()} />
-              )}
-              <span className="text-[var(--muted-foreground)]">{n.toLocaleString("en")}</span>
-            </span>
-          );
-        })}
       </div>
     </div>
   );
@@ -582,7 +561,6 @@ export default function PublisherPage() {
                     <TableHead>{t("detail.journal")}</TableHead>
                     <TableHead className="text-right">{t("detail.works")}</TableHead>
                     <TableHead>{t("detail.access")}</TableHead>
-                    <TableHead>{t("detail.quartile")}</TableHead>
                     <TableHead>{t("detail.apc")}</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -602,9 +580,6 @@ export default function PublisherPage() {
                       </TableCell>
                       <TableCell>
                         <OaTypeBadge oaType={j.oa_type} isOa={j.is_oa} />
-                      </TableCell>
-                      <TableCell>
-                        <QuartileBadge quartile={j.quartile ?? null} />
                       </TableCell>
                       <TableCell className="whitespace-nowrap">
                         <ApcText apc={j} />

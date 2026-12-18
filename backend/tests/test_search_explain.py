@@ -33,11 +33,7 @@ def test_query_terms_matched_whole_word_against_title_and_topic():
 
 
 def test_access_clause_picks_the_strongest_signal():
-    assert explain_row(_row(oa_type="subscription", quartile="Q1")) == "Scimago Q1"
-    assert (
-        explain_row(_row(oa_type="gold", green_oa="accepted", quartile="Q2")) == "gold open access"
-    )
-    assert explain_row(_row(oa_type="gold", green_oa=None, quartile=None)) == "gold open access"
+    assert explain_row(_row(oa_type="gold", green_oa=None)) == "gold open access"
     assert (
         explain_row(_row(oa_type="subscription", green_oa="accepted"))
         == "green open access (accepted version)"

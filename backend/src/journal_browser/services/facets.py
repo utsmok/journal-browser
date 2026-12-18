@@ -20,7 +20,6 @@ class PublisherRow:
     n_works: int
     deal_journals: int
     oa_counts: dict[str, int]
-    quartile_counts: dict[str, int]  # q1..q4
     apc_journals: int
     eur_min: float | None
     eur_max: float | None
@@ -113,7 +112,6 @@ def publisher_predicates(
     *,
     oa_types: list[str] | None,
     deal: str,
-    quartiles: list[str] | None,
     topic: list[str] | None,
     sizes: list[str] | None,
     has_apc: bool | None,
@@ -128,8 +126,6 @@ def publisher_predicates(
         preds["deal"] = lambda p: p.deal_journals > 0
     elif deal in ("none", "not_covered"):
         preds["deal"] = lambda p: p.deal_journals == 0
-    if quartiles:
-        preds["quartile"] = lambda p: any(p.quartile_counts[q.lower()] > 0 for q in quartiles)
     if topic:
         wanted = {t.lower() for t in topic}
         preds["topic"] = lambda p: any(lab in wanted for lab in p.labels_lower)
@@ -155,7 +151,7 @@ def passes(p: PublisherRow, preds: dict[str, Any], skip: str | None = None) -> b
 
 
 def publisher_facets(
-    pubs: list[PublisherRow], preds: dict[str, Any], *, quartiles: tuple[str, ...], oa_types: tuple
+    pubs: list[PublisherRow], preds: dict[str, Any], *, oa_types: tuple
 ) -> dict[str, dict[str, int]]:
     """Drop-own-dimension publisher counts per facet (topic separate)."""
 
@@ -168,10 +164,6 @@ def publisher_facets(
     out["oa_type"] = dict(zip(oa_types, counts, strict=True))
     covered, none = _count("deal", lambda p: p.deal_journals > 0, lambda p: p.deal_journals == 0)
     out["deal"] = {"covered": covered, "not_covered": none}
-    counts = _count(
-        "quartile", *[lambda p, q=q: p.quartile_counts[q.lower()] > 0 for q in quartiles]
-    )
-    out["quartile"] = dict(zip(quartiles, counts, strict=True))
     yes, no = _count("has_apc", lambda p: p.apc_journals > 0, lambda p: p.apc_journals == 0)
     out["has_apc"] = {"yes": yes, "no": no}
     with_works, without_works = _count(

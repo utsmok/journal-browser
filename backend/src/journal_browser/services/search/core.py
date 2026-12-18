@@ -32,7 +32,6 @@ async def search_journals(
     deal_id: int | None = None,
     oa: bool | None = None,
     doaj: bool | None = None,
-    quartile: str | Sequence[str] | None = None,
     topic: str | Sequence[str] | None = None,
     publisher: str | Sequence[str] | None = None,
     has_apc: bool | None = None,
@@ -66,7 +65,6 @@ async def search_journals(
         "deal_id": deal_id,
         "oa": oa,
         "doaj": doaj,
-        "quartile": quartile,
         "topic": topic,
         "publisher": publisher,
         "has_apc": has_apc,
@@ -94,9 +92,7 @@ async def search_journals(
         # (tests/test_admin_deals.py) live, like base_query.
         from journal_browser.services import search
 
-        resolved_dir = dir or (
-            "asc" if sort in ("title", "publisher", "quartile", "topic") else "desc"
-        )
+        resolved_dir = dir or ("asc" if sort in ("title", "publisher", "topic") else "desc")
         page1_key = (
             "journals_page1_v1",
             institution_id,
@@ -215,9 +211,6 @@ async def search_journals(
     for row in rows:
         item = dict(row._mapping)
         item.pop("cursor_value", None)
-        item["twoyr_mean_citedness"] = (
-            float(item.pop("twoyr")) if item.get("twoyr") is not None else None
-        )
         item.pop("rank", None)
         items.append(item)
 

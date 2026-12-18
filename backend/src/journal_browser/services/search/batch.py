@@ -1,7 +1,7 @@
 """Explicit ISSN-L lookups for a saved journal list (the client shortlist).
 
 Rows come from the browse list's own query, so deal coverage, OA type,
-works, quartile and APC display match what the browse table shows for the
+works and APC display match what the browse table shows for the
 same institution and year range. The active/vouched eligibility toggles do
 not apply: readers saved these journals and expect to see them again.
 Covering deal names come from the live deal register under the same
@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...models import Deal, DealInstitution, DealJournal, Journal, Publisher
 from ..deal_coverage import dj_scope
-from .items import rename_twoyr
+from .items import finalize_item
 from .query import attach_apc_display, base_query
 
 
@@ -84,7 +84,7 @@ async def journals_by_issn(
         Journal.issn_l.in_(issn_ls)
     )
     found = {row.issn_l: dict(row._mapping) for row in (await session.execute(query)).all()}
-    items = [rename_twoyr(found[issn_l]) for issn_l in issn_ls if issn_l in found]
+    items = [finalize_item(found[issn_l]) for issn_l in issn_ls if issn_l in found]
     if not items:
         return []
     await attach_apc_display(session, items)

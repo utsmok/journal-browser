@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import desc, func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import (
@@ -30,7 +30,6 @@ from ..models import (
     JiscFunder,
     Journal,
     Publisher,
-    ScimagojrMetric,
 )
 from ..schemas import (
     FunderFitOut,
@@ -110,7 +109,6 @@ class _EvaluatedCandidate:
     estimated_cost_eur: float | None
     estimated_cost_label: str
     funder_fit: FunderFit | None
-    h_index: int | None
     topics: list[str]
     strict_pass: bool
     match_score: float
@@ -173,27 +171,6 @@ async def _fetch_active_deals(
             openaccess_nl_url=deal.openaccess_nl_url,
         )
     return out
-
-
-async def _fetch_scimago_h_index(session: AsyncSession, issns: list[str]) -> dict[str, int]:
-    """Latest ScimagoJR h-index per ISSN-L, used as fallback when OpenAlex lacks one."""
-    if not issns:
-        return {}
-    ranked = (
-        select(
-            ScimagojrMetric.issn_l,
-            ScimagojrMetric.h_index,
-            func.row_number()
-            .over(partition_by=ScimagojrMetric.issn_l, order_by=desc(ScimagojrMetric.year))
-            .label("rn"),
-        )
-        .where(ScimagojrMetric.issn_l.in_(issns), ScimagojrMetric.h_index.is_not(None))
-        .subquery()
-    )
-    rows = (
-        await session.execute(select(ranked.c.issn_l, ranked.c.h_index).where(ranked.c.rn == 1))
-    ).all()
-    return {r.issn_l: int(r.h_index) for r in rows if r.h_index is not None}
 
 
 def _extract_apc_and_cost(
@@ -433,7 +410,6 @@ def _score_candidate(
     estimated_cost_eur: float | None,
     funder_fit: FunderFit | None,
     works: int,
-    quartile: str | None,
 ) -> float:
     """Deterministic transparent ranking score built on top of semantic similarity."""
     score = similarity
@@ -462,12 +438,6 @@ def _score_candidate(
 
     if req.prefer_institution_history and works > 0:
         score += min(0.045, 0.015 * math.log1p(works))
-
-    if req.prefer_established:
-        if quartile == "Q1":
-            score += 0.03
-        elif quartile == "Q2":
-            score += 0.015
 
     return round(score, 4)
 
@@ -704,29 +674,6 @@ def _build_reasons_and_summary(
         )
         inst_phrase = f"{works:,} recent {inst_label} {noun}"
 
-    # 5) Venue indicators (DORA-neutral)
-    quartile = item.get("quartile")
-    twoyr = item.get("twoyr_mean_citedness")
-    if quartile or twoyr is not None:
-        parts = []
-        if quartile:
-            parts.append(f"Scimago {quartile}")
-        if twoyr is not None:
-            parts.append(f"2-year mean citedness {twoyr:.1f}")
-        if cand.h_index is not None:
-            parts.append(f"h-index {cand.h_index}")
-        reasons.append(
-            RecommendReason(
-                kind="metrics",
-                tone="neutral",
-                label=", ".join(parts[:2]),
-                detail=(
-                    f"Journal indicators ({', '.join(parts)}). Interpret these alongside scope "
-                    "and readership."
-                ),
-            )
-        )
-
     # Compose 1 to 2 sentence plain-language summary
     lead = (
         f"Close topic match ({pct}% similarity) with {oa_phrase}."
@@ -781,8 +728,6 @@ def _build_ranking_factors(
         factors.append(
             f"Bonus for journals where {inst_label} authors already publish (up to +0.045)."
         )
-    if req.prefer_established:
-        factors.append("Bonus for Scimago Q1 (+0.03) and Q2 (+0.015) journals.")
     if not req.include_non_journals:
         factors.append("Venue filter: peer-reviewed journals only.")
     else:
@@ -843,7 +788,6 @@ async def recommend_journals(
         .add_columns(
             dist_expr.label("dist"),
             Journal.topics.label("raw_topics"),
-            Journal.summary_stats.label("raw_summary_stats"),
             Journal.jisc_oa_prohibited.label("jisc_oa_prohibited"),
             Journal.jisc_allows_sa_submitted.label("jisc_allows_sa_submitted"),
             Journal.jisc_allows_sa_accepted.label("jisc_allows_sa_accepted"),
@@ -869,9 +813,6 @@ async def recommend_journals(
     items: list[dict[str, Any]] = []
     for row in rows:
         data = dict(row._mapping)
-        data["twoyr_mean_citedness"] = (
-            float(data.pop("twoyr")) if data.get("twoyr") is not None else None
-        )
         data.pop("rank", None)
         items.append(data)
 
@@ -881,14 +822,6 @@ async def recommend_journals(
     covered_issns = [i["issn_l"] for i in items if i.get("deal_covered")]
     cap_reached_map = {i["issn_l"]: bool(i.get("deal_cap_reached")) for i in items}
     deals_map = await _fetch_active_deals(session, institution.id, covered_issns, cap_reached_map)
-
-    missing_h_issns = [
-        i["issn_l"]
-        for i in items
-        if not isinstance(i.get("raw_summary_stats"), dict)
-        or i["raw_summary_stats"].get("h_index") is None
-    ]
-    scimago_h = await _fetch_scimago_h_index(session, missing_h_issns)
 
     evaluated: list[_EvaluatedCandidate] = []
     for item in items:
@@ -931,7 +864,6 @@ async def recommend_journals(
         )
 
         works = int(item.get("works") or 0)
-        quartile = item.get("quartile")
         match_score = _score_candidate(
             req=req,
             similarity=similarity,
@@ -941,12 +873,7 @@ async def recommend_journals(
             estimated_cost_eur=est_eur,
             funder_fit=funder_fit,
             works=works,
-            quartile=quartile,
         )
-
-        raw_stats = item.get("raw_summary_stats") or {}
-        h_raw = raw_stats.get("h_index") if isinstance(raw_stats, dict) else None
-        h_index = int(h_raw) if h_raw is not None else scimago_h.get(issn_l)
 
         raw_topics = item.get("raw_topics") or []
         topics = [
@@ -965,7 +892,6 @@ async def recommend_journals(
                 estimated_cost_eur=est_eur,
                 estimated_cost_label=est_label,
                 funder_fit=funder_fit,
-                h_index=h_index,
                 topics=topics,
                 strict_pass=strict_pass,
                 match_score=match_score,
@@ -1015,9 +941,6 @@ async def recommend_journals(
                 else None
             ),
             green_oa=str(green_str) if green_str is not None else None,
-            quartile=item.get("quartile"),
-            twoyr_mean_citedness=item.get("twoyr_mean_citedness"),
-            h_index=cand.h_index,
             works=int(item.get("works") or 0),
             topics=cand.topics,
             summary=summary,

@@ -109,7 +109,6 @@ async def similar_journals(
         )
         outer = select(subq).order_by(
             subq.c.shared_topics.desc(),
-            func.coalesce(subq.c.twoyr, 0).desc(),
             subq.c.issn_l.asc(),
         )
         if cond is not None:
@@ -121,9 +120,6 @@ async def similar_journals(
 
 def _similar_item(row: Any, *, embedding: bool, inst_label: str | None = None) -> dict[str, Any]:
     item = dict(row._mapping)
-    item["twoyr_mean_citedness"] = (
-        float(item.pop("twoyr")) if item.get("twoyr") is not None else None
-    )
     item.pop("rank", None)
     if embedding:
         item["similarity"] = round(1.0 - item.pop("dist"), 4)
@@ -195,9 +191,6 @@ async def semantic_search(
             if item is None:
                 # Left the corpus since it was built (a harvest in flight).
                 continue
-            item["twoyr_mean_citedness"] = (
-                float(item.pop("twoyr")) if item.get("twoyr") is not None else None
-            )
             item.pop("rank", None)
             item["why"] = explain_row(
                 item,

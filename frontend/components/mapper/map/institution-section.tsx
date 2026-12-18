@@ -158,7 +158,7 @@ export function InstitutionSection({
           items={inst.journals.slice(0, 12).map((j) => ({
             key: j.issnL,
             label: j.title,
-            meta: j.quartile ?? "",
+            meta: j.publisher,
             count: j.count,
             papers: j.papers,
           }))}

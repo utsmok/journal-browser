@@ -44,9 +44,6 @@ function mockRecommendResponse(overrides: Partial<RecommendResponse> = {}): Reco
         apc_display: null,
         funder_fit: null,
         green_oa: null,
-        quartile: "Q2",
-        twoyr_mean_citedness: 3.4,
-        h_index: 42,
         works: 5,
         topics: ["Microfluidics", "Droplet Dynamics"],
         summary: "Strong topical fit (89% similarity) with €0 Diamond Open Access publishing.",
@@ -90,9 +87,6 @@ function mockRecommendResponse(overrides: Partial<RecommendResponse> = {}): Reco
         apc_display: null,
         funder_fit: null,
         green_oa: null,
-        quartile: "Q1",
-        twoyr_mean_citedness: 6.2,
-        h_index: 88,
         works: 18,
         topics: ["Membrane Technology"],
         summary: "Strong topical fit (85% similarity) with €0 open access covered by a UT deal.",
@@ -116,9 +110,6 @@ function mockRecommendResponse(overrides: Partial<RecommendResponse> = {}): Reco
         apc_display: null,
         funder_fit: null,
         green_oa: "accepted",
-        quartile: null,
-        twoyr_mean_citedness: null,
-        h_index: null,
         works: 1,
         topics: [],
         summary: "Relevant topical match with a Green OA route.",
@@ -200,14 +191,7 @@ describe("<GuideWizard>", () => {
     fireEvent.click(screen.getByRole("button", { name: "€3,500" }));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 
-    // Step 4: toggle Q1-Q2 bonus ON and submit
-    const establishedSwitch = screen.getByRole("switch", {
-      name: /Prefer Q1 and Q2 journals/,
-    });
-    expect(establishedSwitch).toHaveAttribute("aria-checked", "false");
-    fireEvent.click(establishedSwitch);
-    expect(establishedSwitch).toHaveAttribute("aria-checked", "true");
-
+    // Step 4: submit with the default toggles
     fireEvent.click(screen.getByRole("button", { name: "Find journals" }));
 
     await waitFor(() => {
@@ -220,7 +204,6 @@ describe("<GuideWizard>", () => {
         budget_mode: "capped",
         max_apc_eur: 3500,
         prefer_institution_history: true,
-        prefer_established: true,
         include_non_journals: false,
       }),
     );

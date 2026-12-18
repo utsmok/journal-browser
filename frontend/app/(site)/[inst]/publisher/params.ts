@@ -24,7 +24,6 @@ export type PublisherDirectoryState = {
   q: string;
   oaTypes: string[];
   deal: "covered" | "not_covered" | null;
-  quartiles: string[];
   sizes: string[];
   topics: string[];
   hasApc: "yes" | "no" | null;
@@ -58,7 +57,6 @@ export function publisherDirectoryParams(
   const oaTypes = paramValues(sp, "oa_type");
   const dealParam = sp.get("deal");
   const deal = dealParam ? normalizeDeal(dealParam) : null;
-  const quartiles = paramValues(sp, "quartile");
   const sizes = paramValues(sp, "size");
   const topics = paramValues(sp, "topic");
   const apcParam = sp.get("has_apc");
@@ -80,7 +78,6 @@ export function publisherDirectoryParams(
     q,
     oaTypes,
     deal,
-    quartiles,
     sizes,
     topics,
     hasApc,
@@ -93,7 +90,6 @@ export function publisherDirectoryParams(
       q: q || undefined,
       oa_type: oaTypes.length > 0 ? oaTypes : undefined,
       deal: deal ?? undefined,
-      quartile: quartiles.length > 0 ? quartiles : undefined,
       size: sizes.length > 0 ? sizes : undefined,
       topic: topics.length > 0 ? topics : undefined,
       has_apc: hasApc === null ? undefined : hasApc === "yes",

@@ -247,7 +247,6 @@ class CollaborationJournalCount(BaseModel):
     works: int
     closed_works: int = 0
     oa_type: str | None = None
-    quartile: str | None = None
     deal_covered: bool = False
 
 

@@ -15,7 +15,6 @@ export type GuidePrefs = {
   budgetMode: BudgetMode;
   maxApcEur: number;
   preferInstitutionHistory: boolean;
-  preferEstablished: boolean;
   includeNonJournals: boolean;
 };
 
@@ -26,7 +25,6 @@ export const DEFAULT_GUIDE_PREFS: GuidePrefs = {
   budgetMode: "none",
   maxApcEur: 2000,
   preferInstitutionHistory: true,
-  preferEstablished: false,
   includeNonJournals: false,
 };
 
@@ -64,10 +62,6 @@ function parseStored(raw: string | null): GuidePrefs | null {
         typeof parsed.preferInstitutionHistory === "boolean"
           ? parsed.preferInstitutionHistory
           : DEFAULT_GUIDE_PREFS.preferInstitutionHistory,
-      preferEstablished:
-        typeof parsed.preferEstablished === "boolean"
-          ? parsed.preferEstablished
-          : DEFAULT_GUIDE_PREFS.preferEstablished,
       includeNonJournals:
         typeof parsed.includeNonJournals === "boolean"
           ? parsed.includeNonJournals
@@ -116,7 +110,6 @@ export function hasCustomGuidePrefs(prefs: GuidePrefs, funder: FunderPrefs): boo
     prefs.budgetMode !== DEFAULT_GUIDE_PREFS.budgetMode ||
     prefs.maxApcEur !== DEFAULT_GUIDE_PREFS.maxApcEur ||
     prefs.preferInstitutionHistory !== DEFAULT_GUIDE_PREFS.preferInstitutionHistory ||
-    prefs.preferEstablished !== DEFAULT_GUIDE_PREFS.preferEstablished ||
     prefs.includeNonJournals !== DEFAULT_GUIDE_PREFS.includeNonJournals
   );
 }

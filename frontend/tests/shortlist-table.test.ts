@@ -48,7 +48,6 @@ const LABELS: ShortlistLabels = {
     dealName: "Deal name",
     oaType: "OA type",
     apc: "APC",
-    quartile: "Quartile",
     works: "UT works",
     doaj: "DOAJ",
     greenOa: "Green OA",
@@ -84,7 +83,6 @@ function makeItem(overrides: Partial<JournalBatchItem> = {}): JournalBatchItem {
     apc_price: 2200,
     apc_low: null,
     apc_high: null,
-    quartile: "Q1",
     works: 12,
     green_oa: "accepted",
     ...overrides,
@@ -119,7 +117,7 @@ describe("shortlist table helpers", () => {
     const lines = shortlistCsv(rows, LABELS).split("\r\n");
     expect(lines).toHaveLength(3);
     const cols = lines.map((line) => parseCsvLine(line).length);
-    expect(cols).toEqual([11, 11, 11]);
+    expect(cols).toEqual([10, 10, 10]);
     expect(lines[1]).toContain("€1,200 (paid)");
   });
 
@@ -133,8 +131,8 @@ describe("shortlist table helpers", () => {
       },
     ];
     const lines = shortlistCsv(rows, LABELS).split("\r\n");
-    expect(parseCsvLine(lines[0])).toHaveLength(12);
-    expect(parseCsvLine(lines[1])).toHaveLength(12);
+    expect(parseCsvLine(lines[0])).toHaveLength(11);
+    expect(parseCsvLine(lines[1])).toHaveLength(11);
     expect(lines[1]).toContain("€800");
   });
 });

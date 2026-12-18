@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import * as React from "react";
 
-import { DealBadge, FunderFitBadge, OaTypeBadge, QuartileBadge } from "@/components/badges";
+import { DealBadge, FunderFitBadge, OaTypeBadge } from "@/components/badges";
 import { ShortlistToggle } from "@/components/shortlist/shortlist-toggle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -150,7 +150,6 @@ export function PodiumJournalCard({
           <div className="flex flex-wrap items-center gap-3">
             <OaTypeBadge oaType={journal.oa_type} />
             <DealBadge covered={journal.deal_covered} capped={dealCapped} />
-            <QuartileBadge quartile={journal.quartile ?? null} />
             {journal.funder_fit && (
               <FunderFitBadge
                 status={journal.funder_fit.status}
@@ -197,16 +196,6 @@ export function PodiumJournalCard({
                   institution: instLabel,
                 })}
               </span>
-            )}
-            {journal.twoyr_mean_citedness != null && (
-              <span>
-                {t("results.citednessLabel", {
-                  value: journal.twoyr_mean_citedness.toFixed(1),
-                })}
-              </span>
-            )}
-            {journal.h_index != null && (
-              <span>{t("results.hIndexLabel", { value: formatInt(journal.h_index) })}</span>
             )}
             {journal.topics?.slice(0, 3).map((topic) => (
               <Link
@@ -279,7 +268,6 @@ export function RunnerUpJournalRow({
           <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
             <OaTypeBadge oaType={journal.oa_type} />
             <DealBadge covered={journal.deal_covered} capped={dealCapped} />
-            <QuartileBadge quartile={journal.quartile ?? null} />
             {journal.funder_fit && (
               <FunderFitBadge
                 status={journal.funder_fit.status}

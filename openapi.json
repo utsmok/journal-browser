@@ -4616,32 +4616,6 @@
             }
           },
           {
-            "name": "quartile",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "array",
-                  "items": {
-                    "enum": [
-                      "Q1",
-                      "Q2",
-                      "Q3",
-                      "Q4"
-                    ],
-                    "type": "string"
-                  }
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "maxLength": 32,
-              "title": "Quartile"
-            }
-          },
-          {
             "name": "topic",
             "in": "query",
             "required": false,
@@ -4849,10 +4823,8 @@
                 "title",
                 "publisher",
                 "institution_works",
-                "quartile",
                 "topic",
-                "apc",
-                "2yr_mean_citedness"
+                "apc"
               ],
               "type": "string",
               "description": "Result sort key",
@@ -6938,32 +6910,6 @@
               "title": "Deal"
             },
             "description": "Deal coverage filter (legacy value none = not_covered)"
-          },
-          {
-            "name": "quartile",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "array",
-                  "items": {
-                    "enum": [
-                      "Q1",
-                      "Q2",
-                      "Q3",
-                      "Q4"
-                    ],
-                    "type": "string"
-                  }
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "maxLength": 20,
-              "title": "Quartile"
-            }
           },
           {
             "name": "topic",
@@ -33480,17 +33426,6 @@
             ],
             "title": "Oa Type"
           },
-          "quartile": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Quartile"
-          },
           "deal_covered": {
             "type": "boolean",
             "title": "Deal Covered",
@@ -38223,28 +38158,6 @@
             "title": "Works",
             "default": 0
           },
-          "quartile": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Quartile"
-          },
-          "twoyr_mean_citedness": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Twoyr Mean Citedness"
-          },
           "oa_type": {
             "$ref": "#/components/schemas/OaType",
             "default": "subscription"
@@ -39150,28 +39063,6 @@
             "type": "integer",
             "title": "Works",
             "default": 0
-          },
-          "quartile": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Quartile"
-          },
-          "twoyr_mean_citedness": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Twoyr Mean Citedness"
           },
           "oa_type": {
             "$ref": "#/components/schemas/OaType",
@@ -41455,17 +41346,6 @@
           "oa_type": {
             "type": "string",
             "title": "Oa Type"
-          },
-          "quartile": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Quartile"
           }
         },
         "type": "object",
@@ -41474,8 +41354,7 @@
           "title",
           "n_works",
           "deal_covered",
-          "oa_type",
-          "quartile"
+          "oa_type"
         ],
         "title": "OrgUnitJournalRow"
       },
@@ -42552,13 +42431,6 @@
             "type": "object",
             "title": "Oa Types"
           },
-          "quartiles": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "type": "object",
-            "title": "Quartiles"
-          },
           "apc": {
             "$ref": "#/components/schemas/PublisherApcSummary"
           },
@@ -42584,7 +42456,6 @@
           "n_works",
           "deal_journals",
           "oa_types",
-          "quartiles",
           "apc"
         ],
         "title": "PublisherListItem"
@@ -43213,11 +43084,6 @@
             "title": "Prefer Institution History",
             "default": true
           },
-          "prefer_established": {
-            "type": "boolean",
-            "title": "Prefer Established",
-            "default": false
-          },
           "include_non_journals": {
             "type": "boolean",
             "title": "Include Non Journals",
@@ -43402,39 +43268,6 @@
               }
             ],
             "title": "Green Oa"
-          },
-          "quartile": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Quartile"
-          },
-          "twoyr_mean_citedness": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Twoyr Mean Citedness"
-          },
-          "h_index": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "H Index"
           },
           "works": {
             "type": "integer",
@@ -44795,17 +44628,6 @@
             ],
             "title": "Publisher Canonical"
           },
-          "quartile": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Quartile"
-          },
           "is_oa": {
             "anyOf": [
               {
@@ -44862,7 +44684,6 @@
           "issn_l",
           "title",
           "publisher_name",
-          "quartile",
           "is_oa",
           "deal_covered",
           "works",

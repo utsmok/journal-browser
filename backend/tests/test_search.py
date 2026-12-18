@@ -7,7 +7,6 @@ and test_route_precedence.py (scenario map: .audit/2026-11-19-sweep/p2-tests-pla
 """
 
 import base64
-import json
 from datetime import UTC, datetime
 
 import pytest
@@ -186,10 +185,9 @@ async def api(client, db_engine):
                     is_in_doaj=True,
                     search_text="Priced Journal",
                 ),
-                # NULL-twoyr pagination fixtures: no summary_stats at all.
-                # They double as the semantic-search fixtures: the only
-                # journals with vectors (near and far from the patched
-                # query vector).
+                # Pagination fixtures: no summary_stats at all. They double
+                # as the semantic-search fixtures: the only journals with
+                # vectors (near and far from the patched query vector).
                 journal_factory(
                     "1717-1717",
                     title="Metricless Alpha",
@@ -478,14 +476,11 @@ async def test_malformed_cursor_is_400(api):
     assert r.status_code == 400
 
 
-@pytest.mark.parametrize(
-    "sort", ["2yr_mean_citedness", "relevance", "title"], ids=["twoyr", "relevance", "title"]
-)
+@pytest.mark.parametrize("sort", ["relevance", "title"], ids=["relevance", "title"])
 @requires_db
 async def test_sort_pages_cleanly(api, sort):
-    """Every sort key pages to exhaustion with no repeats. NULL twoyr must
-    coalesce (never a NULL cursor or a 500) and relevance rank must cast
-    its cursor to Numeric, not String."""
+    """Every sort key pages to exhaustion with no repeats. Relevance rank
+    must cast its cursor to Numeric, not String."""
     seen: list[str] = []
     cursor = None
     for _ in range(10):
@@ -499,9 +494,6 @@ async def test_sort_pages_cleanly(api, sort):
         cursor = body["next_cursor"]
         if cursor is None:
             break
-        if sort == "2yr_mean_citedness":
-            payload = json.loads(base64.urlsafe_b64decode(cursor.encode()))
-            assert payload["v"] is not None
     assert cursor is None
     assert len(seen) == len(set(seen)) > 0
 
@@ -828,7 +820,7 @@ async def test_similar_journals(api):
     assert r.status_code == 200
     bundle = r.json()
     items = bundle["all"]
-    # Shared-topic count desc, then twoyr desc; self, non-overlapping and
+    # Shared-topic count desc, then ISSN-L; self, non-overlapping and
     # cutoff-failing journals are out.
     assert [(i["issn_l"], i["shared_topics"]) for i in items] == [("8888-8888", 1)]
     assert all(i["issn_l"] != "7777-7777" for i in items)
@@ -836,7 +828,6 @@ async def test_similar_journals(api):
         "issn_l",
         "title",
         "publisher_name",
-        "quartile",
         "is_oa",
         "deal_covered",
         "deal_cap_reached",
@@ -1114,17 +1105,13 @@ async def test_multi_select_facet_filters_and_drop_own_counts(client, db, instit
 
     url = "/api/v1/ut/journals"
 
-    # Multi-select quartile with | and drop-own-dimension facet counts.
-    r = await client.get(url, params={"quartile": "Q1|Q2", "vouched": "false"})
-    assert r.status_code == 200
-    body = r.json()
-    assert {i["issn_l"] for i in body["items"]} == {"1000-0001", "1000-0002"}
-    assert body["facets"]["quartile"] == {"Q1": 1, "Q2": 1, "Q3": 1, "Q4": 1}
-
-    # Legacy comma separator works for enum filters too.
-    r_csv = await client.get(url, params={"quartile": "Q1,Q3", "vouched": "false"})
-    assert r_csv.status_code == 200
-    assert {i["issn_l"] for i in r_csv.json()["items"]} == {"1000-0001", "1000-0003"}
+    # Quartile filters and the quartile/citedness sorts are gone (JB-19):
+    # an unknown sort key is a 422 and the removed filter param is ignored.
+    assert (await client.get(url, params={"sort": "quartile"})).status_code == 422
+    assert (await client.get(url, params={"sort": "2yr_mean_citedness"})).status_code == 422
+    r_quartile = await client.get(url, params={"quartile": "Q1|Q9", "vouched": "false"})
+    assert r_quartile.status_code == 200
+    assert len(r_quartile.json()["items"]) == 4
 
     # Commas inside topic and publisher values stay intact when pipe-delimited.
     r_topic = await client.get(
@@ -1176,7 +1163,6 @@ async def test_multi_select_facet_filters_and_drop_own_counts(client, db, instit
     assert fit_body["facets"]["funder_fit"]["no"] == 1
 
     # Invalid enum multi-select tokens return 422.
-    assert (await client.get(url, params={"quartile": "Q1|Q9"})).status_code == 422
     assert (await client.get(url, params={"green_oa": "accepted|bogus"})).status_code == 422
     assert (
         await client.get(url, params={"funder": 955, "funder_fit": "check|bogus"})

@@ -61,7 +61,6 @@ export function GuideWizard({ embedded = false }: { embedded?: boolean }) {
       budget_mode: prefs.budgetMode,
       max_apc_eur: prefs.budgetMode === "capped" ? prefs.maxApcEur : null,
       prefer_institution_history: prefs.preferInstitutionHistory,
-      prefer_established: prefs.preferEstablished,
       include_non_journals: prefs.includeNonJournals,
       limit: 8,
     };
@@ -188,7 +187,6 @@ export function GuideWizard({ embedded = false }: { embedded?: boolean }) {
               {step === 4 && (
                 <StepPreferences
                   preferInstitutionHistory={prefs.preferInstitutionHistory}
-                  preferEstablished={prefs.preferEstablished}
                   includeNonJournals={prefs.includeNonJournals}
                   instLabel={instLabel}
                   hasFunder={prefs.hasFunder}
@@ -198,7 +196,6 @@ export function GuideWizard({ embedded = false }: { embedded?: boolean }) {
                   onToggleHistory={(preferInstitutionHistory) =>
                     updatePrefs({ preferInstitutionHistory })
                   }
-                  onToggleEstablished={(preferEstablished) => updatePrefs({ preferEstablished })}
                   onToggleNonJournals={(includeNonJournals) => updatePrefs({ includeNonJournals })}
                 />
               )}

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import * as React from "react";
 
-import { DealBadge, OaStatusChip, OaTypeBadge, QuartileBadge } from "@/components/badges";
+import { DealBadge, OaStatusChip, OaTypeBadge } from "@/components/badges";
 import { CardPager } from "@/components/card-pager";
 import { ActiveFiltersBar } from "@/components/collaborations/active-filters";
 import { BarList } from "@/components/collaborations/bar-list";
@@ -626,7 +626,6 @@ function PartnerPageInner() {
                       <TableHead className="text-right">{t("detail.journals.colWorks")}</TableHead>
                       <TableHead className="text-right">{t("detail.journals.colClosed")}</TableHead>
                       <TableHead>{t("detail.journals.colAccess")}</TableHead>
-                      <TableHead>{t("detail.journals.colQuartile")}</TableHead>
                       <TableHead>{t("detail.journals.colDeal")}</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -646,9 +645,6 @@ function PartnerPageInner() {
                         </TableCell>
                         <TableCell>
                           <OaTypeBadge oaType={j.oa_type ?? null} />
-                        </TableCell>
-                        <TableCell>
-                          <QuartileBadge quartile={j.quartile ?? null} />
                         </TableCell>
                         <TableCell>
                           <DealBadge covered={j.deal_covered} />

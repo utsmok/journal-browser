@@ -6,7 +6,7 @@ Open Journal Browser helps researchers and library staff choose a journal, check
 
 The browser has five main parts:
 
-- The journal catalogue and finder. You can search journals by title, ISSN, topic, or abstract, and filter them by open access model, deal coverage, publication fee, Scimago quartile, subject, and the self-archiving rules that apply.
+- The journal catalogue and finder. You can search journals by title, ISSN, topic, or abstract, and filter them by open access model, deal coverage, publication fee, subject, and the self-archiving rules that apply. The journal page shows Scimago metrics (SJR, best quartile, h-index, and OpenAlex citations) as context only; they never filter or rank results.
 - Publications and authors. For the institution, each organisational unit, and each researcher, the browser shows publication counts, open access trends, and topics, plus the works that OpenAlex lists but Pure does not.
 - Publishing agreements. Each deal page lists the publishers and journals it covers, who can use it, and any yearly cap on the number of articles.
 - Collaboration partners. A map and a list show the organisations that co-author with the institution, and you can filter the shared works by partner type, country, funder, or project.

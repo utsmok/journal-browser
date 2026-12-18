@@ -358,15 +358,7 @@ export type WorkParent = Schemas["WorkParent"];
 
 export type AuthorProfile = Schemas["AuthorProfileResponse"];
 
-export type SortKey =
-  | "relevance"
-  | "title"
-  | "publisher"
-  | "institution_works"
-  | "quartile"
-  | "topic"
-  | "apc"
-  | "2yr_mean_citedness";
+export type SortKey = "relevance" | "title" | "publisher" | "institution_works" | "topic" | "apc";
 
 /** Journals search scope. The backend validates this as a regex pattern, so
  * the generated types carry it as `string`; the union mirrors
@@ -385,7 +377,6 @@ export type JournalSearchParams = {
   deal_id?: number;
   oa?: boolean;
   doaj?: boolean;
-  quartile?: string;
   publisher?: string;
   has_apc?: boolean;
   has_works?: boolean;
@@ -754,7 +745,6 @@ export type PublisherSearchParams = {
   oa_type?: string[];
   /** Canonical backend value; legacy "none" URLs are normalized client-side. */
   deal?: "covered" | "not_covered";
-  quartile?: string[];
   topic?: string[];
   size?: string[];
   has_apc?: boolean;
@@ -826,7 +816,6 @@ export function publishersRequest(inst: string, params: PublisherSearchParams = 
       q: params.q,
       oa_type: params.oa_type?.join("|"),
       deal: params.deal,
-      quartile: params.quartile?.join("|"),
       topic: params.topic?.join("|"),
       size: params.size?.join("|"),
       // String(false) must survive: false is a meaningful filter value.

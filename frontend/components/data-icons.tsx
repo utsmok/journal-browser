@@ -191,17 +191,6 @@ export function NoDealGlyph() {
   );
 }
 
-/** Journal rank podium: ascending bars. */
-export function QuartileGlyph() {
-  return (
-    <>
-      <rect x={1.2} y={9.8} width={2.8} height={4.2} rx={1} fill="currentColor" />
-      <rect x={5.1} y={7.4} width={2.8} height={6.6} rx={1} fill="currentColor" />
-      <rect x={9} y={4.6} width={2.8} height={9.4} rx={1} fill="currentColor" />
-    </>
-  );
-}
-
 /** DOAJ: the directory volume it is registered in. */
 export function DoajGlyph() {
   return (

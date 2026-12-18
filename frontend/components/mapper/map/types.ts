@@ -158,7 +158,6 @@ export type InstJournal = {
   issnL: string;
   title: string;
   publisher: string;
-  quartile: string | null;
   count: number;
   papers: string[];
 };

@@ -446,17 +446,15 @@ async def test_recommend_budget_none_prefers_diamond_and_deals(recommend_fixture
     assert first["rank"] == 1
     assert first["estimated_cost_eur"] == 0.0
     assert "Diamond" in first["estimated_cost_label"]
-    assert first["h_index"] == 42
     assert first["topics"] == ["Microfluidics", "Droplet Dynamics"]
     assert first["summary"]
     assert len(first["reasons"]) >= 2
 
-    # ScimagoJR h-index fallback + deal summary on second item
+    # Deal summary on second item
     second = body["recommendations"][1]
     assert second["deal_covered"] is True
     assert second["deal_summary"]["publisher_name"] == "Elsevier"
     assert second["deal_summary"]["is_capped"] is False
-    assert second["h_index"] == 88
 
     # Capped deal carries a warning reason
     third = body["recommendations"][2]
@@ -557,9 +555,11 @@ async def test_recommend_relaxation_returns_alternatives_with_notes(recommend_fi
 
 
 @requires_db
-async def test_recommend_include_non_journals_and_established_boost(recommend_fixture):
-    client = recommend_fixture
-    res = await client.post(
+async def test_recommend_metrics_are_not_ranking_signals(recommend_fixture):
+    """Journal metrics are context only (JB-19): the response carries no
+    quartile, citedness or h-index fields, no reason explains a metric, and
+    the removed prefer_established flag is ignored rather than an error."""
+    res = await recommend_fixture.post(
         "/api/v1/ut/journals/recommend",
         json={
             "title": "Microfluidic computing architectures and algorithms",
@@ -570,9 +570,15 @@ async def test_recommend_include_non_journals_and_established_boost(recommend_fi
     )
     assert res.status_code == 200
     body = res.json()
-    issns = [r["issn_l"] for r in body["recommendations"]]
-    assert "1000-0008" in issns
-    assert any("Scimago Q1" in f for f in body["ranking_factors"])
+    # include_non_journals still admits the book series.
+    assert "1000-0008" in [r["issn_l"] for r in body["recommendations"]]
+    assert body["recommendations"] or body["alternatives"]
+    for journal in body["recommendations"] + body["alternatives"]:
+        assert "quartile" not in journal
+        assert "twoyr_mean_citedness" not in journal
+        assert "h_index" not in journal
+        assert all(reason["kind"] != "metrics" for reason in journal["reasons"])
+    assert not any("Scimago Q" in factor for factor in body["ranking_factors"])
 
 
 @requires_db

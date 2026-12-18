@@ -8,7 +8,7 @@ import { notFound, usePathname, useRouter, useSearchParams } from "next/navigati
 import * as React from "react";
 
 import { ActiveFiltersBar, type ActiveFilterChip } from "@/components/active-filters-bar";
-import { DealBadge, FunderFitBadge, OaTypeBadge, QuartileBadge } from "@/components/badges";
+import { DealBadge, FunderFitBadge, OaTypeBadge } from "@/components/badges";
 import { FilterLayout } from "@/components/filter-layout";
 import { FilterPanel, QualityToggles } from "@/components/filter-panel";
 import { GuideWizard } from "@/components/guide/guide-wizard";
@@ -97,7 +97,6 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
     dealId,
     oa,
     doaj,
-    quartiles,
     topics,
     publishers,
     hasApc,
@@ -220,7 +219,6 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
     deal,
     oa,
     doaj,
-    quartiles,
     topics,
     publishers,
     hasApc,
@@ -247,7 +245,6 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
     language: { values: languages, sep: "," },
     license: { values: licenses, sep: "|" },
     scope_tag: { values: scopeTags, sep: "|" },
-    quartile: { values: quartiles, sep: "|" },
     topic: { values: topics, sep: "|" },
     publisher: { values: publishers, sep: "|" },
     pub_type: { values: pubTypes, sep: "|" },
@@ -393,41 +390,6 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
       cell: (info) => <span className="tabular-nums">{formatInt(info.getValue<number>())}</span>,
     },
     {
-      accessorKey: "twoyr_mean_citedness",
-      meta: { columnId: "citedness" },
-      header: ({ table }) => (
-        <SortHead
-          columnId="citedness"
-          label={t("table.citedness")}
-          hint={t("table.citednessTooltip")}
-          state={table.options.meta!}
-        />
-      ),
-      cell: (info) => {
-        const v = info.getValue<number | null>();
-        return v == null ? (
-          <span className="text-[var(--muted-foreground)]">—</span>
-        ) : (
-          <span className="tabular-nums">
-            <Hint content={t("table.citednessCellTitle")}>{v.toFixed(2)}</Hint>
-          </span>
-        );
-      },
-    },
-    {
-      accessorKey: "quartile",
-      meta: { columnId: "quartile" },
-      header: ({ table }) => (
-        <SortHead
-          columnId="quartile"
-          label={t("table.quartile")}
-          hint={t("table.quartileTooltip")}
-          state={table.options.meta!}
-        />
-      ),
-      cell: (info) => <QuartileBadge quartile={info.getValue<string | null>()} />,
-    },
-    {
       accessorKey: "apc_low",
       meta: { columnId: "apc" },
       header: ({ table }) => (
@@ -496,7 +458,6 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
       dealId !== undefined ||
       oa !== null ||
       doaj !== null ||
-      quartiles.length > 0 ||
       topics.length > 0 ||
       publishers.length > 0 ||
       hasApc !== null ||
@@ -526,7 +487,6 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
       deal_id: undefined,
       oa: undefined,
       doaj: undefined,
-      quartile: undefined,
       topic: undefined,
       publisher: undefined,
       has_apc: undefined,
@@ -632,11 +592,6 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
           },
         ]
       : []),
-    ...quartiles.map((v) => ({
-      id: `quartile:${v}`,
-      label: `${tc("facets.groupQuartile")}: ${v}`,
-      onRemove: () => toggleMulti("quartile", v),
-    })),
     ...pubTypes.map((v) => ({
       id: `pub_type:${v}`,
       label: `${tc("facets.groupVenueType")}: ${pubTypeLabel(v)}`,
@@ -1141,7 +1096,6 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
                                 reasons={row.funder_fit?.reasons ?? []}
                               />
                               <OaTypeBadge oaType={row.oa_type} isOa={row.is_oa} />
-                              <QuartileBadge quartile={row.quartile ?? null} />
                             </div>
                             <div className="mt-1 text-xs tabular-nums text-[var(--muted-foreground)]">
                               {t("table.listWorks", {

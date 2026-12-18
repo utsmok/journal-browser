@@ -122,12 +122,11 @@ async def ecosystem(
             text(f"""
         SELECT j.issn_l, j.title,
                coalesce(j.publisher_canonical, j.publisher_name, '') AS publisher,
-               coalesce(j.latest_quartile, '') AS quartile,
                string_agg(DISTINCT lower(w.doi_normalized), '|') AS dois
         FROM works w
         JOIN journals j ON j.issn_l = w.journal_issn_l
         WHERE w.institution_id = :inst AND lower(w.doi_normalized) IN ({in_dois})
-        GROUP BY j.issn_l, j.title, publisher, quartile
+        GROUP BY j.issn_l, j.title, publisher
         ORDER BY count(DISTINCT w.pure_uuid) DESC, j.title
         LIMIT 15
     """),
@@ -161,11 +160,10 @@ async def ecosystem(
                 "issnL": issn_l,
                 "title": title,
                 "publisher": publisher,
-                "quartile": quartile or None,
                 "count": len(_paper_ids(dois_agg)),
                 "papers": _paper_ids(dois_agg),
             }
-            for issn_l, title, publisher, quartile, dois_agg in journals
+            for issn_l, title, publisher, dois_agg in journals
         ],
     }
 

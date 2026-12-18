@@ -23,8 +23,8 @@ Admins manage institutions, deals, runs, feedback, and settings in the
 
 A public search tool that helps researchers find the best home for their next
 article: open access deal coverage, publication costs (APC evidence),
-institutional publication statistics, and journal information (quartiles,
-scope, publishers, funders). It replaces the WUR-hosted Open Access Journal
+institutional publication statistics, and journal information (scope,
+publishers, funders). It replaces the WUR-hosted Open Access Journal
 Browser (https://library.wur.nl/WebQuery/utbrowser) using only openly
 available data. Success means a researcher can answer "where should I
 publish?" without asking the library.
@@ -32,7 +32,7 @@ publish?" without asking the library.
 ## Positioning
 
 Open data and open code are the core unique selling point. Every data layer
-(journals, NL deal register, APC evidence, quartiles, embeddings) comes from
+(journals, NL deal register, APC evidence, embeddings) comes from
 open sources, and the code is Apache-2.0 on GitHub
 (https://github.com/utsmok/journal-browser). Any institute can run its own
 instance; one deployment serves several universities at `/{code}` paths with
@@ -84,7 +84,7 @@ institution-locked journal finders cannot truthfully copy either claim.
 ## Evidence on Hand
 
 - Real harvested data: OpenAlex journal and works records, the NL open
-  access deal register, APC evidence, journal quartiles, embeddings. A live
+  access deal register, APC evidence, embeddings. A live
   deployment serves real institutions (e.g. `/ut`).
 - No testimonials, press, or marketing assets exist. Future work must not
   fabricate any.
