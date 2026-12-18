@@ -1,10 +1,10 @@
 """Citation-edge storage for the mapper.
 
 Rows land in ``mapper_citation_edges`` one per (citing, cited, source);
-the generic merge rules live in ``canon_trial.edges``. Both ends must
+the generic merge rules live in ``bibliocanon.edges``. Both ends must
 already be ``mapper_works`` rows (the expansion resolves ids first).
 Readers get the per-source rows here and the merged view (confidence,
-reference-list rank) from ``canon_trial.edges.merge_edges``.
+reference-list rank) from ``bibliocanon.edges.merge_edges``.
 """
 
 import logging
@@ -137,15 +137,15 @@ async def inspector_network(session: AsyncSession, work_id: int) -> dict[str, An
     """Merged citation links and version groups for one work's inspector.
 
     The per-source rows touching ``work_id`` merge through
-    :func:`canon_trial.edges.merge_edges` (confidence = agreeing
+    :func:`bibliocanon.edges.merge_edges` (confidence = agreeing
     sources); version groups come from
-    :func:`canon_trial.versions.version_groups` over the re-fused rows,
-    and :func:`canon_trial.versions.rollup_edges` maps both edge ends to
+    :func:`bibliocanon.versions.version_groups` over the re-fused rows,
+    and :func:`bibliocanon.versions.rollup_edges` maps both edge ends to
     their group representative, so a citation of the preprint counts for
     the version of record. Ids in the result are mapper_works ids.
     """
-    from canon_trial.edges import EdgeObservation, merge_edges
-    from canon_trial.versions import rollup_edges, version_groups
+    from bibliocanon.edges import EdgeObservation, merge_edges
+    from bibliocanon.versions import rollup_edges, version_groups
 
     touching = await edges_touching(session, [work_id])
     row_ids = sorted({work_id, *(e.citing_id for e in touching), *(e.cited_id for e in touching)})

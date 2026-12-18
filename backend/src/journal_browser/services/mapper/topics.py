@@ -10,16 +10,15 @@ import logging
 import random
 from typing import Any
 
-from sqlalchemy import delete, select
-from sqlalchemy.ext.asyncio import AsyncSession
-
-from canon_trial.topics import (
+from bibliocanon.topics import (
     association_measures,
     coassignment_counts,
     group_topics,
     normalize_label,
     spearman,
 )
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...models import MapperProject, MapperProjectPaper, MapperTopicLink, MapperWork
 from . import projects

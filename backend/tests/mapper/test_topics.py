@@ -1,15 +1,15 @@
-"""canon_trial.topics pure methods and services/mapper/topics.py."""
+"""bibliocanon.topics pure methods and services/mapper/topics.py."""
 
 import pytest
-from sqlalchemy import select
-
-from canon_trial.topics import (
+from bibliocanon.topics import (
     association_measures,
     coassignment_counts,
     group_topics,
     normalize_label,
     spearman,
 )
+from sqlalchemy import select
+
 from journal_browser.models import MapperProject, MapperProjectPaper, MapperTopicLink, MapperWork
 from journal_browser.services.mapper import topics as topics_service
 

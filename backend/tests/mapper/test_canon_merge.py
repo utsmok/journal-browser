@@ -1,11 +1,10 @@
-"""canon_trial merge methods: citation edges, id-to-DOI mapping, and
+"""bibliocanon merge methods: citation edges, id-to-DOI mapping, and
 version roll-up. Pure tests: no database, no HTTP."""
 
+from bibliocanon.adapters.work.openalex import doi_map
+from bibliocanon.edges import EdgeObservation, merge_edges
 from bibliocanon.model import ClusterLink, LinkKind, Pid
-
-from canon_trial.edges import EdgeObservation, merge_edges
-from canon_trial.ids import doi_map
-from canon_trial.versions import rollup_edges, version_groups
+from bibliocanon.versions import rollup_edges, version_groups
 
 from .helpers import fused_work
 
