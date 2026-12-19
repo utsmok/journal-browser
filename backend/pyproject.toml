@@ -167,6 +167,8 @@ pyyaml = ["yaml"]
 currencyconverter = ["currency_converter"]
 beautifulsoup4 = ["bs4"]
 levenshtein = ["Levenshtein"]
+scikit-learn = ["sklearn"]
+umap-learn = ["umap"]
 
 [tool.deptry.per_rule_ignores]
 # uvicorn is the server process, never imported; lxml is the bs4 parser
@@ -178,7 +180,5 @@ DEP002 = ["uvicorn", "lxml"]
 # torch/transformers arrive with gliclass. docling and gliclass are the
 # opt-in `docling`/`scope-tags` groups, imported lazily inside the two
 # offline jobs that need them, so they never ship in the images.
-# numpy/scikit-learn/umap-learn/quantulum3 are the mapper numeric stack,
-# added for the later mapper slices that import them.
 DEP001 = ["starlette", "anyio", "torch", "transformers"]
-DEP004 = ["docling", "gliclass", "numpy", "scikit-learn", "umap-learn", "quantulum3"]
+DEP004 = ["docling", "gliclass"]
