@@ -45,7 +45,7 @@
     "@types/node": "^26.6.12",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "eslint": "^10.14.0",
+    "eslint": "^10.17.0",
     "eslint-config-next": "16.4.6",
     "graphology-types": "^0.24.8",
     "jsdom": "^31.3.0",
