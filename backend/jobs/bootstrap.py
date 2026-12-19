@@ -169,6 +169,8 @@ INST_STEPS: list[tuple[str, list[str]]] = [
     # projects); must precede stats so the denorm diamond flag refresh
     # sees fresh facts.
     ("openaire-facts", ["jobs/derive_openaire_facts.py"]),
+    # Per-DOI enrichment for works the identity match missed.
+    ("openaire-enrich", ["jobs/harvest_openaire_enrich.py"]),
     ("stats", ["jobs/harvest_stats.py"]),
     # Participation derive + coverage flags: makes onboarding (one row +
     # this layer) self-sufficient without rerunning global deal merging.
@@ -213,6 +215,7 @@ INST_DEPS: dict[str, list[str]] = {
     # DOI-to-work matching reads the institution's works
     "openaire": ["pure", "deals-issn-l"],
     "openaire-facts": ["openaire"],
+    "openaire-enrich": ["openaire"],
     "stats": ["enrich", "openaire", "openaire-facts", "openapc", GLOBAL_JOURNALS_TAIL],
     "reconcile": ["stats", "deals-reconcile"],
     "openalex-works": ["stats"],

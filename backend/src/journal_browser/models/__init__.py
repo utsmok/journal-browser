@@ -58,6 +58,7 @@ from .mapper import (
     MapperWork,
 )
 from .openaire import (
+    OpenaireEnriched,
     OpenaireFunder,
     OpenaireFunderStream,
     OpenairePerson,
@@ -164,6 +165,7 @@ __all__ = [
     "MapperRequest",
     "MapperTopicLink",
     "MapperWork",
+    "OpenaireEnriched",
     "OpenaireFunder",
     "OpenaireFunderStream",
     "OpenairePerson",

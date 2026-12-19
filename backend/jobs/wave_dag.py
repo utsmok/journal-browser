@@ -214,6 +214,13 @@ def source_stages(codes: list[str]) -> list[Stage]:
             # resumes next week where a skipped stats listing would leave
             # citation counts unchanged.
             _s(
+                f"openaire-enrich:{c}",
+                "harvest_openaire_enrich.py --institution " + c,
+                needs=f"openaire:{c}",
+                groups="openaire",
+                minutes=5,
+            ),
+            _s(
                 f"stats:{c}",
                 "harvest_stats.py --institution " + c,
                 needs=f"enrich:{c},openaire:{c},openaire-facts:{c},flags",

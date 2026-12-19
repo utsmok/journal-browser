@@ -20,6 +20,7 @@ from ..models import (
     AiPolicy,
     Author,
     Institution,
+    OpenaireEnriched,
     OpenaireWorkFacts,
     OpenaireWorkLink,
     OpenalexWork,
@@ -208,6 +209,50 @@ async def _link_counts_by_uuid(
     return {uuid: int(n) for uuid, n in rows.all()}
 
 
+def _enriched_block(row: OpenaireEnriched) -> dict[str, Any] | None:
+    """Minimal `openaire` block from an enriched row: the works view reads
+    the abstract and license; usage and identity stay unset."""
+    if row is None:
+        return None
+    return {
+        "views": None,
+        "downloads": None,
+        "openaire_id": None,
+        "oa_url": None,
+        "license": row.license,
+        "abstract": row.abstract,
+        "oa_color": None,
+        "diamond": False,
+        "embargo_end": None,
+        "fos": [],
+        "projects": [],
+        "links": 0,
+    }
+
+
+async def _enriched_by_doi(
+    session: AsyncSession, dois: list[str | None]
+) -> dict[str, OpenaireEnriched]:
+    """openaire_enriched rows per DOI for one page of works (works whose
+    identity never confirmed have no facts row to hang the block on).
+    Item doi values are URL form; the rows key on the bare DOI, so the
+    lookup runs on stripped values and callers read back through the
+    same keys."""
+    known = sorted({doi.removeprefix("https://doi.org/") for doi in dois if doi})
+    if not known:
+        return {}
+    rows = (
+        await session.execute(select(OpenaireEnriched).where(OpenaireEnriched.doi.in_(known)))
+    ).scalars()
+    by_doi = {row.doi: row for row in rows}
+    # Key the answer the way callers ask: the item doi's URL form.
+    return {
+        doi: by_doi[doi.removeprefix("https://doi.org/")]
+        for doi in dois
+        if doi and doi.removeprefix("https://doi.org/") in by_doi
+    }
+
+
 def _openaire_block(facts: OpenaireWorkFacts | None, links: int = 0) -> dict[str, Any] | None:
     """The WorkItem `openaire` dict from a facts row; None when absent."""
     if facts is None:
@@ -305,13 +350,14 @@ async def list_works(
     links = await _link_counts_by_uuid(
         session, institution.id, [i["pure_uuid"] for i in page_items]
     )
+    enriched = await _enriched_by_doi(session, [i["doi"] for i in page_items])
     for item in page_items:
         entry = authors.get(item["pure_uuid"]) or {"ut_authors": [], "ut_groups": []}
         item["ut_authors"] = entry["ut_authors"]
         item["ut_groups"] = entry["ut_groups"]
         item["openaire"] = _openaire_block(
             facts.get(item["pure_uuid"]), links.get(item["pure_uuid"], 0)
-        )
+        ) or _enriched_block(enriched.get(item["doi"]))
     return {
         "items": page_items,
         "total": len(items),

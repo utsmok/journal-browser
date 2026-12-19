@@ -120,3 +120,22 @@ class OpenaireWorkLink(Base):
         ),
         Index("ix_openaire_work_links_fetched", "institution_id", "fetched_at"),
     )
+
+
+class OpenaireEnriched(Base):
+    """OpenAIRE answer for a work DOI the identity match never confirmed
+    (harvest/openaire_enrich.py, research_products.batch_get_by_doi).
+
+    Keyed by bare lowercase DOI because unconfirmed works have no
+    pure_uuid anchor. The verbatim payload lands in source_records
+    (entity 'work', deduped with the org sweep's rows); this row keeps
+    just what the works view reads, so the refresh TTL is cheap to
+    check."""
+
+    __tablename__ = "openaire_enriched"
+
+    doi: Mapped[str] = mapped_column(Text, primary_key=True)
+    source_pk: Mapped[str] = mapped_column(Text, nullable=False)
+    abstract: Mapped[str | None] = mapped_column(Text, nullable=True)
+    license: Mapped[str | None] = mapped_column(Text, nullable=True)
+    fetched_at: Mapped[datetime] = _tstamp()
