@@ -1717,6 +1717,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/deals/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Deals */
+        get: operations["export_deals_api_v1_deals_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deals/export.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Deals Csv
+         * @description The same rows as CSV (deals-nl.csv); dict and list cells render as
+         *     compact JSON.
+         */
+        get: operations["export_deals_csv_api_v1_deals_export_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/{institution_code}/journals": {
         parameters: {
             query?: never;
@@ -6313,6 +6351,59 @@ export interface components {
             publisher_name: string | null;
             /** Deal Publisher */
             deal_publisher: string | null;
+        };
+        /**
+         * DealExportOut
+         * @description One row of the national register export (unscoped /deals/export):
+         *     the deal's facts plus every participating institution's name and the
+         *     shared-sheet journal count. No per-institution coverage detail, so the
+         *     file is the same for every reader.
+         */
+        DealExportOut: {
+            /** Id */
+            id: number;
+            /** Esac Id */
+            esac_id: string | null;
+            /** Publisher Name */
+            publisher_name: string | null;
+            /** Consortium */
+            consortium: string | null;
+            status: components["schemas"]["DealStatus"];
+            /** Start Year */
+            start_year: number | null;
+            /** End Year */
+            end_year: number | null;
+            /** Duration Text */
+            duration_text: string | null;
+            /** Corresponding Authors Only */
+            corresponding_authors_only: boolean | null;
+            /** Summary */
+            summary: string | null;
+            /** Cap Text */
+            cap_text: string | null;
+            /** Cap Numbers */
+            cap_numbers: {
+                [key: string]: unknown;
+            } | null;
+            /** Contract Url */
+            contract_url: string | null;
+            /** Openaccess Nl Url */
+            openaccess_nl_url: string | null;
+            /** Jct Data Url */
+            jct_data_url: string | null;
+            /** Needs Curation */
+            needs_curation: boolean;
+            /** Needs Curation Reason */
+            needs_curation_reason: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Institutions */
+            institutions: string[];
+            /** N Shared Journals */
+            n_shared_journals: number;
         };
         /** DealJournalAdd */
         DealJournalAdd: {
@@ -14014,6 +14105,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EnrichOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_deals_api_v1_deals_export_get: {
+        parameters: {
+            query?: {
+                status?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealExportOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_deals_csv_api_v1_deals_export_csv_get: {
+        parameters: {
+            query?: {
+                status?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

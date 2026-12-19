@@ -27,6 +27,7 @@ from .routers import (
     citations,
     cited,
     collaborations,
+    deal_export,
     deals,
     docs,
     feedback,
@@ -71,6 +72,9 @@ api_router.include_router(api_docs.router)
 # Literature mapper before the scoped router, same reason as /admin: the
 # whole surface 404s while JB_ENABLE_MAPPER is off.
 api_router.include_router(mapper.router)
+# The national deals export before the scoped router, same reason as
+# /admin: /api/v1/deals/export must not be captured by /{institution_code}.
+api_router.include_router(deal_export.router)
 # Institution-scoped surface: /api/v1/{code}/journals|deals|meta/...
 scoped_router = APIRouter(prefix="/{institution_code}")
 scoped_router.include_router(journals.router)

@@ -57,6 +57,12 @@ Several deals have their contract as a PDF on openaccess.nl. The browser convert
 
 A separate background job handles the PDF-to-text conversion. Each run downloads every contract PDF and converts only the new and changed ones, so a renewed contract gets a new text. Scanned contracts without a text layer go through optical character recognition (OCR). A newly published contract appears after the next run.
 
+## The public export
+
+The register is also served as open data, outside any institution: `GET /api/v1/deals/export` returns JSON, and `GET /api/v1/deals/export.csv` returns the same rows as a CSV file called deals-nl.csv. Both answer for every deal in the register, defaulting to the current agreements; the `status` query parameter selects `archive` or `all`.
+
+Each row carries the deal's ESAC ID, publisher, consortium, period, duration text, corresponding-author rule, summary, cap wording and numbers, contract, openaccess.nl, and JCT links, the curation flags, the names of every participating institution, and the number of journals on the shared sheet list. The CSV spells the institution names with ` | ` so the column stays one cell. The export changes when the register changes; it is not a frozen snapshot.
+
 ## Corrections and limits
 
 Library administrators can edit a deal's period, status, caps, summary, participating institutions, and covered journals. These edits, removed titles, and exclusions for one institution stay in place when the browser refreshes the sources.

@@ -4713,6 +4713,97 @@
         }
       }
     },
+    "/api/v1/deals/export": {
+      "get": {
+        "tags": [
+          "deals"
+        ],
+        "summary": "Export Deals",
+        "operationId": "export_deals_api_v1_deals_export_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(current|archive|all)$",
+              "default": "current",
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DealExportOut"
+                  },
+                  "title": "Response Export Deals Api V1 Deals Export Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/deals/export.csv": {
+      "get": {
+        "tags": [
+          "deals"
+        ],
+        "summary": "Export Deals Csv",
+        "description": "The same rows as CSV (deals-nl.csv); dict and list cells render as\ncompact JSON.",
+        "operationId": "export_deals_csv_api_v1_deals_export_csv_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(current|archive|all)$",
+              "default": "current",
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/{institution_code}/journals": {
       "get": {
         "tags": [
@@ -35035,6 +35126,217 @@
         ],
         "title": "DealDiscrepancyRow",
         "description": "A group journal covered by another publisher's deal: a publisher\nflip or stale ESAC entry, flagged for follow-up rather than shown as\nthis publisher's agreement."
+      },
+      "DealExportOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "esac_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Esac Id"
+          },
+          "publisher_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publisher Name"
+          },
+          "consortium": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consortium"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DealStatus"
+          },
+          "start_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Year"
+          },
+          "end_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Year"
+          },
+          "duration_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Text"
+          },
+          "corresponding_authors_only": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corresponding Authors Only"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "cap_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cap Text"
+          },
+          "cap_numbers": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cap Numbers"
+          },
+          "contract_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contract Url"
+          },
+          "openaccess_nl_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Openaccess Nl Url"
+          },
+          "jct_data_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Jct Data Url"
+          },
+          "needs_curation": {
+            "type": "boolean",
+            "title": "Needs Curation"
+          },
+          "needs_curation_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Needs Curation Reason"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "institutions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Institutions"
+          },
+          "n_shared_journals": {
+            "type": "integer",
+            "title": "N Shared Journals"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "esac_id",
+          "publisher_name",
+          "consortium",
+          "status",
+          "start_year",
+          "end_year",
+          "duration_text",
+          "corresponding_authors_only",
+          "summary",
+          "cap_text",
+          "cap_numbers",
+          "contract_url",
+          "openaccess_nl_url",
+          "jct_data_url",
+          "needs_curation",
+          "needs_curation_reason",
+          "updated_at",
+          "institutions",
+          "n_shared_journals"
+        ],
+        "title": "DealExportOut",
+        "description": "One row of the national register export (unscoped /deals/export):\nthe deal's facts plus every participating institution's name and the\nshared-sheet journal count. No per-institution coverage detail, so the\nfile is the same for every reader."
       },
       "DealJournalAdd": {
         "properties": {

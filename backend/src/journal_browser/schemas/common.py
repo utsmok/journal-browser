@@ -107,6 +107,34 @@ class DealOut(BaseModel):
     apc_n: int = 0
 
 
+class DealExportOut(BaseModel):
+    """One row of the national register export (unscoped /deals/export):
+    the deal's facts plus every participating institution's name and the
+    shared-sheet journal count. No per-institution coverage detail, so the
+    file is the same for every reader."""
+
+    id: int
+    esac_id: str | None
+    publisher_name: str | None
+    consortium: str | None
+    status: DealStatus
+    start_year: int | None
+    end_year: int | None
+    duration_text: str | None
+    corresponding_authors_only: bool | None
+    summary: str | None
+    cap_text: str | None
+    cap_numbers: dict[str, Any] | None
+    contract_url: str | None
+    openaccess_nl_url: str | None
+    jct_data_url: str | None
+    needs_curation: bool
+    needs_curation_reason: str | None
+    updated_at: datetime
+    institutions: list[str]
+    n_shared_journals: int
+
+
 class ContractTextIndexRow(BaseModel):
     """One deal's stored contract text as plain markdown, for the deals
     page's client-side search (fetched lazily, only once the reader
