@@ -3,9 +3,13 @@ version roll-up, and the free enrichment calls (iCite RCR, DataCite
 related identifiers). The work record itself lives in platform.py.
 """
 
+import asyncio
+import json
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from bibliocanon.export import SKG_IF_CONTEXT
+from fastapi import APIRouter, HTTPException, Response
+from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...models.mapper import MapperWork
@@ -53,3 +57,26 @@ async def enrich_work(work_id: int, session: SessionDep) -> schemas.EnrichOut:
     if row is None:
         raise HTTPException(status_code=404)
     return schemas.EnrichOut(work_id=row.id, per_source=row.per_source or {})
+
+
+@router.get(
+    "/export/skg-if",
+    responses={
+        200: {
+            "content": {"application/ld+json": {}},
+            "description": "RDA SKG-IF JSON-LD export of all stored mapper works.",
+        }
+    },
+)
+async def export_skg_if() -> Response:
+    """Bulk open export of all stored mapper works in RDA SKG-IF JSON-LD."""
+    headers = {"Content-Disposition": 'attachment; filename="mapper_works.skg-if.json"'}
+    cache_path = await asyncio.to_thread(works_service.export_skg_if_cached)
+    if cache_path is None:
+        empty = {"@context": SKG_IF_CONTEXT, "@graph": []}
+        return Response(
+            content=json.dumps(empty, ensure_ascii=False, indent=2) + "\n",
+            media_type="application/ld+json",
+            headers=headers,
+        )
+    return FileResponse(path=cache_path, media_type="application/ld+json", headers=headers)

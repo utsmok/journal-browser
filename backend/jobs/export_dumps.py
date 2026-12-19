@@ -36,6 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from journal_browser.config import get_settings
 from journal_browser.models import Deal, DealJournal, Journal, Publisher, Work
+from journal_browser.services.mapper import works as mapper_works_service
 from journal_browser.services.search import WORKS_CUTOFF
 from journal_browser.services.venue_discrepancies import DISAGREEMENTS_SQL, PAIRS_SQL
 
@@ -569,6 +570,15 @@ async def _dump(
     del_path = stage / "deletions.json"
     del_path.write_text(json.dumps(deletions, indent=2) + "\n", encoding="utf-8")
 
+    skg_if_path: Path | None = None
+    skg_if_doc: dict[str, Any] | None = None
+    if mapper_works_service.canon_file_exists():
+        skg_if_doc = mapper_works_service.export_skg_if_document()
+        skg_if_path = stage / "mapper_works.skg-if.json"
+        skg_if_path.write_text(
+            json.dumps(skg_if_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+
     (stage / "LICENSE").write_text(LICENSE_TEXT, encoding="utf-8")
 
     manifest = {
@@ -608,18 +618,29 @@ async def _dump(
         "file": "deletions.json",
         "previous_dump": previous.name if previous else None,
     }
+    if skg_if_path is not None and skg_if_doc is not None:
+        manifest["skg_if"] = {
+            "file": skg_if_path.name,
+            "entities": len(skg_if_doc["@graph"]),
+            "sha256": _sha256(skg_if_path),
+            "context": skg_if_doc["@context"],
+            "standard": "RDA SKG-IF",
+        }
     (stage / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
     if final.exists():
         shutil.rmtree(final)
     stage.rename(final)
     sizes = {p.name: p.stat().st_size for p in sorted(final.iterdir())}
-    return {
+    summary: dict[str, Any] = {
         "dir": str(final),
         "rows": counts,
         "kbart_rows": len(kbart_rows),
         "sizes": sizes,
     }
+    if skg_if_doc is not None:
+        summary["skg_if_entities"] = len(skg_if_doc["@graph"])
+    return summary
 
 
 async def main(argv: list[str] | None = None) -> int:

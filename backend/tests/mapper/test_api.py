@@ -46,6 +46,7 @@ async def test_flag_off_404(client) -> None:
     reset_settings_cache()
     assert (await client.get("/api/v1/mapper/status")).status_code == 404
     assert (await client.get("/api/v1/mapper/works/1")).status_code == 404
+    assert (await client.get("/api/v1/mapper/export/skg-if")).status_code == 404
 
 
 async def test_status_and_project_crud(mapper_client) -> None:
@@ -317,3 +318,49 @@ async def test_keys_check_with_user_key(mapper_client, monkeypatch) -> None:
         headers={"X-Mapper-Keys": header},
     )
     assert r.json()["sources"]["openalex"] is False
+
+
+async def test_export_skg_if_missing_and_present(mapper_client, tmp_path, monkeypatch) -> None:
+    from datetime import UTC, datetime
+
+    from bibliocanon.adapters.work.openalex import to_record as openalex_to_record
+    from bibliocanon.export import SKG_IF_CONTEXT
+    from bibliocanon.store import Store
+
+    from journal_browser.services.mapper import works as mapper_works
+
+    from .helpers import oa_work
+
+    landing = tmp_path / "landing"
+    monkeypatch.setenv("JB_LANDING_DIR", str(landing))
+    reset_settings_cache()
+    monkeypatch.setattr(mapper_works, "_store", None)
+
+    canon_file = landing / "mapper" / "canon.sqlite"
+    r = await mapper_client.get("/api/v1/mapper/export/skg-if")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("application/ld+json")
+    assert r.headers["content-disposition"] == 'attachment; filename="mapper_works.skg-if.json"'
+    assert r.json() == {"@context": SKG_IF_CONTEXT, "@graph": []}
+    assert not canon_file.exists()
+
+    canon_file.parent.mkdir(parents=True, exist_ok=True)
+    store = Store(canon_file)
+    store.add_records([openalex_to_record(oa_work(), fetched_at=datetime.now(UTC))])
+    store.commit()
+    monkeypatch.setattr(mapper_works, "_store", None)
+
+    r1 = await mapper_client.get("/api/v1/mapper/export/skg-if")
+    assert r1.status_code == 200
+    assert r1.headers["content-type"].startswith("application/ld+json")
+    assert r1.headers["content-disposition"] == 'attachment; filename="mapper_works.skg-if.json"'
+    body = r1.json()
+    assert body["@context"] == SKG_IF_CONTEXT
+    assert len(body["@graph"]) == 1
+    assert body["@graph"][0]["entity_type"] == "product"
+    assert (landing / "mapper" / "canon.skg-if.json").exists()
+
+    # Second call reuses the cached file cleanly.
+    r2 = await mapper_client.get("/api/v1/mapper/export/skg-if")
+    assert r2.status_code == 200
+    assert r2.json() == body

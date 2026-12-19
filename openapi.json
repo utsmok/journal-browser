@@ -4735,6 +4735,28 @@
         }
       }
     },
+    "/api/v1/mapper/export/skg-if": {
+      "get": {
+        "tags": [
+          "mapper",
+          "mapper"
+        ],
+        "summary": "Export Skg If",
+        "description": "Bulk open export of all stored mapper works in RDA SKG-IF JSON-LD.",
+        "operationId": "export_skg_if_api_v1_mapper_export_skg_if_get",
+        "responses": {
+          "200": {
+            "description": "RDA SKG-IF JSON-LD export of all stored mapper works.",
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "application/ld+json": {}
+            }
+          }
+        }
+      }
+    },
     "/api/v1/deals/export": {
       "get": {
         "tags": [

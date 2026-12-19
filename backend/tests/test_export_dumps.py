@@ -3,13 +3,20 @@ log, and KBART emission."""
 
 import hashlib
 import json
+from datetime import UTC, datetime
 
 import pyarrow.parquet as pq
+from bibliocanon.adapters.work.openalex import to_record as openalex_to_record
+from bibliocanon.export import SKG_IF_CONTEXT
+from bibliocanon.store import Store
 from jobs.export_dumps import KBART_COLUMNS, main
 from sqlalchemy import delete
+from tests.mapper.helpers import oa_work
 
 from conftest import journal_factory, requires_db
+from journal_browser.config import reset_settings_cache
 from journal_browser.models import Deal, HarvestRun, Journal, Work
+from journal_browser.services.mapper import works as mapper_works
 
 
 async def _seed(db, institution_factory):
@@ -106,3 +113,47 @@ def test_kbart_columns_are_the_rp9_2026_order():
         "online_identifier",
     )
     assert KBART_COLUMNS[-2:] == ("access_type", "ojb_issns")
+
+
+@requires_db
+async def test_dump_skg_if_absent_and_present(db, institution_factory, tmp_path, monkeypatch):
+    await _seed(db, institution_factory)
+    landing = tmp_path / "landing"
+    monkeypatch.setenv("JB_LANDING_DIR", str(landing))
+    reset_settings_cache()
+    monkeypatch.setattr(mapper_works, "_store", None)
+    try:
+        out = tmp_path / "dumps"
+        assert await main(["--out", str(out), "--date", "2026-01-03"]) == 0
+        day3 = out / "2026-01-03"
+        assert not (landing / "mapper" / "canon.sqlite").exists()
+        assert not (day3 / "mapper_works.skg-if.json").exists()
+        manifest3 = json.loads((day3 / "manifest.json").read_text())
+        assert "skg_if" not in manifest3
+
+        canon_file = landing / "mapper" / "canon.sqlite"
+        canon_file.parent.mkdir(parents=True, exist_ok=True)
+        store = Store(canon_file)
+        store.add_records([openalex_to_record(oa_work(), fetched_at=datetime.now(UTC))])
+        store.commit()
+        monkeypatch.setattr(mapper_works, "_store", None)
+
+        assert await main(["--out", str(out), "--date", "2026-01-04"]) == 0
+        day4 = out / "2026-01-04"
+        skg_path = day4 / "mapper_works.skg-if.json"
+        assert skg_path.exists()
+        doc = json.loads(skg_path.read_text(encoding="utf-8"))
+        assert doc["@context"] == SKG_IF_CONTEXT
+        assert len(doc["@graph"]) == 1
+        assert doc["@graph"][0]["entity_type"] == "product"
+        manifest4 = json.loads((day4 / "manifest.json").read_text())
+        sha = hashlib.sha256(skg_path.read_bytes()).hexdigest()
+        assert manifest4["skg_if"] == {
+            "file": "mapper_works.skg-if.json",
+            "entities": 1,
+            "sha256": sha,
+            "context": SKG_IF_CONTEXT,
+            "standard": "RDA SKG-IF",
+        }
+    finally:
+        reset_settings_cache()

@@ -18,14 +18,18 @@ failing the lookup.
 
 import asyncio
 import hashlib
+import json
 import logging
 import math
+import os
+import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
 from bibliocanon.adapters.work.openalex import to_record as openalex_to_record
 from bibliocanon.canon import Canon, pid_for
+from bibliocanon.export import SKG_IF_CONTEXT, to_skg_if
 from bibliocanon.fusion import fuse
 from bibliocanon.model import EntityKind, LinkKind, Pid
 from bibliocanon.record import WorkFacts
@@ -55,6 +59,7 @@ FULL_SOURCES: tuple[str, ...] = ("openalex", "crossref", "openaire", "datacite")
 _KNOWN_SOURCES = frozenset(spec.name for spec in WORK_SPECS)
 
 _store: Store | None = None
+_skg_cache_lock = threading.Lock()
 
 
 def canon_path() -> Path:
@@ -63,6 +68,78 @@ def canon_path() -> Path:
     path = Path(get_settings().landing_dir) / "mapper"
     path.mkdir(parents=True, exist_ok=True)
     return path / "canon.sqlite"
+
+
+def _existing_canon_path() -> Path | None:
+    """Return ``canon.sqlite`` when present, without creating directories or files."""
+    path = Path(get_settings().landing_dir) / "mapper" / "canon.sqlite"
+    return path if path.exists() else None
+
+
+def canon_file_exists() -> bool:
+    """Whether ``{landing_dir}/mapper/canon.sqlite`` already exists on disk."""
+    return _existing_canon_path() is not None
+
+
+def _canon_cache_stamp(path: Path) -> dict[str, Any]:
+    """Fingerprint ``canon.sqlite``, its WAL file, and the SKG-IF context."""
+    main_stat = path.stat()
+    wal = path.with_name(f"{path.name}-wal")
+    wal_stat = wal.stat() if wal.exists() else None
+    return {
+        "main_mtime_ns": main_stat.st_mtime_ns,
+        "main_size": main_stat.st_size,
+        "wal_mtime_ns": wal_stat.st_mtime_ns if wal_stat is not None else None,
+        "wal_size": wal_stat.st_size if wal_stat is not None else None,
+        "context": SKG_IF_CONTEXT,
+    }
+
+
+def export_skg_if_document() -> dict[str, Any]:
+    """Fuse all stored mapper works as an RDA SKG-IF JSON-LD document.
+
+    Returns an empty ``@graph`` when ``canon.sqlite`` is absent and never
+    creates the SQLite file.
+    """
+    if _existing_canon_path() is None:
+        return {"@context": SKG_IF_CONTEXT, "@graph": []}
+    return to_skg_if(canon_store().fuse(kind=EntityKind.WORK))
+
+
+def export_skg_if_cached() -> Path | None:
+    """Return a cached ``canon.skg-if.json`` path when ``canon.sqlite`` exists.
+
+    Rebuilds atomically when the DB, WAL, or SKG-IF context changes. Returns
+    ``None`` when ``canon.sqlite`` is absent without creating it.
+    """
+    path = _existing_canon_path()
+    if path is None:
+        return None
+    cache_path = path.with_name("canon.skg-if.json")
+    meta_path = path.with_name("canon.skg-if.meta.json")
+    with _skg_cache_lock:
+        stamp = _canon_cache_stamp(path)
+        if cache_path.exists() and meta_path.exists():
+            try:
+                if json.loads(meta_path.read_text(encoding="utf-8")) == stamp:
+                    return cache_path
+            except (OSError, ValueError):
+                pass
+        doc = to_skg_if(canon_store().fuse(kind=EntityKind.WORK))
+        payload = json.dumps(doc, ensure_ascii=False, indent=2) + "\n"
+        suffix = f"{os.getpid()}.{threading.get_ident()}.tmp"
+        tmp_cache = path.with_name(f".canon.skg-if.{suffix}")
+        tmp_meta = path.with_name(f".canon.skg-if.meta.{suffix}")
+        try:
+            tmp_cache.write_text(payload, encoding="utf-8")
+            tmp_cache.replace(cache_path)
+            tmp_meta.write_text(json.dumps(stamp), encoding="utf-8")
+            tmp_meta.replace(meta_path)
+        except BaseException:
+            tmp_cache.unlink(missing_ok=True)
+            tmp_meta.unlink(missing_ok=True)
+            raise
+    return cache_path
 
 
 def canon_store() -> Store:
