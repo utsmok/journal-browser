@@ -212,7 +212,7 @@ async def _link_counts_by_uuid(
 def _enriched_block(row: OpenaireEnriched | None) -> dict[str, Any] | None:
     """Minimal `openaire` block from an enriched row: the works view reads
     the abstract and license; usage and identity stay unset."""
-    if row is None:
+    if row is None or row.source_pk is None:
         return None
     return {
         "views": None,
@@ -242,7 +242,12 @@ async def _enriched_by_doi(
     if not known:
         return {}
     rows = (
-        await session.execute(select(OpenaireEnriched).where(OpenaireEnriched.doi.in_(known)))
+        await session.execute(
+            select(OpenaireEnriched).where(
+                OpenaireEnriched.doi.in_(known),
+                OpenaireEnriched.source_pk.is_not(None),
+            )
+        )
     ).scalars()
     by_doi = {row.doi: row for row in rows}
     # Key the answer the way callers ask: the item doi's URL form.

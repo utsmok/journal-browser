@@ -6,8 +6,10 @@ every such DOI whose enrichment row is missing or older than the TTL,
 one batched filter=pids.value query fetches the products; the verbatim
 payload lands in source_records (entity 'work', deduped against the org
 sweep's rows) and the works view's abstract and license land in
-openaire_enriched, keyed by bare lowercase DOI. Idempotent: fresh DOIs
-skip, each batch stamps when it commits.
+openaire_enriched, keyed by bare lowercase DOI. Unmatched DOIs store a
+miss sentinel (source_pk NULL) so they rest for ttl_days and upgrade
+cleanly if OpenAIRE later indexes them. Idempotent: fresh DOIs skip,
+each batch stamps when it commits.
 """
 
 import logging
@@ -58,6 +60,8 @@ _ELIGIBLE_SQL = text(
 
 
 async def _upsert(session: AsyncSession, rows: list[dict[str, Any]]) -> int:
+    if not rows:
+        return 0
     stmt = pg_insert(cast("Any", OpenaireEnriched.__table__)).values(rows)
     await session.execute(
         stmt.on_conflict_do_update(
@@ -110,9 +114,20 @@ async def harvest_openaire_enrich(
         for batch_no, at in enumerate(range(0, len(dois), BATCH_SIZE), start=1):
             batch = dois[at : at + BATCH_SIZE]
             products = await client.research_products.batch_get_by_doi(batch)
-            stats["missing"] += len(batch) - len(products)
             rows: list[dict[str, Any]] = []
-            for doi, product in products.items():
+            for doi in batch:
+                product = products.get(doi)
+                if product is None:
+                    stats["missing"] += 1
+                    rows.append(
+                        {
+                            "doi": doi,
+                            "source_pk": None,
+                            "abstract": None,
+                            "license": None,
+                        }
+                    )
+                    continue
                 payload = product_payload(product)
                 await ingest.ingest_record(product.id, payload)
                 facts = facts_from_payload(payload)
@@ -131,7 +146,7 @@ async def harvest_openaire_enrich(
                 await ingest.commit()
             except Exception as exc:
                 raise RuntimeError(f"upsert: openaire enrich batch {batch_no}: {exc}") from exc
-            stats["dois_attempted"] += len(products)
+            stats["dois_attempted"] += len(batch)
             if batch_no % 20 == 0:
                 logger.info("openaire_enrich: batch %d: %s", batch_no, stats)
 

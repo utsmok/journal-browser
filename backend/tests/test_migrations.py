@@ -581,3 +581,42 @@ async def test_models_match_migrations_schema(mig_db):
             assert db_checks == model_checks
     finally:
         await engine.dispose()
+
+
+@requires_db
+async def test_0047_openaire_enriched_null_pk_round_trip(mig_db):
+    """0047 allows NULL source_pk miss sentinels; downgrade drops them and restores NOT NULL."""
+    _name, url = mig_db
+    await _alembic(command.upgrade, "head")
+    conn = await asyncpg.connect(url.replace("+asyncpg", ""))
+    try:
+        nullable = await conn.fetchval(
+            "SELECT is_nullable FROM information_schema.columns"
+            " WHERE table_schema = 'public' AND table_name = 'openaire_enriched'"
+            " AND column_name = 'source_pk'"
+        )
+        assert nullable == "YES"
+        await conn.execute(
+            "INSERT INTO openaire_enriched (doi, source_pk) VALUES ('10.9999/hit', 'oa-1'),"
+            " ('10.9999/miss', NULL)"
+        )
+    finally:
+        await conn.close()
+
+    await _alembic(command.downgrade, "0046_openaire_links_fetched")
+    conn = await asyncpg.connect(url.replace("+asyncpg", ""))
+    try:
+        nullable = await conn.fetchval(
+            "SELECT is_nullable FROM information_schema.columns"
+            " WHERE table_schema = 'public' AND table_name = 'openaire_enriched'"
+            " AND column_name = 'source_pk'"
+        )
+        assert nullable == "NO"
+        dois = [
+            r["doi"] for r in await conn.fetch("SELECT doi FROM openaire_enriched ORDER BY doi")
+        ]
+        assert dois == ["10.9999/hit"]
+    finally:
+        await conn.close()
+
+    await _alembic(command.upgrade, "head")

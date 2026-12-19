@@ -130,12 +130,13 @@ class OpenaireEnriched(Base):
     pure_uuid anchor. The verbatim payload lands in source_records
     (entity 'work', deduped with the org sweep's rows); this row keeps
     just what the works view reads, so the refresh TTL is cheap to
-    check."""
+    check. Unmatched DOIs store a miss sentinel (source_pk NULL) so
+    they rest for ttl_days instead of being re-queried on every run."""
 
     __tablename__ = "openaire_enriched"
 
     doi: Mapped[str] = mapped_column(Text, primary_key=True)
-    source_pk: Mapped[str] = mapped_column(Text, nullable=False)
+    source_pk: Mapped[str | None] = mapped_column(Text, nullable=True)
     abstract: Mapped[str | None] = mapped_column(Text, nullable=True)
     license: Mapped[str | None] = mapped_column(Text, nullable=True)
     fetched_at: Mapped[datetime] = _tstamp()
