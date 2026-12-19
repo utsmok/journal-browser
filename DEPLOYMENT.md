@@ -318,7 +318,10 @@ wave" below) repeats a subset of these stages.
 | `enrich_works` | OpenAlex + Crossref | DOIs, types, citation counts per work (OpenAlex rung: $0 singleton GETs, runs ungated); the Crossref rung lands the payloads the author ORCID corroboration reads |
 | `harvest_openaire` | OpenAIRE Graph | Institution works matched by DOI |
 | `harvest_openaire_persons` | OpenAIRE Graph (`persons.batch_get_by_orcid`) | `openaire_persons`: one person record per stored author ORCID, stored verbatim in `source_records` and derived into the author page's ORCID block. Evidence only; rows older than 30 days are re-read. Weekly via `source_wave.sh` after the institution's OpenAIRE works stage |
-| `derive_openaire_facts` | stored OpenAIRE products | Per-work facts row: diamond flag, usage, FOS, projects |
+| `derive_openaire_facts` | stored OpenAIRE products | Per-work facts row: diamond flag, usage, FOS, projects, abstract, license |
+| `harvest_openaire_enrich` | OpenAIRE Graph (`researchProducts` by DOI) | `openaire_enriched`: abstract and license for institution DOIs the identity match missed; the publications list shows the abstract for works without an OpenAlex record. Rows older than `--ttl-days` (default 90) are asked again. Weekly via `source_wave.sh` |
+| `harvest_openaire_links` | OpenAIRE Graph links route (`sourcePid` = bare work DOI) | `openaire_work_links`: relation targets of confirmed DOI'd works. Stamps `openaire_work_facts.links_fetched_at` on every fetched work, never-fetched works first and then the oldest stamp, at most `--limit` works per institution (default 2,000, about 19 minutes). A work is asked again after `--ttl-days` (default 90). Nightly backlog via `refresh_wave.sh` |
+| `harvest_opindx` | Opindx OJF5 dataset on Zenodo (concept 23599869, CC-BY-4.0), through `bibliofabric.zenodo` | `opindx_journals`: the newest citation year's scores, replaced wholesale, with the dataset run and the pinned OpenAlex snapshot from `ojf5_manifest.json`. The admin venue-disagreement pass compares them with OJB's OpenAlex venue data. Weekly via `source_wave.sh` |
 | `harvest_stats` | all of the above | Per-journal, per-year statistics. Credit-priced works filter ($0.0001 per page). Below the budget reserve it stops, closes its run as failed, and leaves the aggregate tables at their previous values |
 | `build_openalex_works` | stored works-stats payloads | The normalized OpenAlex works store behind the works tab and the standalone author path |
 | `backfill_parts` | OpenAlex ($0 single-entity GETs) | Part-of chips for Graph v12 payloads; resumable and idempotent |
@@ -873,6 +876,10 @@ in `backend/jobs/wave_dag.py` holds the exact dependencies:
    work is asked again once its check is older than `JB_SCHOLIX_TTL_DAYS`
    (default 365), because datasets are often deposited long after the paper.
    A new check adds links and never removes one.
+   `harvest_openaire_links` follows as a second backlog: one OpenAIRE Graph
+   request per confirmed DOI'd work, at most 2,000 works per institution a
+   night, never-fetched works first and then the oldest stamp, refreshed
+   after 90 days.
    Two per-DOI signal sweeps follow the partner stage: `harvest_work_citations`
    fills the citation counts OpenAlex misses (OpenCitations, 3 requests per second,
    an unknown DOI stores a zero and rests for 30 days), and `harvest_work_retractions`
@@ -994,8 +1001,8 @@ dependencies):
    `harvest_enrich_datacite`, `harvest_preprints` (arXiv title gate plus
    bioRxiv and medRxiv, serialised per `arxiv` group and bounded by
    `data_window_start` with `--limit 1000`), and `harvest_research_outputs`. The OpenAIRE block
-   runs `harvest_openaire`, `derive_openaire_facts`, and
-   `harvest_openaire_persons`. `author-sweep` (`resolve_author_ids
+   runs `harvest_openaire`, `derive_openaire_facts`, `harvest_openaire_enrich`,
+   and `harvest_openaire_persons`. `author-sweep` (`resolve_author_ids
    --sweep-budget 14000`) runs after the CERIF author lists, the org edges,
    the OpenAIRE works it reads, and every institution's `stats` stage (step 3). It sweeps 14,000 of the institution's
    confirmed OpenAlex authors per run: authors never swept first, then the

@@ -279,12 +279,14 @@ SIGNAL_STEPS: list[tuple[str, list[str]]] = [
 #: fills: partner links from the stored OpenAlex and OpenAIRE work
 #: payloads, the ROR records of new and stale partners (free, no key,
 #: --dump-latest refreshes every partner from the monthly Zenodo dump),
-#: then Scholexplorer dataset/software links for institutional work DOIs
-#: (paced backlog the nightly waves keep current afterwards).
+#: then Scholexplorer dataset/software links and OpenAIRE Graph links for
+#: institutional work DOIs (paced backlogs the nightly waves keep current
+#: afterwards).
 COLLAB_STEPS: list[tuple[str, list[str]]] = [
     ("work-partners", ["jobs/derive_work_partners.py"]),
     ("ror", ["jobs/harvest_ror.py", "--dump-latest"]),
     ("scholix", ["jobs/harvest_scholix.py"]),
+    ("openaire-links", ["jobs/harvest_openaire_links.py"]),
 ]
 
 #: Journal gap fills nothing else reads, last and off the critical path:

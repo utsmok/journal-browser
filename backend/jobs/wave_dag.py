@@ -205,10 +205,7 @@ def source_stages(codes: list[str]) -> list[Stage]:
                 "derive_openaire_facts.py --institution " + c,
                 needs=f"openaire:{c}",
                 groups="openaire",
-                # The facts derive reads the store; the links sweep that
-                # follows it sends one Graph request per work, up to 2000
-                # (about 19 minutes on 2026-12-19).
-                minutes=20,
+                minutes=2,
             ),
             _s(
                 f"openaire-enrich:{c}",
@@ -359,6 +356,16 @@ def refresh_stages() -> list[Stage]:
         # Scholexplorer links: a paced backlog (about one request per
         # second); each checked work is stamped, so the run is resumable.
         _s("harvest_scholix", "harvest_scholix.py", after=first, groups="works", minutes=42),
+        # OpenAIRE Graph links: a paced backlog (one request per work, about
+        # 2,000 works in 19 minutes); each fetched work is stamped, so the
+        # run is resumable. After the funder pull, so the two never share
+        # the OpenAIRE rate limit.
+        _s(
+            "harvest_openaire_links",
+            "harvest_openaire_links.py",
+            after="resume_paused,harvest_openaire_funders",
+            minutes=20,
+        ),
         _s(
             "harvest_work_citations",
             "harvest_work_citations.py",
