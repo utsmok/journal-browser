@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it with these metadata."
+type: software
+title: "Open Journal Browser"
+abstract: "A web application that combines journal, deal, and publication metadata from open sources for one institution's publishing landscape."
+authors:
+  - family-names: Mok
+    given-names: Samuel
+    email: s.mok@utwente.nl
+    affiliation: University of Twente
+repository-code: "https://github.com/utsmok/journal-browser"
+license: Apache-2.0
