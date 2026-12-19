@@ -20,6 +20,12 @@ jobs:
           POSTGRES_USER: journal
           POSTGRES_PASSWORD: journal
           POSTGRES_DB: journalbrowser_test
+          # The compose db image (postgres alpine + musl) sorts text by
+          # byte value; this Debian image's en_US.utf8 collation would
+          # order facet values differently from the Python-sorted fast
+          # paths and fail the fast-vs-SQL parity tests. C.UTF-8 gives
+          # the same byte order (and keeps Unicode case folding).
+          POSTGRES_INITDB_ARGS: "--locale=C.UTF-8"
         ports:
           - 5433:5432
         options: >-
