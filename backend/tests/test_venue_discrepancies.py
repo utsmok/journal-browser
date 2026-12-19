@@ -9,7 +9,11 @@ from conftest import journal_factory, requires_db
 from journal_browser.models import Journal
 from journal_browser.queries import bump_cache_epoch
 from journal_browser.schemas import VenueDiscrepancyPageOut
-from journal_browser.services.venue_discrepancies import correction_drafts, venue_discrepancies
+from journal_browser.services.venue_discrepancies import (
+    APC_CROSS_FIELD,
+    correction_drafts,
+    venue_discrepancies,
+)
 
 #: Provenance entries as harvest/venue_fusion.py stores them: DOAJ and
 #: OpenAlex both say the journal is open; DOAJ lists it and OpenAlex does
@@ -59,6 +63,30 @@ def _apc(level: str) -> dict:
         },
         "dissent": ["openalex"],
         "conflict": level,
+        "pinned": False,
+    }
+
+
+def _has_apc(value: bool) -> dict:
+    return {
+        "field": "has_apc",
+        "strategy": "authority",
+        "chosen": ["doaj"],
+        "values": {"doaj": value},
+        "dissent": [],
+        "conflict": "none",
+        "pinned": False,
+    }
+
+
+def _prices(value: float = 1490.0) -> dict:
+    return {
+        "field": "apc_prices",
+        "strategy": "union",
+        "chosen": ["openalex"],
+        "values": {"openalex": [{"value": value, "currency": "USD"}]},
+        "dissent": [],
+        "conflict": "none",
         "pinned": False,
     }
 
@@ -154,3 +182,44 @@ async def test_discrepancies_follow_a_new_fusion(db):
     await bump_cache_epoch(db)
     await db.commit()
     assert (await venue_discrepancies(db)).total == 0
+
+
+@requires_db
+async def test_apc_cross_field_contradiction(db):
+    """A fused has_apc false beside a listed price is bibliocanon's
+    cross-field discrepancy (APC_CROSS_FIELD, unreleased): the no-fee
+    winner stays chosen, the price-listing source dissents, and the
+    agreement table counts only stored fields."""
+    db.add(
+        journal_factory(
+            "1234-5679", openalex_id="S123456789", fused_provenance=[_has_apc(False), _prices()]
+        )
+    )
+    db.add(journal_factory("2345-6781", fused_provenance=[_has_apc(False)]))
+    # OpenAlex lists "no APC" as a 0.0 price, which agrees with DOAJ.
+    db.add(journal_factory("3456-7892", fused_provenance=[_has_apc(False), _prices(0.0)]))
+    await db.commit()
+
+    page = await venue_discrepancies(db)
+    assert isinstance(page, VenueDiscrepancyPageOut)
+    assert [(item.issn_l, item.field) for item in page.items] == [
+        ("1234-5679", "has_apc.apc_prices")
+    ]
+    item = page.items[0]
+    assert item.level == "conflict"
+    assert item.chosen == ["doaj"] and item.dissent == ["openalex"]
+    assert item.values == {"doaj": False, "openalex": [{"value": 1490.0, "currency": "USD"}]}
+    assert item.fix_at["openalex"].format == "openalex"
+    assert [(g.source, g.field, g.level, g.count) for g in page.groups] == [
+        ("openalex", "has_apc.apc_prices", "conflict", 1)
+    ]
+    assert page.agreement == []
+    assert (await venue_discrepancies(db, field=APC_CROSS_FIELD)).total == 1
+    assert (await venue_discrepancies(db, source="doaj")).total == 0
+
+    drafts = await correction_drafts(db, "1234-5679", APC_CROSS_FIELD)
+    assert drafts is not None
+    assert list(drafts) == ["openalex"]
+    assert "Where: https://openalex.org/S123456789" in drafts["openalex"]
+    # The no-fee journal without prices is consistent: no row, no draft.
+    assert await correction_drafts(db, "2345-6781", APC_CROSS_FIELD) is None
