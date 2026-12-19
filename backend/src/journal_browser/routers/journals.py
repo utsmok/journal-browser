@@ -3,6 +3,7 @@
 import re
 from typing import Annotated, Any, Literal
 
+from bibliofabric.export import ExportVenue, venue_to_bibtex, venue_to_ris
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BeforeValidator
@@ -488,6 +489,45 @@ async def journals_batch(
     return JournalBatchResponse(
         items=[JournalBatchItem(**item) for item in items],
         missing=[i for i in requested if i not in served],
+    )
+
+
+@router.get("/export")
+async def export_shortlist(
+    issn_l: str,
+    format: Literal["ris", "bibtex"],
+    session: SessionDep,
+    institution: InstitutionDep,
+) -> Response:
+    """Saved-journal shortlist as RIS or BibTeX citation records, in request
+    order. Every requested ISSN-L with a journal row exports, including rows
+    below the browse corpus cutoff: the user saved them deliberately."""
+    requested = _batch_issn_ls(issn_l)
+    found = await session.scalars(select(Journal).where(Journal.issn_l.in_(requested)))
+    by_issn = {journal.issn_l: journal for journal in found}
+    venues = [
+        ExportVenue(
+            title=journal.title,
+            issn_l=journal.issn_l,
+            issns=tuple(journal.issns or ()),
+            publisher=journal.publisher_canonical or journal.publisher_name,
+            url=journal.doaj_homepage_url or journal.homepage_url,
+        )
+        for issn in requested
+        if (journal := by_issn.get(issn)) is not None and journal.title
+    ]
+    if format == "ris":
+        body, media_type, extension = (
+            venue_to_ris(venues),
+            "application/x-research-info-systems",
+            "ris",
+        )
+    else:
+        body, media_type, extension = venue_to_bibtex(venues), "application/x-bibtex", "bib"
+    return Response(
+        content=body,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="shortlist.{extension}"'},
     )
 
 

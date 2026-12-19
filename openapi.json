@@ -5438,6 +5438,69 @@
         }
       }
     },
+    "/api/v1/{institution_code}/journals/export": {
+      "get": {
+        "tags": [
+          "journals"
+        ],
+        "summary": "Export Shortlist",
+        "description": "Saved-journal shortlist as RIS or BibTeX citation records, in request\norder. Every requested ISSN-L with a journal row exports, including rows\nbelow the browse corpus cutoff: the user saved them deliberately.",
+        "operationId": "export_shortlist_api_v1__institution_code__journals_export_get",
+        "parameters": [
+          {
+            "name": "institution_code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Institution Code"
+            }
+          },
+          {
+            "name": "issn_l",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Issn L"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "ris",
+                "bibtex"
+              ],
+              "type": "string",
+              "title": "Format"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/{institution_code}/journals/recommend": {
       "post": {
         "tags": [

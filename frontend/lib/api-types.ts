@@ -1776,6 +1776,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/{institution_code}/journals/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Shortlist
+         * @description Saved-journal shortlist as RIS or BibTeX citation records, in request
+         *     order. Every requested ISSN-L with a journal row exports, including rows
+         *     below the browse corpus cutoff: the user saved them deliberately.
+         */
+        get: operations["export_shortlist_api_v1__institution_code__journals_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/{institution_code}/journals/recommend": {
         parameters: {
             query?: never;
@@ -14139,6 +14161,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JournalBatchResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_shortlist_api_v1__institution_code__journals_export_get: {
+        parameters: {
+            query: {
+                issn_l: string;
+                format: "ris" | "bibtex";
+            };
+            header?: never;
+            path: {
+                institution_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

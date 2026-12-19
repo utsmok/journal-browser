@@ -54,6 +54,8 @@
     "remove": "Remove {title} from the shortlist",
     "clear": "Clear shortlist",
     "exportCsv": "Export CSV",
+    "exportRis": "Export RIS",
+    "exportBibtex": "Export BibTeX",
     "copyLink": "Copy share link",
     "linkCopied": "Share link copied",
     "linkCopyFailed": "Copying failed. Select the link below and copy it.",

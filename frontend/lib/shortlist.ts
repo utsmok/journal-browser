@@ -202,12 +202,46 @@ export function csvText(header: CsvValue[], rows: CsvValue[][]): string {
 /** Downloads CSV text as a file. The byte-order mark makes Excel read the
  * file as UTF-8. */
 export function downloadCsv(filename: string, text: string): void {
-  const url = URL.createObjectURL(new Blob([`\uFEFF${text}`], { type: "text/csv;charset=utf-8" }));
+  downloadFile(filename, `\uFEFF${text}`, "text/csv");
+}
+
+/** Downloads text as a file under the given media type. */
+function downloadFile(filename: string, text: string, mediaType: string): void {
+  const url = URL.createObjectURL(new Blob([text], { type: `${mediaType};charset=utf-8` }));
   const link = document.createElement("a");
   link.href = url;
   link.download = filename;
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** The export endpoint takes at most 100 ISSN-Ls per request (the batch
+ * cap); a longer shortlist fetches in chunks and the records concatenate
+ * because each record is independent. */
+const EXPORT_CHUNK = 100;
+
+/** Fetches RIS or BibTeX records for the shortlist and downloads them as
+ * one file named like the CSV export. */
+export async function downloadExport(
+  inst: string,
+  issnLs: string[],
+  format: "ris" | "bibtex",
+): Promise<void> {
+  const day = new Date().toISOString().slice(0, 10);
+  const texts: string[] = [];
+  for (let start = 0; start < issnLs.length; start += EXPORT_CHUNK) {
+    const chunk = issnLs.slice(start, start + EXPORT_CHUNK);
+    const res = await fetch(
+      `/api/v1/${inst}/journals/export?issn_l=${chunk.join(",")}&format=${format}`,
+    );
+    if (!res.ok) throw new Error(`export failed: ${res.status}`);
+    texts.push(await res.text());
+  }
+  downloadFile(
+    `shortlist-${inst}-${day}.${format === "ris" ? "ris" : "bib"}`,
+    texts.join("\n"),
+    format === "ris" ? "application/x-research-info-systems" : "application/x-bibtex",
+  );
 }
 
 /** `shortlist-ut-2026-11-25.csv` */

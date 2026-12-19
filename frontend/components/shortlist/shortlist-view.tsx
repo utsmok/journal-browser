@@ -21,6 +21,7 @@ import { errorMessage } from "@/lib/api";
 import {
   clearShortlist,
   downloadCsv,
+  downloadExport,
   removeJournal,
   saveJournals,
   shareHref,
@@ -169,10 +170,34 @@ export function ShortlistView({
             size="sm"
             className="gap-1.5"
             disabled={rows.length === 0}
-            onClick={() => downloadCsv(shortlistCsvFilename(inst), shortlistCsv(rows, labels))}
+            onClick={() => void downloadCsv(shortlistCsvFilename(inst), shortlistCsv(rows, labels))}
           >
             <Download aria-hidden className="size-3.5" />
             {t("actions.exportCsv")}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-1.5"
+            disabled={rows.length === 0}
+            onClick={() =>
+              void downloadExport(inst, issnLs, "ris").catch((err) => console.error(err))
+            }
+          >
+            <Download aria-hidden className="size-3.5" />
+            {t("actions.exportRis")}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-1.5"
+            disabled={rows.length === 0}
+            onClick={() =>
+              void downloadExport(inst, issnLs, "bibtex").catch((err) => console.error(err))
+            }
+          >
+            <Download aria-hidden className="size-3.5" />
+            {t("actions.exportBibtex")}
           </Button>
           <Button variant="outline" size="sm" className="gap-1.5" onClick={() => window.print()}>
             <Printer aria-hidden className="size-3.5" />
