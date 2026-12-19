@@ -209,11 +209,6 @@ def source_stages(codes: list[str]) -> list[Stage]:
                 # follows it talks to the Graph links route per work.
                 minutes=5,
             ),
-            # Stats reads the fresh flags. It runs before the institution's
-            # author sweep: both draw the same daily OpenAlex credits, the
-            # sweep spends them down to the reserve, and a stopped sweep
-            # resumes next week where a skipped stats listing would leave
-            # citation counts unchanged.
             _s(
                 f"openaire-enrich:{c}",
                 "harvest_openaire_enrich.py --institution " + c,
@@ -221,6 +216,11 @@ def source_stages(codes: list[str]) -> list[Stage]:
                 groups="openaire",
                 minutes=5,
             ),
+            # Stats reads the fresh flags. It runs before the institution's
+            # author sweep: both draw the same daily OpenAlex credits, the
+            # sweep spends them down to the reserve, and a stopped sweep
+            # resumes next week where a skipped stats listing would leave
+            # citation counts unchanged.
             _s(
                 f"stats:{c}",
                 "harvest_stats.py --institution " + c,
