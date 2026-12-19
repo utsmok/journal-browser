@@ -1,11 +1,10 @@
 """One rendered citation for a work DOI (copy-citation endpoint).
 
 /api/v1/{inst}/works/citation: the DOI must belong to this
-institution's canonical works or its OpenAlex store; doi.org answers
-the metadata (content negotiation), services.citation_format renders
-the style, and the answer is cached in work_citation_cache. The
-response carries a source field, so the frontend's SourceNote can name
-doi.org.
+institution's canonical works or its OpenAlex store; doi.org renders
+the style (content negotiation), services.citation_format caches the
+text in work_citation_cache. The response carries a source field, so
+the frontend's SourceNote can name doi.org.
 """
 
 import logging
@@ -40,8 +39,7 @@ async def work_citation(
     style: Literal["apa", "bibtex"] = "apa",
 ) -> dict[str, Any]:
     """A copyable citation for one DOI of this institution's works,
-    rendered from doi.org's CSL metadata. Styles: `apa` (an APA-like
-    reference line) and `bibtex`."""
+    rendered by doi.org. Styles: `apa` and `bibtex`."""
     norm = normalize_doi(doi)
     if norm is None or "/" not in norm:
         raise HTTPException(status_code=422, detail="not a DOI")

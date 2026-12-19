@@ -74,10 +74,12 @@ async def _scratch_db():
 
 @pytest.mark.usefixtures("_scratch_db")
 async def test_mapper_migration_up_down_up() -> None:
+    """0039 builds the mapper tables, 0038 drops them, head (later
+    migrations included) restores everything."""
     url = f"{BASE_URL}/{_DB}"
-    _run("upgrade", "head")
+    _run("upgrade", "0039_mapper")
     missing = [t for t in MAPPER_TABLES if t not in await _tables(url)]
-    assert not missing, f"missing tables after upgrade head: {missing}"
+    assert not missing, f"missing tables after upgrade 0039_mapper: {missing}"
 
     engine = create_async_engine(url)
     try:
@@ -92,9 +94,9 @@ async def test_mapper_migration_up_down_up() -> None:
     finally:
         await engine.dispose()
 
-    _run("downgrade", "-1")
+    _run("downgrade", "0038_reconcile_schema_drift")
     survivors = [t for t in MAPPER_TABLES if t in await _tables(url)]
-    assert not survivors, f"mapper tables survived downgrade -1: {survivors}"
+    assert not survivors, f"mapper tables survived downgrade 0038: {survivors}"
 
     _run("upgrade", "head")
     missing = [t for t in MAPPER_TABLES if t not in await _tables(url)]

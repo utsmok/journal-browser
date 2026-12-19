@@ -6980,7 +6980,7 @@
           "works"
         ],
         "summary": "Work Citation",
-        "description": "A copyable citation for one DOI of this institution's works,\nrendered from doi.org's CSL metadata. Styles: `apa` (an APA-like\nreference line) and `bibtex`.",
+        "description": "A copyable citation for one DOI of this institution's works,\nrendered by doi.org. Styles: `apa` and `bibtex`.",
         "operationId": "work_citation_api_v1__institution_code__works_citation_get",
         "parameters": [
           {

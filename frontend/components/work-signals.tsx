@@ -76,8 +76,8 @@ export function EuropePmcLink({ pmcid }: { pmcid: string }) {
   );
 }
 
-/** Copies a rendered citation (APA-like) for the row's DOI, fetched
- * from doi.org through the backend and cached there. */
+/** Copies a rendered citation for the row's DOI, fetched from doi.org
+ * through the backend and cached there. */
 export function CopyCitationButton({ doi }: { doi: string }) {
   const t = useTranslations("workSignals");
   const inst = useInstitution();

@@ -2069,8 +2069,7 @@ export interface paths {
         /**
          * Work Citation
          * @description A copyable citation for one DOI of this institution's works,
-         *     rendered from doi.org's CSL metadata. Styles: `apa` (an APA-like
-         *     reference line) and `bibtex`.
+         *     rendered by doi.org. Styles: `apa` and `bibtex`.
          */
         get: operations["work_citation_api_v1__institution_code__works_citation_get"];
         put?: never;

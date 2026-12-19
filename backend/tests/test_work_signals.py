@@ -1,5 +1,5 @@
-"""Work-signal slice: citation formatting, Crossref notice extraction,
-the works-tab signal fields, and the copy-citation endpoint cache."""
+"""Work-signal slice: the copy-citation endpoint cache, Crossref notice
+extraction, and the works-tab signal fields."""
 
 from datetime import UTC, datetime
 
@@ -18,109 +18,12 @@ from journal_browser.models import (
     WorkRetraction,
 )
 from journal_browser.services import citation_format
-from journal_browser.services.citation_format import format_apa, format_bibtex
 from journal_browser.services.detail_enrichment import (
     institution_metrics,
     list_works,
 )
 
 ISSN = "3344-5566"
-
-FULL_CSL = {
-    "id": "https://doi.org/10.5/full",
-    "type": "article-journal",
-    "DOI": "10.5/full",
-    "title": "A Study of Things",
-    "container-title": "Journal of Things",
-    "volume": "12",
-    "issue": "3",
-    "page": "100-110",
-    "publisher": "Thing Press",
-    "issued": {"date-parts": [[2021]]},
-    "author": [
-        {"family": "Jansen", "given": "Anna B."},
-        {"family": "de Vries", "given": "Kees"},
-        {"literal": "Thing Collective"},
-    ],
-}
-
-MINIMAL_CSL = {"DOI": "10.5/bare", "type": "article-journal"}
-
-# Recorded from doi.org content negotiation for 10.1001/jama.1986.03370100093024
-# (2026-11). doi.org answers Crossref metadata-search type names
-# ("journal-article"), not the CSL-schema spellings the Crossref API
-# uses ("article-journal").
-DOI_ORG_CSL = {
-    "id": "10.1001/jama.1986.03370100093024",
-    "type": "journal-article",
-    "DOI": "10.1001/jama.1986.03370100093024",
-    "url": "http://jama.jamanetwork.com/article.aspx?articleid=369959",
-    "title": "Noncontraceptive Hormones and Rheumatoid Arthritis in "
-    "Perimenopausal and Postmenopausal Women",
-    "container-title": "JAMA: The Journal of the American Medical Association",
-    "volume": "256",
-    "issue": "6",
-    "page": "727-731",
-    "publisher": "American Medical Association (AMA)",
-    "issued": {"date-parts": [[1986, 3, 14]]},
-    "author": [{"family": "Vandenbroucke", "given": "Jan P."}],
-}
-
-
-def test_format_apa_full():
-    text = format_apa(FULL_CSL, "10.5/full")
-    assert text == (
-        "Jansen, A. B., de Vries, K. & Thing Collective (2021). "
-        "A Study of Things. Journal of Things, 12, (3), 100-110. "
-        "https://doi.org/10.5/full"
-    )
-
-
-def test_format_apa_skips_missing_fields():
-    assert format_apa(MINIMAL_CSL, "10.5/bare") == "https://doi.org/10.5/bare"
-
-
-def test_format_apa_handles_missing_year_and_authors():
-    csl = dict(MINIMAL_CSL, title="Lone Title")
-    assert format_apa(csl, "10.5/bare") == ("Lone Title. https://doi.org/10.5/bare")
-
-
-def test_format_bibtex_article():
-    text = format_bibtex(FULL_CSL, "10.5/full")
-    assert text.startswith("@article{jansen2021astudyoft,")
-    assert "author = {Jansen, Anna B. and de Vries, Kees and Thing Collective}" in text
-    assert "journal = {Journal of Things}" in text
-    assert "number = {3}" in text
-    assert "doi = {10.5/full}" in text
-
-
-def test_format_bibtex_minimal_still_renders():
-    text = format_bibtex(MINIMAL_CSL, "10.5/bare")
-    assert text.startswith("@article{unknown,")
-    assert "doi = {10.5/bare}" in text
-
-
-def test_format_bibtex_doi_org_type_names():
-    """doi.org's journal-article type renders a @article entry with a
-    journal field, not @misc. Failed before the doi.org spellings joined
-    _BIBTEX_TYPES (live CSL recorded 2026-11)."""
-    text = format_bibtex(DOI_ORG_CSL, "10.1001/jama.1986.03370100093024")
-    assert text.startswith("@article{vandenbroucke1986noncontracep,")
-    assert "journal = {JAMA: The Journal of the American Medical Association}" in text
-    assert "number = {6}" in text
-    assert "pages = {727-731}" in text
-    assert "year = {1986}" in text
-
-
-def test_format_apa_from_doi_org_csl():
-    text = format_apa(DOI_ORG_CSL, "10.1001/jama.1986.03370100093024")
-    assert text == (
-        "Vandenbroucke, J. P. (1986). "
-        "Noncontraceptive Hormones and Rheumatoid Arthritis in "
-        "Perimenopausal and Postmenopausal Women. "
-        "JAMA: The Journal of the American Medical Association, 256, (6), 727-731. "
-        "https://doi.org/10.1001/jama.1986.03370100093024"
-    )
 
 
 def test_notice_doi_prefers_the_publisher_entry():
@@ -299,7 +202,6 @@ async def test_citation_endpoint_caches(client, db, institution_factory, monkeyp
                 doi=doi,
                 style=style,
                 citation=rendered,
-                csl={"DOI": doi},
                 fetched_at=datetime.now(UTC),
             )
         )
@@ -342,7 +244,6 @@ async def test_citation_cache_answers_fresh_rows(client, db, institution_factory
             doi="10.9/stored",
             style="apa",
             citation="Cached line.",
-            csl={"DOI": "10.9/stored"},
             fetched_at=datetime.now(UTC),
         )
     )

@@ -11,7 +11,6 @@ journal works list (services.detail_enrichment), the CSV exports
 """
 
 from datetime import datetime
-from typing import Any
 
 from sqlalchemy import (
     Boolean,
@@ -21,7 +20,6 @@ from sqlalchemy import (
     Text,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base
@@ -112,9 +110,8 @@ class WorkFullText(Base):
 class WorkCitationFormat(Base):
     """One rendered citation of one DOI (copy-citation endpoint cache).
 
-    ``csl`` keeps the raw CSL JSON doi.org negotiated, so a new style
-    never re-fetches; ``citation`` is the rendered text. Rows older than
-    the serving TTL re-fetch on the next request.
+    doi.org renders the style; ``citation`` is the rendered text. Rows
+    older than the serving TTL re-fetch on the next request.
     """
 
     __tablename__ = "work_citation_cache"
@@ -122,7 +119,6 @@ class WorkCitationFormat(Base):
     doi: Mapped[str] = mapped_column(Text, primary_key=True)
     style: Mapped[str] = mapped_column(Text, primary_key=True)
     citation: Mapped[str] = mapped_column(Text, nullable=False)
-    csl: Mapped[Any] = mapped_column(JSONB, nullable=False)
     fetched_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("now()")
     )
