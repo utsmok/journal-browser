@@ -30,6 +30,7 @@ dependencies = [
     "scikit-learn>=1.6",
     "umap-learn>=0.5.7",
     "quantulum3>=0.9",
+    "pyarrow>=26.0.1",
 ]
 
 
