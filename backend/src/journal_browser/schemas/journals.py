@@ -453,6 +453,9 @@ class OpenaireFactsOut(BaseModel):
     embargo_end: date | None = None
     fos: list[str] = []
     projects: list[OpenaireProjectOut] = []
+    # Relation rows of this work in openaire_work_links (grant, other
+    # versions, datasets); 0 until the links sweep first ran.
+    links: int = 0
 
 
 class WorkItem(BaseModel):

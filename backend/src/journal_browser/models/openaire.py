@@ -3,7 +3,15 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import ForeignKey, Integer, Text
+from sqlalchemy import (
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    Text,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -75,3 +83,40 @@ class OpenairePerson(Base):
     display_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     fetched_at: Mapped[datetime] = _tstamp()
+
+
+class OpenaireWorkLink(Base):
+    """One relation target of a confirmed OpenAIRE work identity, from the
+    Graph links route (harvest/openaire_links.py).
+
+    One row per (work, relation, target identifier): a work funded by a
+    project carries the grant's rows, an extended version carries the
+    other version's. target_key — "scheme:pid", or the bare pid when the
+    graph names no scheme — sits in the PK because the scheme is
+    nullable. Rows refresh on a 90-day TTL; rows of works whose identity
+    is no longer confirmed are pruned each run."""
+
+    __tablename__ = "openaire_work_links"
+
+    institution_id: Mapped[int] = mapped_column(
+        ForeignKey("institutions.id", ondelete="CASCADE"), primary_key=True
+    )
+    pure_uuid: Mapped[str] = mapped_column(Text, primary_key=True)
+    source_pk: Mapped[str] = mapped_column(Text, nullable=False)
+    relation: Mapped[str] = mapped_column(Text, primary_key=True)
+    target_pid: Mapped[str] = mapped_column(Text, nullable=False)
+    target_pid_scheme: Mapped[str | None] = mapped_column(Text, nullable=True)
+    target_type: Mapped[str | None] = mapped_column(Text, nullable=True)
+    target_key: Mapped[str] = mapped_column(Text, primary_key=True)
+    fetched_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("now()")
+    )
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["institution_id", "pure_uuid"],
+            ["works.institution_id", "works.pure_uuid"],
+            ondelete="CASCADE",
+        ),
+        Index("ix_openaire_work_links_fetched", "institution_id", "fetched_at"),
+    )

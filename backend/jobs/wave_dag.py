@@ -203,7 +203,10 @@ def source_stages(codes: list[str]) -> list[Stage]:
                 f"openaire-facts:{c}",
                 "derive_openaire_facts.py --institution " + c,
                 needs=f"openaire:{c}",
-                minutes=1,
+                groups="openaire",
+                # The facts derive reads the store; the links sweep that
+                # follows it talks to the Graph links route per work.
+                minutes=5,
             ),
             # Stats reads the fresh flags. It runs before the institution's
             # author sweep: both draw the same daily OpenAlex credits, the

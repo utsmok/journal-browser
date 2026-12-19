@@ -8305,6 +8305,11 @@ export interface components {
              * @default []
              */
             projects: components["schemas"]["journal_browser__schemas__journals__OpenaireProjectOut"][];
+            /**
+             * Links
+             * @default 0
+             */
+            links: number;
         };
         /**
          * OpenaireInfo

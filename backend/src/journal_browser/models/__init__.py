@@ -57,7 +57,12 @@ from .mapper import (
     MapperTopicLink,
     MapperWork,
 )
-from .openaire import OpenaireFunder, OpenaireFunderStream, OpenairePerson
+from .openaire import (
+    OpenaireFunder,
+    OpenaireFunderStream,
+    OpenairePerson,
+    OpenaireWorkLink,
+)
 from .openalex import (
     AuthorIdentity,
     FunderAward,
@@ -163,6 +168,7 @@ __all__ = [
     "OpenaireFunderStream",
     "OpenairePerson",
     "OpenaireWorkFacts",
+    "OpenaireWorkLink",
     "OpenalexFunder",
     "OpenalexPublisher",
     "OpenalexWork",

@@ -21,6 +21,7 @@ from ..models import (
     Author,
     Institution,
     OpenaireWorkFacts,
+    OpenaireWorkLink,
     OpenalexWork,
     SourceRecord,
     Work,
@@ -189,7 +190,25 @@ async def _facts_by_uuid(
     return {row.pure_uuid: row for row in rows}
 
 
-def _openaire_block(facts: OpenaireWorkFacts | None) -> dict[str, Any] | None:
+async def _link_counts_by_uuid(
+    session: AsyncSession, institution_id: int, pure_uuids: list[str]
+) -> dict[str, int]:
+    """OpenAIRE relation rows per work for one page of works (grouped
+    count; the rows themselves stay unbuilt)."""
+    if not pure_uuids:
+        return {}
+    rows = await session.execute(
+        select(OpenaireWorkLink.pure_uuid, func.count())
+        .where(
+            OpenaireWorkLink.institution_id == institution_id,
+            OpenaireWorkLink.pure_uuid.in_(pure_uuids),
+        )
+        .group_by(OpenaireWorkLink.pure_uuid)
+    )
+    return {uuid: int(n) for uuid, n in rows.all()}
+
+
+def _openaire_block(facts: OpenaireWorkFacts | None, links: int = 0) -> dict[str, Any] | None:
     """The WorkItem `openaire` dict from a facts row; None when absent."""
     if facts is None:
         return None
@@ -205,6 +224,7 @@ def _openaire_block(facts: OpenaireWorkFacts | None) -> dict[str, Any] | None:
         "embargo_end": facts.embargo_end,
         "fos": facts.fos or [],
         "projects": facts.projects or [],
+        "links": links,
     }
 
 
@@ -282,11 +302,16 @@ async def list_works(
     page_items = items[(page - 1) * page_size : page * page_size]
     authors = await _page_authors(session, institution.id, [i["pure_uuid"] for i in page_items])
     facts = await _facts_by_uuid(session, institution.id, [i["pure_uuid"] for i in page_items])
+    links = await _link_counts_by_uuid(
+        session, institution.id, [i["pure_uuid"] for i in page_items]
+    )
     for item in page_items:
         entry = authors.get(item["pure_uuid"]) or {"ut_authors": [], "ut_groups": []}
         item["ut_authors"] = entry["ut_authors"]
         item["ut_groups"] = entry["ut_groups"]
-        item["openaire"] = _openaire_block(facts.get(item["pure_uuid"]))
+        item["openaire"] = _openaire_block(
+            facts.get(item["pure_uuid"]), links.get(item["pure_uuid"], 0)
+        )
     return {
         "items": page_items,
         "total": len(items),

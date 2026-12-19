@@ -130,6 +130,7 @@ async def test_openaire_facts_derive_idempotent_and_served(db, institution_facto
         "diamond": True,
         "embargo_end": "2027-03-15",
         "fos": ["0101 mathematics", "0102 computer and information sciences"],
+        "links": 0,
         "projects": [
             {"id": "nwo_________::a1", "funder": "NWO", "code": "13544", "acronym": "COPD"},
             {"id": "ec_________::a2", "funder": "EC", "code": None, "acronym": None},
