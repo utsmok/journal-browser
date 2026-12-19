@@ -7787,6 +7787,11 @@ export interface components {
              */
             channel_levels: components["schemas"]["ChannelLevelOut"][];
             /**
+             * Trust Checks
+             * @default []
+             */
+            trust_checks: components["schemas"]["TrustCheckOut"][];
+            /**
              * Venue Provenance
              * @default []
              */
@@ -10103,6 +10108,31 @@ export interface components {
             name: string;
             /** N */
             n: number;
+        };
+        /**
+         * TrustCheckOut
+         * @description One line of the journal's trust checklist (Think-Check-Submit
+         *     style, routers.journals._trust_checks): what is checked, the answer
+         *     from the stored source, and where it comes from. A source that names
+         *     nothing answers unknown, never a failure.
+         */
+        TrustCheckOut: {
+            /**
+             * Check
+             * @enum {string}
+             */
+            check: "doaj" | "hijacked" | "issn_portal" | "preservation";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "yes" | "no" | "unknown";
+            /** Detail */
+            detail?: string | null;
+            /** Source */
+            source: string;
+            /** Url */
+            url?: string | null;
         };
         /** UTAuthorRow */
         UTAuthorRow: {

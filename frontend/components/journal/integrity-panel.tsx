@@ -56,7 +56,6 @@ export function IntegrityPanel({
   const t = useTranslations("journals");
   const retr = integrity?.retractions ?? null;
   const prol = integrity?.hyperprolific ?? null;
-  const hijacked = integrity?.hijacked ?? null;
   const withdrawal = integrity?.doaj_withdrawal ?? null;
   const principlesRows: { label: string; text?: string | null; url?: string | null }[] = principles
     ? [
@@ -84,7 +83,6 @@ export function IntegrityPanel({
   const empty =
     !retr &&
     !prol &&
-    !hijacked &&
     !withdrawal &&
     principlesRows.length === 0 &&
     coverageRows.length === 0 &&
@@ -241,24 +239,6 @@ export function IntegrityPanel({
               className="min-h-0"
             >
               {t("integrity.withdrawalSource")}
-            </External>
-          </div>
-        </div>
-      )}
-
-      {hijacked && (
-        <div className="space-y-2">
-          <p className="font-semibold">{t("integrity.hijackedTitle")}</p>
-          <p>{t("integrity.hijackedText")}</p>
-          <div className="flex flex-wrap gap-x-4 gap-y-1">
-            <External
-              href={
-                hijacked.url ??
-                "https://retractionwatch.com/the-retraction-watch-hijacked-journal-checker"
-              }
-              className="min-h-0"
-            >
-              {t("integrity.hijackedLink")}
             </External>
           </div>
         </div>

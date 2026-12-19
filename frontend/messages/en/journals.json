@@ -43,6 +43,29 @@
     "kpiCitations": "{count} citations",
     "cite": "Cite"
   },
+  "trust": {
+    "title": "Journal checks",
+    "description": "The Think. Check. Submit. checks for this journal, each answered from a stored source. A check with no source answer shows Unknown.",
+    "caption": "Trust checks for this journal",
+    "checkCol": "Check",
+    "answerCol": "Answer",
+    "sourceCol": "Source",
+    "checks": {
+      "doaj": "Listed in DOAJ",
+      "hijacked": "On the hijacked-journal list",
+      "issn_portal": "ISSN registered with the ISSN Portal",
+      "preservation": "Preserved in a digital archive"
+    },
+    "answers": {
+      "yes": "Yes",
+      "no": "No",
+      "unknown": "Unknown"
+    },
+    "doajHint": "The Directory of Open Access Journals lists scholarly journals that meet its transparency requirements. Journals can be legitimate without being listed, and most listed journals are open access.",
+    "hijackedHint": "The Retraction Watch list of journals whose online identity was hijacked. A match means the real journal is being impersonated.",
+    "issnHint": "The ISSN Portal keeps the international register of ISSNs. Registration confirms the identifier is real; it says nothing else about the journal.",
+    "preservationHint": "Digital archives keep a journal's content available if the journal disappears. Sources: the Portico holdings file, the DOAJ record, and the archives named on Crossref deposits."
+  },
   "oaPerYear": {
     "title": "Open access per year",
     "titleSuffixYears": "{short}, {from} to {to}",

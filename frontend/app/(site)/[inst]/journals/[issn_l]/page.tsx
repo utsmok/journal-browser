@@ -27,6 +27,7 @@ import { IntegrityPanel } from "@/components/journal/integrity-panel";
 import { PreservationCard } from "@/components/journal/preservation-card";
 import { GreenOaPanel } from "@/components/journal/green-oa-panel";
 import { NeighbourhoodMapCard } from "@/components/journal/neighbourhood-map";
+import { TrustChecklistCard } from "@/components/journal/trust-card";
 import {
   CopyButton,
   External,
@@ -118,10 +119,10 @@ function JournalPageInner() {
   const openaire = data.openaire ?? null;
   const metrics = data.institution_metrics ?? null;
   // Any integrity signal to show (mirrors IntegrityPanel's empty check).
+  // A hijacked-list match shows in the Journal checks card.
   const integritySignals =
     data.integrity?.retractions != null ||
     (data.integrity?.hyperprolific != null && data.integrity.hyperprolific.authors > 0) ||
-    data.integrity?.hijacked != null ||
     data.integrity?.doaj_withdrawal != null ||
     data.doaj_principles != null ||
     data.crossref_coverage != null ||
@@ -285,6 +286,7 @@ function JournalPageInner() {
 
   const sections: { id: string; label: string; hint?: string }[] = [
     { id: "overview", label: t("nav.overview") },
+    { id: "trust", label: t("trust.title") },
     ...(deals.length > 0
       ? deals.map((deal) => ({
           id: `deal-${deal.id}`,
@@ -700,6 +702,8 @@ function JournalPageInner() {
               </div>
             }
           />
+
+          <TrustChecklistCard checks={data.trust_checks ?? []} />
 
           {/* Block 3: Publishing routes & costs */}
           <div

@@ -31,9 +31,12 @@ from journal_browser.models import (
     DealJournal,
     HarvestRun,
     InstitutionWorksStats,
+    IssnMap,
     JiscFunder,
     JiscRepository,
     Journal,
+    JournalArchive,
+    JournalIntegrity,
     OpenalexWork,
     Publisher,
     SourceRecord,
@@ -854,3 +857,87 @@ async def test_metrics_canonical_venue_cross_check(db, institution_factory):
     assert m["venue_fwci_avg"] == pytest.approx(1.25)
     assert m["venue_retracted"] == 1
     assert m["cited_total"] == 4
+
+
+@requires_db
+async def test_detail_trust_checks_unknowns_are_not_failures(detail_api):
+    """The checklist answers unknown wherever no stored source states one;
+    preservation answers no plainly (no source names an archive)."""
+    r = await detail_api.get(f"/api/v1/ut/journals/{MAIN}")
+    assert r.status_code == 200
+    checks = r.json()["trust_checks"]
+    assert [c["check"] for c in checks] == ["doaj", "hijacked", "issn_portal", "preservation"]
+    assert [(c["state"], c["detail"]) for c in checks] == [
+        ("unknown", None),
+        ("unknown", None),
+        ("unknown", None),
+        ("no", None),
+    ]
+    assert all(c["source"] and c["url"] for c in checks)
+
+
+@requires_db
+async def test_detail_trust_checks_answers_from_stored_sources(client, db, institution_factory):
+    """A swept DOAJ flag, a clean hijacked row, a Portal-resolved ISSN and
+    archive rows each answer their line; the hijacked match carries the
+    clone title and the archive names ride the preservation line."""
+    await institution_factory(code="ut")
+    db.add_all(
+        [
+            journal_factory(MAIN, doaj_in_doaj=True),
+            journal_factory(OTHER, doaj_in_doaj=False),
+        ]
+    )
+    await db.flush()
+    db.add_all(
+        [
+            IssnMap(issn=MAIN, issn_l=MAIN, source="issn_portal"),
+            IssnMap(issn="8765-4321", issn_l=OTHER, source="openalex"),
+            JournalIntegrity(
+                issn_l=MAIN,
+                retractions={
+                    "by_year": [],
+                    "window_start": 2026,
+                    "window_end": 2026,
+                    "works_total": 0,
+                    "flagged_total": 0,
+                    "confirmed_total": 0,
+                    "openalex_only_total": 0,
+                },
+            ),
+            JournalIntegrity(
+                issn_l=OTHER,
+                hijacked={"title": "Clone of the other journal", "url": None},
+            ),
+            JournalArchive(issn_l=MAIN, archive="Portico", source="portico", status="preserved"),
+            JournalArchive(issn_l=MAIN, archive="CLOCKSS", source="doaj"),
+        ]
+    )
+    await db.commit()
+
+    r = await client.get(f"/api/v1/ut/journals/{MAIN}")
+    assert r.status_code == 200, r.text
+    checks = {c["check"]: c for c in r.json()["trust_checks"]}
+    assert checks["doaj"]["state"] == "yes"
+    assert checks["hijacked"] == {
+        "check": "hijacked",
+        "state": "no",
+        "detail": None,
+        "source": "Retraction Watch hijacked-journal list",
+        "url": "https://retractionwatch.com/the-retraction-watch-hijacked-journal-checker",
+    }
+    assert checks["issn_portal"]["state"] == "yes"
+    assert checks["issn_portal"]["detail"] == f"ISSN {MAIN}"
+    assert checks["preservation"]["state"] == "yes"
+    assert checks["preservation"]["detail"] == "CLOCKSS, Portico"
+
+    r = await client.get(f"/api/v1/ut/journals/{OTHER}")
+    assert r.status_code == 200
+    checks = {c["check"]: c for c in r.json()["trust_checks"]}
+    # DOAJ swept: not listed. The Portal row of a sibling ISSN under the
+    # same ISSN-L answers the registration line even when the journal's
+    # own row names another source.
+    assert checks["doaj"]["state"] == "no"
+    assert checks["hijacked"]["state"] == "yes"
+    assert checks["hijacked"]["detail"] == "Clone of the other journal"
+    assert checks["issn_portal"]["state"] == "unknown"

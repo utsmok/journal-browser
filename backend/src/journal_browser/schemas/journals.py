@@ -619,6 +619,19 @@ class ChannelLevelOut(BaseModel):
     url: str | None = None
 
 
+class TrustCheckOut(BaseModel):
+    """One line of the journal's trust checklist (Think-Check-Submit
+    style, routers.journals._trust_checks): what is checked, the answer
+    from the stored source, and where it comes from. A source that names
+    nothing answers unknown, never a failure."""
+
+    check: Literal["doaj", "hijacked", "issn_portal", "preservation"]
+    state: Literal["yes", "no", "unknown"]
+    detail: str | None = None
+    source: str
+    url: str | None = None
+
+
 class JournalTopicDiversity(BaseModel):
     """Shannon (natural log) and Gini-Simpson diversity over the
     journal's OpenAlex topic shares, labeled by subfield (see
@@ -751,6 +764,9 @@ class JournalDetailResponse(BaseModel):
     # National register publication levels (JUFO, HK-dir; empty when the
     # journal is in neither register).
     channel_levels: list[ChannelLevelOut] = []
+    # Compiled trust checklist (Think-Check-Submit style); one line per
+    # check, unknown when no stored source answers it.
+    trust_checks: list[TrustCheckOut] = []
     venue_provenance: list[VenueFieldProvenance] = []
     # Transparency and integrity signals (precomputed; see JournalIntegrity).
     integrity: JournalIntegrity | None = None

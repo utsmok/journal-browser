@@ -39179,6 +39179,14 @@
             "title": "Channel Levels",
             "default": []
           },
+          "trust_checks": {
+            "items": {
+              "$ref": "#/components/schemas/TrustCheckOut"
+            },
+            "type": "array",
+            "title": "Trust Checks",
+            "default": []
+          },
           "venue_provenance": {
             "items": {
               "$ref": "#/components/schemas/VenueFieldProvenance"
@@ -45706,6 +45714,63 @@
           "n"
         ],
         "title": "TopicMassRow"
+      },
+      "TrustCheckOut": {
+        "properties": {
+          "check": {
+            "type": "string",
+            "enum": [
+              "doaj",
+              "hijacked",
+              "issn_portal",
+              "preservation"
+            ],
+            "title": "Check"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "yes",
+              "no",
+              "unknown"
+            ],
+            "title": "State"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "check",
+          "state",
+          "source"
+        ],
+        "title": "TrustCheckOut",
+        "description": "One line of the journal's trust checklist (Think-Check-Submit\nstyle, routers.journals._trust_checks): what is checked, the answer\nfrom the stored source, and where it comes from. A source that names\nnothing answers unknown, never a failure."
       },
       "UTAuthorRow": {
         "properties": {

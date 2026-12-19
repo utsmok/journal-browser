@@ -20,6 +20,7 @@ from ..models import (
     DealJournal,
     Institution,
     InstitutionWorksStats,
+    IssnMap,
     JiscFunder,
     Journal,
     JournalApcAggregate,
@@ -61,6 +62,7 @@ from ..schemas import (
     SimilarJournalItem,
     SimilarJournalsBundle,
     StatsYear,
+    TrustCheckOut,
     UTAuthorship,
     VenueFieldProvenance,
     WorksPage,
@@ -801,6 +803,58 @@ async def _ai_policy_for_journal(
     return await detail_enrichment.ai_policy_for_journal(session, journal, platform_host)
 
 
+HIJACKED_CHECKER_URL = "https://retractionwatch.com/the-retraction-watch-hijacked-journal-checker"
+PORTICO_HOLDINGS_URL = "https://portico.org/coverage/titles"
+
+
+def _trust_checks(
+    journal: Journal,
+    integrity_row: JournalIntegrity | None,
+    portal_issn: str | None,
+    archive_rows: list[JournalArchive],
+) -> list[TrustCheckOut]:
+    """The journal's trust checklist (Think-Check-Submit style) from the
+    columns OJB already stores: DOAJ membership, hijacked-list match,
+    ISSN Portal registration, digital preservation. Every line names its
+    source; a source that states nothing answers unknown, never a
+    failure."""
+    if journal.doaj_in_doaj is None:
+        doaj_state = "unknown"
+    else:
+        doaj_state = "yes" if journal.doaj_in_doaj else "no"
+    hijacked = integrity_row.hijacked if integrity_row is not None else None
+    archives = sorted({row.archive for row in archive_rows})
+    return [
+        TrustCheckOut(
+            check="doaj",
+            state=doaj_state,
+            source="DOAJ",
+            url="https://doaj.org",
+        ),
+        TrustCheckOut(
+            check="hijacked",
+            state="unknown" if integrity_row is None else ("yes" if hijacked else "no"),
+            detail=hijacked.get("title") if hijacked else None,
+            source="Retraction Watch hijacked-journal list",
+            url=HIJACKED_CHECKER_URL,
+        ),
+        TrustCheckOut(
+            check="issn_portal",
+            state="yes" if portal_issn else "unknown",
+            detail=f"ISSN {portal_issn}" if portal_issn else None,
+            source="ISSN Portal",
+            url="https://portal.issn.org",
+        ),
+        TrustCheckOut(
+            check="preservation",
+            state="yes" if archives else "no",
+            detail=", ".join(archives) or None,
+            source="Portico + DOAJ + Crossref deposits",
+            url=PORTICO_HOLDINGS_URL,
+        ),
+    ]
+
+
 async def _build_journal_detail(
     session: AsyncSession,
     institution: Institution,
@@ -1043,6 +1097,19 @@ async def _build_journal_detail(
             select(JournalIntegrity).where(JournalIntegrity.issn_l == journal.issn_l)
         )
 
+    async def _q_portal_issn(own: AsyncSession):
+        # The ISSN Portal passes (harvest/issn_portal.py) stamp
+        # source='issn_portal' rows; one under any of the journal's ISSNs
+        # proves Portal registration.
+        return await own.scalar(
+            select(IssnMap.issn)
+            .where(
+                IssnMap.issn.in_({journal.issn_l, *(journal.issns or [])}),
+                IssnMap.source == "issn_portal",
+            )
+            .limit(1)
+        )
+
     (
         openalex_info,
         openaire_dict,
@@ -1050,9 +1117,18 @@ async def _build_journal_detail(
         ut_auth_dict,
         gaps_dict,
         integrity_row,
+        portal_issn,
     ) = await together(
         session,
-        [_q_oa_info, _q_openaire, _q_inst_metrics, _q_ut_authorship, _q_gaps, _q_integrity],
+        [
+            _q_oa_info,
+            _q_openaire,
+            _q_inst_metrics,
+            _q_ut_authorship,
+            _q_gaps,
+            _q_integrity,
+            _q_portal_issn,
+        ],
     )
 
     integrity = None
@@ -1185,6 +1261,7 @@ async def _build_journal_detail(
             VenueFieldProvenance.model_validate(entry) for entry in journal.fused_provenance or []
         ],
         channel_levels=channel_levels,
+        trust_checks=_trust_checks(journal, integrity_row, portal_issn, archive_rows),
         openalex=OpenalexInfo(**openalex_info) if openalex_info else None,
         openaire=OpenaireInfo(**openaire_dict),
         ai_policy=ai_policy,
