@@ -17,6 +17,7 @@ stores it as JSON under the landing dir; the admin endpoint reads that file.
 
 import logging
 from datetime import UTC, datetime
+from itertools import batched
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +40,7 @@ from ..source_payloads import openalex_record, stored_payloads
 logger = logging.getLogger(__name__)
 
 #: The newest citation year in the table (one year per harvest run).
+_CHUNK = 2000
 _NEWEST_YEAR = text("SELECT max(score_year) AS year FROM opindx_journals")
 
 #: Opindx rows of one year that match a journal OJB knows, on ISSN-L or
@@ -95,50 +97,52 @@ async def build_page(session: AsyncSession) -> OpindxDiscrepancyPageOut:
     rows = (await session.execute(_JOIN, {"year": newest})).all()
 
     conn = await session.connection()
-    payloads = await conn.run_sync(
-        stored_payloads,
-        "openalex",
-        "sources",
-        [r.journal_openalex_id for r in rows if r.journal_openalex_id],
-    )
     now = datetime.now(UTC)
     items: list[OpindxDiscrepancyOut] = []
     counts: dict[tuple[str, str, str], list[int]] = {}
     compared = 0
-    for row in rows:
-        op = opindx_record(row, now)
-        if op is None:
-            continue
-        stored = payloads.get(row.journal_openalex_id) if row.journal_openalex_id else None
-        if stored is None:
-            continue
-        ox = openalex_record(stored[0], stored[1])
-        if ox is None:
-            continue
-        fused = fuse([op, ox])[0]
-        compared += 1
-        for d in discrepancies([fused]):
-            items.append(
-                OpindxDiscrepancyOut(
-                    issn_l=row.journal_issn_l,
-                    title=row.journal_title,
-                    openalex_id=row.journal_openalex_id,
-                    canonical_journal_key=row.canonical_journal_key,
-                    score_year=row.score_year,
-                    field=d.field,
-                    level=d.level.value,
-                    chosen=list(d.chosen),
-                    chosen_value=d.chosen_value,
-                    values=dict(d.values),
-                    dissent=list(d.dissent),
+    # All 117,000 OpenAlex payloads at once exceed the 3 GB container limit.
+    for chunk in batched(rows, _CHUNK):
+        payloads = await conn.run_sync(
+            stored_payloads,
+            "openalex",
+            "sources",
+            [r.journal_openalex_id for r in chunk if r.journal_openalex_id],
+        )
+        for row in chunk:
+            op = opindx_record(row, now)
+            if op is None:
+                continue
+            stored = payloads.get(row.journal_openalex_id) if row.journal_openalex_id else None
+            if stored is None:
+                continue
+            ox = openalex_record(stored[0], stored[1])
+            if ox is None:
+                continue
+            fused = fuse([op, ox])[0]
+            compared += 1
+            for d in discrepancies([fused]):
+                items.append(
+                    OpindxDiscrepancyOut(
+                        issn_l=row.journal_issn_l,
+                        title=row.journal_title,
+                        openalex_id=row.journal_openalex_id,
+                        canonical_journal_key=row.canonical_journal_key,
+                        score_year=row.score_year,
+                        field=d.field,
+                        level=d.level.value,
+                        chosen=list(d.chosen),
+                        chosen_value=d.chosen_value,
+                        values=dict(d.values),
+                        dissent=list(d.dissent),
+                    )
                 )
-            )
-        for a in agreement([fused]):
-            slot = counts.setdefault((a.field, a.left, a.right), [0, 0, 0, 0])
-            slot[0] += a.compared
-            slot[1] += a.agreed
-            slot[2] += a.minor
-            slot[3] += a.conflicted
+            for a in agreement([fused]):
+                slot = counts.setdefault((a.field, a.left, a.right), [0, 0, 0, 0])
+                slot[0] += a.compared
+                slot[1] += a.agreed
+                slot[2] += a.minor
+                slot[3] += a.conflicted
     logger.info(
         "opindx discrepancies: %d journals compared, %d disagreements",
         compared,
