@@ -20,7 +20,12 @@ only the stored fields, like bibliocanon's ``agreement()``.
 
 from collections import Counter
 
-from bibliocanon.discrepancies import CORRECTIONS, Discrepancy, correction_payload
+from bibliocanon.discrepancies import (
+    APC_CROSS_FIELD,
+    CORRECTIONS,
+    Discrepancy,
+    correction_payload,
+)
 from bibliocanon.model import ConflictLevel, EntityKind, FieldProvenance, Pid
 from bibliocanon.venue import Venue
 from sqlalchemy import select, text
@@ -37,11 +42,6 @@ from ..schemas import (
     VenueDiscrepancyPageOut,
 )
 from .cache import SNAPSHOT_CACHE, SNAPSHOT_TTL, cache_build
-
-APC_CROSS_FIELD = "has_apc.apc_prices"
-"""The field name of the cross-field contradiction: fused ``has_apc``
-false beside a listed ``apc_prices`` entry. bibliocanon names it
-``APC_CROSS_FIELD`` (0.5.0), which the pinned 0.4.2 lacks."""
 
 DISAGREEMENTS_SQL = text(
     "SELECT u.issn_l, u.title, u.openalex_id, u.entry FROM ("
