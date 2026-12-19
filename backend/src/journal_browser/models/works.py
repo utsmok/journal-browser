@@ -178,6 +178,9 @@ class OpenaireWorkFacts(Base):
     license: Mapped[str | None] = mapped_column(Text, nullable=True)
     # ResearchProduct.open_access_url (first OPEN instance url).
     oa_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Longest usable ResearchProduct description (the abstract). Surfaces on
+    # works without an OpenAlex record, labeled as OpenAIRE's copy.
+    abstract: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Max embargo end across instances.
     embargo_end: Mapped[date | None] = mapped_column(Date, nullable=True)
     # Sorted unique FOS subject values ("0101 mathematics", ...).

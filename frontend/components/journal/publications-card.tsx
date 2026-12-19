@@ -218,6 +218,18 @@ export function PublicationsCard({
                     </Badge>
                   </Hint>
                 )}
+                {/* OpenAIRE's abstract, only where the OpenAlex store row is
+                    missing: the store keeps no abstracts, so a matched work
+                    has nothing to compare against. */}
+                {!w.in_openalex && oa?.abstract && (
+                  <span className="w-full text-xs text-[var(--muted-foreground)]">
+                    <span className="line-clamp-3">{oa.abstract}</span>{" "}
+                    <InfoTip
+                      label={t("publications.openaireAbstractLabel")}
+                      content={t("publications.openaireAbstractHint")}
+                    />
+                  </span>
+                )}
                 {w.is_retracted && (
                   <Hint content={t("publications.retractedHint")}>
                     <Badge

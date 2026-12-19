@@ -199,6 +199,7 @@ def _openaire_block(facts: OpenaireWorkFacts | None) -> dict[str, Any] | None:
         "openaire_id": facts.source_pk,
         "oa_url": facts.oa_url,
         "license": facts.license,
+        "abstract": facts.abstract,
         "oa_color": facts.oa_color,
         "diamond": facts.diamond,
         "embargo_end": facts.embargo_end,

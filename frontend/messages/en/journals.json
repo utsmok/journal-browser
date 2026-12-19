@@ -259,6 +259,8 @@
     "usageDownloads": "{count, plural, one {# download} other {# downloads}}",
     "usageTitle": "Views and downloads that OpenAIRE recorded for this publication",
     "licenseHint": "Licence that OpenAIRE recorded for this publication",
+    "openaireAbstractLabel": "Abstract (OpenAIRE)",
+    "openaireAbstractHint": "Abstract as OpenAIRE records it, shown for publications that have no OpenAlex entry",
     "funders": "Funders:",
     "untitled": "Untitled"
   },

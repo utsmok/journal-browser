@@ -8193,6 +8193,8 @@ export interface components {
             oa_url?: string | null;
             /** License */
             license?: string | null;
+            /** Abstract */
+            abstract?: string | null;
             /** Oa Color */
             oa_color?: string | null;
             /**

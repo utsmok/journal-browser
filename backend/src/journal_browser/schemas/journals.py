@@ -447,6 +447,7 @@ class OpenaireFactsOut(BaseModel):
     openaire_id: str | None = None
     oa_url: str | None = None
     license: str | None = None
+    abstract: str | None = None
     oa_color: str | None = None
     diamond: bool = False
     embargo_end: date | None = None

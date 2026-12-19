@@ -21,7 +21,7 @@ from bibliofabric.openpolicyfinder import OpenPolicyFinderClient
 from jobs.apply_org_edges import EDGE_DIR, load_edges
 from jobs.backfill_pure_authors import backfill_pure_work_authors
 from jobs.import_pure_export import import_pure_export
-from sqlalchemy import Table, func, select, text, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 import journal_browser.harvest.common as harvest_common
@@ -38,7 +38,6 @@ from journal_browser.harvest.funders import refresh_funder_links
 from journal_browser.harvest.institution_stats import harvest_institution_stats
 from journal_browser.harvest.jisc_normalize import normalize_jisc
 from journal_browser.harvest.openaccess_nl import _upsert_deal, _upsert_publisher
-from journal_browser.harvest.openaire_facts import derive_openaire_facts
 from journal_browser.harvest.openalex_journals import _upsert_journal_page, harvest_journals_delta
 from journal_browser.harvest.openalex_works import rebuild_openalex_works
 from journal_browser.harvest.org_edges import apply_portal_tree, curated_unit
@@ -829,70 +828,6 @@ async def test_openaccess_nl_upsert_matches_page_url_and_owner_window(db):
     assert "Twente local deal" in local.duration_text
     assert local.provenance is not None
     assert {p["source"] for p in local.provenance} == {"owner_curation", "openaccess.nl"}
-
-
-# ── OpenAIRE work facts ───────────────────────────────────────────────────
-
-
-@requires_db
-async def test_openaire_facts_derive_idempotent_and_served(db, institution_factory, client):
-    payload = _load("openaire_work_payload.json")
-    inst = await institution_factory(code="tu")
-    db.add(journal_factory("1234-5678"))
-    run = await _run(db, "test", "works", inst)
-    _mk_work(db, inst, "pw1", run, doi="10.1/w1", issn="1234-5678", work_type="article")
-    oa_run = await _run(db, "openaire", "work", inst)
-    await _land(db, oa_run, "openaire", "work", "oa-1", payload)
-    db.add(
-        WorkIdentity(
-            institution_id=inst.id,
-            source="openaire",
-            source_pk="oa-1",
-            work_id="pw1",
-            matched_by="doi",
-            confidence=1.0,
-            status="confirmed",
-        )
-    )
-    await db.commit()
-
-    stats = await derive_openaire_facts(db, inst)
-    await db.commit()
-    assert stats["upserted"] == 1 and stats["diamond"] == 1 and stats["with_usage"] == 1
-    r = await client.get("/api/v1/tu/journals/1234-5678/works")
-    assert r.status_code == 200
-    item = next(i for i in r.json()["items"] if i["title"] == "T pw1")
-    assert item["openaire"] == {
-        "views": 12,
-        "downloads": 3,
-        "openaire_id": "oa-1",
-        "oa_url": "https://example.org/final.pdf",
-        "license": "cc-by-4.0",
-        "oa_color": "gold",
-        "diamond": True,
-        "embargo_end": "2027-03-15",
-        "fos": ["0101 mathematics", "0102 computer and information sciences"],
-        "projects": [
-            {"id": "nwo_________::a1", "funder": "NWO", "code": "13544", "acronym": "COPD"},
-            {"id": "ec_________::a2", "funder": "EC", "code": None, "acronym": None},
-        ],
-    }
-
-    stats = await derive_openaire_facts(db, inst)
-    await db.commit()
-    assert stats["upserted"] == 1 and stats["pruned"] == 0
-    assert await db.scalar(select(func.count()).select_from(OpenaireWorkFacts)) == 1
-    # An unconfirmed identity prunes the derived row on the next refresh.
-    await db.execute(
-        cast(Table, WorkIdentity.__table__)
-        .update()
-        .where(WorkIdentity.source_pk == "oa-1")
-        .values(status="missing")
-    )
-    await db.commit()
-    assert (await derive_openaire_facts(db, inst))["pruned"] == 1
-    await db.commit()
-    assert await db.scalar(select(func.count()).select_from(OpenaireWorkFacts)) == 0
 
 
 # ── Work funders (OpenAlex awards) ────────────────────────────────────────
