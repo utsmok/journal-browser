@@ -76,8 +76,11 @@ def _csv_bytes(rows: list[dict[str, str]]) -> bytes:
 
 
 def _stub_client(data: bytes, record_id: int = 9001, version: str = "v5"):
-    class StubFiles:
-        key = "ojf5_scores_2024.csv"
+    manifest = b'{"run": "data-2026-09-v5", "openalex_snapshot": "2026-09-23"}'
+
+    class StubFile:
+        def __init__(self, key):
+            self.key = key
 
     class StubMetadata:
         def __init__(self):
@@ -87,7 +90,7 @@ def _stub_client(data: bytes, record_id: int = 9001, version: str = "v5"):
         id = record_id
 
         def __init__(self):
-            self.files = [StubFiles()]
+            self.files = [StubFile("ojf5_scores_2024.csv"), StubFile("ojf5_manifest.json")]
             self.metadata = StubMetadata()
 
     class StubRecords:
@@ -96,8 +99,8 @@ def _stub_client(data: bytes, record_id: int = 9001, version: str = "v5"):
             return StubRecord()
 
         async def download_file(self, rid, key, dest):
-            assert (rid, key) == (record_id, "ojf5_scores_2024.csv")
-            dest.write_bytes(data)
+            assert rid == record_id
+            dest.write_bytes({"ojf5_scores_2024.csv": data, "ojf5_manifest.json": manifest}[key])
             return dest
 
     class StubClient:
@@ -144,6 +147,7 @@ async def test_harvest_replaces_year(db, monkeypatch):
     assert (row.score_year, row.canonical_journal_key) == (2024, ISSN_L)
     assert row.title == "Journal One opindx" and row.ojf_filtered == 1.42
     assert row.issn_l == ISSN_L and row.is_open_access is True
+    assert (row.dataset_run, row.openalex_snapshot) == ("data-2026-09-v5", "2026-09-23")
 
     # A second run with a changed row replaces the year, not appends.
     monkeypatch.setattr(

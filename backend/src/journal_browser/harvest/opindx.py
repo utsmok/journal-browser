@@ -5,12 +5,13 @@ CC-BY-4.0). The run downloads the newest year's CSV, stores it in the
 landing dir content-addressed, parses the identity and score columns
 the discrepancy pass reads, and replaces that year's rows wholesale
 (one delete + chunked inserts under one transaction). Rows keep the
-dataset run and pinned OpenAlex snapshot so later reads can tell which
-snapshot a disagreement came from.
+dataset run and pinned OpenAlex snapshot from ojf5_manifest.json, so
+later reads can tell which snapshot a disagreement came from.
 """
 
 import csv
 import io
+import json
 import logging
 import re
 from pathlib import Path
@@ -27,6 +28,7 @@ from ..models import OpindxJournal
 logger = logging.getLogger(__name__)
 #: The Opindx OJF5 Zenodo concept (all versions hang off it).
 CONCEPT_ID = 23599869
+MANIFEST_KEY = "ojf5_manifest.json"
 #: Rows per INSERT chunk (asyncpg caps statements at 32,767 binds; 14
 #: columns -> 2,000 rows per statement is safe).
 INSERT_CHUNK = 2_000
@@ -135,6 +137,12 @@ async def harvest_opindx(
         download_to = Path(get_settings().landing_dir) / "opindx" / "journals" / key
         download_to.parent.mkdir(parents=True, exist_ok=True)
         await client.records.download_file(record_id, key, download_to)
+        if any(f.key == MANIFEST_KEY for f in files):
+            manifest_to = download_to.parent / MANIFEST_KEY
+            await client.records.download_file(record_id, MANIFEST_KEY, manifest_to)
+            manifest = json.loads(manifest_to.read_text(encoding="utf-8"))
+            run = manifest.get("run") or run
+            snapshot = manifest.get("openalex_snapshot") or ""
         data = download_to.read_bytes()
         landing_path, _, _ = await store_raw_file(
             session,
