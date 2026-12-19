@@ -467,7 +467,8 @@ export interface paths {
         /**
          * List Opindx Discrepancies
          * @description Where the Opindx OJF scores and the stored OpenAlex record disagree
-         *     about a journal, with the per-field agreement table.
+         *     about a journal, with the per-field agreement table, as harvest_opindx
+         *     last stored it.
          */
         get: operations["list_opindx_discrepancies_api_v1_admin_opindx_discrepancies_get"];
         put?: never;

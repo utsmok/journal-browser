@@ -1542,7 +1542,7 @@
           "admin"
         ],
         "summary": "List Opindx Discrepancies",
-        "description": "Where the Opindx OJF scores and the stored OpenAlex record disagree\nabout a journal, with the per-field agreement table.",
+        "description": "Where the Opindx OJF scores and the stored OpenAlex record disagree\nabout a journal, with the per-field agreement table, as harvest_opindx\nlast stored it.",
         "operationId": "list_opindx_discrepancies_api_v1_admin_opindx_discrepancies_get",
         "responses": {
           "200": {
