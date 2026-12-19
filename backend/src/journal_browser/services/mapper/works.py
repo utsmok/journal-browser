@@ -11,9 +11,9 @@ existing row is merged, never duplicated. Ids answered within
 ``max_age`` applies the same rule to stored asks, so a rerun makes zero
 network calls).
 
-OpenAIRE caveat: until bibliofabric 0.19 its DOI lookups fail (#26);
-bibliocanon reports such asks as failed resolutions and this module
-records the failure in the request log without failing the lookup.
+A source that fails an ask comes back from bibliocanon as a failed
+resolution; this module records the failure in the request log without
+failing the lookup.
 """
 
 import asyncio
