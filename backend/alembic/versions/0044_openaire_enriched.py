@@ -30,7 +30,9 @@ def upgrade() -> None:
         sa.Column("source_pk", sa.Text(), nullable=False),
         sa.Column("abstract", sa.Text(), nullable=True),
         sa.Column("license", sa.Text(), nullable=True),
-        sa.Column("fetched_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column(
+            "fetched_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")
+        ),
         sa.PrimaryKeyConstraint("doi"),
     )
 

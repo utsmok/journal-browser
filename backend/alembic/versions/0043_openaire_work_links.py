@@ -38,7 +38,14 @@ def upgrade() -> None:
         # collides across schemes, and a NULL-able scheme cannot sit in a
         # primary key.
         sa.Column("target_key", sa.Text(), nullable=False),
-        sa.Column("fetched_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column(
+            "fetched_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("now()")
+        ),
+        sa.ForeignKeyConstraint(
+            ["institution_id"],
+            ["institutions.id"],
+            ondelete="CASCADE",
+        ),
         sa.ForeignKeyConstraint(
             ["institution_id", "pure_uuid"],
             ["works.institution_id", "works.pure_uuid"],
