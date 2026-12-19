@@ -206,8 +206,9 @@ def source_stages(codes: list[str]) -> list[Stage]:
                 needs=f"openaire:{c}",
                 groups="openaire",
                 # The facts derive reads the store; the links sweep that
-                # follows it sends one Graph request per work, up to 2000.
-                minutes=15,
+                # follows it sends one Graph request per work, up to 2000
+                # (about 19 minutes on 2026-12-19).
+                minutes=20,
             ),
             _s(
                 f"openaire-enrich:{c}",
