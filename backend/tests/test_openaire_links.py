@@ -180,8 +180,21 @@ async def test_links_load_fixture_payload(db, institution_factory, client):
 @requires_db
 async def test_links_stamp_works_without_relations(db, institution_factory, monkeypatch):
     """A work the Graph lists no relations for is fetched once per TTL, by
-    its bare DOI (the route answers nothing for "doi:<doi>")."""
+    its bare DOI (the route answers nothing for "doi:<doi>"), and once
+    even when the work holds two confirmed identities."""
     inst = await _seed(db, institution_factory)
+    db.add(
+        WorkIdentity(
+            institution_id=inst.id,
+            source="openaire",
+            source_pk="oa-2",
+            work_id="pw1",
+            matched_by="doi",
+            confidence=1.0,
+            status="confirmed",
+        )
+    )
+    await db.commit()
     seen: list[str] = []
     monkeypatch.setattr(
         "journal_browser.harvest.openaire_links.OpenAireClient", _stub_client([], seen)

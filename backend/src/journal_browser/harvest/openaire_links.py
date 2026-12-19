@@ -40,17 +40,20 @@ PER_WORK_LIMIT = 100
 #: so a work with no relations is not fetched again on every run.
 _ELIGIBLE_SQL = text(
     """
-    SELECT w.institution_id, w.pure_uuid, w.doi_normalized, i.source_pk
+    SELECT w.institution_id, w.pure_uuid, w.doi_normalized, f.source_pk
     FROM openaire_work_facts f
     JOIN works w
       ON w.institution_id = f.institution_id AND w.pure_uuid = f.pure_uuid
-    JOIN work_identity i
-      ON i.institution_id = w.institution_id AND i.work_id = w.pure_uuid
-    WHERE i.source = 'openaire' AND i.status = 'confirmed'
-      AND f.institution_id = :iid
+    WHERE f.institution_id = :iid
       AND w.doi_normalized IS NOT NULL
       AND w.retired_at IS NULL
       AND (f.links_fetched_at IS NULL OR f.links_fetched_at < :cutoff)
+      -- EXISTS, not a join: a work can hold several confirmed identities.
+      AND EXISTS (
+          SELECT 1 FROM work_identity i
+          WHERE i.institution_id = w.institution_id AND i.work_id = w.pure_uuid
+            AND i.source = 'openaire' AND i.status = 'confirmed'
+      )
     ORDER BY f.links_fetched_at NULLS FIRST, w.pure_uuid
     LIMIT :max_works
     """
