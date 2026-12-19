@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import ForeignKey, ForeignKeyConstraint, Integer, Text
+from sqlalchemy import ForeignKey, Integer, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -55,7 +55,14 @@ class OpenairePerson(Base):
     Evidence only: the payload backs the author page's OpenAIRE
     affiliation note and never overwrites a canonical author name. One
     row per (institution, ORCID); an ORCID without a graph person record
-    stays absent, and the next refresh retries it."""
+    stays absent, and the next refresh retries it.
+
+    author_pure_uuid is plain data, not a foreign key: the nightly
+    author ingest full-replaces the authors table, and an FK with
+    ON DELETE CASCADE (the original shape) wiped this table every
+    night right after the weekly harvest filled it. Stale rows for
+    authors that left the roster are harmless — the author page reads
+    by (institution, orcid) of a live record."""
 
     __tablename__ = "openaire_persons"
 
@@ -68,11 +75,3 @@ class OpenairePerson(Base):
     display_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     fetched_at: Mapped[datetime] = _tstamp()
-
-    __table_args__ = (
-        ForeignKeyConstraint(
-            ["institution_id", "author_pure_uuid"],
-            ["authors.institution_id", "authors.pure_uuid"],
-            ondelete="CASCADE",
-        ),
-    )
