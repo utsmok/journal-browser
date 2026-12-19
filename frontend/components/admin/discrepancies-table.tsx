@@ -35,12 +35,15 @@ const FIELD_KEYS: Record<string, string> = {
 const SOURCE_KEYS: Record<string, string> = {
   openalex: "discrepancies.source_openalex",
   doaj: "discrepancies.source_doaj",
+  opindx: "discrepancies.source_opindx",
 };
 
 const LEVEL_KEYS: Record<string, string> = {
   conflict: "discrepancies.level_conflict",
   minor: "discrepancies.level_minor",
 };
+
+export { FIELD_KEYS, LEVEL_KEYS, SOURCE_KEYS };
 
 const MODEL_KEYS: Record<string, string> = {
   gold: "discrepancies.model_gold",
@@ -49,12 +52,12 @@ const MODEL_KEYS: Record<string, string> = {
 };
 
 /** A source or field without a message key shows its stored spelling. */
-function labelOf(t: (key: string) => string, keys: Record<string, string>, name: string) {
+export function labelOf(t: (key: string) => string, keys: Record<string, string>, name: string) {
   return keys[name] ? t(keys[name]) : name;
 }
 
 /** Booleans read as Yes and No; an amount reads as "1,600 EUR". */
-function valueText(value: unknown, yes: string, no: string): string {
+export function valueText(value: unknown, yes: string, no: string): string {
   if (value === true) return yes;
   if (value === false) return no;
   if (value === null || value === undefined) return "—";

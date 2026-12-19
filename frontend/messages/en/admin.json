@@ -347,7 +347,15 @@
     "agreementColAgreed": "Agree",
     "agreementColMinor": "Price differs",
     "agreementColConflict": "Conflict",
-    "agreementColRate": "Agreement rate"
+    "agreementColRate": "Agreement rate",
+    "opindxTitle": "Opindx disagreements",
+    "opindxLede": "Journal fields where the Opindx OJF row and the stored OpenAlex record disagree, for score year {year}. Opindx has no correction channel; this table is for the dataset curators.",
+    "opindxHeadingCount": "{count} disagreements",
+    "opindxHeadingLoading": "Loading disagreements…",
+    "opindxCaption": "Journal fields on which Opindx and OpenAlex disagree",
+    "opindxEmpty": "No Opindx disagreements for this score year.",
+    "opindxDissent": "Disagrees: {sources}",
+    "source_opindx": "Opindx"
   },
   "deals": {
     "title": "Deals",
