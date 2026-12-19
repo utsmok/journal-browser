@@ -24,7 +24,7 @@ def _load(name: str) -> dict:
     return json.loads((FIXTURES / name).read_text())
 
 
-def _stub_client(relations: list[Relation]):
+def _stub_client(relations: list[Relation], seen: list[str] | None = None):
     class StubClient:
         def __init__(self, *, mailto=None):
             self.research_products = self
@@ -36,6 +36,8 @@ def _stub_client(relations: list[Relation]):
             return None
 
         async def iterate_relations(self, filters, *, limit=None, **kw):
+            if seen is not None:
+                seen.append(filters.source_pid)
             for rel in relations:
                 yield rel
 
@@ -173,3 +175,26 @@ async def test_links_load_fixture_payload(db, institution_factory, client):
     r = await client.get("/api/v1/ut/journals/1234-5678/works")
     assert r.status_code == 200
     assert r.json()["items"][0]["openaire"]["links"] == 0
+
+
+@requires_db
+async def test_links_stamp_works_without_relations(db, institution_factory, monkeypatch):
+    """A work the Graph lists no relations for is fetched once per TTL, by
+    its bare DOI (the route answers nothing for "doi:<doi>")."""
+    inst = await _seed(db, institution_factory)
+    seen: list[str] = []
+    monkeypatch.setattr(
+        "journal_browser.harvest.openaire_links.OpenAireClient", _stub_client([], seen)
+    )
+
+    stats = await harvest_openaire_links(db, inst)
+    await db.commit()
+    assert seen == [DOI]
+    assert stats["works_attempted"] == 1 and stats["rows_upserted"] == 0
+    facts = await db.scalar(select(OpenaireWorkFacts))
+    assert facts is not None and facts.links_fetched_at is not None
+
+    stats = await harvest_openaire_links(db, inst)
+    await db.commit()
+    assert stats["works_eligible"] == 0
+    assert seen == [DOI]

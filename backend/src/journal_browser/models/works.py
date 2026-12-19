@@ -181,6 +181,11 @@ class OpenaireWorkFacts(Base):
     # Longest usable ResearchProduct description (the abstract). Surfaces on
     # works without an OpenAlex record, labeled as OpenAIRE's copy.
     abstract: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # When the links sweep last fetched this work's Graph relations; null
+    # until the first fetch. A work without relations is stamped too.
+    links_fetched_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     # Max embargo end across instances.
     embargo_end: Mapped[date | None] = mapped_column(Date, nullable=True)
     # Sorted unique FOS subject values ("0101 mathematics", ...).

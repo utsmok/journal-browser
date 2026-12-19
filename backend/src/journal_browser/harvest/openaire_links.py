@@ -1,14 +1,14 @@
 """Per-work OpenAIRE relation harvest: Graph links -> openaire_work_links.
 
 For every confirmed OpenAIRE work identity whose work carries a DOI and
-whose link rows are missing or older than the TTL, the Graph
+whose links were never fetched or are older than the TTL, the Graph
 /research-products/links route answers the relations of that DOI's
 record (source_pid filter). Each relation target's identifiers become
 one row per (relation, scheme, pid) — a funding project's grant, another
-version of the work, a dataset. Idempotent: the freshness check skips
-works refreshed inside the TTL, each processed work stamps when its
-batch commits, and rows of works whose identity is no longer confirmed
-are pruned at the start of every run.
+version of the work, a dataset. Idempotent: each fetched work replaces
+its rows and stamps openaire_work_facts.links_fetched_at when its batch
+commits, works without relations included, and rows of works whose
+identity is no longer confirmed are pruned at the start of every run.
 """
 
 import logging
@@ -16,14 +16,14 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 from bibliofabric.openaire import LinksFilters, OpenAireClient
-from sqlalchemy import Integer, bindparam, text
+from sqlalchemy import Integer, bindparam, delete, func, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
 from ..ingest import IngestSession
-from ..models import OpenaireWorkLink
+from ..models import OpenaireWorkFacts, OpenaireWorkLink
 
 logger = logging.getLogger(__name__)
 
@@ -35,25 +35,23 @@ BATCH_SIZE = 200
 #: the cap bounds one pathological record)
 PER_WORK_LIMIT = 100
 
-#: Confirmed OpenAIRE identities with a DOI whose link rows are missing
-#: or stale (no row fetched within the TTL).
+#: Confirmed OpenAIRE identities with a DOI whose links were never fetched
+#: or were fetched before the TTL cutoff. The stamp lives on the facts row,
+#: so a work with no relations is not fetched again on every run.
 _ELIGIBLE_SQL = text(
     """
     SELECT w.institution_id, w.pure_uuid, w.doi_normalized, i.source_pk
-    FROM works w
+    FROM openaire_work_facts f
+    JOIN works w
+      ON w.institution_id = f.institution_id AND w.pure_uuid = f.pure_uuid
     JOIN work_identity i
       ON i.institution_id = w.institution_id AND i.work_id = w.pure_uuid
     WHERE i.source = 'openaire' AND i.status = 'confirmed'
-      AND w.institution_id = :iid
+      AND f.institution_id = :iid
       AND w.doi_normalized IS NOT NULL
       AND w.retired_at IS NULL
-      AND NOT EXISTS (
-          SELECT 1 FROM openaire_work_links l
-          WHERE l.institution_id = w.institution_id
-            AND l.pure_uuid = w.pure_uuid
-            AND l.fetched_at >= :cutoff
-      )
-    ORDER BY w.pure_uuid
+      AND (f.links_fetched_at IS NULL OR f.links_fetched_at < :cutoff)
+    ORDER BY f.links_fetched_at NULLS FIRST, w.pure_uuid
     LIMIT :max_works
     """
 ).bindparams(bindparam("max_works", type_=Integer))
@@ -136,14 +134,17 @@ async def harvest_openaire_links(
     async with OpenAireClient(mailto=get_settings().contact_email) as client:
         for batch_no, at in enumerate(range(0, len(works), BATCH_SIZE), start=1):
             batch = works[at : at + BATCH_SIZE]
-            batch_rows: list[dict[str, Any]] = []
+            # Keyed by the table's PK: the route can list one target twice.
+            batch_rows: dict[tuple[str, str, str], dict[str, Any]] = {}
+            fetched: list[str] = []
             errored = 0
             for inst_id, pure_uuid, doi, oa_id in batch:
                 try:
                     relations = [
                         r
                         async for r in client.research_products.iterate_relations(
-                            LinksFilters(source_pid=f"doi:{doi}"),
+                            # The route matches a bare DOI; "doi:<doi>" answers nothing.
+                            LinksFilters(source_pid=doi),
                             limit=PER_WORK_LIMIT,
                         )
                     ]
@@ -152,6 +153,7 @@ async def harvest_openaire_links(
                     errored += 1
                     continue
                 stats["works_attempted"] += 1
+                fetched.append(pure_uuid)
                 for rel in relations:
                     rel_name = (rel.rel_type.name if rel.rel_type else None) or "unknown"
                     target = rel.target
@@ -161,20 +163,35 @@ async def harvest_openaire_links(
                         pid = ident.id
                         if not pid:
                             continue
-                        batch_rows.append(
-                            {
-                                "institution_id": inst_id,
-                                "pure_uuid": pure_uuid,
-                                "source_pk": oa_id,
-                                "relation": rel_name,
-                                "target_pid": pid,
-                                "target_pid_scheme": ident.id_scheme,
-                                "target_type": target.type,
-                                "target_key": _target_key(ident.id_scheme, pid),
-                            }
-                        )
+                        key = _target_key(ident.id_scheme, pid)
+                        batch_rows[(pure_uuid, rel_name, key)] = {
+                            "institution_id": inst_id,
+                            "pure_uuid": pure_uuid,
+                            "source_pk": oa_id,
+                            "relation": rel_name,
+                            "target_pid": pid,
+                            "target_pid_scheme": ident.id_scheme,
+                            "target_type": target.type,
+                            "target_key": key,
+                        }
             try:
-                stats["rows_upserted"] += await _upsert(session, batch_rows)
+                if fetched:
+                    # A refresh replaces the work's rows, so dropped relations go.
+                    await session.execute(
+                        delete(OpenaireWorkLink).where(
+                            OpenaireWorkLink.institution_id == institution.id,
+                            OpenaireWorkLink.pure_uuid.in_(fetched),
+                        )
+                    )
+                    await session.execute(
+                        update(OpenaireWorkFacts)
+                        .where(
+                            OpenaireWorkFacts.institution_id == institution.id,
+                            OpenaireWorkFacts.pure_uuid.in_(fetched),
+                        )
+                        .values(links_fetched_at=func.now())
+                    )
+                stats["rows_upserted"] += await _upsert(session, list(batch_rows.values()))
                 await ingest.commit()
             except Exception as exc:
                 raise RuntimeError(f"upsert: openaire links batch {batch_no}: {exc}") from exc
