@@ -1536,6 +1536,28 @@
         }
       }
     },
+    "/api/v1/admin/opindx-discrepancies": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "List Opindx Discrepancies",
+        "description": "Where the Opindx OJF scores and the stored OpenAlex record disagree\nabout a journal, with the per-field agreement table.",
+        "operationId": "list_opindx_discrepancies_api_v1_admin_opindx_discrepancies_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpindxDiscrepancyPageOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/ops/status": {
       "get": {
         "tags": [
@@ -41504,6 +41526,128 @@
         "type": "object",
         "title": "OpenalexTopicOut",
         "description": "Topic entry of an OpenAlex source object (sorted count desc)."
+      },
+      "OpindxDiscrepancyOut": {
+        "properties": {
+          "issn_l": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issn L"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "openalex_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Openalex Id"
+          },
+          "canonical_journal_key": {
+            "type": "string",
+            "title": "Canonical Journal Key"
+          },
+          "score_year": {
+            "type": "integer",
+            "title": "Score Year"
+          },
+          "field": {
+            "type": "string",
+            "title": "Field"
+          },
+          "level": {
+            "type": "string",
+            "title": "Level"
+          },
+          "chosen": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Chosen",
+            "default": []
+          },
+          "chosen_value": {
+            "title": "Chosen Value"
+          },
+          "values": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Values",
+            "default": {}
+          },
+          "dissent": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Dissent",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "canonical_journal_key",
+          "score_year",
+          "field",
+          "level"
+        ],
+        "title": "OpindxDiscrepancyOut",
+        "description": "One journal field where the Opindx OJF row and the stored OpenAlex\nrecord disagree: each side's value, whose value the fusion would use,\nand who dissents (services/opindx_discrepancies.py)."
+      },
+      "OpindxDiscrepancyPageOut": {
+        "properties": {
+          "score_year": {
+            "type": "integer",
+            "title": "Score Year"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OpindxDiscrepancyOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "agreement": {
+            "items": {
+              "$ref": "#/components/schemas/VenueAgreementOut"
+            },
+            "type": "array",
+            "title": "Agreement"
+          }
+        },
+        "type": "object",
+        "required": [
+          "score_year",
+          "total",
+          "items",
+          "agreement"
+        ],
+        "title": "OpindxDiscrepancyPageOut",
+        "description": "One page of Opindx/OpenAlex disagreements with the agreement\ntable per field pair."
       },
       "OpsBackupOut": {
         "properties": {

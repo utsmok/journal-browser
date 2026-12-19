@@ -547,6 +547,34 @@ class VenueDiscrepancyPageOut(BaseModel):
     agreement: list[VenueAgreementOut]
 
 
+class OpindxDiscrepancyOut(BaseModel):
+    """One journal field where the Opindx OJF row and the stored OpenAlex
+    record disagree: each side's value, whose value the fusion would use,
+    and who dissents (services/opindx_discrepancies.py)."""
+
+    issn_l: str | None = None
+    title: str | None = None
+    openalex_id: str | None = None
+    canonical_journal_key: str
+    score_year: int
+    field: str
+    level: str
+    chosen: list[str] = []
+    chosen_value: Any = None
+    values: dict[str, Any] = {}
+    dissent: list[str] = []
+
+
+class OpindxDiscrepancyPageOut(BaseModel):
+    """One page of Opindx/OpenAlex disagreements with the agreement
+    table per field pair."""
+
+    score_year: int
+    total: int
+    items: list[OpindxDiscrepancyOut]
+    agreement: list[VenueAgreementOut]
+
+
 class CorrectionDraftsOut(BaseModel):
     """The correction text for each dissenting source, ready to send."""
 

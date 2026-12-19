@@ -11,7 +11,13 @@ from bibliocanon.curation import compare_fusions
 from fastapi import APIRouter, HTTPException, Query
 
 from ...harvest.venue_fusion import preview_pin
-from ...schemas import CorrectionDraftsOut, PinPreviewOut, VenueDiscrepancyPageOut
+from ...schemas import (
+    CorrectionDraftsOut,
+    OpindxDiscrepancyPageOut,
+    PinPreviewOut,
+    VenueDiscrepancyPageOut,
+)
+from ...services.opindx_discrepancies import opindx_discrepancies
 from ...services.venue_discrepancies import correction_drafts, venue_discrepancies
 from .auth import AdminDep, SessionDep
 
@@ -68,3 +74,10 @@ async def get_pin_preview(
         oa_model_before=venue.oa_model,
         oa_model_after=pinned.oa_model,
     )
+
+
+@router.get("/opindx-discrepancies", response_model=OpindxDiscrepancyPageOut)
+async def list_opindx_discrepancies(session: SessionDep, _: AdminDep) -> OpindxDiscrepancyPageOut:
+    """Where the Opindx OJF scores and the stored OpenAlex record disagree
+    about a journal, with the per-field agreement table."""
+    return await opindx_discrepancies(session)

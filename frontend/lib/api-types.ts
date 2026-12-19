@@ -457,6 +457,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/opindx-discrepancies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Opindx Discrepancies
+         * @description Where the Opindx OJF scores and the stored OpenAlex record disagree
+         *     about a journal, with the per-field agreement table.
+         */
+        get: operations["list_opindx_discrepancies_api_v1_admin_opindx_discrepancies_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/ops/status": {
         parameters: {
             query?: never;
@@ -8619,6 +8640,62 @@ export interface components {
             } | null;
         };
         /**
+         * OpindxDiscrepancyOut
+         * @description One journal field where the Opindx OJF row and the stored OpenAlex
+         *     record disagree: each side's value, whose value the fusion would use,
+         *     and who dissents (services/opindx_discrepancies.py).
+         */
+        OpindxDiscrepancyOut: {
+            /** Issn L */
+            issn_l?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Openalex Id */
+            openalex_id?: string | null;
+            /** Canonical Journal Key */
+            canonical_journal_key: string;
+            /** Score Year */
+            score_year: number;
+            /** Field */
+            field: string;
+            /** Level */
+            level: string;
+            /**
+             * Chosen
+             * @default []
+             */
+            chosen: string[];
+            /** Chosen Value */
+            chosen_value?: unknown;
+            /**
+             * Values
+             * @default {}
+             */
+            values: {
+                [key: string]: unknown;
+            };
+            /**
+             * Dissent
+             * @default []
+             */
+            dissent: string[];
+        };
+        /**
+         * OpindxDiscrepancyPageOut
+         * @description One page of Opindx/OpenAlex disagreements with the agreement
+         *     table per field pair.
+         */
+        OpindxDiscrepancyPageOut: {
+            /** Score Year */
+            score_year: number;
+            /** Total */
+            total: number;
+            /** Items */
+            items: components["schemas"]["OpindxDiscrepancyOut"][];
+            /** Agreement */
+            agreement: components["schemas"]["VenueAgreementOut"][];
+        };
+        /**
          * OpsBackupOut
          * @description The newest backup archive, or why none is visible to the backend.
          */
@@ -12029,6 +12106,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_opindx_discrepancies_api_v1_admin_opindx_discrepancies_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpindxDiscrepancyPageOut"];
                 };
             };
         };

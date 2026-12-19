@@ -1,0 +1,59 @@
+"""Stored source payloads read back as bibliocanon SourceRecords.
+
+Shared by the venue fusion pass (harvest/venue_fusion.py), which fuses
+DOAJ and OpenAlex payloads onto the journals, and the Opindx
+discrepancy pass (services/opindx_discrepancies.py), which compares the
+Opindx row against the journal's stored OpenAlex payload. The stored
+payload is the newest source_records row of one (source, entity_type,
+key); the OpenAlex side maps through bibliocanon's own venue adapter,
+so the fused facts match what a live resolution would return. Lives at
+the top level because harvest and services may not import each other.
+"""
+
+import logging
+from datetime import datetime
+from typing import Any
+
+from bibliocanon.adapters.venue.openalex import OpenAlexSource, openalex_venue
+from bibliocanon.record import SourceRecord
+from bibliofabric.openalex.models import Source
+from pydantic import ValidationError
+from sqlalchemy import TextClause, text
+from sqlalchemy.engine import Connection
+
+logger = logging.getLogger(__name__)
+
+
+def payload_sql(source: str, entity_type: str) -> TextClause:
+    """The newest stored payload per key of one source."""
+    return text(
+        "SELECT DISTINCT ON (source_pk) source_pk, payload, harvested_at"
+        " FROM source_records"
+        f" WHERE source = '{source}' AND entity_type = '{entity_type}'"
+        " AND source_pk = ANY(:ids)"
+        " ORDER BY source_pk, harvested_at DESC"
+    )
+
+
+def stored_payloads(
+    conn: Connection, source: str, entity_type: str, keys: list[str]
+) -> dict[str, tuple[Any, datetime]]:
+    """Newest stored (payload, harvested_at) per key; empty without keys.
+    A run_sync target, not an async call."""
+    if not keys:
+        return {}
+    rows = conn.execute(payload_sql(source, entity_type), {"ids": keys})
+    return {pk: (payload, at) for pk, payload, at in rows}
+
+
+def openalex_record(payload: Any, harvested_at: datetime) -> SourceRecord | None:
+    """The stored OpenAlex source payload through bibliocanon's adapter;
+    None when the payload is missing or no longer parses."""
+    if not isinstance(payload, dict):
+        return None
+    try:
+        source = Source.model_validate(payload)
+    except ValidationError:
+        logger.warning("openalex source payload no longer parses: %s", payload.get("id"))
+        return None
+    return openalex_venue(OpenAlexSource(source=source, host=None), fetched_at=harvested_at)

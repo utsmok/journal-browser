@@ -209,7 +209,7 @@ async def _link_counts_by_uuid(
     return {uuid: int(n) for uuid, n in rows.all()}
 
 
-def _enriched_block(row: OpenaireEnriched) -> dict[str, Any] | None:
+def _enriched_block(row: OpenaireEnriched | None) -> dict[str, Any] | None:
     """Minimal `openaire` block from an enriched row: the works view reads
     the abstract and license; usage and identity stay unset."""
     if row is None:

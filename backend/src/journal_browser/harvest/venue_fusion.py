@@ -39,18 +39,17 @@ from datetime import UTC, datetime
 from typing import Any, cast
 
 from bibliocanon.adapters.venue.doaj import doaj_venue
-from bibliocanon.adapters.venue.openalex import OpenAlexSource, openalex_venue
 from bibliocanon.curation import Pin, apply_pins
 from bibliocanon.fusion import fuse
 from bibliocanon.record import SourceRecord
 from bibliofabric.doaj.models import Journal as DoajJournal
-from bibliofabric.openalex.models import Source
 from pydantic import ValidationError
-from sqlalchemy import Table, TextClause, bindparam, func, or_, select, text
+from sqlalchemy import Table, bindparam, func, or_, select
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import Journal
+from ..source_payloads import openalex_record, stored_payloads
 
 logger = logging.getLogger(__name__)
 
@@ -67,27 +66,6 @@ PROVENANCE_FIELDS = ("open_access", "in_doaj", "has_apc", "apc", "apc_prices")
 #: Oldest possible input stamp, for the greatest() comparison against
 #: journals that only one of the two sources ever touched.
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
-
-
-def _payload_sql(source: str, entity_type: str) -> TextClause:
-    """The newest stored payload per key of one source."""
-    return text(
-        "SELECT DISTINCT ON (source_pk) source_pk, payload, harvested_at"
-        " FROM source_records"
-        f" WHERE source = '{source}' AND entity_type = '{entity_type}'"
-        " AND source_pk = ANY(:ids)"
-        " ORDER BY source_pk, harvested_at DESC"
-    )
-
-
-def _stored_payloads(
-    conn: Connection, source: str, entity_type: str, keys: list[str]
-) -> dict[str, tuple[Any, datetime]]:
-    """Newest stored (payload, harvested_at) per key; empty without keys."""
-    if not keys:
-        return {}
-    rows = conn.execute(_payload_sql(source, entity_type), {"ids": keys})
-    return {pk: (payload, at) for pk, payload, at in rows}
 
 
 _UPDATE_COLUMNS = {
@@ -109,19 +87,6 @@ def doaj_record(payload: Any, harvested_at: datetime) -> SourceRecord | None:
         logger.warning("doaj journal payload no longer parses: %s", payload.get("id"))
         return None
     return doaj_venue(model, fetched_at=harvested_at)
-
-
-def openalex_record(payload: Any, harvested_at: datetime) -> SourceRecord | None:
-    """The stored OpenAlex source payload through bibliocanon's adapter;
-    None when the payload is missing or no longer parses."""
-    if not isinstance(payload, dict):
-        return None
-    try:
-        source = Source.model_validate(payload)
-    except ValidationError:
-        logger.warning("openalex source payload no longer parses: %s", payload.get("id"))
-        return None
-    return openalex_venue(OpenAlexSource(source=source, host=None), fetched_at=harvested_at)
 
 
 def fuse_journal(
@@ -151,7 +116,7 @@ async def _stored_payload(
     """The newest stored (payload, harvested_at) of one record, read the
     way the fusion pass reads a batch."""
     conn = await session.connection()
-    stored = await conn.run_sync(_stored_payloads, source, entity_type, [key])
+    stored = await conn.run_sync(stored_payloads, source, entity_type, [key])
     return stored.get(key)
 
 
@@ -246,10 +211,10 @@ def fuse_venues(
             },
             None,
         )
-    openalex_payloads = _stored_payloads(
+    openalex_payloads = stored_payloads(
         conn, "openalex", "sources", [row.openalex_id for row in rows if row.openalex_id]
     )
-    doaj_payloads = _stored_payloads(
+    doaj_payloads = stored_payloads(
         conn, "doaj", "journal", [row.issn_l for row in rows if row.doaj_in_doaj is True]
     )
     now = datetime.now(UTC)

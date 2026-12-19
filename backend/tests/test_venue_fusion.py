@@ -15,13 +15,13 @@ from journal_browser.harvest.venue_fusion import (
     doaj_record,
     fuse_journal,
     fuse_venues,
-    openalex_record,
     preview_pin,
     venue_provenance,
 )
 from journal_browser.ingest import content_hash
 from journal_browser.models import HarvestRun, Journal
 from journal_browser.models import SourceRecord as LandedPayload
+from journal_browser.source_payloads import openalex_record
 
 NOW = datetime.now(UTC)
 

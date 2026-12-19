@@ -95,6 +95,9 @@ GLOBAL_STEPS: list[tuple[str, list[str]]] = [
     ("flags", ["jobs/backfill_flags.py", "--follow"]),
     # DOAJ canon: OA-model truth; stamps doaj_* on journals
     ("doaj", ["jobs/harvest_doaj.py", "--follow"]),
+    # Opindx OJF citation-impact scores per canonical journal (one CSV
+    # year per run); feeds the opindx discrepancy pass.
+    ("opindx", ["jobs/harvest_opindx.py"]),
     # bibliocanon venue fusion over the stored DOAJ + OpenAlex records
     # (harvest/venue_fusion.py): stamps fused_has_apc / fused_oa_model.
     ("venue-fusion", ["jobs/fuse_venues.py"]),
@@ -131,6 +134,9 @@ GLOBAL_DEPS: dict[str, list[str]] = {
     # rate table; the download costs seconds against the sweep's minutes.
     "journals": ["ecb-rates"],
     "venue-fusion": ["doaj", "journals"],
+    # Score rows key on the dataset's reviewed identities; comparing them
+    # against journals only makes sense after the sweep loaded the universe.
+    "opindx": ["journals"],
     "deals-openaccess-nl": [],
     "deals-jct": [],
     "deals-oaforward": [],

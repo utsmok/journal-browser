@@ -72,6 +72,7 @@ from .openalex import (
     OpenalexWorkAuthor,
     OpenalexWorkParent,
 )
+from .opindx import OpindxJournal
 from .orcid import (
     AuthorOrcidCandidate,
     AuthorOrcidEmployment,
@@ -176,6 +177,7 @@ __all__ = [
     "OpenalexWork",
     "OpenalexWorkAuthor",
     "OpenalexWorkParent",
+    "OpindxJournal",
     "PartnerInstitution",
     "PeopleUtwentePerson",
     "PeopleUtwentePersonOrg",

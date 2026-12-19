@@ -18,6 +18,7 @@ from typing import Any, cast
 from bibliofabric.openaire import LinksFilters, OpenAireClient
 from sqlalchemy import Integer, bindparam, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
@@ -109,7 +110,9 @@ async def harvest_openaire_links(
         "pruned": 0,
     }
 
-    stats["pruned"] = (await session.execute(_PRUNE_SQL, {"iid": institution.id})).rowcount
+    stats["pruned"] = cast(
+        CursorResult[Any], await session.execute(_PRUNE_SQL, {"iid": institution.id})
+    ).rowcount
     await session.commit()
 
     cutoff = datetime.now(UTC) - timedelta(days=max(ttl_days, 0))
