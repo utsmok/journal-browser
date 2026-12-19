@@ -108,7 +108,7 @@ def source_stages(codes: list[str]) -> list[Stage]:
         # DOAJ matches onto the journal rows, so new journals from this
         # week's sweep get their DOAJ record this week.
         _s("doaj", "harvest_doaj.py", after="ecb-rates,journals", minutes=4),
-        _s("opindx", "harvest_opindx.py", after="journals", minutes=2),
+        _s("opindx", "harvest_opindx.py", after="journals", minutes=6),
         _s("hijacked-journals", "load_hijacked_journals.py", minutes=1),
         _s("doaj-withdrawals", "load_doaj_withdrawals.py", minutes=1),
         _s("venue-fusion", "fuse_venues.py", needs="doaj", after="journals", groups="heavy"),

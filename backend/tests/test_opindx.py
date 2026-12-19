@@ -17,7 +17,11 @@ from journal_browser.harvest.opindx import _value, harvest_opindx, parse_row
 from journal_browser.models import HarvestRun, OpindxJournal
 from journal_browser.models import SourceRecord as LandedPayload
 from journal_browser.schemas import OpindxDiscrepancyPageOut
-from journal_browser.services.opindx_discrepancies import opindx_discrepancies
+from journal_browser.services.opindx_discrepancies import (
+    build_page,
+    opindx_discrepancies,
+    store_page,
+)
 
 #: One valid ISSN-L and a second ISSN in its range.
 ISSN_L = "1234-5679"
@@ -208,7 +212,9 @@ async def _seed_for_discrepancies(db):
 @requires_db
 async def test_discrepancies_report_the_oa_conflict(db, client):
     await _seed_for_discrepancies(db)
-    page = await opindx_discrepancies(db)
+    page = await store_page(db)
+    # The admin endpoint serves the stored page.
+    assert opindx_discrepancies() == page
     assert isinstance(page, OpindxDiscrepancyPageOut)
     assert page.score_year == 2024
     conflicts = [(i.field, sorted(i.dissent)) for i in page.items]
@@ -225,5 +231,5 @@ async def test_discrepancies_report_the_oa_conflict(db, client):
 
 @requires_db
 async def test_discrepancies_empty_without_opindx_rows(db):
-    page = await opindx_discrepancies(db)
+    page = await build_page(db)
     assert page.score_year == 0 and page.total == 0 and page.items == []

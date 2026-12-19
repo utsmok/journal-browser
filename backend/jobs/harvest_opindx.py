@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from journal_browser.config import get_settings
 from journal_browser.harvest.opindx import harvest_opindx
 from journal_browser.logging_setup import configure_logging
+from journal_browser.services.opindx_discrepancies import store_page
 
 
 async def main() -> None:
@@ -29,6 +30,8 @@ async def main() -> None:
     maker = async_sessionmaker(engine, expire_on_commit=False)
     async with maker() as session:
         stats = await harvest_opindx(session, year=args.year, limit=args.limit)
+        page = await store_page(session)
+        stats["discrepancies"] = page.total
     await engine.dispose()
     print(json.dumps(stats, default=str))
 

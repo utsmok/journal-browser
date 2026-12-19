@@ -9,12 +9,15 @@ same adapter venue fusion uses), fuses the pair, and reports what
 bibliocanon's ``discrepancies()`` and ``agreement()`` make of it.
 Opindx is not in bibliocanon's CORRECTIONS registry, so a disagreement
 carries no fix_at channel: the answer is the table itself, for the
-dataset curators. The index is built once per cache epoch, like the
-venue discrepancy index (services/venue_discrepancies.py).
+dataset curators. Building the page takes about four minutes on 117,000
+journals, too slow for a request, so jobs/harvest_opindx.py builds it after
+each load (the same weekly wave refreshes the OpenAlex payloads first) and
+stores it as JSON under the landing dir; the admin endpoint reads that file.
 """
 
 import logging
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from bibliocanon.discrepancies import agreement, discrepancies
@@ -25,14 +28,13 @@ from bibliocanon.venue import VenueFacts
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..queries import cache_epoch
+from ..config import get_settings
 from ..schemas import (
     OpindxDiscrepancyOut,
     OpindxDiscrepancyPageOut,
     VenueAgreementOut,
 )
 from ..source_payloads import openalex_record, stored_payloads
-from .cache import SNAPSHOT_CACHE, SNAPSHOT_TTL, cache_build
 
 logger = logging.getLogger(__name__)
 
@@ -86,7 +88,7 @@ def opindx_record(row: Any, fetched_at: datetime) -> SourceRecord | None:
     )
 
 
-async def _build(session: AsyncSession) -> OpindxDiscrepancyPageOut:
+async def build_page(session: AsyncSession) -> OpindxDiscrepancyPageOut:
     newest = (await session.execute(_NEWEST_YEAR)).scalar()
     if newest is None:
         return OpindxDiscrepancyPageOut(score_year=0, total=0, items=[], agreement=[])
@@ -162,12 +164,24 @@ async def _build(session: AsyncSession) -> OpindxDiscrepancyPageOut:
     )
 
 
-async def opindx_discrepancies(session: AsyncSession) -> OpindxDiscrepancyPageOut:
-    """The disagreement page for the newest harvested citation year."""
-    epoch = await cache_epoch(session)
-    return await cache_build(
-        SNAPSHOT_CACHE,
-        ("opindx_discrepancies_v1", epoch),
-        SNAPSHOT_TTL,
-        lambda: _build(session),
-    )
+def _page_path() -> Path:
+    return Path(get_settings().landing_dir) / "cache" / "opindx_discrepancies.json"
+
+
+async def store_page(session: AsyncSession) -> OpindxDiscrepancyPageOut:
+    """Build the page and replace the stored file in one rename."""
+    page = await build_page(session)
+    path = _page_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(page.model_dump_json())
+    tmp.replace(path)
+    return page
+
+
+def opindx_discrepancies() -> OpindxDiscrepancyPageOut | None:
+    """The stored page for the newest citation year; None before the first build."""
+    path = _page_path()
+    if not path.exists():
+        return None
+    return OpindxDiscrepancyPageOut.model_validate_json(path.read_bytes())

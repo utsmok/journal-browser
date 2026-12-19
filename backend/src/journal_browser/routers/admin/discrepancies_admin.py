@@ -77,7 +77,11 @@ async def get_pin_preview(
 
 
 @router.get("/opindx-discrepancies", response_model=OpindxDiscrepancyPageOut)
-async def list_opindx_discrepancies(session: SessionDep, _: AdminDep) -> OpindxDiscrepancyPageOut:
+async def list_opindx_discrepancies(_: AdminDep) -> OpindxDiscrepancyPageOut:
     """Where the Opindx OJF scores and the stored OpenAlex record disagree
-    about a journal, with the per-field agreement table."""
-    return await opindx_discrepancies(session)
+    about a journal, with the per-field agreement table, as harvest_opindx
+    last stored it."""
+    page = opindx_discrepancies()
+    if page is None:
+        raise HTTPException(404, "not built yet: jobs/harvest_opindx.py builds it weekly")
+    return page
