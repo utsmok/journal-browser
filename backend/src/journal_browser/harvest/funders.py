@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 #: canon columns, so concurrent runs could interleave deletes and inserts
 #: and drop links; under the lock each rebuild sees a settled canon and
 #: lands atomically. Same key family as follow.JOURNALS_WRITE_LOCK_KEY.
-FUNDER_LINKS_LOCK_KEY = 7_340_002
+FUNDER_LINKS_LOCK_KEY = 7_340_003
 
 OPENAIRE_PAGE_SIZE = 100  # OpenAIRE graph v3 pageSize maximum
 UPSERT_CHUNK = 2_000  # asyncpg caps statements at 32,767 binds

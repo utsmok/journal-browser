@@ -34,6 +34,9 @@ BATCH_SIZE = 200
 #: relation targets fetched per work at most (a work links to a handful;
 #: the cap bounds one pathological record)
 PER_WORK_LIMIT = 100
+#: Session-level advisory lock key for a whole run (cited_works.acquire_run_lock):
+#: a second run exits instead of doubling the OpenAIRE request rate.
+RUN_LOCK_KEY = 7_340_004
 
 #: Confirmed OpenAIRE identities with a DOI whose links were never fetched
 #: or were fetched before the TTL cutoff. The stamp lives on the facts row,
@@ -141,6 +144,7 @@ async def harvest_openaire_links(
             batch_rows: dict[tuple[str, str, str], dict[str, Any]] = {}
             fetched: list[str] = []
             errored = 0
+            last_error = None
             for inst_id, pure_uuid, doi, oa_id in batch:
                 try:
                     relations = [
@@ -151,9 +155,10 @@ async def harvest_openaire_links(
                             limit=PER_WORK_LIMIT,
                         )
                     ]
-                except Exception:
+                except Exception as exc:
                     # An unstamped work retries on the next run.
                     errored += 1
+                    last_error = f"{type(exc).__name__}: {exc}"[:200]
                     continue
                 stats["works_attempted"] += 1
                 fetched.append(pure_uuid)
@@ -205,6 +210,17 @@ async def harvest_openaire_links(
                     batch_no,
                     errored,
                     len(batch),
+                )
+            if stats["fetch_errors"] > stats["works_attempted"]:
+                # Most fetches failing means a broken token or route, not bad
+                # records: fail the run so the wave alerts instead of grinding on.
+                stats["error"] = last_error
+                await ingest.finish_run("failed", dict(stats))
+                await session.commit()
+                raise RuntimeError(
+                    f"openaire_links: {stats['fetch_errors']} of "
+                    f"{stats['fetch_errors'] + stats['works_attempted']} fetches errored; "
+                    f"last: {last_error}"
                 )
             if batch_no % 10 == 0:
                 logger.info("openaire_links: batch %d: %s", batch_no, stats)

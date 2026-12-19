@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+import pytest
 from bibliofabric.openaire.models.relation import Identifier, Node, Relation, RelType
 from sqlalchemy import select, update
 
@@ -211,3 +212,33 @@ async def test_links_stamp_works_without_relations(db, institution_factory, monk
     await db.commit()
     assert stats["works_eligible"] == 0
     assert seen == [DOI]
+
+
+@requires_db
+async def test_links_run_fails_when_most_fetches_error(db, institution_factory, monkeypatch):
+    """A broken token answers every fetch with an error: the run closes as
+    failed and raises, instead of finishing "completed" with warnings."""
+    inst = await _seed(db, institution_factory)
+
+    class FailingClient:
+        def __init__(self, *, mailto=None):
+            self.research_products = self
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return None
+
+        async def iterate_relations(self, filters, *, limit=None, **kw):
+            raise PermissionError("401 invalid token")
+            yield  # an async generator, like the client's
+
+    monkeypatch.setattr("journal_browser.harvest.openaire_links.OpenAireClient", FailingClient)
+
+    with pytest.raises(RuntimeError, match="1 of 1 fetches errored; last: PermissionError"):
+        await harvest_openaire_links(db, inst)
+    run = await db.scalar(select(HarvestRun).where(HarvestRun.entity_type == "links"))
+    assert run is not None and run.status == "failed"
+    facts = await db.scalar(select(OpenaireWorkFacts))
+    assert facts is not None and facts.links_fetched_at is None
