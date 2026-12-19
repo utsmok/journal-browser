@@ -132,6 +132,7 @@ async def test_correction_drafts_name_the_record_and_the_values(db):
     await db.commit()
 
     drafts = await correction_drafts(db, "1234-5679", "in_doaj")
+    assert drafts is not None
     assert list(drafts) == ["openalex"]
     assert "Where: https://openalex.org/S123456789" in drafts["openalex"]
     assert "OpenAlex says false. Other sources disagree: doaj says true." in drafts["openalex"]

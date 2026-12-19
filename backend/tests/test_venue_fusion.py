@@ -3,8 +3,10 @@ model from the stored DOAJ record and the stored OpenAlex payload, and
 DOAJ's no-fee declaration beats an OpenAlex list price."""
 
 from datetime import UTC, datetime
+from typing import Any
 
 from bibliocanon.curation import compare_fusions
+from bibliocanon.venue import VenueFacts
 from sqlalchemy import select, update
 
 from conftest import journal_factory, requires_db
@@ -36,7 +38,7 @@ PAYLOAD = {
 }
 
 #: A DOAJ journal record as harvest/doaj.py stores it, declaring no charge.
-DOAJ = {
+DOAJ: dict[str, Any] = {
     "id": "c18cd56717ab4adf8a5d5efa55fa7c27",
     "bibjson": {
         "title": "Journal of Fusion Testing",
@@ -85,22 +87,25 @@ def test_stored_doaj_record_goes_through_bibliocanons_adapter():
         "Review process": "Editorial review, Double anonymous peer review",
     }
 
-    payload = journal_payload(row, journal_fields(row))
+    fields = journal_fields(row)
+    assert fields is not None
+    payload = journal_payload(row, fields)
     record = doaj_record(payload, NOW)
     assert record is not None
     facts = record.facts
+    assert isinstance(facts, VenueFacts)
     assert facts.name == "Journal of Fusion Testing"
     assert facts.publisher == "Fusion Press"
     assert facts.country is None  # the CSV names the country; the adapter takes ISO codes
     assert (facts.open_access, facts.in_doaj) == (True, True)
-    assert [(price.value, price.currency) for price in facts.apc_prices] == [
+    assert [(price.value, price.currency) for price in facts.apc_prices or []] == [
         (1200.0, "EUR"),
         (1300.0, "USD"),
     ]
     assert facts.apc is not None
     assert (facts.apc.value, facts.apc.currency) == (1200.0, "EUR")
-    assert [license.raw for license in facts.licenses] == ["CC BY", "CC BY-NC"]
-    assert [(topic.name, topic.id) for topic in facts.topics] == [
+    assert [license.raw for license in facts.licenses or []] == ["CC BY", "CC BY-NC"]
+    assert [(topic.name, topic.id) for topic in facts.topics or []] == [
         ("Science: Earth sciences", "QE1-350"),
         ("Geography. Anthropology. Recreation: Environmental sciences", "G1-922"),
     ]
@@ -281,13 +286,17 @@ async def test_preview_pin_fuses_the_stored_records_again(db):
     await _store(db, "openalex", "sources", "S123456789", PAYLOAD)
     await db.commit()
 
-    venue, pinned = await preview_pin(db, "1234-5679", "in_doaj", "openalex")
+    preview = await preview_pin(db, "1234-5679", "in_doaj", "openalex")
+    assert preview is not None
+    venue, pinned = preview
     changes = compare_fusions([venue], [pinned])
     assert [(c.field, c.before, c.after, c.after_sources) for c in changes] == [
         ("in_doaj", True, False, ["openalex"])
     ]
     # OpenAlex gives no charge answer, so pinning has_apc to it changes nothing.
-    venue, pinned = await preview_pin(db, "1234-5679", "has_apc", "openalex")
+    preview = await preview_pin(db, "1234-5679", "has_apc", "openalex")
+    assert preview is not None
+    venue, pinned = preview
     assert compare_fusions([venue], [pinned]) == []
 
     # A pin can move the OA model: DOAJ says the journal is OA without
@@ -308,7 +317,9 @@ async def test_preview_pin_fuses_the_stored_records_again(db):
         },
     )
     await db.commit()
-    venue, pinned = await preview_pin(db, "3456-7895", "open_access", "openalex")
+    preview = await preview_pin(db, "3456-7895", "open_access", "openalex")
+    assert preview is not None
+    venue, pinned = preview
     assert (venue.oa_model, pinned.oa_model) == ("diamond", None)
 
     # A source pin on a structured field: the APC becomes OpenAlex's amount.
@@ -330,7 +341,9 @@ async def test_preview_pin_fuses_the_stored_records_again(db):
         {**PAYLOAD, "id": "https://openalex.org/S456789012", "issn_l": "4567-8901"},
     )
     await db.commit()
-    venue, pinned = await preview_pin(db, "4567-8901", "apc", "openalex")
+    preview = await preview_pin(db, "4567-8901", "apc", "openalex")
+    assert preview is not None
+    venue, pinned = preview
     changes = compare_fusions([venue], [pinned])
     assert [(c.before, c.after) for c in changes] == [
         ({"value": 1200.0, "currency": "EUR"}, {"value": 1490.0, "currency": "USD"})
