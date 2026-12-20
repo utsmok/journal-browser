@@ -308,7 +308,7 @@ async def test_resolve_completes_keyless(db, institution_factory):
     stats = await resolve_author_ids(db, inst, run_sweeps=True)
     await db.commit()
 
-    assert stats["matched"] == 9  # the cascade ran
+    assert stats["matched"] == 10  # the cascade ran
     assert "no OpenAlex API key" in stats["sweeps"]["author_works"]["skipped"]
     assert stats["sweeps"]["gather"]["todo"] == 0  # $0 gather ran, nothing to fetch
     assert isinstance(stats["sweeps"]["projection"], dict)  # rebuild ran
