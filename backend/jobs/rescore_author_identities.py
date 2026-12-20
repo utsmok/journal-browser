@@ -117,7 +117,13 @@ def build_diff(current: dict, curated: set, computed: list[dict]) -> dict:
         vals = row_vals(row)
         cur = current.get(key)
         if cur is None:
-            new.append({"key": key, **vals})
+            new.append(
+                {
+                    "key": key,
+                    "author_name": (row.get("evidence") or {}).get("author_name"),
+                    **vals,
+                }
+            )
         elif key in curated:
             if vals["status"] != cur.status:
                 curated_guarded.append(
