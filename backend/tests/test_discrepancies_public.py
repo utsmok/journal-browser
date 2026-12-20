@@ -80,8 +80,8 @@ async def test_public_page_lists_verified_rows_only(client):
                 "in_doaj",
                 "conflict",
                 "confirmed_absent",
-                evidence="DOAJ's journal feed lists this journal (flag recorded 2026-11-19); "
-                "the stored record is absent, and the feed's own answer confirms the kept value",
+                evidence="Checked against the DOAJ journal list of 2026-11-19, which lists "
+                "this journal with the kept value. The full DOAJ record is not stored.",
                 missing=["doaj"],
             ),
         ]
@@ -92,7 +92,7 @@ async def test_public_page_lists_verified_rows_only(client):
         ("1234-5679", "in_doaj"),
         ("5678-9012", "in_doaj"),
     ]
-    assert "feed lists this journal" in page["items"][1]["evidence"]
+    assert "DOAJ journal list" in page["items"][1]["evidence"]
     assert page["summary"]["mismatched"] == 1
     assert page["summary"]["payload_missing"] == 1
     assert page["groups"] == [

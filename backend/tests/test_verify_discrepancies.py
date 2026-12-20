@@ -207,7 +207,7 @@ async def test_verifier_confirms_rows_the_doaj_feed_flag_backs(db):
     by_row = {(r.issn_l, r.field): r for r in artifact.rows}
     assert by_row[("1234-5679", "in_doaj")].verification.status == "confirmed_absent"
     evidence = by_row[("1234-5679", "in_doaj")].verification.evidence
-    assert evidence is not None and "feed data as of" in evidence
+    assert evidence is not None and "(data as of " in evidence
     assert evidence is not None and "2026-11-19" in evidence
     assert by_row[("1234-5679", APC_CROSS_FIELD)].verification.status == "payload_missing"
     assert artifact.summary.rows_total == 2

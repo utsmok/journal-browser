@@ -83,14 +83,14 @@ describe("<PublicDiscrepancies>", () => {
     expect(screen.getByRole("button", { name: "Copy report text" })).toBeInTheDocument();
   });
 
-  it("shows the feed note on a row the DOAJ dump confirms", async () => {
+  it("shows the evidence note on a row the DOAJ journal list confirms", async () => {
     vi.mocked(apiGet).mockResolvedValue({
       ...PAGE,
       items: [
         {
           ...PAGE.items[0],
           evidence:
-            "DOAJ's journal feed lists this journal (flag recorded 2026-11-19, feed data as of 2026-12-19); the stored record is absent, and the feed's own answer confirms the kept value",
+            "Checked against the DOAJ journal list of 2026-11-19 (data as of 2026-12-19), which lists this journal with the kept value. The full DOAJ record is not stored.",
         },
       ],
       summary: {
@@ -103,7 +103,7 @@ describe("<PublicDiscrepancies>", () => {
     });
     renderPage();
     expect(
-      await screen.findByText(/feed lists this journal/, { exact: false }),
+      await screen.findByText(/DOAJ journal list of 2026-11-19/, { exact: false }),
     ).toBeInTheDocument();
     expect(
       screen.getByText("The re-check confirmed 1 of 3 listed disagreements."),
