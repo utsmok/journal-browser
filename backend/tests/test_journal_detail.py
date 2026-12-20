@@ -531,27 +531,55 @@ DEAL = "5151-5151"
 
 #: (case id, journal issn, funder id, expected served tier + reasons).
 FIT_TIERS = [
-    ("gold-journal", GOLD, 901, "compliant", ["Fully OA journal (DOAJ-registered)"]),
+    (
+        "gold-journal",
+        GOLD,
+        901,
+        "compliant",
+        [
+            "This is a gold open access journal, so publishing there makes the article open"
+            " access immediately."
+        ],
+    ),
     (
         "deal-covered",
         DEAL,
         901,
         "compliant",
-        ["Covered by a transformative agreement (Deal Press)"],
+        ["A transformative agreement with Deal Press covers this journal, with no article cap."],
     ),
-    ("prohibited", "5152-5152", 901, "no", ["Publisher prohibits OA deposit"]),
+    (
+        "prohibited",
+        "5152-5152",
+        901,
+        "no",
+        ["The publisher does not allow this article to be deposited in a repository."],
+    ),
     (
         "green-route",
         "5153-5153",
         901,
         "check",
         [
-            "Green route (published version (VoR)) available; publisher embargo is unstated, "
-            "verify the funder's deposit timing"
+            "The published version can be deposited in a repository, but the publisher has"
+            " not stated an embargo period, so check the funder's requirements for when"
+            " to deposit."
         ],
     ),
-    ("no-route", "5154-5154", 901, "no", ["No OA route or agreement found for this journal"]),
-    ("text-only-policy", GOLD, 902, None, ["Funder policy is text-only; check manually"]),
+    (
+        "no-route",
+        "5154-5154",
+        901,
+        "no",
+        ["No open access route or agreement was found for this journal."],
+    ),
+    (
+        "text-only-policy",
+        GOLD,
+        902,
+        None,
+        ["The funder's policy is published as text only, so check the requirements manually."],
+    ),
 ]
 
 

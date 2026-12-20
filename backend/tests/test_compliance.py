@@ -126,7 +126,7 @@ def test_funder_fit_handles_scalar_archiving_policy():
         ),
     )
     assert fit.status is None
-    assert "text-only" in fit.reasons[0]
+    assert "text only" in fit.reasons[0]
 
 
 def test_funder_fit_uses_known_embargo_and_checks_license():
@@ -144,9 +144,13 @@ def test_funder_fit_uses_known_embargo_and_checks_license():
         ),
     )
     assert fit.status == "no"
-    assert any("12-month embargo" in r for r in fit.reasons)
-    assert any("License mismatch" in r for r in fit.reasons)
-    assert not any("unstated" in r for r in fit.reasons)
+    assert any("embargo for the accepted manuscript is 12 months" in r for r in fit.reasons)
+    assert any(
+        "The publisher allows CC BY-NC-ND for the accepted manuscript, but the funder only"
+        " accepts CC BY or CC BY-ND." in r
+        for r in fit.reasons
+    )
+    assert not any("has not stated" in r for r in fit.reasons)
 
 
 def test_funder_fit_separates_preprints_from_peer_reviewed():
@@ -162,7 +166,7 @@ def test_funder_fit_separates_preprints_from_peer_reviewed():
         ),
     )
     assert fit.status == "check"
-    assert any("Preprint" in r for r in fit.reasons)
+    assert any("Only the preprint" in r for r in fit.reasons)
 
 
 def test_licence_display_labels():

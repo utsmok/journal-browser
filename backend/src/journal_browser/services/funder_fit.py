@@ -11,6 +11,8 @@ from typing import Any, Literal, cast
 from sqlalchemy import ColumnExpressionArgument, case, or_
 from sqlalchemy.sql.elements import ColumnElement
 
+from .licences import _join_or, _licence_label, _licence_labels
+
 #: Rule 4: funder deposit timing values that require immediate deposit.
 IMMEDIATE = "at_earliest_opportunity"
 IMMEDIATE_WHEN = frozenset({"at_earliest_opportunity", "on_publication", "on_acceptance"})
@@ -91,18 +93,6 @@ def _required_licenses(archiving_policy: dict[str, Any]) -> set[str]:
     return out
 
 
-def _license_mismatch(route_licenses: list[str] | None, required: set[str]) -> str | None:
-    """Describe a mismatch when both route and funder specify licenses with no overlap."""
-    if not route_licenses or not required:
-        return None
-    normalized = {lic.strip().lower() for lic in route_licenses if lic}
-    if not normalized or (normalized & required):
-        return None
-    req_label = ", ".join(sorted(required))
-    got_label = ", ".join(sorted(normalized))
-    return f"License mismatch: route allows {got_label}, funder requires {req_label}"
-
-
 def policy_structured(publications_policy: dict[str, Any] | None) -> bool:
     """True when the OPF payload carries a structured archiving_policy
     dict (201/202 funders); text-only or scalar policies get no tier."""
@@ -124,33 +114,53 @@ def compute_funder_fit(
     6. otherwise -> no
     """
     if not policy_structured(publications_policy):
-        return FunderFit(None, ["Funder policy is text-only; check manually"])
+        return FunderFit(
+            None,
+            ["The funder's policy is published as text only, so check the requirements manually."],
+        )
     ap = _archiving_policy(publications_policy)
     if facts.prohibited:
-        return FunderFit("no", ["Publisher prohibits OA deposit"])
+        return FunderFit(
+            "no",
+            ["The publisher does not allow this article to be deposited in a repository."],
+        )
     if facts.oa_type in ("gold", "diamond"):
-        return FunderFit("compliant", ["Fully OA journal (DOAJ-registered)"])
+        kind = (
+            "diamond open access journal"
+            if facts.oa_type == "diamond"
+            else "gold open access journal"
+        )
+        return FunderFit(
+            "compliant",
+            [f"This is a {kind}, so publishing there makes the article open access immediately."],
+        )
     if facts.deal_covered and not facts.deal_discount_only:
-        name = facts.publisher_name or "publisher"
+        name = facts.publisher_name or "the publisher"
         if facts.deal_cap_reached:
             return FunderFit(
                 "check",
-                [f"Transformative agreement ({name}) has reached its article cap"],
+                [
+                    f"The transformative agreement with {name} has used up its article cap"
+                    " for this year."
+                ],
             )
         if facts.deal_capped:
             return FunderFit(
                 "check",
-                [f"Transformative agreement ({name}) is capped; check remaining quota"],
+                [
+                    f"The transformative agreement with {name} has an article cap, so it may"
+                    " not cover your article this year."
+                ],
             )
         if facts.deal_ca_only:
             return FunderFit(
                 "check",
-                [
-                    f"Transformative agreement ({name}) covers corresponding authors only;"
-                    " confirm affiliation"
-                ],
+                [f"The transformative agreement with {name} covers corresponding authors only."],
             )
-        return FunderFit("compliant", [f"Covered by a transformative agreement ({name})"])
+        return FunderFit(
+            "compliant",
+            [f"A transformative agreement with {name} covers this journal, with no article cap."],
+        )
 
     raw_when = ap.get("when")
     when: dict[str, Any] = raw_when if isinstance(raw_when, dict) else {}
@@ -172,46 +182,55 @@ def compute_funder_fit(
             if facts.sa_published and facts.published_licenses
             else facts.accepted_licenses
         )
-        version_label = (
-            "published version (VoR)" if facts.sa_published else "accepted manuscript (AAM)"
-        )
+        version_label = "published version" if facts.sa_published else "accepted manuscript"
         if embargo is not None:
             if funder_max_embargo is not None and embargo > funder_max_embargo:
                 status = "no"
                 reasons.append(
-                    f"Green route ({version_label}) has a {embargo}-month embargo;"
-                    f" funder permits at most {funder_max_embargo} months"
+                    f"The embargo for the {version_label} is {embargo} months, but the funder"
+                    f" allows at most {funder_max_embargo} months."
                 )
             else:
-                reasons.append(f"Green route ({version_label}) embargo is {embargo} months")
+                sharing = "immediately" if embargo == 0 else f"after a {embargo}-month embargo"
+                reasons.append(f"The {version_label} can be deposited in a repository {sharing}.")
         else:
             reasons.append(
-                f"Green route ({version_label}) available; publisher embargo is unstated,"
-                " verify the funder's deposit timing"
+                f"The {version_label} can be deposited in a repository, but the publisher has"
+                " not stated an embargo period, so check the funder's requirements for when"
+                " to deposit."
             )
-        mismatch = _license_mismatch(licenses, funder_licenses)
-        if mismatch:
+        route_licenses = {lic.strip().lower() for lic in licenses or [] if lic}
+        if route_licenses and funder_licenses and not (route_licenses & funder_licenses):
             status = "no"
-            reasons.append(mismatch)
+            got = _licence_labels(route_licenses)
+            req = _join_or(_licence_label(s) for s in funder_licenses)
+            reasons.append(
+                f"The publisher allows {got} for the {version_label}, but the funder only"
+                f" accepts {req}."
+            )
         if when_val in IMMEDIATE_WHEN and embargo is None:
-            reasons.append("Funder requires immediate deposit")
+            reasons.append("The funder requires immediate deposit in a repository.")
         return FunderFit(status, reasons)
 
     if facts.sa_submitted:
         return FunderFit(
             "check",
             [
-                "Preprint (submitted) repository sharing only;"
-                " peer-reviewed version (AAM/VoR) self-archiving is not confirmed"
+                "Only the preprint, the version before peer review, can be shared in a"
+                " repository. No policy entry allows sharing the accepted manuscript or the"
+                " published version."
             ],
         )
 
     if facts.deal_discount_only:
         return FunderFit(
             "no",
-            ["Discount-only publisher deal does not count as compliant OA coverage"],
+            [
+                "A transformative agreement with this publisher only gives a discount on the"
+                " open access fee. It does not count as full open access coverage."
+            ],
         )
-    return FunderFit("no", ["No OA route or agreement found for this journal"])
+    return FunderFit("no", ["No open access route or agreement was found for this journal."])
 
 
 def fit_case(

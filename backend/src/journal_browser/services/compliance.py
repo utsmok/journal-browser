@@ -27,7 +27,6 @@ Settled rules (jb-15a, jb-15b, jb-15c):
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -62,6 +61,7 @@ from .funder_fit import (
     _required_licenses,
     policy_structured,
 )
+from .licences import _join_or, _licence_label, _licence_labels
 
 #: Licenses that qualify as immediate open reuse licenses for full self-archiving compliance.
 OPEN_LICENSES: frozenset[str] = frozenset(
@@ -150,44 +150,6 @@ def _normalize_license_set(raw: list[str] | None) -> set[str]:
         if slug:
             out.add(slug)
     return out
-
-
-#: Licence slugs the cc_by pattern cannot render, with their display labels.
-_LICENCE_LABELS: dict[str, str] = {
-    "cc0": "CC0",
-    "cc_public_domain": "CC public domain",
-    "open_government_licence": "Open Government Licence",
-}
-
-
-def _licence_label(slug: str) -> str:
-    """Display label for one licence slug: cc_by_nc_nd -> CC BY-NC-ND.
-
-    Unknown slugs pass through unchanged.
-    """
-    slug = slug.strip().lower().replace("-", "_").replace(" ", "_")
-    if slug in _LICENCE_LABELS:
-        return _LICENCE_LABELS[slug]
-    if slug.startswith("cc_by"):
-        return f"CC BY{slug.removeprefix('cc_by').upper().replace('_', '-')}"
-    return slug
-
-
-def _licence_labels(slugs: Iterable[str]) -> str:
-    """Comma list of display labels, e.g. 'CC BY, CC BY-ND'."""
-    return ", ".join(sorted(_licence_label(s) for s in slugs))
-
-
-def _join_or(labels: Iterable[str]) -> str:
-    """'CC BY' / 'CC BY or CC BY-ND' / 'CC BY, CC BY-ND or CC BY-SA'."""
-    parts = sorted(labels)
-    if not parts:
-        return ""
-    if len(parts) == 1:
-        return parts[0]
-    if len(parts) == 2:
-        return f"{parts[0]} or {parts[1]}"
-    return ", ".join([*parts[:-1], f"or {parts[-1]}"])
 
 
 def _deal_name(deal: DealFact) -> str:
