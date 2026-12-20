@@ -36,6 +36,11 @@ from datetime import UTC, datetime
 from operator import itemgetter
 from typing import Any
 
+from bibliocanon.person_match import (
+    aggregate_person_matches,
+    bare_orcid,
+    decompose_parts,
+)
 from bibliofabric import ValidationError
 from sqlalchemy import case, distinct, exists, func, or_, select, text
 from sqlalchemy.dialects.postgresql import distinct_on
@@ -58,17 +63,19 @@ from ..models import (
 )
 from .author_cascade import (
     METHOD_FUZZY,
+    METHOD_GIVEN_JOINED,
     METHOD_INITIALS,
-    METHOD_NAME,
+    METHOD_NAME_EXACT,
+    METHOD_NAME_REVERSED,
     METHOD_ORCID,
     METHOD_ORCID_WORKS,
-    ExtEntry,
+    POLICY,
+    PersonCandidate,
+    PersonMatch,
     PureAuthor,
-    aggregate,
     match,
     openalex_entries,
 )
-from .author_names import bare_orcid, decompose_parts
 from .common import (
     openalex_budget_ok,
     openalex_work_payload,
@@ -127,27 +134,19 @@ STREAM_PARTITION = 200
 #: params; each row binds 10.
 UPSERT_CHUNK = 2000
 
-#: evidence quality per rung (review-list sort + display)
-CONFIDENCE = {
-    METHOD_ORCID: 1.0,
-    METHOD_ORCID_WORKS: 0.95,
-    "name-exact": 0.9,
-    "name-initials": 0.8,
-    "family-unique": 0.7,
-    METHOD_FUZZY: 0.6,
-}
 
-
-def _derived_status(method: str | None, conflicts: int) -> str:
+def _derived_status(method: str | None, conflicts: int, decision: str | None) -> str:
     """Status of a cascade-derived primary id.
 
-    orcid-exact is fact-grade; the deterministic name rungs are confirmed
-    when nothing conflicts; the fuzzy floor rung is the weakest evidence
-    and always lands as candidate; fragmented primaries stay confirmed
-    (the alternates carry the review need)."""
+    orcid-exact is fact-grade; the balanced policy's auto-accept rungs
+    (name-exact, name-joined-given) confirm when nothing conflicts; the
+    review-decision rungs (name-reversed, name-initials, mononym,
+    family-unique, fuzzy) land as candidates for the bulk review queue;
+    fragmented primaries stay confirmed (the alternates carry the review
+    need)."""
     if method == METHOD_ORCID:
         return "confirmed"
-    if conflicts == 0 and method != METHOD_FUZZY:
+    if conflicts == 0 and decision == "auto":
         return "confirmed"
     return "candidate"
 
@@ -429,16 +428,22 @@ async def sweep_author_works(
 #: Match rungs the weak-affiliation rung admits on. family-unique and fuzzy
 #: stay out: 55% of edges carry empty affiliations, and soft name evidence
 #: on unaffiliated works is the namesake trap the org gate exists for.
-_STRONG_METHODS = (METHOD_ORCID, METHOD_NAME, METHOD_INITIALS)
+_STRONG_METHODS = (
+    METHOD_ORCID,
+    METHOD_NAME_EXACT,
+    METHOD_NAME_REVERSED,
+    METHOD_GIVEN_JOINED,
+    METHOD_INITIALS,
+)
 
 
 def _weak_evidence(
     work_uuid: str,
     rows: list[Any],
-    entries: list[ExtEntry],
+    entries: list[PersonCandidate],
     person_orcid: dict[str, str],
     id_sets: dict[str, dict[str, frozenset[str]]],
-    matches: dict[str, list[tuple[str, ExtEntry, str]]],
+    matches: dict[str, list[tuple[str, PersonMatch]]],
 ) -> None:
     """Weak-affiliation evidence on one work that has OpenAlex entries, for
     every author edge of it: the ids on the work (the twin gate reads them
@@ -452,14 +457,14 @@ def _weak_evidence(
         id_sets[row.person_uuid][work_uuid] = ids
         author = PureAuthor(row.person_uuid, row.first_names or "", row.family_names or "")
         peer = {f for j, f in enumerate(fams) if j != i}
-        entry, method = match(author, entries, person_orcid.get(row.person_uuid), peer)
-        if entry is not None and entry.id and method in _STRONG_METHODS:
-            matches[row.person_uuid].append((work_uuid, entry, method))
+        pm = match(author, entries, person_orcid.get(row.person_uuid), peer)
+        if pm is not None and pm.candidate.id and pm.method in _STRONG_METHODS:
+            matches[row.person_uuid].append((work_uuid, pm))
 
 
 def _weak_rows(
     institution_id: int,
-    weak: dict[str, tuple[list[tuple[ExtEntry, str, str]], dict[str, frozenset[str]]]],
+    weak: dict[str, tuple[list[tuple[PersonMatch, str]], dict[str, frozenset[str]]]],
     aid_orcids: dict[str, set[str]],
     aid_names: dict[str, Counter],
     person_orcid: dict[str, str],
@@ -502,17 +507,17 @@ def _weak_rows(
         if uuid in admitted_uuids or uuid in confirmed_uuids:
             continue
         weak_outcomes, work_id_sets = weak[uuid]
-        agg = aggregate([(e, m) for e, m, _w in weak_outcomes])
+        agg = aggregate_person_matches([pm for pm, _w in weak_outcomes])
         if agg is None:
             continue
-        primary, method, _conflicts = agg
+        primary, method = agg.candidate, agg.method
         if not primary.id:
             continue
         claimed_elsewhere = claimed_ids.get(primary.id, set()) - {uuid}
         if claimed_elsewhere:
             skipped["id_claimed_elsewhere"] += 1
             continue
-        person_orcids = {e.orcid for e, _m, _w in weak_outcomes if e.orcid}
+        person_orcids = {pm.candidate.orcid for pm, _w in weak_outcomes if pm.candidate.orcid}
         if person_orcid.get(uuid):
             person_orcids.add(person_orcid[uuid])
         if not person_orcids:
@@ -540,10 +545,10 @@ def _weak_rows(
         # primary is dominant (≥3 works and strictly more votes), only
         # lands in evidence.competing_ids. A person whose contradictory
         # evidence rivals the primary stays out.
-        twins: list[ExtEntry] = []
+        twins: list[PersonCandidate] = []
         competing: list[str] = []
-        other_ids = {e.id for e, _m, _w in weak_outcomes if e.id} - {primary.id}
-        n_primary = len({w for e, _m, w in weak_outcomes if e.id == primary.id})
+        other_ids = {pm.candidate.id for pm, _w in weak_outcomes if pm.candidate.id} - {primary.id}
+        n_primary = len({w for pm, w in weak_outcomes if pm.candidate.id == primary.id})
         vetoed = False
         for other in sorted(other_ids):
             other_orcids = aid_orcids.get(other, set())
@@ -556,10 +561,12 @@ def _weak_rows(
                 break
             co_occur = any(other in ids and primary.id in ids for ids in work_id_sets.values())
             if not co_occur:
-                twins.append(next(e for e, _m, _w in weak_outcomes if e.id == other))
+                twins.append(
+                    next(pm.candidate for pm, _w in weak_outcomes if pm.candidate.id == other)
+                )
         if not vetoed and competing:
             n_competing = max(
-                len({w for e, _m, w in weak_outcomes if e.id == c}) for c in competing
+                len({w for pm, w in weak_outcomes if pm.candidate.id == c}) for c in competing
             )
             if n_primary < 3 or n_primary <= n_competing:
                 skipped["orcid_contradiction"] += 1
@@ -574,8 +581,8 @@ def _weak_rows(
                 "external_id": primary.id,
                 "status": "confirmed",
                 "method": method,
-                "confidence": CONFIDENCE.get(method),
-                "n_works": len({w for e, _m, w in weak_outcomes if e.id == primary.id}),
+                "confidence": agg.confidence,
+                "n_works": len({w for pm, w in weak_outcomes if pm.candidate.id == primary.id}),
                 "orcid_corroborated": True,
                 "evidence": {
                     "weak_affiliation": True,
@@ -599,8 +606,8 @@ def _weak_rows(
                     "external_id": twin.id,
                     "status": "confirmed",
                     "method": "fragmentation",
-                    "confidence": CONFIDENCE.get(METHOD_FUZZY),
-                    "n_works": len({w for e, _m, w in weak_outcomes if e.id == twin.id}),
+                    "confidence": POLICY.confidence(METHOD_FUZZY),
+                    "n_works": len({w for pm, w in weak_outcomes if pm.candidate.id == twin.id}),
                     "orcid_corroborated": False,
                     "evidence": {
                         "weak_affiliation": True,
@@ -717,7 +724,7 @@ async def _load_openaire_slice(
     session: AsyncSession,
     institution_id: int,
     chunk: list[str],
-    by_doi_oa: dict[str, list[ExtEntry]],
+    by_doi_oa: dict[str, list[PersonCandidate]],
     aid_orcids_oa: dict[str, set[str]],
     aid_names_oa: dict[str, Counter],
 ) -> None:
@@ -759,7 +766,7 @@ async def _load_openaire_slice(
                     aid_orcids_oa[entry_id].add(orcid)
                 if name:
                     aid_names_oa[entry_id][name] += 1
-            by_doi_oa[doi].append(ExtEntry(entry_id, name or None, orcid))
+            by_doi_oa[doi].append(PersonCandidate(id=entry_id, name=name or None, orcid=orcid))
 
 
 async def _corroboration_index(
@@ -858,10 +865,19 @@ class _IdentitySink:
     at a time (asyncpg caps one statement at 32767 bound params; each
     row binds 10). Also keeps what the later rungs read back from the
     rows: the ids each person already bound, who is confirmed, and the
-    row counts."""
+    row counts. ``write=False`` (the re-score dry run) keeps the
+    bookkeeping but collects the rows instead of upserting them."""
 
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        *,
+        write: bool = True,
+        collect: list[dict[str, Any]] | None = None,
+    ) -> None:
         self.session = session
+        self.write = write
+        self.collected = collect if collect is not None else []
         self.pending: list[dict[str, Any]] = []
         self.claimed: dict[str, set[str]] = defaultdict(set)
         self.confirmed_uuids: set[str] = set()
@@ -874,6 +890,8 @@ class _IdentitySink:
             # Identities without an external id are noise (nothing collectable).
             if not row["external_id"]:
                 continue
+            if not self.write:
+                self.collected.append(row)
             self.pending.append(row)
             self.rows += 1
             self.candidate_rows += row["status"] == "candidate"
@@ -885,14 +903,15 @@ class _IdentitySink:
             await self.flush()
 
     async def flush(self) -> None:
-        for start in range(0, len(self.pending), UPSERT_CHUNK):
-            await _upsert_identities(self.session, self.pending[start : start + UPSERT_CHUNK])
+        if self.write:
+            for start in range(0, len(self.pending), UPSERT_CHUNK):
+                await _upsert_identities(self.session, self.pending[start : start + UPSERT_CHUNK])
         self.pending.clear()
 
 
 async def _cascade_identities(
     institution,
-    outcomes: dict[str, dict[str, list[tuple[str, str | None, str, frozenset[str]]]]],
+    outcomes: dict[str, dict[str, list[tuple[str, PersonMatch, frozenset[str]]]]],
     arm_evidence: dict[str, tuple[dict[str, set[str]], dict[str, Counter]]],
     person_orcid: dict[str, str],
     person_name: dict[str, str],
@@ -916,22 +935,22 @@ async def _cascade_identities(
         methods: Counter = Counter()
         conflicted_authors = 0
         for uuid, outs in sorted(outcomes[src].items()):
-            agg = aggregate([(ExtEntry(eid, None, None), m) for _w, eid, m, _ids in outs])
+            agg = aggregate_person_matches([pm for _w, pm, _ids in outs])
             if agg is None:
                 continue
-            primary, method, conflicts = agg
+            primary, method, conflicts = agg.candidate, agg.method, agg.conflicts
             matched += 1
             methods[method] += 1
             if conflicts:
                 conflicted_authors += 1
             porcid = person_orcid.get(uuid)
-            ids_seen = {eid for _w, eid, _m, _ids in outs if eid}
+            ids_seen = {pm.candidate.id for _w, pm, _ids in outs if pm.candidate.id}
             alternates = sorted(ids_seen - {primary.id}) if primary.id else sorted(ids_seen)
             rows: list[dict[str, Any]] = []
 
             if primary.id:
                 primary_corroborated = bool(porcid) and porcid in arm_orcids.get(primary.id, set())
-                status = _derived_status(method, conflicts)
+                status = _derived_status(method, conflicts, agg.decision)
                 row_method = method
                 orcid_works_evidence: dict[str, Any] = {}
                 # orcid-works rung (openalex arm): the person's own ORCID
@@ -943,16 +962,22 @@ async def _cascade_identities(
                     claims = orcid_claims.get(uuid, set())
                     if (
                         claims
-                        and method in (METHOD_NAME, METHOD_INITIALS)
+                        and method
+                        in (
+                            METHOD_NAME_EXACT,
+                            METHOD_NAME_REVERSED,
+                            METHOD_GIVEN_JOINED,
+                            METHOD_INITIALS,
+                        )
                         and status == "candidate"
                     ):
-                        primary_works = {w for w, eid, _m, _i in outs if eid == primary.id}
+                        primary_works = {w for w, pm, _i in outs if pm.candidate.id == primary.id}
                         # Works only a rival matched. A contested work is
                         # matched by both; the person's own record claiming
                         # it means both ids are one human, which supports
                         # the upgrade instead of blocking it.
                         rival_only = {
-                            w for w, eid, _m, _i in outs if eid not in (primary.id, None)
+                            w for w, pm, _i in outs if pm.candidate.id not in (primary.id, None)
                         } - primary_works
                         if primary_works <= claims and not rival_only & claims:
                             status = "confirmed"
@@ -969,8 +994,8 @@ async def _cascade_identities(
                         "external_id": primary.id,
                         "status": status,
                         "method": row_method,
-                        "confidence": CONFIDENCE.get(row_method),
-                        "n_works": sum(1 for o in outs if o[1] == primary.id),
+                        "confidence": agg.confidence,
+                        "n_works": sum(1 for o in outs if o[1].candidate.id == primary.id),
                         "orcid_corroborated": primary_corroborated or bool(orcid_works_evidence),
                         "evidence": {
                             "conflicts": conflicts,
@@ -994,7 +1019,7 @@ async def _cascade_identities(
                 # stays a candidate for the review queue; rejects remain the
                 # correction path.
                 co_occur = primary.id is not None and any(
-                    primary.id in ids and aid in ids for _w, _eid, _m, ids in outs
+                    primary.id in ids and aid in ids for _w, _pm, ids in outs
                 )
                 ids_all = ([primary.id] if primary.id else []) + alternates
                 seen_orcids = (
@@ -1010,8 +1035,8 @@ async def _cascade_identities(
                         "external_id": aid,
                         "status": "confirmed" if is_twin else "candidate",
                         "method": "orcid-corroboration" if corroborated else "fragmentation",
-                        "confidence": 0.9 if corroborated else CONFIDENCE.get(METHOD_FUZZY),
-                        "n_works": sum(1 for o in outs if o[1] == aid),
+                        "confidence": 0.9 if corroborated else POLICY.confidence(METHOD_FUZZY),
+                        "n_works": sum(1 for o in outs if o[1].candidate.id == aid),
                         "orcid_corroborated": corroborated,
                         "evidence": {
                             "primary_id": primary.id,
@@ -1039,10 +1064,14 @@ async def resolve_author_ids(
     run_sweeps: bool = True,
     listing_limit: int | None = None,
     sweep_budget: int | None = None,
+    dry_run: bool = False,
+    collect: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Full resolution pass for one institution. run_sweeps=False (tests)
     resolves against store contents only. sweep_budget caps the trailing
-    per-author works sweep (None = the settings default).
+    per-author works sweep (None = the settings default). dry_run=True
+    (the re-score job) computes every identity row without writing:
+    the sink collects them into `collect` and the cache epoch stays put.
 
     What stays in memory for the whole pass is global by nature and kept
     compact: one record per matched (person, work), the persons' ORCIDs
@@ -1104,21 +1133,21 @@ async def resolve_author_ids(
     # with that id — so the entry objects, the per-work id sets and the
     # id -> works sets of the one-shot run are gone. The stores of one DOI
     # slice are loaded, walked and dropped before the next slice.
-    outcomes: dict[str, dict[str, list[tuple[str, str | None, str, frozenset[str]]]]] = {
+    outcomes: dict[str, dict[str, list[tuple[str, PersonMatch, frozenset[str]]]]] = {
         SOURCE: defaultdict(list),
         SOURCE_OPENAIRE: defaultdict(list),
     }
     # The same walk collects the weak-affiliation rung's evidence for
     # every author edge, so the works are loaded once for both.
     weak_id_sets: dict[str, dict[str, frozenset[str]]] = defaultdict(dict)
-    weak_matches: dict[str, list[tuple[str, ExtEntry, str]]] = defaultdict(list)
+    weak_matches: dict[str, list[tuple[str, PersonMatch]]] = defaultdict(list)
     works = 0
     works_matched = 0
     works_without_openalex = 0
     sliced_works = 0
     for start in range(0, len(active_dois), DOI_SLICE):
         chunk = active_dois[start : start + DOI_SLICE]
-        by_doi_oa: dict[str, list[ExtEntry]] = defaultdict(list)
+        by_doi_oa: dict[str, list[PersonCandidate]] = defaultdict(list)
         await _load_openaire_slice(session, iid, chunk, by_doi_oa, aid_orcids_oa, aid_names_oa)
         doi_of_slice = dict(
             (
@@ -1181,10 +1210,10 @@ async def resolve_author_ids(
                 ids = frozenset(e.id for e in ext if e.id)
                 for i, a in enumerate(authors):
                     peer = {f for j, f in enumerate(fams) if j != i}
-                    entry, method = match(a, ext, person_orcid.get(a.uuid), peer)
-                    if entry is None or method is None:
+                    pm = match(a, ext, person_orcid.get(a.uuid), peer)
+                    if pm is None:
                         continue
-                    outcomes[src][a.uuid].append((work_uuid, entry.id, method, ids))
+                    outcomes[src][a.uuid].append((work_uuid, pm, ids))
         logger.info(
             "author ids[%s]: cascade DOI slice %d-%d done",
             institution.code,
@@ -1202,12 +1231,12 @@ async def resolve_author_ids(
     # Per person in work order, for the authors the cascade did not admit;
     # the ids they matched name what the corroboration index must cover.
     admitted_uuids = {u for src in outcomes for u in outcomes[src]}
-    weak: dict[str, tuple[list[tuple[ExtEntry, str, str]], dict[str, frozenset[str]]]] = {}
+    weak: dict[str, tuple[list[tuple[PersonMatch, str]], dict[str, frozenset[str]]]] = {}
     for uuid, matched in weak_matches.items():
         if uuid in admitted_uuids:
             continue
         matched.sort(key=itemgetter(0))
-        weak[uuid] = ([(entry, method, w) for w, entry, method in matched], weak_id_sets[uuid])
+        weak[uuid] = ([(pm, w) for w, pm in matched], weak_id_sets[uuid])
     del weak_id_sets, weak_matches
 
     # Corroboration indexes (A-id -> orcids / display names) for the ids
@@ -1218,11 +1247,14 @@ async def resolve_author_ids(
         eid
         for arm in outcomes.values()
         for outs in arm.values()
-        for _w, eid, _m, _ids in outs
-        if eid
+        for pm in outs
+        if (eid := pm[1].candidate.id)
     }
     wanted.update(
-        e.id for weak_outcomes, _sets in weak.values() for e, _m, _w in weak_outcomes if e.id
+        pm.candidate.id
+        for weak_outcomes, _sets in weak.values()
+        for pm, _w in weak_outcomes
+        if pm.candidate.id
     )
     aid_orcids, aid_names = await _corroboration_index(session, iid, wanted)
     listing_orcids = {
@@ -1235,7 +1267,7 @@ async def resolve_author_ids(
     orcid_claims = await _load_orcid_claims(session, iid)
     stats["orcid_claimed_persons"] = len(orcid_claims)
     # ── aggregation + corroboration + identity rows ─────────────────────
-    sink = _IdentitySink(session)
+    sink = _IdentitySink(session, write=not dry_run, collect=collect)
     per_arm, corroborated_alts = await _cascade_identities(
         institution,
         outcomes,
@@ -1269,7 +1301,7 @@ async def resolve_author_ids(
                     "external_id": aid,
                     "status": "confirmed",
                     "method": METHOD_ORCID,
-                    "confidence": CONFIDENCE[METHOD_ORCID],
+                    "confidence": POLICY.confidence(METHOD_ORCID),
                     "n_works": 0,
                     "orcid_corroborated": True,
                     "evidence": {
@@ -1343,7 +1375,7 @@ async def resolve_author_ids(
     # writer, and an uncommitted identity upsert vanishes with the session
     # (a --no-sweeps re-run must persist its pass like any other).
     await session.commit()
-    if not run_sweeps:
+    if not run_sweeps and not dry_run:
         # No IngestSession closes on this path, so the identity rows above
         # would otherwise reach serving with a stale cache epoch.
         await bump_cache_epoch(session)

@@ -39,6 +39,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from bibliocanon.person_match import bare_orcid, decompose_person_name
 from bibliofabric.orcid import OrcidClient
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -56,7 +57,6 @@ from ..models import (
     Institution,
     Work,
 )
-from .author_names import bare_orcid, decompose_name
 from .common import run_harvest
 
 logger = logging.getLogger(__name__)
@@ -423,7 +423,7 @@ async def discover_author_orcid(
     max_candidates = max(1, settings.orcid_max_candidates_per_author)
     inst_ror = normalize_ror(institution.ror)
     stats = {"candidates": 0, "ror_verified": 0, "skipped_decided": 0, "no_candidates": 0}
-    forms = decompose_name(author.name)
+    forms = decompose_person_name(author.name)
     family = " ".join(forms.family)
     if not family:
         return stats

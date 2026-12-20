@@ -29,10 +29,12 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from bibliocanon.person_match import bare_orcid
 from sqlalchemy import delete, insert, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from ..config import work_type_excluded
+from ..identifiers import normalize_ror
 from ..models import (
     Author,
     AuthorIdentity,
@@ -53,7 +55,6 @@ from ..vocab import (
     UNIVERSITY_ROOT_NAME,
     canonical_faculty,
 )
-from .author_names import bare_orcid, bare_ror
 
 logger = logging.getLogger(__name__)
 
@@ -294,7 +295,7 @@ async def fetch_local_source(session: AsyncSession, institution: Institution) ->
     # Confirmation rides the resolved root (see module docstring): the
     # root org carries the institution's bare ROR in the local adapter.
     if tree.root is not None and institution.ror:
-        data.org_rors = {tree.root: bare_ror(institution.ror)}
+        data.org_rors = {tree.root: normalize_ror(institution.ror)}
 
     # Pure persons: stream (uuid, orcid, payload) and keep only the fields
     # the ingest reads — cerif affiliations and display names. Parsed full

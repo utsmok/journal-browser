@@ -540,7 +540,7 @@ async def test_resolve_gates_and_admin_flip_sticks(db, institution_factory, admi
     stats = await resolve_author_ids(db, inst, run_sweeps=False)
     await db.commit()
 
-    assert stats["matched"] == 9  # alice bob dave eve + the five rung cases
+    assert stats["matched"] == 10  # alice bob dave eve p-ambig + the five rung cases
     assert stats["conflicted_authors"] == 2  # alice's twin + eve's namesakes
     assert stats["openaire"]["matched"] == 1
     assert stats["orcid_listing"] == 1
@@ -570,10 +570,12 @@ async def test_resolve_gates_and_admin_flip_sticks(db, institution_factory, admi
     assert rows[("p-eve", "a-eve2")].evidence["co_occurs_with_primary"] is True
     assert rows[("p-eve", "a-eve3")].status == "candidate"  # orcid contradiction
     oa_eve = rows[("p-eve", "orcid_______::eve1")]
+    # "Namesake, Eve" parses to (Eve, Namesake): the inverted form now
+    # hits the name-exact rung instead of degrading to initials.
     assert (oa_eve.source, oa_eve.status, oa_eve.method) == (
         "openaire",
         "confirmed",
-        "name-initials",
+        "name-exact",
     )
     frank = rows[("p-frank", "A-frank")]
     assert (frank.status, frank.method, frank.n_works, frank.evidence["source"]) == (
@@ -650,9 +652,11 @@ async def test_cascade_rung_decisions_as_stored_rows(db, institution_factory):
     cases = [
         ("p-orcid", "a-orcid", "orcid-exact", "confirmed"),
         ("p-name", "a-name", "name-exact", "confirmed"),
-        ("p-init", "a-init", "name-initials", "confirmed"),
-        ("p-family", "a-family", "family-unique", "confirmed"),
-        # The weakest rung always lands as candidate, zero conflicts or not.
+        # The balanced policy queues initials-only and family-only
+        # evidence for review: candidates, zero conflicts or not.
+        ("p-init", "a-init", "name-initials", "candidate"),
+        ("p-family", "a-family", "family-unique", "candidate"),
+        # The weakest rung always lands as candidate.
         ("p-fuzzy", "a-fuzzy", "name-fuzzy-strict", "candidate"),
     ]
     wanted = {uuid for uuid, *_rest in cases} | {"p-wang", "p-ambig"}
@@ -666,9 +670,13 @@ async def test_cascade_rung_decisions_as_stored_rows(db, institution_factory):
         assert row is not None, uuid
         assert (row.external_id, row.method, row.status) == (aid, method, status), uuid
     assert by_uuid["p-orcid"].orcid_corroborated is True
-    # CJK homonyms (family/fuzzy evidence must stay silent) and two
-    # same-family same-initial entries (ambiguous) store no row at all.
-    assert "p-wang" not in by_uuid and "p-ambig" not in by_uuid
+    # CJK homonyms (family/fuzzy evidence stays silent on the guarded
+    # common surname) store no row at all. "Max Velthuis" conflicts with
+    # Michael's full given name, so the initials rung resolves to the
+    # uncontradicted "M. Velthuis" entry — as a review candidate.
+    assert "p-wang" not in by_uuid
+    ambig = by_uuid["p-ambig"]
+    assert (ambig.external_id, ambig.method, ambig.status) == ("a-v1", "name-initials", "candidate")
 
 
 @requires_db

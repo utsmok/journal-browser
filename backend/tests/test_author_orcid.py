@@ -14,6 +14,7 @@ from types import SimpleNamespace
 from typing import cast
 
 import pytest
+from bibliocanon.person_match import bare_orcid
 from bibliofabric.orcid import OrcidClient
 from bibliofabric.orcid.models import (
     EmploymentsSection,
@@ -31,7 +32,6 @@ from sqlalchemy.exc import IntegrityError
 
 from conftest import requires_db
 from journal_browser.harvest.author_ids import resolve_author_ids
-from journal_browser.harvest.author_names import bare_orcid
 from journal_browser.harvest.author_orcid import (
     _discovery_fresh_uuids,
     _discovery_pool,
