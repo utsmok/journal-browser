@@ -167,6 +167,11 @@ def facts_of(repo: Any) -> dict[str, Any]:
             label = license_label(name, license.license_url)
             if label not in licenses:
                 licenses.append(label)
+    # A family name next to one of its licences adds nothing.
+    if any(label.startswith("CC ") for label in licenses):
+        licenses = [label for label in licenses if label != "Creative Commons"]
+    if {"ODbL", "ODC-By", "PDDL"} & set(licenses):
+        licenses = [label for label in licenses if label != "Open Data Commons"]
     return {
         "certificates": certificates_of(repo),
         "pid_systems": [str(p) for p in (repo.pid_systems or []) if p],

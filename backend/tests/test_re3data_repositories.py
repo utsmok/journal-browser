@@ -161,13 +161,13 @@ def test_certificates_accept_dict_and_list_extras():
             License(license_name="CC", license_url="https://creativecommons.org/licenses/"),
         ],
     )
-    assert r3.facts_of(labelled)["licenses"] == [
-        "CC BY-NC 4.0",
-        "Creative Commons",
-        "CC0",
-        "MIT",
-        "Copyright",
-    ]
+    # "Creative Commons" alone says less than the CC BY-NC 4.0 beside it.
+    assert r3.facts_of(labelled)["licenses"] == ["CC BY-NC 4.0", "CC0", "MIT", "Copyright"]
+    family_only = Repository(
+        entry_date="2026-01-01",
+        data_licenses=[License(license_name="CC", license_url="https://creativecommons.org/")],
+    )
+    assert r3.facts_of(family_only)["licenses"] == ["Creative Commons"]
 
     multiple = Repository(
         entry_date="2026-01-01",
