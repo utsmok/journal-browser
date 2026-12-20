@@ -50,6 +50,7 @@ def _client_classes() -> dict[str, tuple[type, type[BaseModel]]]:
     from bibliofabric.core import CoreClient, CoreSettings
     from bibliofabric.crossref import CrossrefClient, CrossrefSettings
     from bibliofabric.datacite import DataCiteClient, DataCiteSettings
+    from bibliofabric.dblp import DblpClient, DblpSettings
     from bibliofabric.europepmc import EuropePmcClient, EuropePmcSettings
     from bibliofabric.icite import ICiteClient, ICiteSettings
     from bibliofabric.mesh import MeshClient, MeshSettings
@@ -59,8 +60,10 @@ def _client_classes() -> dict[str, tuple[type, type[BaseModel]]]:
     from bibliofabric.opencitations import OpenCitationsClient, OpenCitationsSettings
     from bibliofabric.pubmed import PubmedClient, PubmedSettings
     from bibliofabric.pubtator import PubtatorClient, PubtatorSettings
+    from bibliofabric.rxiv import RxivClient, RxivSettings
     from bibliofabric.semanticscholar import SemanticScholarClient, SemanticScholarSettings
     from bibliofabric.wikidata import WikidataClient, WikidataSettings
+    from bibliofabric.zenodo import ZenodoClient, ZenodoSettings
 
     return {
         "openalex": (OpenAlexClient, OpenAlexSettings),
@@ -77,6 +80,9 @@ def _client_classes() -> dict[str, tuple[type, type[BaseModel]]]:
         "wikidata": (WikidataClient, WikidataSettings),
         "datacite": (DataCiteClient, DataCiteSettings),
         "icite": (ICiteClient, ICiteSettings),
+        "rxiv": (RxivClient, RxivSettings),
+        "dblp": (DblpClient, DblpSettings),
+        "zenodo": (ZenodoClient, ZenodoSettings),
     }
 
 
@@ -167,6 +173,11 @@ _pool: dict[tuple[str, str], Any] = {}
 _pool_lock = asyncio.Lock()
 
 
+#: Sources whose credentials land under a non-default Settings field
+#: (the rest take ``api_key``).
+_KEY_FIELDS: dict[str, str] = {"zenodo": "api_token"}
+
+
 async def _get(source: str, credential: str, api_key: str | None) -> Any:
     client_cls, settings_cls = _client_classes()[source]
     # Browser keys pool under their hash but log as 'user'
@@ -178,7 +189,7 @@ async def _get(source: str, credential: str, api_key: str | None) -> Any:
         if client is None:
             kwargs = _cache_kwargs()
             if api_key:
-                kwargs["api_key"] = api_key
+                kwargs[_KEY_FIELDS.get(source, "api_key")] = api_key
             client = client_cls(settings_cls(**kwargs))
             client.add_response_listener(_listener(source, logged))
             client.add_cache_hit_listener(
@@ -227,20 +238,23 @@ async def openalex(*, check_budget: bool = True) -> Any:
     return await _get("openalex", "server", settings.openalex_api_key)
 
 
-async def _keyed(source: str) -> Any:
-    """Sources that take an optional browser key; anonymous otherwise."""
+async def _keyed(source: str, server_key: str | None = None) -> Any:
+    """Sources that take an optional key: a browser key first, then the
+    project's server key from settings, anonymous otherwise."""
     key = current_keys.get().source_key(source)
     if key:
         return await _get(source, credential_id(key), key)
+    if server_key:
+        return await _get(source, "server", server_key)
     return await _get(source, "anonymous", None)
 
 
 async def semanticscholar() -> Any:
-    return await _keyed("semanticscholar")
+    return await _keyed("semanticscholar", get_settings().semanticscholar_api_key or None)
 
 
 async def pubmed() -> Any:
-    return await _keyed("pubmed")
+    return await _keyed("pubmed", get_settings().pubmed_api_key or None)
 
 
 async def opencitations() -> Any:
@@ -270,6 +284,21 @@ async def datacite() -> Any:
 async def icite() -> Any:
     """iCite (NIH): citation metrics for PubMed ids; free, no key."""
     return await _get("icite", "anonymous", None)
+
+
+async def rxiv() -> Any:
+    """bioRxiv/medRxiv preprint records; free, no key."""
+    return await _get("rxiv", "anonymous", None)
+
+
+async def dblp() -> Any:
+    """dblp CS bibliography; free, no key."""
+    return await _get("dblp", "anonymous", None)
+
+
+async def zenodo() -> Any:
+    token = get_settings().zenodo_api_token or None
+    return await _get("zenodo", "server" if token else "anonymous", token)
 
 
 async def wikidata() -> Any:

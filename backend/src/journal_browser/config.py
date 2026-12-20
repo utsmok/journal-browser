@@ -113,6 +113,11 @@ class Settings(BaseSettings):
     # Daily USD floor for the OpenAlex budget: stages stop cleanly when the
     # remaining budget falls below it (see harvest.common.openalex_budget_ok).
     openalex_reserve_usd: float = 0.25
+    # Server keys for the mapper's opt-in work sources; empty runs them
+    # anonymously (Semantic Scholar anonymous requests get 403).
+    semanticscholar_api_key: str = Field("", validation_alias="SEMANTICSCHOLAR_API_KEY")
+    pubmed_api_key: str = Field("", validation_alias="PUBMED_API_KEY")
+    zenodo_api_token: str = Field("", validation_alias="ZENODO_API_TOKEN")
     contact_email: str = Field(
         "",
         validation_alias=AliasChoices("JB_CONTACT_EMAIL", "CONTACT_EMAIL"),

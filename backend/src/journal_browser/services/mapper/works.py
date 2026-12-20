@@ -53,7 +53,18 @@ logger = logging.getLogger(__name__)
 Tier = Literal["light", "full"]
 
 LIGHT_SOURCES: tuple[str, ...] = ("openalex",)
-FULL_SOURCES: tuple[str, ...] = ("openalex", "crossref", "openaire", "datacite")
+FULL_SOURCES: tuple[str, ...] = (
+    "openalex",
+    "crossref",
+    "openaire",
+    "datacite",
+    "pubmed",
+    "icite",
+    "rxiv",
+    "dblp",
+    "zenodo",
+    "semanticscholar",
+)
 
 #: Fusable work-source names known to bibliocanon (for validation).
 _KNOWN_SOURCES = frozenset(spec.name for spec in WORK_SPECS)
@@ -190,6 +201,12 @@ async def mapper_canon_clients(sources: list[str]) -> dict[str, Any]:
         "datacite": mapper_clients.datacite,
         "openaire": mapper_clients.openaire,
         "europepmc": mapper_clients.europepmc,
+        "pubmed": mapper_clients.pubmed,
+        "icite": mapper_clients.icite,
+        "rxiv": mapper_clients.rxiv,
+        "dblp": mapper_clients.dblp,
+        "zenodo": mapper_clients.zenodo,
+        "semanticscholar": mapper_clients.semanticscholar,
     }
     resolved: dict[str, Any] = {}
     for source in sources:

@@ -1,11 +1,16 @@
 """works.py: identity merge, freshness skip, projection, embeddings."""
 
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from typing import Any
 
+import httpx
 import pytest
 from bibliocanon.model import EntityKind
 from bibliocanon.record import WorkFacts
+from bibliocanon.store import Store
 from bibliocanon.work import Work
+from bibliofabric import BaseApiClient
 from sqlalchemy import select
 
 from journal_browser.models import MapperProject, MapperProjectPaper, MapperWork
@@ -185,7 +190,18 @@ async def test_ensure_embeddings_hashes_and_stores(db, monkeypatch) -> None:
 
 def test_tier_sources_europepmc_setting() -> None:
     assert works.tier_sources("light") == ["openalex"]
-    assert works.tier_sources("full") == ["openalex", "crossref", "openaire", "datacite"]
+    assert works.tier_sources("full") == [
+        "openalex",
+        "crossref",
+        "openaire",
+        "datacite",
+        "pubmed",
+        "icite",
+        "rxiv",
+        "dblp",
+        "zenodo",
+        "semanticscholar",
+    ]
     assert works.tier_sources("full", {"europepmc": True})[-1] == "europepmc"
     assert works.tier_sources("light", {"europepmc": True}) == ["openalex"]
 
@@ -475,3 +491,95 @@ def test_freshness_days_project_override() -> None:
     assert works.freshness_days({}) == works.get_settings().mapper_freshness_days
     assert works.freshness_days(None) == works.get_settings().mapper_freshness_days
     assert works.freshness_days({"freshness_days": 0}) == works.get_settings().mapper_freshness_days
+
+
+class _StubClient(BaseApiClient):
+    """A bibliocanon-compatible client without HTTP machinery: the canon's
+    resolver only accepts BaseApiClient instances, its fetchers only touch
+    the resource attributes set below."""
+
+    def __init__(self, **resources: Any) -> None:
+        self._response_listeners: list[Any] = []
+        self._cache_hit_listeners: list[Any] = []
+        for name, resource in resources.items():
+            setattr(self, name, resource)
+
+
+def _stub_openalex() -> Any:
+    """OpenAlex client stub: one DOI answers with the oa_work model."""
+
+    async def batch_get(values: Any, field: str | None = None) -> dict[str, Any]:
+        return {value: oa_work() for value in values}
+
+    return _StubClient(works=SimpleNamespace(batch_get=batch_get))
+
+
+def _stub_semanticscholar() -> Any:
+    """Semantic Scholar client stub: every paper lookup answers 403."""
+
+    async def get(_pid: str) -> None:
+        request = httpx.Request("GET", "https://api.semanticscholar.org/graph/v1/papers/x")
+        response = httpx.Response(403, request=request)
+        raise httpx.HTTPStatusError("403 Forbidden", request=request, response=response)
+
+    return _StubClient(papers=SimpleNamespace(get=get))
+
+
+def _offline_clients() -> dict[str, Any]:
+    """The remaining full-tier sources answer cleanly empty (a DOI query
+    gives them nothing); datacite's per-id fetch raises instead, the one
+    shape its fetcher cannot answer empty."""
+
+    async def batch_by_doi(_pids: Any) -> dict[str, Any]:
+        return {}
+
+    async def by_ids(_ids: list[str]) -> list[Any]:
+        return []
+
+    async def by_doi(_value: str) -> list[Any]:
+        return []
+
+    async def search(**_kwargs: Any) -> Any:
+        return SimpleNamespace(results=[])
+
+    async def doi_get(_value: str) -> Any:
+        raise RuntimeError("stub: datacite offline")
+
+    return {
+        "crossref": _StubClient(works=SimpleNamespace(batch_get_by_doi=batch_by_doi)),
+        "openaire": _StubClient(research_products=SimpleNamespace(batch_get_by_doi=batch_by_doi)),
+        "pubmed": _StubClient(records=SimpleNamespace(by_ids=by_ids)),
+        "icite": _StubClient(pubs=SimpleNamespace(batch_get_by_pmid=batch_by_doi)),
+        "rxiv": _StubClient(details=SimpleNamespace(by_doi=by_doi)),
+        "dblp": _StubClient(publications=SimpleNamespace(search=search)),
+        "zenodo": _StubClient(records=SimpleNamespace(search=search)),
+        "datacite": _StubClient(dois=SimpleNamespace(get=doi_get)),
+    }
+
+
+async def test_full_tier_failing_optin_source_does_not_break_the_resolve(
+    db, monkeypatch, tmp_path
+) -> None:
+    """A full-tier lookup runs all opt-in sources; one failing source
+    (Semantic Scholar answering 403 anonymously) is recorded as a stored
+    failed ask while the OpenAlex answer still fuses into a row."""
+    monkeypatch.setattr(works, "canon_store", lambda: Store(tmp_path / "canon.sqlite"))
+    stubs = {
+        "openalex": _stub_openalex(),
+        "semanticscholar": _stub_semanticscholar(),
+        **_offline_clients(),
+    }
+    for source, client in stubs.items():
+
+        async def _getter(_client=client):
+            return _client
+
+        monkeypatch.setattr(works.mapper_clients, source, _getter)
+    out = await works.lookup(db, ["10.1234/mapper-test"], tier="full")
+    assert out.keys() == {"10.1234/mapper-test"}
+    row = await db.get(MapperWork, out["10.1234/mapper-test"])
+    assert row.title == "A mapper test work"
+    assert row.tier == "full"
+    store = works.canon_store()
+    ask = store.latest_ask("semanticscholar", "doi", "10.1234/mapper-test", entity="work")
+    assert ask is not None and ask.outcome == "failed"
