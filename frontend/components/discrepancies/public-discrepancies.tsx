@@ -67,9 +67,9 @@ function CorrectionButton({ item }: { item: VenueDiscrepancy }) {
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
       <Button size="sm" variant="outline" onClick={() => void copy()}>
-        {state === "idle" ? t("copyCorrection") : message}
+        {t("copyCorrection")}
       </Button>
-      <span role="status" className="sr-only">
+      <span role="status" className="text-xs text-muted-foreground">
         {state === "idle" ? "" : message}
       </span>
     </span>
@@ -87,6 +87,7 @@ export function PublicDiscrepancies() {
   const [page, setPage] = useState(0);
   const [data, setData] = useState<PublicDiscrepancyPage | null>(null);
   const [loading, setLoading] = useState(true);
+  const [notVerified, setNotVerified] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const params = new URLSearchParams({
@@ -105,13 +106,17 @@ export function PublicDiscrepancies() {
       .then((result) => {
         setData(result);
         setError(null);
+        setNotVerified(false);
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
         if (err instanceof ApiError && err.status === 404) {
-          setError(t("notVerified"));
-        } else if (!controller.signal.aborted) {
-          setError(t("loadFailed", { message: err instanceof Error ? err.message : String(err) }));
+          setError(null);
+          setNotVerified(true);
+        } else {
+          console.error("disagreement list failed:", err);
+          setError(t("loadFailed"));
+          setNotVerified(false);
         }
       })
       .finally(() => {
@@ -141,7 +146,7 @@ export function PublicDiscrepancies() {
         {summary && (
           <p className="text-sm text-muted-foreground">
             {t("verifiedNote", {
-              confirmed: formatInt(summary.confirmed),
+              confirmed: formatInt(summary.confirmed + summary.confirmed_absent),
               total: formatInt(summary.rows_total),
             })}
             {summary.mismatched + summary.payload_missing > 0 &&
@@ -166,7 +171,7 @@ export function PublicDiscrepancies() {
               setPage(0);
             }}
           >
-            <option value="all">All ({formatInt(allCount)})</option>
+            <option value="all">{t("all", { count: formatInt(data?.total ?? 0) })}</option>
             {[...perSource].map(([name, count]) => (
               <option key={name} value={name}>
                 {labelOf(t, SOURCE_KEYS, name)} ({formatInt(count)})
@@ -187,7 +192,7 @@ export function PublicDiscrepancies() {
               setPage(0);
             }}
           >
-            <option value="all">All ({formatInt(data?.total ?? 0)})</option>
+            <option value="all">{t("all", { count: formatInt(data?.total ?? 0) })}</option>
             {[...perField].map(([name, count]) => (
               <option key={name} value={name}>
                 {labelOf(t, FIELD_KEYS, name)} ({formatInt(count)})
@@ -208,7 +213,10 @@ export function PublicDiscrepancies() {
         </label>
       </div>
       {error && <p className="text-sm text-destructive">{error}</p>}
-      {loading && !error && <p className="text-sm text-muted-foreground">…</p>}
+      {loading && <p className="text-sm text-muted-foreground">{t("loading")}</p>}
+      {!loading && notVerified && (
+        <p className="text-sm text-muted-foreground">{t("notVerified")}</p>
+      )}
       {!loading && !error && items.length === 0 && (
         <p className="text-sm text-muted-foreground">
           {allCount === 0 ? t("empty") : t("emptyFiltered")}
@@ -255,6 +263,11 @@ export function PublicDiscrepancies() {
                 </TableCell>
                 <TableCell className="whitespace-nowrap text-xs">
                   {labelOf(t, LEVEL_KEYS, item.level)}
+                  {item.evidence && (
+                    <span className="mt-1 block max-w-40 whitespace-normal text-muted-foreground">
+                      {item.evidence}
+                    </span>
+                  )}
                 </TableCell>
                 <TableCell>
                   <div className="flex flex-wrap items-center gap-3">

@@ -9443,6 +9443,50 @@ export interface components {
             } | null;
         };
         /**
+         * PublicDiscrepancyOut
+         * @description One listed disagreement shown on the public page: for rows whose
+         *     kept answer the DOAJ CSV feed confirms without the stored record,
+         *     the evidence sentence says so.
+         */
+        PublicDiscrepancyOut: {
+            /** Issn L */
+            issn_l: string;
+            /** Title */
+            title?: string | null;
+            /** Openalex Id */
+            openalex_id?: string | null;
+            /** Field */
+            field: string;
+            /** Level */
+            level: string;
+            /**
+             * Chosen
+             * @default []
+             */
+            chosen: string[];
+            /**
+             * Values
+             * @default {}
+             */
+            values: {
+                [key: string]: unknown;
+            };
+            /**
+             * Dissent
+             * @default []
+             */
+            dissent: string[];
+            /**
+             * Fix At
+             * @default {}
+             */
+            fix_at: {
+                [key: string]: components["schemas"]["CorrectionChannel"];
+            };
+            /** Evidence */
+            evidence?: string | null;
+        };
+        /**
          * PublicDiscrepancyPageOut
          * @description One page of verified journal disagreements for the public
          *     discrepancies page, with the withheld-row counts.
@@ -9451,7 +9495,7 @@ export interface components {
             /** Total */
             total: number;
             /** Items */
-            items: components["schemas"]["VenueDiscrepancyOut"][];
+            items: components["schemas"]["PublicDiscrepancyOut"][];
             /** Groups */
             groups: components["schemas"]["VenueDiscrepancyGroupOut"][];
             summary: components["schemas"]["VerificationSummaryOut"];
@@ -11006,6 +11050,11 @@ export interface components {
              */
             confirmed: number;
             /**
+             * Confirmed Absent
+             * @default 0
+             */
+            confirmed_absent: number;
+            /**
              * Mismatched
              * @default 0
              */
@@ -11034,6 +11083,11 @@ export interface components {
              * @default 0
              */
             confirmed: number;
+            /**
+             * Confirmed Absent
+             * @default 0
+             */
+            confirmed_absent: number;
             /**
              * Mismatched
              * @default 0

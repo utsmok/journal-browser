@@ -43647,6 +43647,93 @@
         "type": "object",
         "title": "ProjectPatch"
       },
+      "PublicDiscrepancyOut": {
+        "properties": {
+          "issn_l": {
+            "type": "string",
+            "title": "Issn L"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "openalex_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Openalex Id"
+          },
+          "field": {
+            "type": "string",
+            "title": "Field"
+          },
+          "level": {
+            "type": "string",
+            "title": "Level"
+          },
+          "chosen": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Chosen",
+            "default": []
+          },
+          "values": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Values",
+            "default": {}
+          },
+          "dissent": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Dissent",
+            "default": []
+          },
+          "fix_at": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CorrectionChannel"
+            },
+            "type": "object",
+            "title": "Fix At",
+            "default": {}
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence"
+          }
+        },
+        "type": "object",
+        "required": [
+          "issn_l",
+          "field",
+          "level"
+        ],
+        "title": "PublicDiscrepancyOut",
+        "description": "One listed disagreement shown on the public page: for rows whose\nkept answer the DOAJ CSV feed confirms without the stored record,\nthe evidence sentence says so."
+      },
       "PublicDiscrepancyPageOut": {
         "properties": {
           "total": {
@@ -43655,7 +43742,7 @@
           },
           "items": {
             "items": {
-              "$ref": "#/components/schemas/VenueDiscrepancyOut"
+              "$ref": "#/components/schemas/PublicDiscrepancyOut"
             },
             "type": "array",
             "title": "Items"
@@ -48039,6 +48126,11 @@
             "title": "Confirmed",
             "default": 0
           },
+          "confirmed_absent": {
+            "type": "integer",
+            "title": "Confirmed Absent",
+            "default": 0
+          },
           "mismatched": {
             "type": "integer",
             "title": "Mismatched",
@@ -48068,6 +48160,11 @@
           "confirmed": {
             "type": "integer",
             "title": "Confirmed",
+            "default": 0
+          },
+          "confirmed_absent": {
+            "type": "integer",
+            "title": "Confirmed Absent",
             "default": 0
           },
           "mismatched": {

@@ -4,8 +4,10 @@ read, and /{issn_l}/{field}/corrections the report text for one of them.
 Read-only by design: the rows come from the raw-payload re-check
 (jobs/verify_discrepancies.py stores the outcome as one JSON artifact,
 services/discrepancy_verification.py), so only rows whose stored values
-still reproduce from the stored payloads are listed; the summary counts
-the withheld rows and why. No login, no curation actions, no pin
+still reproduce are listed — from the stored payloads, or for
+``confirmed_absent`` rows from the DOAJ CSV feed's own journal columns
+when the stored DOAJ record is absent; the summary counts the withheld
+rows and why. No login, no curation actions, no pin
 preview: the admin surface keeps those. Correction drafts are the one
 write-shaped output, and they render read-only text for confirmed rows
 only, for reports to the sources."""
@@ -17,6 +19,7 @@ from fastapi import APIRouter, HTTPException, Query
 
 from ..schemas import (
     CorrectionDraftsOut,
+    PublicDiscrepancyOut,
     PublicDiscrepancyPageOut,
     VenueDiscrepancyGroupOut,
 )
@@ -43,9 +46,9 @@ async def list_public_discrepancies(
         raise HTTPException(404, "not verified yet: jobs/verify_discrepancies.py writes the report")
     levels = {"conflict", "minor"} if include_minor else {"conflict"}
     shown = [
-        row
+        PublicDiscrepancyOut(**row.model_dump(), evidence=row.verification.evidence)
         for row in artifact.rows
-        if row.verification.status == "confirmed"
+        if row.verification.status in ("confirmed", "confirmed_absent")
         and row.level in levels
         and (source is None or source in row.dissent)
         and (field is None or row.field == field)
@@ -70,7 +73,9 @@ async def get_public_correction_drafts(
     disagreement, in the shape its channel takes."""
     artifact = load_verification()
     confirmed = bool(artifact) and any(
-        row.issn_l == issn_l and row.field == field and row.verification.status == "confirmed"
+        row.issn_l == issn_l
+        and row.field == field
+        and row.verification.status in ("confirmed", "confirmed_absent")
         for row in artifact.rows
     )
     if not confirmed:

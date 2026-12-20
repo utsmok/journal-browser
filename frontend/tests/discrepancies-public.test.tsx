@@ -38,6 +38,7 @@ const PAGE: PublicDiscrepancyPage = {
       values: { doaj: true, openalex: false },
       dissent: ["openalex"],
       fix_at: {},
+      evidence: null,
     },
   ],
   groups: [{ source: "openalex", field: "in_doaj", level: "conflict", count: 1 }],
@@ -45,6 +46,7 @@ const PAGE: PublicDiscrepancyPage = {
     generated_at: "2026-12-20T00:00:00Z",
     rows_total: 3,
     confirmed: 1,
+    confirmed_absent: 0,
     mismatched: 1,
     payload_missing: 1,
     by_field: {},
@@ -81,13 +83,42 @@ describe("<PublicDiscrepancies>", () => {
     expect(screen.getByRole("button", { name: "Copy report text" })).toBeInTheDocument();
   });
 
+  it("shows the feed note on a row the DOAJ dump confirms", async () => {
+    vi.mocked(apiGet).mockResolvedValue({
+      ...PAGE,
+      items: [
+        {
+          ...PAGE.items[0],
+          evidence:
+            "DOAJ's journal feed lists this journal (flag recorded 2026-11-19, feed data as of 2026-12-19); the stored record is absent, and the feed's own answer confirms the kept value",
+        },
+      ],
+      summary: {
+        ...PAGE.summary,
+        confirmed: 0,
+        confirmed_absent: 1,
+        mismatched: 0,
+        payload_missing: 0,
+      },
+    });
+    renderPage();
+    expect(
+      await screen.findByText(/feed lists this journal/, { exact: false }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "1 of 3 listed disagreements were re-checked against the stored source records",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("says how many rows are withheld and why", async () => {
     vi.mocked(apiGet).mockResolvedValue(PAGE);
 
     renderPage();
 
     const note = await screen.findByText(
-      "1 of 3 listed disagreements re-checked against the stored source records 1 withheld because the source records now give different values, 1 withheld because a source record is missing",
+      "1 of 3 listed disagreements were re-checked against the stored source records 1 withheld because the source records now give different values, 1 withheld because a source record is missing",
     );
     expect(note).toBeInTheDocument();
   });
@@ -113,7 +144,10 @@ describe("next.config robots headers", () => {
         Object.fromEntries(rule.headers.map((h) => [h.key, h.value])),
       ]),
     );
-    expect(rules["/ut/discrepancies"]["X-Robots-Tag"]).toBe("noindex, nofollow");
+    expect(rules["/:inst/discrepancies"]["X-Robots-Tag"]).toBe("noindex, nofollow");
+    // One source covers every institution's copy of the report (/ut, /rug, …);
+    // the dumps rules keep their own sources.
+    expect(Object.keys(rules)).toContain("/dumps/:path*");
     expect(rules["/dumps/:path*"]["X-Robots-Tag"]).toBe("noindex, nofollow");
   });
 });

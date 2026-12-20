@@ -601,6 +601,7 @@ class VerificationCounts(BaseModel):
     listing reached in the raw-payload re-check (jobs/verify_discrepancies.py)."""
 
     confirmed: int = 0
+    confirmed_absent: int = 0
     mismatched: int = 0
     payload_missing: int = 0
 
@@ -610,11 +611,14 @@ class RowVerificationOut(BaseModel):
     disagreement: every source's value re-derived from the stored raw
     payload, the dissent re-run through bibliocanon's comparator."""
 
-    status: Literal["confirmed", "mismatched", "payload_missing"]
+    status: Literal["confirmed", "confirmed_absent", "mismatched", "payload_missing"]
     reasons: list[str] = []
     """Why a row is mismatched, in checked order."""
     missing: list[str] = []
     """Sources whose stored payload is absent or no longer parses."""
+    evidence: str | None = None
+    """For confirmed_absent rows, what confirms the kept answer without
+    the stored payload (the DOAJ CSV feed flag and its date)."""
 
 
 class VerifiedDiscrepancyOut(VenueDiscrepancyOut):
@@ -630,6 +634,7 @@ class VerificationSummaryOut(BaseModel):
     generated_at: datetime
     rows_total: int
     confirmed: int = 0
+    confirmed_absent: int = 0
     mismatched: int = 0
     payload_missing: int = 0
     by_field: dict[str, VerificationCounts] = {}
@@ -647,11 +652,19 @@ class DiscrepancyVerificationOut(BaseModel):
     rows: list[VerifiedDiscrepancyOut]
 
 
+class PublicDiscrepancyOut(VenueDiscrepancyOut):
+    """One listed disagreement shown on the public page: for rows whose
+    kept answer the DOAJ CSV feed confirms without the stored record,
+    the evidence sentence says so."""
+
+    evidence: str | None = None
+
+
 class PublicDiscrepancyPageOut(BaseModel):
     """One page of verified journal disagreements for the public
     discrepancies page, with the withheld-row counts."""
 
     total: int
-    items: list[VenueDiscrepancyOut]
+    items: list[PublicDiscrepancyOut]
     groups: list[VenueDiscrepancyGroupOut]
     summary: VerificationSummaryOut

@@ -169,6 +169,60 @@ async def test_verifier_reports_mismatch_and_missing_payloads(db):
 
 
 @requires_db
+async def test_verifier_confirms_rows_the_doaj_feed_flag_backs(db):
+    """A journal DOAJ lists whose stored record never landed: the feed's
+    denormalized journal columns give the same answers the provenance
+    records, the OpenAlex dissent still re-derives from its payload and
+    differs, so the rows confirm as confirmed_absent; the cross-field row
+    needs the record itself and stays withheld."""
+    doaj = dict(DOAJ, bibjson=dict(DOAJ["bibjson"], pissn="1234-5679"))
+    openalex = dict(OPENALEX, issn_l="1234-5679")
+    venue = fuse_journal("1234-5679", doaj_record(doaj, _NOW), openalex_record(openalex, _NOW))
+    assert venue is not None
+    # Another journal's landed DOAJ record stamps the feed the evidence
+    # line cites.
+    await _store(
+        db,
+        "doaj",
+        "journal",
+        "9999-9991",
+        dict(DOAJ, bibjson=dict(DOAJ["bibjson"], pissn="9999-9991")),
+    )
+    await _store(db, "openalex", "sources", "S123456789", openalex)
+    db.add(
+        journal_factory(
+            "1234-5679",
+            doaj_in_doaj=True,
+            doaj_boai=True,
+            doaj_has_apc=False,
+            doaj_harvested_at=datetime(2026, 11, 19, tzinfo=UTC),
+            openalex_id="S123456789",
+            fused_provenance=venue_provenance(venue),
+        )
+    )
+    await db.commit()
+
+    assert await main([]) == 0
+    artifact = await _artifact()
+    by_row = {(r.issn_l, r.field): r for r in artifact.rows}
+    assert by_row[("1234-5679", "in_doaj")].verification.status == "confirmed_absent"
+    evidence = by_row[("1234-5679", "in_doaj")].verification.evidence
+    assert evidence is not None and "feed data as of" in evidence
+    assert evidence is not None and "2026-11-19" in evidence
+    assert by_row[("1234-5679", APC_CROSS_FIELD)].verification.status == "payload_missing"
+    assert artifact.summary.rows_total == 2
+    assert artifact.summary.confirmed == 0
+    assert artifact.summary.confirmed_absent == 1
+    assert artifact.summary.payload_missing == 1
+    assert artifact.summary.by_field["in_doaj"].confirmed_absent == 1
+    assert artifact.summary.by_source["openalex"].confirmed_absent == 1
+    assert artifact.summary.by_source["openalex"].payload_missing == 1
+    csv_text = (_report_dir() / "discrepancies_report.csv").read_text()
+    assert "in_doaj,openalex,conflict,confirmed_absent,1" in csv_text
+    assert "total,confirmed_absent,1" in csv_text
+
+
+@requires_db
 async def test_verifier_reruns_the_comparator_on_confirmed_rows(db, monkeypatch):
     """A value set that fuses identically still counts as mismatched when
     the comparator would call the dissent equal: the re-check does not

@@ -25,7 +25,7 @@ const nextConfig = {
         // The public discrepancies report and the dump files are public
         // but unlinked on purpose: no crawler may list them, and no other
         // page or sitemap links to them.
-        source: "/ut/discrepancies",
+        source: "/:inst/discrepancies",
         headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
       },
       {

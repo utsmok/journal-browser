@@ -74,9 +74,9 @@ function CorrectionButton({
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
       <Button size="sm" variant="outline" onClick={() => void copy()}>
-        {state === "idle" ? t("discrepancies.copyCorrection") : message}
+        {t("discrepancies.copyCorrection")}
       </Button>
-      <span role="status" className="sr-only">
+      <span role="status" className="text-xs text-muted-foreground">
         {state === "idle" ? "" : message}
       </span>
     </span>

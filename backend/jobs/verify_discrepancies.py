@@ -5,11 +5,13 @@ re-derives each source's value from the raw stored source payload
 (source_records, through bibliocanon's own venue adapters) and confirms
 it equals the value in journals.fused_provenance; it also re-runs the
 dissent through bibliocanon's comparator and confirms the dissenting
-value really differs. Every listed row lands in one of three outcomes:
-confirmed, mismatched (values, chosen sources, dissent, or conflict
-level no longer reproduce from the payloads), or payload_missing (a
-named source's payload is absent or no longer parses, or the journal no
-longer fuses at all).
+value really differs. Every listed row lands in one of four outcomes:
+confirmed, confirmed_absent (the DOAJ record is absent but the DOAJ CSV
+feed's denormalized journal columns confirm the kept answer, and the
+dissent still re-derives from its payload and differs), mismatched
+(values, chosen sources, dissent, or conflict level no longer reproduce
+from the payloads), or payload_missing (a named source's payload is
+absent or no longer parses, or the journal no longer fuses at all).
 
 Writes `landing/verification/discrepancies_verification.json` (the
 per-row outcome the public endpoint serves from) and
@@ -38,7 +40,7 @@ from bibliocanon.model import ConflictLevel, EntityKind
 from bibliocanon.record import KINDS
 from bibliocanon.venue import VenueFacts
 from pydantic import TypeAdapter
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from journal_browser.config import get_settings
@@ -141,16 +143,120 @@ def _dissent_comparator_reasons(field: str, venue: Any, fresh: dict[str, Any]) -
     return reasons
 
 
+def _norm(field: str, value: Any) -> Any:
+    """One stored JSON value normalized the way bibliocanon types it, so
+    JSON-shaped and model-shaped copies of the same answer compare equal."""
+    typed = _typed(field, value)
+    if isinstance(typed, list):
+        return [v.model_dump(mode="json") if hasattr(v, "model_dump") else v for v in typed]
+    return typed.model_dump(mode="json") if hasattr(typed, "model_dump") else typed
+
+
+def _doaj_flag_confirms(field: str, value: Any, row: Any) -> bool:
+    """Whether the DOAJ CSV feed's denormalized journal columns give the
+    same answer the provenance records for DOAJ (harvest/doaj.py writes
+    them from the same CSV row the record was built from). The feed lists
+    the journal — a complete dump, not a lookup — so its flag is evidence,
+    not absence."""
+    if row.doaj_in_doaj is not True:
+        return False
+    if field == "in_doaj":
+        return value is True
+    if field == "open_access":
+        return row.doaj_boai is not None and value == row.doaj_boai
+    if field == "has_apc":
+        return row.doaj_has_apc is not None and value == row.doaj_has_apc
+    if field == "apc":
+        return row.doaj_apc_max is not None and _norm(field, value) == _norm(
+            field, {"value": float(row.doaj_apc_max), "currency": row.doaj_apc_currency}
+        )
+    if field == "apc_prices":
+        return row.doaj_apc_max is not None and _norm(
+            field, [{"value": float(row.doaj_apc_max), "currency": row.doaj_apc_currency}]
+        ) == _norm(field, value if isinstance(value, list) else [value])
+    return False
+
+
+def _fresh_source_value(
+    issn_l: str, field: str, records: dict[str, Any], source: str
+) -> Any | None:
+    """One source's value for one field, re-derived by fusing its own
+    record alone (the value the full fusion carries in provenance when
+    the other sources join)."""
+    record = records.get(source)
+    if record is None:
+        return None
+    venue = fuse_journal(
+        issn_l,
+        record if source == "doaj" else None,
+        record if source == "openalex" else None,
+        record if source == "crossref_journals" else None,
+        record if source == "wikidata" else None,
+        record if source == "issn_portal" else None,
+    )
+    provenance = venue.provenance.get(field) if venue is not None else None
+    return provenance.values.get(source) if provenance is not None else None
+
+
+def _absent_outcome(
+    entry: dict[str, Any], row: Any, records: dict[str, Any], dump_at: datetime | None
+) -> RowVerificationOut | None:
+    """confirmed_absent when the kept answer survives without the stored
+    payload: DOAJ's feed flag gives the same answer, every other named
+    source's value still re-derives from its payload, and the dissent
+    still differs under the comparator. None keeps the row withheld."""
+    values = entry["values"]
+    if "doaj" not in values or not set(values) - {"doaj"} <= set(records):
+        return None
+    if not _doaj_flag_confirms(entry["field"], values["doaj"], row):
+        return None
+    rule = _RULES.get(entry["field"])
+    canonical = _typed(entry["field"], values["doaj"])
+    for source in set(values) - {"doaj"}:
+        fresh = _fresh_source_value(row.issn_l, entry["field"], records, source)
+        if fresh is None or _cell(_norm(entry["field"], fresh)) != _cell(
+            _norm(entry["field"], values[source])
+        ):
+            return None
+        if rule is not None and rule.compare is not None:
+            level = rule.compare([canonical, _typed(entry["field"], fresh)])
+        else:
+            level = (
+                ConflictLevel.NONE
+                if canonical == _typed(entry["field"], fresh)
+                else ConflictLevel.CONFLICT
+            )
+        if level is ConflictLevel.NONE:
+            return None
+    recorded = (
+        row.doaj_harvested_at.strftime("%Y-%m-%d")
+        if row.doaj_harvested_at is not None
+        else "an earlier harvest"
+    )
+    feed = f", feed data as of {dump_at:%Y-%m-%d}" if dump_at is not None else ""
+    return RowVerificationOut(
+        status="confirmed_absent",
+        evidence=(
+            f"DOAJ's journal feed lists this journal (flag recorded {recorded}{feed}); "
+            "the stored record is absent, and the feed's own answer confirms the kept value"
+        ),
+        missing=["doaj"],
+    )
+
+
 def _verify_row(
     entry: dict[str, Any],
     venue: Any,
     fresh_entries: dict[str, dict[str, Any]],
     missing: set[str],
+    row: Any,
+    records: dict[str, Any],
+    dump_at: datetime | None,
 ) -> RowVerificationOut:
     """One listed disagreement against the re-derived fusion."""
     field = entry["field"]
     if venue is None:
-        return RowVerificationOut(
+        return _absent_outcome(entry, row, records, dump_at) or RowVerificationOut(
             status="payload_missing",
             reasons=["the stored payloads no longer fuse this journal"],
             missing=sorted(missing),
@@ -244,18 +350,30 @@ async def _verify(session: AsyncSession, *, dry_run: bool) -> DiscrepancyVerific
         )
         journal["entries"].append(entry)
 
+    dump_at = (
+        await session.execute(
+            text("SELECT max(harvested_at) FROM source_records WHERE source = 'doaj'")
+        )
+    ).scalar_one_or_none()
     verified: list[VerifiedDiscrepancyOut] = []
     by_field: dict[str, VerificationCounts] = {}
     by_source: dict[str, VerificationCounts] = {}
     unlisted_new = 0
-    examples: list[str] = []
+    examples: dict[str, list[str]] = {}
     conn = await session.connection()
     for chunk in batched(sorted(listed), CHUNK):
         journal_rows = (
             await session.execute(
-                select(Journal.issn_l, Journal.doaj_in_doaj, Journal.openalex_id).where(
-                    Journal.issn_l.in_(chunk)
-                )
+                select(
+                    Journal.issn_l,
+                    Journal.doaj_in_doaj,
+                    Journal.openalex_id,
+                    Journal.doaj_harvested_at,
+                    Journal.doaj_boai,
+                    Journal.doaj_has_apc,
+                    Journal.doaj_apc_max,
+                    Journal.doaj_apc_currency,
+                ).where(Journal.issn_l.in_(chunk))
             )
         ).all()
         by_issn = {row.issn_l: row for row in journal_rows}
@@ -288,7 +406,7 @@ async def _verify(session: AsyncSession, *, dry_run: bool) -> DiscrepancyVerific
                 if _fresh_cross_field(venue) is not None and APC_CROSS_FIELD not in listed_fields:
                     unlisted_new += 1
             for entry in listed[issn_l]["entries"]:
-                outcome = _verify_row(entry, venue, fresh_entries, missing)
+                outcome = _verify_row(entry, venue, fresh_entries, missing, row, records, dump_at)
                 verified.append(
                     VerifiedDiscrepancyOut(
                         issn_l=issn_l,
@@ -309,16 +427,18 @@ async def _verify(session: AsyncSession, *, dry_run: bool) -> DiscrepancyVerific
                     setattr(
                         source_counts, outcome.status, getattr(source_counts, outcome.status) + 1
                     )
-                if outcome.status != "confirmed" and len(examples) < 5:
+                bucket = examples.setdefault(outcome.status, [])
+                if outcome.status != "confirmed" and len(bucket) < 5:
                     why = "; ".join(outcome.reasons)
                     if outcome.missing:
                         why += f" (missing payloads: {', '.join(outcome.missing)})"
-                    examples.append(f"{issn_l} {entry['field']} [{outcome.status}]: {why}")
+                    bucket.append(f"{issn_l} {entry['field']} [{outcome.status}]: {why}")
 
     summary = VerificationSummaryOut(
         generated_at=datetime.now(UTC),
         rows_total=len(verified),
         confirmed=sum(r.verification.status == "confirmed" for r in verified),
+        confirmed_absent=sum(r.verification.status == "confirmed_absent" for r in verified),
         mismatched=sum(r.verification.status == "mismatched" for r in verified),
         payload_missing=sum(r.verification.status == "payload_missing" for r in verified),
         by_field=dict(sorted(by_field.items())),
@@ -328,15 +448,17 @@ async def _verify(session: AsyncSession, *, dry_run: bool) -> DiscrepancyVerific
     report_dir = Path(get_settings().landing_dir) / "verification"
     report_dir.mkdir(parents=True, exist_ok=True)
     _write_csv(report_dir / "discrepancies_report.csv", verified, summary)
-    for line in examples:
-        logger.info("mismatch example: %s", line)
+    for status in ("confirmed_absent", "mismatched", "payload_missing"):
+        for line in examples.get(status, []):
+            logger.info("%s example: %s", status, line)
     result = DiscrepancyVerificationOut(summary=summary, rows=verified)
     if dry_run:
         logger.info(
-            "verification (dry run, report only): %d rows, %d confirmed, %d mismatched, "
-            "%d payload missing, %d unlisted new",
+            "verification (dry run, report only): %d rows, %d confirmed, %d confirmed absent, "
+            "%d mismatched, %d payload missing, %d unlisted new",
             summary.rows_total,
             summary.confirmed,
+            summary.confirmed_absent,
             summary.mismatched,
             summary.payload_missing,
             summary.unlisted_new,
@@ -347,10 +469,11 @@ async def _verify(session: AsyncSession, *, dry_run: bool) -> DiscrepancyVerific
     tmp.write_text(result.model_dump_json(), encoding="utf-8")
     tmp.replace(artifact)
     logger.info(
-        "verification complete: %d rows, %d confirmed, %d mismatched, %d payload missing, "
-        "%d unlisted new; artifact %s",
+        "verification complete: %d rows, %d confirmed, %d confirmed absent, %d mismatched, "
+        "%d payload missing, %d unlisted new; artifact %s",
         summary.rows_total,
         summary.confirmed,
+        summary.confirmed_absent,
         summary.mismatched,
         summary.payload_missing,
         summary.unlisted_new,
@@ -380,6 +503,7 @@ def _write_csv(
             writer.writerow([field, source, level, status, n])
         writer.writerow([])
         writer.writerow(["total", "confirmed", summary.confirmed])
+        writer.writerow(["total", "confirmed_absent", summary.confirmed_absent])
         writer.writerow(["total", "mismatched", summary.mismatched])
         writer.writerow(["total", "payload_missing", summary.payload_missing])
         writer.writerow(["total", "rows", summary.rows_total])

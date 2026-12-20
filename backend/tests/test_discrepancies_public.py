@@ -27,6 +27,7 @@ def _write_artifact(rows: list[dict]) -> None:
         "generated_at": NOW.isoformat(),
         "rows_total": len(rows),
         "confirmed": sum(r["verification"]["status"] == "confirmed" for r in rows),
+        "confirmed_absent": sum(r["verification"]["status"] == "confirmed_absent" for r in rows),
         "mismatched": sum(r["verification"]["status"] == "mismatched" for r in rows),
         "payload_missing": sum(r["verification"]["status"] == "payload_missing" for r in rows),
     }
@@ -74,23 +75,34 @@ async def test_public_page_lists_verified_rows_only(client):
             ),
             _row("3456-7892", "in_doaj", "conflict", "payload_missing", missing=["doaj"]),
             _row("4567-8903", "apc", "minor", "confirmed"),
+            _row(
+                "5678-9012",
+                "in_doaj",
+                "conflict",
+                "confirmed_absent",
+                evidence="DOAJ's journal feed lists this journal (flag recorded 2026-11-19); "
+                "the stored record is absent, and the feed's own answer confirms the kept value",
+                missing=["doaj"],
+            ),
         ]
     )
     page = (await client.get("/api/v1/public/discrepancies")).json()
-    assert page["total"] == 1
+    assert page["total"] == 2
     assert [(item["issn_l"], item["field"]) for item in page["items"]] == [
         ("1234-5679", "in_doaj"),
+        ("5678-9012", "in_doaj"),
     ]
+    assert "feed lists this journal" in page["items"][1]["evidence"]
     assert page["summary"]["mismatched"] == 1
     assert page["summary"]["payload_missing"] == 1
     assert page["groups"] == [
-        {"source": "openalex", "field": "in_doaj", "level": "conflict", "count": 1}
+        {"source": "openalex", "field": "in_doaj", "level": "conflict", "count": 2}
     ]
 
     # Minors hide behind include_minor, like on the admin listing.
     assert (await client.get("/api/v1/public/discrepancies?include_minor=true")).json()[
         "total"
-    ] == 2
+    ] == 3
     filtered = (
         await client.get("/api/v1/public/discrepancies?include_minor=true&field=apc")
     ).json()

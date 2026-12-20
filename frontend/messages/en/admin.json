@@ -296,7 +296,7 @@
   },
   "discrepancies": {
     "title": "Source disagreements",
-    "lede": "Journal fields where OpenAlex and DOAJ give different values. The journal page keeps the value marked as kept. Copy the correction and send it to the source whose value is wrong.",
+    "lede": "Journal fields on which OpenAlex and DOAJ give different values. The journal page shows the value marked as kept. Copy the correction and send it to the source whose value is wrong.",
     "sourceLabel": "Source to report",
     "fieldLabel": "Field",
     "includeMinor": "Include price differences",
