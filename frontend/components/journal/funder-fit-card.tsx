@@ -144,7 +144,7 @@ export function FunderFitCard({
   const t = useTranslations("journals");
   const [expanded, setExpanded] = useState(false);
   const tier = fit?.status ? FIT_TIER[fit.status] : null;
-  const { data: compliance } = useQuery({
+  const { data: compliance, isError } = useQuery({
     queryKey: ["journal-compliance", inst, issnL, funder.id],
     queryFn: ({ signal }) => fetchJournalCompliance(inst, issnL ?? "", funder.id, signal),
     enabled: Boolean(issnL),
@@ -166,7 +166,8 @@ export function FunderFitCard({
               {t(cStyle.labelKey)}
             </Badge>
           </>
-        ) : (
+        ) : isError ? (
+          // The live check failed: show the stored fit instead.
           <>
             {tier && <tier.Icon aria-hidden className={`size-5 ${tier.color}`} />}
             <span className="font-medium">
@@ -175,6 +176,8 @@ export function FunderFitCard({
                 : t("funderFit.textOnly", { funderName: funder.name })}
             </span>
           </>
+        ) : (
+          <span className="font-medium">{funder.name}</span>
         )}
         <Link
           href={`/${inst}/funders/${funder.id}`}
@@ -187,12 +190,14 @@ export function FunderFitCard({
         compliance.reason && (
           <p className="mt-1.5 text-xs text-[var(--muted-foreground)]">{compliance.reason}</p>
         )
-      ) : (
+      ) : isError ? (
         <ul className="mt-2 list-disc space-y-1 pl-5 text-[var(--muted-foreground)]">
           {(fit?.reasons ?? [t("funderFit.checkManually")]).map((reason) => (
             <li key={reason}>{reason}</li>
           ))}
         </ul>
+      ) : (
+        <p className="mt-1.5 text-xs text-[var(--muted-foreground)]">{t("funderFit.checking")}</p>
       )}
       {compliance && <JctLine compliance={compliance} />}
       {compliance && (

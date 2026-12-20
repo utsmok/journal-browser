@@ -139,6 +139,7 @@
     "withStatus": "Policy of {funderName}: {status}",
     "textOnly": "Funder policy for {funderName}",
     "viewPolicy": "View funder policy",
+    "checking": "Checking this journal against the funder's policy.",
     "checkManually": "The funder's policy has no machine-readable rules, so check it yourself.",
     "compliant": "Compliant",
     "check": "Check",

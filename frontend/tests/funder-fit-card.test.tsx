@@ -54,10 +54,21 @@ describe("FunderFitCard", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("falls back to the stored fit verdict while compliance is loading", () => {
+  it("shows no verdict while compliance is loading", () => {
     renderCard();
-    expect(screen.getByText("Policy of NWO: Compliant")).toBeInTheDocument();
+    expect(
+      screen.getByText("Checking this journal against the funder's policy."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Policy of NWO: Compliant")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Stored fit reason from the nightly harvest"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("falls back to the stored fit verdict when compliance fails", async () => {
+    mockFetch.mockRejectedValue(new Error("502"));
+    renderCard();
+    expect(await screen.findByText("Policy of NWO: Compliant")).toBeInTheDocument();
     expect(screen.getByText("Stored fit reason from the nightly harvest")).toBeInTheDocument();
-    expect(screen.queryByText("Compliant")).not.toBeInTheDocument();
   });
 });
