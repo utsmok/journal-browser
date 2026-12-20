@@ -178,6 +178,18 @@ export function PublicDiscrepancies() {
       <header className="space-y-2">
         <h1 className="text-2xl font-semibold">{t("heading")}</h1>
         <p className="max-w-3xl text-sm text-muted-foreground">{t("lede")}</p>
+        <p className="max-w-3xl text-sm text-muted-foreground">
+          {t.rich("register", {
+            link: (chunk) => (
+              <a
+                href="https://utsmok.github.io/metadata-issues/"
+                className="text-[var(--primary-text)] underline underline-offset-2"
+              >
+                {chunk}
+              </a>
+            ),
+          })}
+        </p>
         {summary && (
           <p className="text-sm text-muted-foreground">
             {t("verifiedNote", {

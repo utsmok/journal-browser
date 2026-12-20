@@ -4,6 +4,7 @@
   },
   "heading": "Source disagreements about journals",
   "lede": "This page lists journal fields on which two data sources give different values. A journal page shows the value marked as kept. Every entry here was re-checked against the stored source records, and entries that no longer match are withheld and counted below.",
+  "register": "The <link>metadata issue register</link> explains the recurring problems behind these disagreements, with a report you can send to each source.",
   "verifiedNote": "The re-check confirmed {confirmed} of {total} listed disagreements.",
   "withheld": "Withheld: {mismatched} because the source records now give different values, and {missing} because a source record is missing.",
   "all": "All ({count})",
