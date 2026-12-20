@@ -37,6 +37,9 @@ _ALLOWLIST_ENV_EXAMPLE = frozenset(
 def _env_var_name(field_name: str) -> str:
     if field_name == "openalex_api_key":
         return "OPENALEX_API_KEY"
+    alias = Settings.model_fields[field_name].validation_alias
+    if isinstance(alias, str):
+        return alias
     return f"JB_{field_name.upper()}"
 
 

@@ -23,3 +23,8 @@
 # cross-check report under landing/reports/jct-crosscheck/. Day 3 at 05:00
 # UTC, clear of the nightly wave (01:30) and the backup (04:00).
 0 5 3 * * /bin/sh /app/scripts/jct_prefill.sh
+# Monthly CC0 dump on Zenodo: re-check the discrepancy list, write the
+# Parquet dump, and publish it as the next version of the Zenodo record.
+# Day 10 at 06:00 UTC, clear of the backup (04:00) and the JCT prefill (day
+# 3); waits for a running wave first.
+0 6 10 * * /bin/sh /app/scripts/zenodo_dump.sh

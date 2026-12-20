@@ -203,6 +203,9 @@ class Settings(BaseSettings):
     # Leave False behind non-Cloudflare institutional proxies.
     trust_cf_header: bool = False
     jisc_api_key: str = ""
+    # Zenodo OAuth application for jobs/publish_dumps_zenodo.py.
+    zenodo_client_id: str = ""
+    zenodo_client_secret: str = ""
 
     # Per-client /api request limits per minute (ratelimit.py); 0 turns a
     # group off. "heavy" is CSV exports and the embedding-model endpoints.

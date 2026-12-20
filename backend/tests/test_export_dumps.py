@@ -130,6 +130,31 @@ async def test_dump_skg_if_absent_and_present(db, institution_factory, tmp_path,
         assert not (day3 / "mapper_works.skg-if.json").exists()
         manifest3 = json.loads((day3 / "manifest.json").read_text())
         assert "skg_if" not in manifest3
+        # No verification run yet: no discrepancy row leaves the site.
+        assert manifest3["discrepancy_records_verified_at"] is None
+        assert pq.read_table(day3 / "discrepancy_records.parquet").num_rows == 0
+
+        def row(issn_l: str, status: str) -> dict:
+            return {
+                "issn_l": issn_l,
+                "field": "apc",
+                "level": "conflict",
+                "chosen": ["doaj"],
+                "values": {"doaj": 100, "openalex": 200},
+                "dissent": ["openalex"],
+                "verification": {"status": status},
+            }
+
+        report = landing / "verification" / "discrepancies_verification.json"
+        report.parent.mkdir(parents=True)
+        report.write_text(
+            json.dumps(
+                {
+                    "summary": {"generated_at": "2026-01-03T12:00:00+00:00", "rows_total": 2},
+                    "rows": [row("1111-1111", "confirmed"), row("2222-2222", "mismatched")],
+                }
+            )
+        )
 
         canon_file = landing / "mapper" / "canon.sqlite"
         canon_file.parent.mkdir(parents=True, exist_ok=True)
@@ -147,6 +172,9 @@ async def test_dump_skg_if_absent_and_present(db, institution_factory, tmp_path,
         assert len(doc["@graph"]) == 1
         assert doc["@graph"][0]["entity_type"] == "product"
         manifest4 = json.loads((day4 / "manifest.json").read_text())
+        assert manifest4["discrepancy_records_verified_at"] == "2026-01-03T12:00:00+00:00"
+        records = pq.read_table(day4 / "discrepancy_records.parquet").to_pylist()
+        assert [(r["issn_l"], r["verification"]) for r in records] == [("1111-1111", "confirmed")]
         sha = hashlib.sha256(skg_path.read_bytes()).hexdigest()
         assert manifest4["skg_if"] == {
             "file": "mapper_works.skg-if.json",

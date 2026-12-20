@@ -9,10 +9,12 @@ schemas, source snapshot dates), a deletions.json diff against the
 previous dump, a CC0-1.0 LICENSE, and a KBART title list (NISO RP-9-2026
 column order) for the journals OJB lists. Read-only on the database; the
 tables hold only the fields the public site shows, never harvest state,
-embeddings, or curation workflow columns. No Zenodo upload: releasing is
-a manual step with the owner's account.
+embeddings, or curation workflow columns. The discrepancy records are the
+rows the public discrepancy page lists: only those the last
+jobs/verify_discrepancies.py run confirmed, none before its first run.
 
-Cadence is the owner's decision; the job is not on the wave schedule.
+jobs/publish_dumps_zenodo.py uploads a dump to Zenodo; jobs/monthly_dump.sh
+runs fusion, verification, this export, and the upload once a month.
 """
 
 import argparse
@@ -36,9 +38,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from journal_browser.config import get_settings
 from journal_browser.models import Deal, DealJournal, Journal, Publisher, Work
+from journal_browser.services.discrepancy_verification import load_verification
 from journal_browser.services.mapper import works as mapper_works_service
 from journal_browser.services.search import WORKS_CUTOFF
-from journal_browser.services.venue_discrepancies import DISAGREEMENTS_SQL, agreement_rows
+from journal_browser.services.venue_discrepancies import agreement_rows
 
 logger = logging.getLogger(__name__)
 
@@ -279,6 +282,8 @@ DISCREPANCY_RECORDS_SCHEMA = pa.schema(
         ("chosen", pa.string()),
         ("values", pa.string()),
         ("dissent", pa.string()),
+        ("verification", pa.string()),
+        ("evidence", pa.string()),
     ]
 )
 
@@ -387,9 +392,10 @@ async def _write_parquet(
     return total
 
 
-async def _discrepancy_parquets(session: AsyncSession, out: Path) -> tuple[int, int]:
-    """The venue-fusion agreement stats and the per-journal disagreement
-    rows (the discrepancy views the site serves)."""
+async def _discrepancy_parquets(session: AsyncSession, out: Path) -> tuple[int, int, str | None]:
+    """The venue-fusion agreement stats and the verified per-journal
+    disagreement rows, as the public discrepancy page serves them, plus
+    the time of the verification run (None before its first run)."""
     rows = [
         {
             "field": a.field,
@@ -404,25 +410,29 @@ async def _discrepancy_parquets(session: AsyncSession, out: Path) -> tuple[int, 
         for a in await agreement_rows(session)
     ]
     pq.write_table(pa.Table.from_pylist(rows, schema=DISCREPANCY_STATS_SCHEMA), out)
-    records: list[dict[str, Any]] = []
-    for issn_l, title, openalex_id, entry in (await session.execute(DISAGREEMENTS_SQL)).all():
-        records.append(
-            {
-                "issn_l": issn_l,
-                "title": title,
-                "openalex_id": openalex_id,
-                "field": entry["field"],
-                "level": entry["conflict"],
-                "chosen": _cell(entry["chosen"]),
-                "values": _cell(entry["values"]),
-                "dissent": _cell(entry["dissent"]),
-            }
-        )
+    verification = load_verification()
+    records = [
+        {
+            "issn_l": row.issn_l,
+            "title": row.title,
+            "openalex_id": row.openalex_id,
+            "field": row.field,
+            "level": row.level,
+            "chosen": _cell(row.chosen),
+            "values": _cell(row.values),
+            "dissent": _cell(row.dissent),
+            "verification": row.verification.status,
+            "evidence": row.verification.evidence,
+        }
+        for row in (verification.rows if verification else [])
+        if row.verification.status in ("confirmed", "confirmed_absent")
+    ]
     pq.write_table(
         pa.Table.from_pylist(records, schema=DISCREPANCY_RECORDS_SCHEMA),
         out.with_name("discrepancy_records.parquet"),
     )
-    return len(rows), len(records)
+    verified_at = verification.summary.generated_at.isoformat() if verification else None
+    return len(rows), len(records), verified_at
 
 
 def _sha256(path: Path) -> str:
@@ -511,7 +521,9 @@ async def _dump(
     counts["deals"] = await _write_parquet(
         session, deals_stmt, DEAL_PUBLIC_COLUMNS, stage / "deals.parquet"
     )
-    stats_n, records_n = await _discrepancy_parquets(session, stage / "discrepancy_stats.parquet")
+    stats_n, records_n, verified_at = await _discrepancy_parquets(
+        session, stage / "discrepancy_stats.parquet"
+    )
     counts["discrepancy_stats"] = stats_n
     counts["discrepancy_records"] = records_n
 
@@ -606,6 +618,7 @@ async def _dump(
         "columns": list(KBART_COLUMNS),
         "standard": "NISO RP-9-2026",
     }
+    manifest["discrepancy_records_verified_at"] = verified_at
     manifest["deletions"] = {
         "file": "deletions.json",
         "previous_dump": previous.name if previous else None,

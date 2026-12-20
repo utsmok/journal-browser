@@ -147,6 +147,8 @@ in citation links on journal pages. Set it in `.env` before the first
 | `JB_REFRESH_WAVE_CRON` | Cron schedule (UTC) for the nightly harvest wave, run by the `scheduler` service | `30 1 * * *` |
 | `JB_BACKUP_CRON` | Cron schedule (UTC) for the nightly database backup | `0 4 * * *` |
 | `JB_BACKUP_KEEP` | Nightly dump archives kept in `./backups` | `7` |
+| `JB_ZENODO_DUMP_CRON` | Cron schedule (UTC) for the monthly CC0 dump and its Zenodo upload | `0 6 10 * *` (day 10, 06:00) |
+| `JB_ZENODO_CLIENT_ID`, `JB_ZENODO_CLIENT_SECRET` | Zenodo OAuth application (confidential client, scopes `deposit:write` and `deposit:actions`) that publishes the monthly dump | unset (no upload) |
 | `JB_WAVE_POLL_SECONDS` | Seconds between lock checks while a wave or `enrich` waits for another running wave | `60` |
 | `JB_WAVE_CONCURRENCY` | Wave stages that run at the same time at most. See [How the waves run stages](#how-the-waves-run-stages) | `3` |
 | `JB_ALERT_WEBHOOK_URL` | Incoming webhook (Slack or Mattermost) that receives one JSON message when a wave or the backup fails, or when a killed wave is found. See [Nightly scheduler](#nightly-scheduler) | unset |
@@ -495,7 +497,8 @@ These jobs are not in bootstrap or the daily wave. All run from `backend/` as
 | `jobs/funder_link_matrix.py` | Prints the funder-to-institution link matrix (report) |
 | `jobs/enrich_usage_geo.py` | Backfills `usage_events.country` from the local DB-IP Country Lite database (downloads the monthly file into `landing/dbip/` on first use; requires `JB_ENABLE_USAGE_IP_TRACKING=true` to store IPs). Country data by DB-IP.com, CC BY 4.0 (https://db-ip.com) |
 | `jobs/backfill_parts.py` | Also safe standalone: re-runs until no works lack a part-of check |
-| `jobs/export_dumps.py` | CC0 Parquet dumps of the public canonical tables (journals, works, deals, discrepancy stats/records) plus `manifest.json`, `deletions.json` (keys removed since the previous dump), a CC0-1.0 `LICENSE`, and a KBART title list (NISO RP-9-2026) into `<landing_dir>/dumps/<YYYY-MM-DD>/`. Read-only on the DB; not on the wave schedule — run it by hand at the cadence you publish at, then upload the dated directory to Zenodo with your own account. Local run: `cd backend && JB_DATABASE_URL=... uv run python jobs/export_dumps.py [--out DIR] [--date YYYY-MM-DD]`. The latest dump folder serves read-only at `/dumps/` (noindex headers; the frontend proxies the path to the backend) |
+| `jobs/export_dumps.py` | CC0 Parquet dumps of the public canonical tables (journals, works, deals, discrepancy stats/records) plus `manifest.json`, `deletions.json` (keys removed since the previous dump), a CC0-1.0 `LICENSE`, and a KBART title list (NISO RP-9-2026) into `<landing_dir>/dumps/<YYYY-MM-DD>/`. Read-only on the DB. The discrepancy records are the rows the public discrepancy page lists: only those the last `verify_discrepancies` run confirmed. `scripts/zenodo_dump.sh` runs it monthly before the Zenodo upload. Local run: `cd backend && JB_DATABASE_URL=... uv run python jobs/export_dumps.py [--out DIR] [--date YYYY-MM-DD]`. The latest dump folder serves read-only at `/dumps/` (noindex headers; the frontend proxies the path to the backend) |
+| `jobs/publish_dumps_zenodo.py` | Publishes one dated dump directory (default the latest) as the next version of a single Zenodo record, so the concept DOI always points at the latest month. CC0-1.0, creator Samuel Mok (University of Twente, ORCID 0000-0003-0975-5189). Uses `JB_ZENODO_CLIENT_ID` and `JB_ZENODO_CLIENT_SECRET`; keeps the record id and each version's DOI in `<landing_dir>/dumps/zenodo.json`, so a rerun after success does nothing. `--draft` uploads without publishing, for a check by hand on zenodo.org; publish or delete that draft before the next run. A published version can never be deleted |
 | `jobs/verify_discrepancies.py` | Re-derives every listed venue disagreement from the stored `source_records` payloads and re-runs the dissent through bibliocanon's comparator, then writes `<landing_dir>/verification/discrepancies_verification.json` (the per-row outcome the public `/public/discrepancies` endpoint serves) and `discrepancies_report.csv` (counts per field, source, level). Read-only on the DB; `--dry-run` writes only the CSV report and leaves the serving artifact alone — use it for report-only checks. Rerun after each venue fusion so the public page tracks the listing |
 | `jobs/harvest_portal_persons.py` | research.utwente.nl portal persons + the ORCID disambiguation file |
 | `prune_source_records.py` | Deletes superseded `source_records` payload versions. Dry run by default, `--apply` deletes. See [source_records retention](#source-records-retention) |
@@ -1143,9 +1146,18 @@ supercronic (v0.2.51, checksum-verified in `backend/Dockerfile`) executing
   the reserve, so nothing breaks when the wave runs at another time.
 - `0 4 * * *` runs `backend/scripts/backup.sh`, the nightly database
   backup (see below). It waits for a running wave before it dumps.
+- `0 5 3 * *` runs `backend/scripts/jct_prefill.sh`, the monthly JCT
+  `/calculate` prefill.
+- `0 6 10 * *` runs `backend/scripts/zenodo_dump.sh`, the monthly CC0 dump.
+  It waits for a running wave, re-checks the discrepancy list
+  (`jobs/verify_discrepancies.py`), writes the dump (`jobs/export_dumps.py`),
+  and publishes it as the next version of the Zenodo record
+  (`jobs/publish_dumps_zenodo.py`). Without `JB_ZENODO_CLIENT_ID` it writes
+  the dump and skips the upload.
 
 All schedules are UTC and overridable from `.env` (`JB_SOURCE_WAVE_CRON`,
-`JB_REFRESH_WAVE_CRON`, `JB_BACKUP_CRON`); changing them needs a scheduler
+`JB_REFRESH_WAVE_CRON`, `JB_BACKUP_CRON`, `JB_JCT_PREFILL_CRON`,
+`JB_ZENODO_DUMP_CRON`); changing them needs a scheduler
 restart (`docker compose up -d scheduler`). Job output lands in the
 container log:
 

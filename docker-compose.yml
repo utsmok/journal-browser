@@ -51,6 +51,14 @@ x-backend-env: &backend-env
   # OpenAIRE registered service client; empty values mean anonymous access.
   OPENAIRE_CLIENT_ID: ${OPENAIRE_CLIENT_ID:-}
   OPENAIRE_CLIENT_SECRET: ${OPENAIRE_CLIENT_SECRET:-}
+  # Keys for the mapper's Semantic Scholar, PubMed, and Zenodo lookups;
+  # empty values mean anonymous access.
+  SEMANTICSCHOLAR_API_KEY: ${SEMANTICSCHOLAR_API_KEY:-}
+  PUBMED_API_KEY: ${PUBMED_API_KEY:-}
+  ZENODO_API_TOKEN: ${ZENODO_API_TOKEN:-}
+  # Zenodo OAuth application for the monthly dump upload.
+  JB_ZENODO_CLIENT_ID: ${JB_ZENODO_CLIENT_ID:-}
+  JB_ZENODO_CLIENT_SECRET: ${JB_ZENODO_CLIENT_SECRET:-}
   # OpenAlex client pacing: JB_OPENALEX_MIN_INTERVAL_S maps to 1/interval rps
   # unless OPENALEX_MAX_REQUESTS_PER_SECOND is set. Bare key passes through
   # only when set (empty string fails OpenAlexSettings float validation).
@@ -109,6 +117,8 @@ x-backend-env: &backend-env
   JB_BACKUP_CRON: ${JB_BACKUP_CRON:-0 4 * * *}
   # Monthly JCT /calculate prefill (backend/scripts/jct_prefill.sh).
   JB_JCT_PREFILL_CRON: ${JB_JCT_PREFILL_CRON:-0 5 3 * *}
+  # Monthly Zenodo dump (backend/scripts/zenodo_dump.sh).
+  JB_ZENODO_DUMP_CRON: ${JB_ZENODO_DUMP_CRON:-0 6 10 * *}
   JB_BACKUP_KEEP: ${JB_BACKUP_KEEP:-7}
   JB_BACKUP_LOCK_WAIT: ${JB_BACKUP_LOCK_WAIT:-}
   # A wave (and the enrich phase) that starts while another wave still
@@ -245,7 +255,7 @@ services:
   # wave script self-skips its credit-priced stages at a spent OpenAlex
   # budget, so an unexpected daytime start is safe. Schedules are UTC and
   # overridable via JB_SOURCE_WAVE_CRON / JB_REFRESH_WAVE_CRON /
-  # JB_BACKUP_CRON / JB_JCT_PREFILL_CRON in .env.
+  # JB_BACKUP_CRON / JB_JCT_PREFILL_CRON / JB_ZENODO_DUMP_CRON in .env.
   scheduler:
     image: journal-browser-backend:latest
     restart: unless-stopped

@@ -38,6 +38,11 @@ if [ -n "${JB_JCT_PREFILL_CRON:-}" ]; then
     grep -Fq "${JB_JCT_PREFILL_CRON} /bin/sh /app/scripts/jct_prefill.sh" "$rendered" ||
         { echo "scheduler: failed to apply JB_JCT_PREFILL_CRON"; exit 1; }
 fi
+if [ -n "${JB_ZENODO_DUMP_CRON:-}" ]; then
+    sed -i "s#^.*\( /bin/sh /app/scripts/zenodo_dump.sh\)#${JB_ZENODO_DUMP_CRON}\1#" "$rendered"
+    grep -Fq "${JB_ZENODO_DUMP_CRON} /bin/sh /app/scripts/zenodo_dump.sh" "$rendered" ||
+        { echo "scheduler: failed to apply JB_ZENODO_DUMP_CRON"; exit 1; }
+fi
 
 supercronic -test "$rendered"
 echo "scheduler: starting supercronic with:"
