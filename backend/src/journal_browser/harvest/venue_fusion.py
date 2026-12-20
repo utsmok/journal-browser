@@ -33,12 +33,8 @@ with the OpenAlex sweep, and the works-observed color, deal coverage and
 OpenAIRE diamond flags stay with their own harvests, which bibliocanon
 does not model.
 
-Three more sources join from what the harvests already store:
+Two more sources join from what the harvests already store:
 
-- The OpenAPC record is one per-journal aggregate row (the newest period
-  with paid articles) the ingest lands in source_records; it answers the
-  price fields only, and never wins a field (unlisted sources rank last
-  in bibliocanon's authority order), so DOAJ keeps the charge answer.
 - The JUFO record is the massa dump's Channel payload, landed in
   source_records per ISSN-L by the channel-levels harvest.
 - The JCT record is the agreement sheet's journal row, read from
@@ -70,7 +66,6 @@ from ..source_payloads import (
     jct_record,
     jufo_record,
     openalex_record,
-    openapc_record,
     stored_payloads,
     wikidata_record,
 )
@@ -130,16 +125,15 @@ def fuse_journal(
     crossref: SourceRecord | None = None,
     wikidata: SourceRecord | None = None,
     issn: SourceRecord | None = None,
-    openapc: SourceRecord | None = None,
     jufo: SourceRecord | None = None,
     jct: SourceRecord | None = None,
 ) -> Any | None:
     """Fuse one journal's records across DOAJ, OpenAlex, Crossref, Wikidata,
-    ISSN Portal, OpenAPC, JUFO, and JCT; None without any record, leaving
+    ISSN Portal, JUFO, and JCT; None without any record, leaving
     the fused columns NULL so classification falls back to raw evidence."""
     records = [
         record
-        for record in (doaj, openalex, crossref, wikidata, issn, openapc, jufo, jct)
+        for record in (doaj, openalex, crossref, wikidata, issn, jufo, jct)
         if record is not None
     ]
     if not records:
@@ -294,12 +288,12 @@ def fuse_venues(
                         func.coalesce(Journal.crossref_harvested_at, _EPOCH),
                         func.coalesce(Journal.wikidata_checked_at, _EPOCH),
                         func.coalesce(Journal.issn_portal_checked_at, _EPOCH),
-                        # The OpenAPC and JUFO payload stamps live on
+                        # The JUFO payload stamp lives on
                         # source_records, the JCT stamp on the owning deal.
                         func.coalesce(
                             select(func.max(StoredRecord.harvested_at))
                             .where(
-                                StoredRecord.source.in_(("openapc", "jufo")),
+                                StoredRecord.source == "jufo",
                                 StoredRecord.entity_type == "journal",
                                 StoredRecord.source_pk == Journal.issn_l,
                             )
@@ -342,7 +336,6 @@ def fuse_venues(
     crossref_payloads = stored_payloads(conn, "crossref_journals", "journal", all_issn_ls)
     wikidata_payloads = stored_payloads(conn, "wikidata", "journal", all_issn_ls)
     issn_payloads = stored_payloads(conn, "issn_portal", "issn", all_issn_ls)
-    openapc_payloads = stored_payloads(conn, "openapc", "journal", all_issn_ls)
     jufo_payloads = stored_payloads(conn, "jufo", "journal", all_issn_ls)
     jct_map = jct_payloads(conn, all_issn_ls)
     now = datetime.now(UTC)
@@ -367,14 +360,12 @@ def fuse_venues(
         wikidata = wikidata_record(*wd_stored) if wd_stored is not None else None
         is_stored = issn_payloads.get(row.issn_l)
         issn = issn_record(*is_stored) if is_stored is not None else None
-        oa_stored = openapc_payloads.get(row.issn_l)
-        openapc = openapc_record(*oa_stored) if oa_stored is not None else None
         ju_stored = jufo_payloads.get(row.issn_l)
         jufo = jufo_record(*ju_stored) if ju_stored is not None else None
         jct_stored = jct_map.get(row.issn_l)
         jct = jct_record(*jct_stored) if jct_stored is not None else None
         venue = fuse_journal(
-            row.issn_l, doaj, openalex, crossref, wikidata, issn, openapc, jufo, jct
+            row.issn_l, doaj, openalex, crossref, wikidata, issn, jufo=jufo, jct=jct
         )
         if venue is None:
             continue

@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
 from ..harvest.denorm import refresh_apcs
-from ..ingest import IngestSession, store_raw_file, store_versions
+from ..ingest import IngestSession, store_raw_file
 from ..models import ApcEvidence, HarvestRun, JournalApcAggregate, RawFile, SourceRecord
 from .common import (
     HarvestDataError,
@@ -377,35 +377,6 @@ async def _body(ingest: IngestSession, limit: int | None) -> dict[str, Any]:
     await session.execute(delete(JournalApcAggregate).where(JournalApcAggregate.source == SOURCE))
     if aggregates:
         await session.execute(insert(JournalApcAggregate), aggregates)
-    # One venue-fusion payload per journal: the newest period with paid
-    # articles, as one release-CSV row shaped for bibliocanon's openapc
-    # adapter (only the fields it reads). The price fields are the only
-    # facts it carries, and only a positive euro claims an APC.
-    newest_paid: dict[str, dict[str, Any]] = {}
-    for aggregate in aggregates:
-        if (aggregate["paid_count"] or 0) <= 0:
-            continue
-        current = newest_paid.get(aggregate["issn_l"])
-        if current is None or aggregate["period"] > current["period"]:
-            newest_paid[aggregate["issn_l"]] = aggregate
-    assert ingest.run_id is not None  # start_run() ran in run_harvest
-    stats["fusion_payloads"] = await store_versions(
-        session,
-        source=SOURCE,
-        entity_type="journal",
-        harvest_run_id=ingest.run_id,
-        records=[
-            (
-                aggregate["issn_l"],
-                {
-                    "issn_l": aggregate["issn_l"],
-                    "period": aggregate["period"],
-                    "euro": aggregate["euro_mean"],
-                },
-            )
-            for aggregate in newest_paid.values()
-        ],
-    )
     await ingest.commit()
 
     # 4. Per-article evidence for the home institution (full replace).

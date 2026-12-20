@@ -405,10 +405,10 @@ def test_jufo_record_roundtrip_and_facts():
 
 @requires_db
 async def test_fuse_venues_reads_the_optin_payloads(db, institution_factory):
-    """Stored OpenAPC and JUFO payloads join the fusion pass: OpenAPC's
-    paid-in-USD answer dissents with DOAJ's on has_apc/apc, JUFO's agreeing
-    name adds provenance without a new disagreement. The pass runs on the
-    new stamps and stays incremental afterwards."""
+    """A stored JUFO payload joins the fusion pass: its agreeing name adds
+    provenance without a new disagreement. OpenAPC's mean paid fee is not
+    a list price, so a stored OpenAPC row stays out of the fusion. The
+    pass runs on the new stamps and stays incremental afterwards."""
     await institution_factory(code="ut")
     db.add(
         journal_factory(
@@ -440,13 +440,10 @@ async def test_fuse_venues_reads_the_optin_payloads(db, institution_factory):
     assert cursor is None
     journal = (await db.scalars(select(Journal).where(Journal.issn_l == "1234-5679"))).one()
     entries = {entry["field"]: entry for entry in journal.fused_provenance}
-    assert entries["has_apc"]["chosen"] == ["doaj"]
-    assert entries["has_apc"]["values"]["openapc"] is True
-    assert entries["apc"]["values"]["openapc"] == {"value": 2150.0, "currency": "EUR"}
-    assert "openapc" in entries["apc"]["dissent"]
+    assert all("openapc" not in entry["values"] for entry in entries.values())
     assert entries["name"]["values"]["jufo"] == "Journal of Fusion Testing"
 
-    # With every stamp in the past nothing re-fuses: the OpenAPC/JUFO
+    # With every stamp in the past nothing re-fuses: the JUFO
     # branch of the freshness predicate stays quiet.
     await db.execute(update(LandedPayload).values(harvested_at=NOW - timedelta(days=1)))
     await db.commit()
@@ -458,7 +455,7 @@ async def test_fuse_venues_reads_the_optin_payloads(db, institution_factory):
     await db.execute(
         update(LandedPayload)
         .values(harvested_at=NOW + timedelta(days=1))
-        .where(LandedPayload.source == "openapc")
+        .where(LandedPayload.source == "jufo")
     )
     await db.commit()
     stats, _rows = await db.run_sync(lambda conn: fuse_venues(conn))

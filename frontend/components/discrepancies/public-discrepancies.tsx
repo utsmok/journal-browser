@@ -32,7 +32,6 @@ const FIELD_KEYS: Record<string, string> = {
 const SOURCE_KEYS: Record<string, string> = {
   openalex: "source_openalex",
   doaj: "source_doaj",
-  openapc: "source_openapc",
   jufo: "source_jufo",
   jct: "source_jct",
 };

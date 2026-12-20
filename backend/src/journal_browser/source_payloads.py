@@ -1,7 +1,7 @@
 """Stored source payloads read back as bibliocanon SourceRecords.
 
 Shared by the venue fusion pass (harvest/venue_fusion.py), which fuses
-DOAJ, OpenAlex, Crossref, Wikidata, ISSN Portal, OpenAPC, JUFO, and JCT
+DOAJ, OpenAlex, Crossref, Wikidata, ISSN Portal, JUFO, and JCT
 payloads onto the journals, and the Opindx discrepancy pass
 (services/opindx_discrepancies.py), which compares the Opindx row against
 the journal's stored OpenAlex payload. The stored payload is the newest
@@ -18,7 +18,7 @@ from typing import Any
 from bibliocanon.adapters.venue.crossref import crossref_venue
 from bibliocanon.adapters.venue.issn import PortalRecord, issn_venue
 from bibliocanon.adapters.venue.openalex import OpenAlexSource, openalex_venue
-from bibliocanon.adapters.venue.opt_in import jct_venue, jufo_venue, openapc_venue
+from bibliocanon.adapters.venue.opt_in import jct_venue, jufo_venue
 from bibliocanon.adapters.venue.wikidata import wikidata_venue
 from bibliocanon.record import SourceRecord
 from bibliofabric.crossref.models import Journal as CrossrefJournal
@@ -112,15 +112,6 @@ def issn_record(payload: Any, harvested_at: datetime) -> SourceRecord | None:
         logger.warning("issn portal payload no longer parses: %s", payload.get("@id"))
         return None
     return issn_venue(PortalRecord(record=record, cluster=None), fetched_at=harvested_at)
-
-
-def openapc_record(payload: Any, harvested_at: datetime) -> SourceRecord | None:
-    """The stored per-journal OpenAPC aggregate row (the fields of one
-    release CSV row the journal keyed on) through bibliocanon's adapter;
-    None when the payload is missing or not a mapping."""
-    if not isinstance(payload, dict):
-        return None
-    return openapc_venue(payload, fetched_at=harvested_at)
 
 
 def jufo_record(payload: Any, harvested_at: datetime) -> SourceRecord | None:

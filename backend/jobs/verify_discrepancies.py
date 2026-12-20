@@ -65,7 +65,6 @@ from journal_browser.source_payloads import (
     jct_record,
     jufo_record,
     openalex_record,
-    openapc_record,
     stored_payloads,
     wikidata_record,
 )
@@ -83,7 +82,6 @@ _PAYLOAD_SOURCES: dict[str, tuple[str, Any]] = {
     "crossref_journals": ("journal", crossref_record),
     "wikidata": ("journal", wikidata_record),
     "issn_portal": ("issn", issn_record),
-    "openapc": ("journal", openapc_record),
     "jufo": ("journal", jufo_record),
 }
 
@@ -203,9 +201,8 @@ def _fresh_source_value(
         record if source == "crossref_journals" else None,
         record if source == "wikidata" else None,
         record if source == "issn_portal" else None,
-        record if source == "openapc" else None,
-        record if source == "jufo" else None,
-        record if source == "jct" else None,
+        jufo=record if source == "jufo" else None,
+        jct=record if source == "jct" else None,
     )
     provenance = venue.provenance.get(field) if venue is not None else None
     return provenance.values.get(source) if provenance is not None else None
@@ -363,9 +360,8 @@ def _fuse(row: Any, records: dict[str, Any]) -> Any:
         records.get("crossref_journals"),
         records.get("wikidata"),
         records.get("issn_portal"),
-        records.get("openapc"),
-        records.get("jufo"),
-        records.get("jct"),
+        jufo=records.get("jufo"),
+        jct=records.get("jct"),
     )
 
 

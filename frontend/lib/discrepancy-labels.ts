@@ -18,7 +18,6 @@ const SOURCE_KEYS: Record<string, string> = {
   openalex: "discrepancies.source_openalex",
   doaj: "discrepancies.source_doaj",
   opindx: "discrepancies.source_opindx",
-  openapc: "discrepancies.source_openapc",
   jufo: "discrepancies.source_jufo",
   jct: "discrepancies.source_jct",
 };
