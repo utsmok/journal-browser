@@ -92,6 +92,17 @@ def topic_diversity(topics: list[Any] | None) -> tuple[float | None, float | Non
     return shannon, simpson, len(shares or {})
 
 
+def _fused_country(journal: Journal) -> tuple[str, str] | None:
+    """The country the venue fusion chose (harvest/venue_fusion.py) and the
+    source it came from; None when no source gives one."""
+    for entry in journal.fused_provenance or []:
+        if entry.get("field") == "country" and entry.get("chosen"):
+            source = entry["chosen"][0]
+            value = entry.get("values", {}).get(source)
+            return (value, source) if value else None
+    return None
+
+
 def journal_indicators(
     journal: Journal, publisher: Publisher | None, oa_model: str, jisc_type: str | None = None
 ) -> dict[str, Any]:
@@ -102,15 +113,20 @@ def journal_indicators(
     over the host-organisation typing, which is preferred over the
     publisher's ROR types. Language prefers the modal work language
     (OpenAlex, or the Wikidata gap fill) and falls back to the journal's
-    first DOAJ manuscript language; country prefers the publisher's ROR
-    record and falls back to the journal's own OpenAlex country."""
+    first DOAJ manuscript language. Country prefers the fused venue country
+    (ISSN Portal, then DOAJ, then the other sources), then the publisher's
+    ROR record, then the journal's own OpenAlex country. The country source
+    is the fusion source name, "publisher", or "journal"."""
     language = journal.language
     language_source = journal.language_source if language else None
     if language is None and journal.doaj_languages:
         language, language_source = journal.doaj_languages[0], "doaj"
 
     country_code = country_name = country_source = None
-    if publisher is not None and publisher.ror_country_code:
+    fused_country = _fused_country(journal)
+    if fused_country is not None:
+        country_code, country_source = fused_country
+    elif publisher is not None and publisher.ror_country_code:
         country_code, country_name, country_source = (
             publisher.ror_country_code,
             publisher.ror_country_name,

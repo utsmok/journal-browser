@@ -118,6 +118,21 @@ async def test_journal_indicators_host_typing_precedence(db):
     assert bib.journal_indicators(journal, publisher, "gold")["publisher_type"] == "commercial"
 
 
+def test_journal_country_prefers_the_fused_venue_country():
+    """The fused country (JISA, 1867-4828: DOAJ says BR while OpenAlex
+    names Springer and GB) outranks the publisher's ROR country."""
+    publisher = Publisher(name="Springer", ror_country_code="DE", ror_country_name="Germany")
+    journal = journal_factory("1867-4828", country_code="GB")
+    journal.fused_provenance = [
+        {"field": "country", "chosen": ["doaj"], "values": {"doaj": "BR", "openalex": "GB"}}
+    ]
+    ind = bib.journal_indicators(journal, publisher, "diamond")
+    assert (ind["publisher_country_code"], ind["publisher_country_source"]) == ("BR", "doaj")
+    journal.fused_provenance = None
+    ind = bib.journal_indicators(journal, publisher, "diamond")
+    assert (ind["publisher_country_code"], ind["publisher_country_source"]) == ("DE", "publisher")
+
+
 # ── Diversity math ──────────────────────────────────────────────────────────
 
 

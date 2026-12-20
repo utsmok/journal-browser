@@ -7,10 +7,21 @@
     "sections": "Page sections",
     "backToSearch": "Back to search"
   },
+  "source": {
+    "openalex": "OpenAlex",
+    "doaj": "DOAJ",
+    "issn": "the ISSN Portal",
+    "crossref": "Crossref",
+    "wikidata": "Wikidata",
+    "jufo": "JUFO",
+    "jct": "the Journal Checker Tool"
+  },
   "header": {
     "websiteLabel": "{title} (opens the journal website in a new tab)",
     "unknownPublisher": "Unknown publisher",
     "imprint": "Published by {name}",
+    "publisherFused": "Publisher as {source} records it. OpenAlex names another publisher for this journal.",
+    "openalexPublisher": "OpenAlex lists",
     "homepage": "Journal homepage",
     "viaWikidata": "Homepage via Wikidata",
     "metadataSource": "Metadata: OpenAlex",
@@ -388,6 +399,7 @@
     "languageHint": "Most common language of this journal's articles in OpenAlex, or else the first manuscript language in DOAJ. OpenAlex often lacks the language outside open access journals.",
     "countryHintPublisher": "Country of the publisher's ROR record. The journal's own OpenAlex country is used when the publisher has none.",
     "countryHintJournal": "Country that OpenAlex gives the journal. The publisher has no country in ROR.",
+    "countryHintFused": "Country of publication as {source} records it. OJB reads the country from the ISSN Portal first, then DOAJ, Crossref, and OpenAlex.",
     "pubTypeHint": "Publisher type, from Jisc Open Policy Finder first, then the host organisation in OpenAlex, ROR, and Wikidata, and otherwise the publisher's ROR record.",
     "diversityHint": "Shannon (natural log) and Gini-Simpson diversity over this journal's OpenAlex subfields. exp(Shannon) is the number of equally large subfields that would give the same spread. Simpson is the chance that two of the journal's works fall in different subfields.",
     "diversityValue": "Shannon {shannon} · Simpson {simpson}"

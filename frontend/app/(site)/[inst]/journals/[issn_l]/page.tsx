@@ -312,6 +312,25 @@ function JournalPageInner() {
   const uniqueIssns = [`ISSN-L ${journal.issn_l}`, ...data.issns.map((i) => `ISSN ${i}`)].filter(
     (v, i, a) => a.indexOf(v) === i,
   );
+  // The venue fusion reads the publisher from the ISSN Portal and DOAJ
+  // before OpenAlex. When it chose another source and OpenAlex disagrees,
+  // the header names that publisher and lists OpenAlex's one beside it.
+  const publisherProvenance = data.venue_provenance.find((entry) => entry.field === "publisher");
+  const publisherSource = publisherProvenance?.chosen?.[0];
+  const fusedPublisher =
+    publisherSource &&
+    publisherSource !== "openalex" &&
+    publisherProvenance?.dissent?.includes("openalex")
+      ? {
+          name: String(publisherProvenance.values?.[publisherSource]),
+          source: publisherSource,
+        }
+      : null;
+  const openalexPublisher = journal.publisher_canonical ?? journal.publisher_name;
+  const doajRecordUrl =
+    typeof data.doaj_principles?.record_url === "string" ? data.doaj_principles.record_url : null;
+  const sourceName = (source: string) =>
+    t.has(`source.${source}`) ? t(`source.${source}`) : source;
   const today = new Date().toLocaleDateString("en-GB", {
     day: "numeric",
     month: "long",
@@ -320,7 +339,7 @@ function JournalPageInner() {
   });
   const citation = t("citation.template", {
     title: journal.title ?? journal.issn_l,
-    publisher: journal.publisher_name ?? t("header.unknownPublisher"),
+    publisher: fusedPublisher?.name ?? journal.publisher_name ?? t("header.unknownPublisher"),
     issnL: journal.issn_l,
     url: `${SITE_URL}/${inst}/journals/${journal.issn_l}`,
     date: today,
@@ -383,7 +402,11 @@ function JournalPageInner() {
         content={
           bib?.publisher_country_source === "publisher"
             ? t("biblio.countryHintPublisher")
-            : t("biblio.countryHintJournal")
+            : bib?.publisher_country_source === "journal"
+              ? t("biblio.countryHintJournal")
+              : t("biblio.countryHintFused", {
+                  source: sourceName(bib?.publisher_country_source ?? ""),
+                })
         }
       >
         <span>{countryLabel}</span>
@@ -504,19 +527,42 @@ function JournalPageInner() {
           </div>
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--muted-foreground)]">
             <span>
-              {journal.publisher_canonical || journal.publisher_name ? (
+              {fusedPublisher ? (
+                <>
+                  <Hint
+                    content={t("header.publisherFused", {
+                      source: sourceName(fusedPublisher.source),
+                    })}
+                  >
+                    <span className="font-medium text-[var(--foreground)]">
+                      {fusedPublisher.name}
+                    </span>
+                  </Hint>
+                  {openalexPublisher && (
+                    <span>
+                      {" · "}
+                      {t("header.openalexPublisher")}{" "}
+                      <Link
+                        href={`/${inst}/publisher/${encodeNamePath(openalexPublisher)}`}
+                        className="underline-offset-2 hover:text-[var(--primary-text)] hover:underline"
+                      >
+                        {openalexPublisher}
+                      </Link>
+                    </span>
+                  )}
+                </>
+              ) : openalexPublisher ? (
                 <Link
-                  href={`/${inst}/publisher/${encodeNamePath(
-                    journal.publisher_canonical ?? journal.publisher_name ?? "",
-                  )}`}
+                  href={`/${inst}/publisher/${encodeNamePath(openalexPublisher)}`}
                   className="font-medium text-[var(--foreground)] underline-offset-2 hover:text-[var(--primary-text)] hover:underline"
                 >
-                  {journal.publisher_canonical ?? journal.publisher_name}
+                  {openalexPublisher}
                 </Link>
               ) : (
                 t("header.unknownPublisher")
               )}
-              {journal.publisher_canonical &&
+              {!fusedPublisher &&
+                journal.publisher_canonical &&
                 journal.publisher_name &&
                 journal.publisher_canonical !== journal.publisher_name && (
                   <span>
@@ -651,13 +697,11 @@ function JournalPageInner() {
                       </span>
                     ))}
                   </div>
-                  {(data.doaj_homepage_url || openalex?.url || data.openaccess_nl_slug) && (
+                  {(doajRecordUrl || openalex?.url || data.openaccess_nl_slug) && (
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                      {data.doaj_homepage_url && (
+                      {doajRecordUrl && (
                         <span className="inline-flex items-center gap-1.5">
-                          <External href={data.doaj_homepage_url}>
-                            {t("identifiers.doajRecord")}
-                          </External>
+                          <External href={doajRecordUrl}>{t("identifiers.doajRecord")}</External>
                           <SourceNote
                             source={t("identifiers.viaDoaj")}
                             url="https://doaj.org"
