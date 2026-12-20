@@ -10,7 +10,7 @@ does not cover. Never merged into OJB's own verdict (JB-15).
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Boolean, CheckConstraint, ForeignKey, String, Text
+from sqlalchemy import Boolean, CheckConstraint, ForeignKey, String, Text, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -34,7 +34,9 @@ class JctCalculation(Base):
     #: query carried no ror.
     ror: Mapped[str] = mapped_column(Text, primary_key=True, default="")
     #: The verbatim /calculate response, extra fields included.
-    raw: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    raw: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
     #: JCT's overall answer, None when JCT itself returned null.
     compliant: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     #: The three-state verdict the UI shows: compliant | non-compliant |
