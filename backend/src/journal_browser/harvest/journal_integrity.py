@@ -30,7 +30,8 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any, cast
 
-from sqlalchemy import delete, text
+from sqlalchemy import TEXT, all_, bindparam, delete, text
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -336,8 +337,13 @@ async def _build_integrity(session: AsyncSession, only: list[str] | None) -> dic
         stats["rows_written"] += await _upsert_integrity(session, buffer)
     if only_set is None:
         if written_issns:
+            # One array parameter: an IN list of every flagged ISSN-L can
+            # exceed asyncpg's 32767 bind-parameter limit.
             await session.execute(
-                delete(JournalIntegrity).where(JournalIntegrity.issn_l.notin_(written_issns))
+                delete(JournalIntegrity).where(
+                    JournalIntegrity.issn_l != all_(bindparam("keep", type_=ARRAY(TEXT)))
+                ),
+                {"keep": list(written_issns)},
             )
         else:
             await session.execute(delete(JournalIntegrity))

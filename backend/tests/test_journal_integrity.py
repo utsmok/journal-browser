@@ -221,6 +221,8 @@ async def test_build_integrity_computes_the_signals(db, institution_factory):
             reason="Older withdrawal",
         )
     )
+    # A row left from an earlier build: the full rebuild deletes it.
+    db.add(JournalIntegrity(issn_l="9999-9999", hijacked={"url": "https://old.example.com"}))
     await db.flush()
 
     stats = await build_integrity(db)
