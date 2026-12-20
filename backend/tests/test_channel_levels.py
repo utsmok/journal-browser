@@ -10,6 +10,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from bibliofabric.jufo.models import Channel
 from sqlalchemy import select
 
 from conftest import journal_factory, requires_db
@@ -19,7 +20,20 @@ from journal_browser.harvest.channel_levels import (
     jufo_levels,
 )
 from journal_browser.harvest.common import HarvestDataError
-from journal_browser.models import HarvestRun, IssnMap, Journal
+from journal_browser.ingest import IngestSession
+from journal_browser.models import HarvestRun, IssnMap, Journal, SourceRecord
+
+
+def jufo_channel(jufo_id: str, level: int, history: str | None) -> Channel:
+    """A massa dump record as bibliofabric's model, minimally filled."""
+    return Channel(
+        jufo_id=jufo_id,
+        level=level,
+        name="Test Journal",
+        type="Lehti/sarja",
+        jufo_history=history,
+    )
+
 
 #: DBH table 851 columns in the order the bulk-csv answers them (the real
 #: header carries every Nivå year back to 2004; four cover the rule).
@@ -105,9 +119,14 @@ def test_jufo_levels_parses_level_history_and_issns(tmp_path):
         ],
     )
     levels = jufo_levels(dump)
-    assert levels["0028-0836"] == (2, 2024, "55377")
-    assert levels["1476-4687"] == (2, 2024, "55377")
-    assert levels["0003-4436"] == (1, None, "51171")
+    nature = levels["0028-0836"]
+    assert nature == levels["1476-4687"]  # every variant ISSN keys the channel
+    assert nature.jufo_id == "55377"
+    assert nature.level == 2
+    assert max(nature.level_history) == 2024
+    annales = levels["0003-4436"]
+    assert annales.level == 1
+    assert not annales.level_history
     assert "1111-1111" not in levels
 
 
@@ -164,10 +183,12 @@ async def test_apply_channel_levels_stamps_and_replaces(db):
         ]
     )
     await db.commit()
+    ingest = IngestSession(db)
+    ingest.run_id = await ingest.start_run("channel_levels", "journal", "test", {})
 
-    jufo: dict[str, tuple[int, int | None, str | None]] = {"0028-0836": (2, 2024, "55377")}
+    jufo: dict[str, Channel] = {"0028-0836": jufo_channel("55377", 2, "2024:2")}
     hkdir: dict[str, tuple[str, int | None, str | None]] = {"2332-3205": ("1", 2026, "481232")}
-    stats = await apply_channel_levels(db, jufo, hkdir)
+    stats = await apply_channel_levels(db, jufo, hkdir, ingest)
     await db.commit()
     assert stats["matched"] == 1
     journal = await db.get(Journal, "0028-0836")
@@ -177,10 +198,21 @@ async def test_apply_channel_levels_stamps_and_replaces(db):
     assert journal.hkdir_level == "1"
     assert journal.hkdir_level_year == 2026
     assert journal.hkdir_id == "481232"
+    # The JUFO Channel landed as a fusion payload under the ISSN-L.
+    payloads = await db.scalars(
+        select(SourceRecord).where(
+            SourceRecord.source == "jufo", SourceRecord.entity_type == "journal"
+        )
+    )
+    landed = payloads.one()
+    assert landed.source_pk == "0028-0836"
+    assert Channel.model_validate(landed.payload).jufo_id == "55377"
 
     # Full replace: a journal the registers no longer list loses its levels,
     # and a never-matched journal keeps None.
-    stats = await apply_channel_levels(db, {"0003-4436": (1, None, "51171")}, {})
+    stats = await apply_channel_levels(
+        db, {"0003-4436": jufo_channel("51171", 1, None)}, {}, ingest
+    )
     await db.commit()
     assert stats["matched"] == 0
     db.expire_all()  # the Core update bypassed the session's identity map
@@ -190,8 +222,10 @@ async def test_apply_channel_levels_stamps_and_replaces(db):
 
 
 async def test_apply_channel_levels_refuses_empty_registers(db):
+    ingest = IngestSession(db)
+    ingest.run_id = 1
     with pytest.raises(HarvestDataError):
-        await apply_channel_levels(db, {}, {})
+        await apply_channel_levels(db, {}, {}, ingest)
 
 
 @requires_db

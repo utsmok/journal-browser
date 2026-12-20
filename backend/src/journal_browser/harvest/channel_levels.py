@@ -9,6 +9,12 @@ journals.hkdir_*. The current level is the register's latest assessment:
 JUFO's Level with the newest year of its Jufo history, HK-dir's newest
 non-empty Nivå column. Each run replaces all six columns, so a journal
 that left a register loses that register's level.
+
+The JUFO Channel each journal's level came from is also landed as a
+source_records payload (source jufo, entity_type journal, source_pk the
+ISSN-L), so the venue fusion pass can read the register's journal facts
+through bibliocanon's own adapter. HK-dir has no bibliocanon adapter and
+stays columns-only.
 """
 
 import logging
@@ -19,12 +25,13 @@ from uuid import uuid4
 from bibliofabric.hkdir import HkdirClient, iter_table_csv
 from bibliofabric.hkdir import Journal as HkdirJournal
 from bibliofabric.jufo import JufoClient, iter_dump_records
+from bibliofabric.jufo.models import Channel
 from sqlalchemy import TEXT, any_, bindparam, select, update
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
-from ..ingest import IngestSession, store_raw_file
+from ..ingest import IngestSession, store_raw_file, store_versions
 from ..models import IssnMap, Journal
 from .common import HarvestDataError, normalize_issn, run_harvest
 from .follow import journals_write_lock
@@ -43,26 +50,24 @@ HKDIR_URL = "https://kanalregister.hkdir.no/api/krtabeller/bulk-csv?rptNr=851"
 CLEAR_CHUNK = 5_000
 
 #: (level, level year, register id) keyed by normalized ISSN.
-JufoIndex = dict[str, tuple[int, int | None, str | None]]
+JufoIndex = dict[str, Channel]
 HkdirIndex = dict[str, tuple[str, int | None, str | None]]
 
 
 def jufo_levels(path: Path) -> JufoIndex:
-    """ISSN-keyed (level, year, jufo id) from a massa.json.zip dump.
+    """ISSN-keyed JUFO Channel from a massa.json.zip dump.
 
-    A record validates into bibliofabric's Channel model; the level year is
-    the newest year of its Jufo history (None when the record names none).
-    First record wins per ISSN, in dump order."""
+    A record validates into bibliofabric's Channel model; the level year
+    is the newest year of its Jufo history (None when the record names
+    none). First record wins per ISSN, in dump order."""
     out: JufoIndex = {}
     for channel in iter_dump_records(path):
         if channel.level is None:
             continue
-        year = max(channel.level_history) if channel.level_history else None
-        stamp = (int(channel.level), year, channel.jufo_id)
         for issn in (channel.issnl, channel.issn_print, channel.issn_online):
             key = normalize_issn(issn)
             if key:
-                out.setdefault(key, stamp)
+                out.setdefault(key, channel)
     return out
 
 
@@ -87,13 +92,13 @@ def hkdir_levels(path: Path) -> HkdirIndex:
 
 
 async def apply_channel_levels(
-    session: AsyncSession, jufo: JufoIndex, hkdir: HkdirIndex
+    session: AsyncSession, jufo: JufoIndex, hkdir: HkdirIndex, ingest: IngestSession
 ) -> dict[str, int]:
     """Stamp journals from the two ISSN-keyed indexes: every variant ISSN
     resolves through issn_map, the register id rides along for the record
-    links, and journals neither register lists are cleared. The clear +
-    restamp runs in chunked transactions, each under the journals write
-    lock."""
+    links, the stamped journal's JUFO Channel lands as a fusion payload,
+    and journals neither register lists are cleared. The clear + restamp
+    runs in chunked transactions, each under the journals write lock."""
     if not jufo and not hkdir:
         raise HarvestDataError("channel_levels: both registers parsed empty; refusing to clear")
     # One array parameter: an IN list of every register ISSN (~120k) exceeds
@@ -111,17 +116,29 @@ async def apply_channel_levels(
         resolved.setdefault(issn_l, []).append(issn)
     stamps: dict[str, dict[str, Any]] = {}
     for issn_l, issns in sorted(resolved.items()):
-        j = next((jufo[i] for i in issns if i in jufo), None)
+        channel = next((jufo[i] for i in issns if i in jufo), None)
         h = next((hkdir[i] for i in issns if i in hkdir), None)
         stamps[issn_l] = {
             "il": issn_l,
-            "jl": j[0] if j else None,
-            "jy": j[1] if j else None,
-            "jid": j[2] if j else None,
+            "jl": int(channel.level) if channel is not None and channel.level is not None else None,
+            "jy": max(channel.level_history) if channel and channel.level_history else None,
+            "jid": channel.jufo_id if channel else None,
             "hl": h[0] if h else None,
             "hy": h[1] if h else None,
             "hid": h[2] if h else None,
         }
+    assert ingest.run_id is not None  # start_run() ran in run_harvest
+    await store_versions(
+        session,
+        source="jufo",
+        entity_type="journal",
+        harvest_run_id=ingest.run_id,
+        records=[
+            (issn_l, channel.model_dump(mode="json"))
+            for issn_l in sorted(stamps)
+            if (channel := next((jufo[i] for i in resolved[issn_l] if i in jufo), None)) is not None
+        ],
+    )
     # Core-table statements: the ORM's bulk-by-primary-key executemany wants
     # the bind params named after the PK and syncs session objects we do
     # not hold; the harvest writes columns only.
@@ -235,7 +252,7 @@ async def refresh_channel_levels(session: AsyncSession) -> dict[str, Any]:
             raise HarvestDataError("channel_levels: jufo dump parsed empty")
         if not hkdir:
             raise HarvestDataError("channel_levels: hkdir table parsed empty")
-        return await apply_channel_levels(session, jufo, hkdir)
+        return await apply_channel_levels(session, jufo, hkdir, ingest)
 
     return await run_harvest("channel_levels", "journal", "refresh", {}, _body, session)
 

@@ -2,7 +2,7 @@
 model from the stored DOAJ record and the stored OpenAlex payload, and
 DOAJ's no-fee declaration beats an OpenAlex list price."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from bibliocanon.curation import compare_fusions
@@ -21,7 +21,7 @@ from journal_browser.harvest.venue_fusion import (
 from journal_browser.ingest import content_hash
 from journal_browser.models import HarvestRun, Journal
 from journal_browser.models import SourceRecord as LandedPayload
-from journal_browser.source_payloads import openalex_record
+from journal_browser.source_payloads import jct_record, jufo_record, openalex_record
 
 NOW = datetime.now(UTC)
 
@@ -363,3 +363,104 @@ async def test_preview_pin_fuses_the_stored_records_again(db):
     await db.commit()
     assert await preview_pin(db, "5678-9009", "open_access", "openalex") is None
     assert await preview_pin(db, "9999-999X", "apc", "openalex") is None
+
+
+JUFO_PAYLOAD = {
+    "jufo_id": "5678",
+    "level": 2,
+    "name": "Journal of Fusion Testing",
+    "type": "journal",
+    "issnl": "1234-5679",
+    "issn_print": "1234-5678",
+    "country": "FI",
+}
+
+
+def test_jct_record_joins_by_issn_and_enters_title_provenance():
+    """The JCT deal payload rebuilds into a record whose journal name joins
+    the fusion's other names and shows as a minor dissent when it differs."""
+    jct = jct_record({"Journal Name": "J. Fusion Testing", "ISSN (Print)": "2345-6787"}, NOW)
+    venue = fuse_journal(
+        "1234-5679",
+        doaj_record(DOAJ, NOW),
+        _openalex(),
+        jct=jct,
+    )
+    entries = {entry["field"]: entry for entry in venue_provenance(venue)}
+    assert entries["name"]["values"]["jct"] == "J. Fusion Testing"
+    assert entries["name"]["conflict"] == "minor"
+    assert "jct" in entries["name"]["dissent"]
+
+
+def test_jufo_record_roundtrip_and_facts():
+    """The stored JUFO channel payload rebuilds into the record with the
+    register's journal facts."""
+    jufo = jufo_record(JUFO_PAYLOAD, NOW)
+    venue = fuse_journal("1234-5679", doaj_record(DOAJ, NOW), None, jufo=jufo)
+    entries = {entry["field"]: entry for entry in venue_provenance(venue)}
+    assert entries["name"]["values"]["jufo"] == "Journal of Fusion Testing"
+    assert "jufo" not in entries["name"]["dissent"]  # agrees with DOAJ's name
+    assert entries["country"]["values"]["jufo"] == "FI"
+
+
+@requires_db
+async def test_fuse_venues_reads_the_optin_payloads(db, institution_factory):
+    """Stored OpenAPC and JUFO payloads join the fusion pass: OpenAPC's
+    paid-in-USD answer dissents with DOAJ's on has_apc/apc, JUFO's agreeing
+    name adds provenance without a new disagreement. The pass runs on the
+    new stamps and stays incremental afterwards."""
+    await institution_factory(code="ut")
+    db.add(
+        journal_factory(
+            "1234-5679",
+            title="Journal of Fusion Testing",
+            search_text="Journal of Fusion Testing",
+            openalex_id="S123456789",
+            issns=["2345-6787"],
+            doaj_in_doaj=True,
+            doaj_has_apc=False,
+        )
+    )
+    await db.flush()
+    await _store(db, "openalex", "sources", "S123456789", PAYLOAD)
+    await _store(db, "doaj", "journal", "1234-5679", DOAJ)
+    await _store(
+        db,
+        "openapc",
+        "journal",
+        "1234-5679",
+        {"issn_l": "1234-5679", "period": 2024, "euro": 2150.0},
+    )
+    await _store(db, "jufo", "journal", "1234-5679", JUFO_PAYLOAD)
+    await db.commit()
+
+    stats, cursor = await db.run_sync(lambda conn: fuse_venues(conn))
+    await db.commit()
+    assert stats["fused"] == 1
+    assert cursor is None
+    journal = (await db.scalars(select(Journal).where(Journal.issn_l == "1234-5679"))).one()
+    entries = {entry["field"]: entry for entry in journal.fused_provenance}
+    assert entries["has_apc"]["chosen"] == ["doaj"]
+    assert entries["has_apc"]["values"]["openapc"] is True
+    assert entries["apc"]["values"]["openapc"] == {"value": 2150.0, "currency": "EUR"}
+    assert "openapc" in entries["apc"]["dissent"]
+    assert entries["name"]["values"]["jufo"] == "Journal of Fusion Testing"
+
+    # With every stamp in the past nothing re-fuses: the OpenAPC/JUFO
+    # branch of the freshness predicate stays quiet.
+    await db.execute(update(LandedPayload).values(harvested_at=NOW - timedelta(days=1)))
+    await db.commit()
+    stats, _rows = await db.run_sync(lambda conn: fuse_venues(conn))
+    await db.commit()
+    assert stats["fused"] == 0
+
+    # A payload landed after the last pass re-fuses the journal.
+    await db.execute(
+        update(LandedPayload)
+        .values(harvested_at=NOW + timedelta(days=1))
+        .where(LandedPayload.source == "openapc")
+    )
+    await db.commit()
+    stats, _rows = await db.run_sync(lambda conn: fuse_venues(conn))
+    await db.commit()
+    assert stats["fused"] == 1

@@ -134,7 +134,10 @@ def source_stages(codes: list[str]) -> list[Stage]:
             "venue-fusion",
             "fuse_venues.py",
             needs="doaj",
-            after="journals,crossref-journals,wikidata-journals,deals-issn-portal",
+            after=(
+                "journals,crossref-journals,wikidata-journals,deals-issn-portal,"
+                "openapc,channel-levels,deals-issn-l"
+            ),
             groups="heavy",
         ),
         _s("channel-levels", "harvest_channel_levels.py", after="journals", minutes=6),

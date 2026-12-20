@@ -107,6 +107,41 @@ def _publication_year(payload: dict[str, Any]) -> int | None:
     return None
 
 
+async def store_versions(
+    session: AsyncSession,
+    *,
+    source: str,
+    entity_type: str,
+    harvest_run_id: int,
+    records: list[tuple[str, dict[str, Any]]],
+) -> int:
+    """Append-only versions for (source_pk, payload) pairs outside one
+    IngestSession's entity type: rows whose content hash already exists
+    stay untouched (no new version, no new stamp), new content inserts.
+    Returns the rows inserted."""
+    if not records:
+        return 0
+    seen: dict[tuple[str, str], dict[str, Any]] = {}
+    for source_pk, payload in records:
+        full = _strip_nuls(payload)
+        h = content_hash(full)
+        seen.setdefault(
+            (source_pk, h),
+            {
+                "source": source,
+                "entity_type": entity_type,
+                "source_pk": source_pk,
+                "payload": _without_dropped_keys(source, entity_type, full),
+                "publication_year": _publication_year(full),
+                "content_hash": h,
+                "harvest_run_id": harvest_run_id,
+            },
+        )
+    stmt = pg_insert(SourceRecord).values(list(seen.values()))
+    await session.execute(stmt.on_conflict_do_nothing())
+    return len(seen)
+
+
 class IngestSession:
     """One harvest run against one (source, entity_type, filter_set)."""
 

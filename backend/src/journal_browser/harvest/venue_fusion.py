@@ -32,6 +32,19 @@ apc_prices), with their provenance: display titles and publishers stay
 with the OpenAlex sweep, and the works-observed color, deal coverage and
 OpenAIRE diamond flags stay with their own harvests, which bibliocanon
 does not model.
+
+Three more sources join from what the harvests already store:
+
+- The OpenAPC record is one per-journal aggregate row (the newest period
+  with paid articles) the ingest lands in source_records; it answers the
+  price fields only, and never wins a field (unlisted sources rank last
+  in bibliocanon's authority order), so DOAJ keeps the charge answer.
+- The JUFO record is the massa dump's Channel payload, landed in
+  source_records per ISSN-L by the channel-levels harvest.
+- The JCT record is the agreement sheet's journal row, read from
+  deal_journals (the sheet columns the JCT harvest stores verbatim) and
+  mapped through bibliocanon's jct adapter; it answers the title and the
+  ISSNs only.
 """
 
 import logging
@@ -45,14 +58,19 @@ from bibliocanon.record import SourceRecord
 from bibliofabric.doaj.models import Journal as DoajJournal
 from pydantic import ValidationError
 from sqlalchemy import Table, bindparam, func, or_, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models import Journal
+from ..models import Deal, DealJournal, Journal
+from ..models import SourceRecord as StoredRecord
 from ..source_payloads import (
     crossref_record,
     issn_record,
+    jct_record,
+    jufo_record,
     openalex_record,
+    openapc_record,
     stored_payloads,
     wikidata_record,
 )
@@ -112,12 +130,17 @@ def fuse_journal(
     crossref: SourceRecord | None = None,
     wikidata: SourceRecord | None = None,
     issn: SourceRecord | None = None,
+    openapc: SourceRecord | None = None,
+    jufo: SourceRecord | None = None,
+    jct: SourceRecord | None = None,
 ) -> Any | None:
     """Fuse one journal's records across DOAJ, OpenAlex, Crossref, Wikidata,
-    and ISSN Portal; None without any record, leaving the fused columns NULL
-    so classification falls back to raw evidence."""
+    ISSN Portal, OpenAPC, JUFO, and JCT; None without any record, leaving
+    the fused columns NULL so classification falls back to raw evidence."""
     records = [
-        record for record in (doaj, openalex, crossref, wikidata, issn) if record is not None
+        record
+        for record in (doaj, openalex, crossref, wikidata, issn, openapc, jufo, jct)
+        if record is not None
     ]
     if not records:
         return None
@@ -140,6 +163,45 @@ async def _stored_payload(
     conn = await session.connection()
     stored = await conn.run_sync(stored_payloads, source, entity_type, [key])
     return stored.get(key)
+
+
+def jct_payloads(
+    conn: Connection, issn_ls: list[str]
+) -> dict[str, tuple[dict[str, Any], datetime]]:
+    """The JCT sheet journal row per ISSN-L, read the way the fusion pass
+    and the discrepancy re-check both read it: the shared coverage rows
+    (per-institution overrides replace the shared list for their own
+    institutions), the deal order deciding which row stands, with the
+    deal's updated_at as the stamp the incremental fusion follows. A
+    sync helper, like stored_payloads."""
+    rows = conn.execute(
+        select(
+            DealJournal.issn_l,
+            DealJournal.journal_name,
+            DealJournal.issn,
+            Deal.updated_at,
+        )
+        .join(Deal, Deal.id == DealJournal.deal_id)
+        .where(
+            DealJournal.source == "jct",
+            DealJournal.issn_l.in_(issn_ls),
+            DealJournal.excluded.is_not(True),
+            DealJournal.institution_id.is_(None),
+        )
+        .ext(distinct_on(DealJournal.issn_l))
+        .order_by(DealJournal.issn_l, DealJournal.deal_id)
+    ).all()
+    return {
+        issn_l: (
+            # The list publishes the ISSN as one column without saying which
+            # kind; jct_venue pids every ISSN the same way, so the print
+            # slot carries it.
+            {"Journal Name": journal_name or "", "ISSN (Print)": issn or ""},
+            updated_at,
+        )
+        for issn_l, journal_name, issn, updated_at in rows
+        if issn_l is not None and updated_at is not None
+    }
 
 
 async def preview_pin(
@@ -172,7 +234,12 @@ async def preview_pin(
     wikidata = wikidata_record(*wd_stored) if wd_stored is not None else None
     issn_stored = await _stored_payload(session, "issn_portal", "issn", issn_l)
     issn = issn_record(*issn_stored) if issn_stored is not None else None
-    venue = fuse_journal(issn_l, doaj, openalex, crossref, wikidata, issn)
+    conn = await session.connection()
+    jct_stored = await conn.run_sync(
+        lambda sync_conn: jct_payloads(sync_conn, [issn_l]).get(issn_l)
+    )
+    jct = jct_record(*jct_stored) if jct_stored is not None else None
+    venue = fuse_journal(issn_l, doaj, openalex, crossref, wikidata, issn, jct=jct)
     if venue is None:
         return None
     pin = Pin(kind=venue.KIND, canonical_id=venue.canonical_id, field=field, source=source)
@@ -227,6 +294,29 @@ def fuse_venues(
                         func.coalesce(Journal.crossref_harvested_at, _EPOCH),
                         func.coalesce(Journal.wikidata_checked_at, _EPOCH),
                         func.coalesce(Journal.issn_portal_checked_at, _EPOCH),
+                        # The OpenAPC and JUFO payload stamps live on
+                        # source_records, the JCT stamp on the owning deal.
+                        func.coalesce(
+                            select(func.max(StoredRecord.harvested_at))
+                            .where(
+                                StoredRecord.source.in_(("openapc", "jufo")),
+                                StoredRecord.entity_type == "journal",
+                                StoredRecord.source_pk == Journal.issn_l,
+                            )
+                            .scalar_subquery(),
+                            _EPOCH,
+                        ),
+                        func.coalesce(
+                            select(func.max(Deal.updated_at))
+                            .join(DealJournal, DealJournal.deal_id == Deal.id)
+                            .where(
+                                DealJournal.source == "jct",
+                                DealJournal.issn_l == Journal.issn_l,
+                                DealJournal.excluded.is_not(True),
+                            )
+                            .scalar_subquery(),
+                            _EPOCH,
+                        ),
                     ),
                 )
             )
@@ -252,6 +342,9 @@ def fuse_venues(
     crossref_payloads = stored_payloads(conn, "crossref_journals", "journal", all_issn_ls)
     wikidata_payloads = stored_payloads(conn, "wikidata", "journal", all_issn_ls)
     issn_payloads = stored_payloads(conn, "issn_portal", "issn", all_issn_ls)
+    openapc_payloads = stored_payloads(conn, "openapc", "journal", all_issn_ls)
+    jufo_payloads = stored_payloads(conn, "jufo", "journal", all_issn_ls)
+    jct_map = jct_payloads(conn, all_issn_ls)
     now = datetime.now(UTC)
     fused = charged = modeled = skipped = 0
     updates = []
@@ -274,7 +367,15 @@ def fuse_venues(
         wikidata = wikidata_record(*wd_stored) if wd_stored is not None else None
         is_stored = issn_payloads.get(row.issn_l)
         issn = issn_record(*is_stored) if is_stored is not None else None
-        venue = fuse_journal(row.issn_l, doaj, openalex, crossref, wikidata, issn)
+        oa_stored = openapc_payloads.get(row.issn_l)
+        openapc = openapc_record(*oa_stored) if oa_stored is not None else None
+        ju_stored = jufo_payloads.get(row.issn_l)
+        jufo = jufo_record(*ju_stored) if ju_stored is not None else None
+        jct_stored = jct_map.get(row.issn_l)
+        jct = jct_record(*jct_stored) if jct_stored is not None else None
+        venue = fuse_journal(
+            row.issn_l, doaj, openalex, crossref, wikidata, issn, openapc, jufo, jct
+        )
         if venue is None:
             continue
         fused += 1

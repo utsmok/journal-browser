@@ -44,7 +44,12 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from journal_browser.config import get_settings
-from journal_browser.harvest.venue_fusion import doaj_record, fuse_journal, venue_provenance
+from journal_browser.harvest.venue_fusion import (
+    doaj_record,
+    fuse_journal,
+    jct_payloads,
+    venue_provenance,
+)
 from journal_browser.models import Journal
 from journal_browser.schemas import (
     DiscrepancyVerificationOut,
@@ -57,7 +62,10 @@ from journal_browser.services.venue_discrepancies import DISAGREEMENTS_SQL
 from journal_browser.source_payloads import (
     crossref_record,
     issn_record,
+    jct_record,
+    jufo_record,
     openalex_record,
+    openapc_record,
     stored_payloads,
     wikidata_record,
 )
@@ -75,6 +83,8 @@ _PAYLOAD_SOURCES: dict[str, tuple[str, Any]] = {
     "crossref_journals": ("journal", crossref_record),
     "wikidata": ("journal", wikidata_record),
     "issn_portal": ("issn", issn_record),
+    "openapc": ("journal", openapc_record),
+    "jufo": ("journal", jufo_record),
 }
 
 _RULES = rules_of(VenueFacts)
@@ -193,6 +203,9 @@ def _fresh_source_value(
         record if source == "crossref_journals" else None,
         record if source == "wikidata" else None,
         record if source == "issn_portal" else None,
+        record if source == "openapc" else None,
+        record if source == "jufo" else None,
+        record if source == "jct" else None,
     )
     provenance = venue.provenance.get(field) if venue is not None else None
     return provenance.values.get(source) if provenance is not None else None
@@ -302,11 +315,14 @@ def _verify_row(
 
 
 def _records_for(
-    row: Any, payload_maps: dict[str, dict[str, Any]]
+    row: Any,
+    payload_maps: dict[str, dict[str, Any]],
+    jct_map: dict[str, tuple[dict[str, Any], Any]],
 ) -> tuple[dict[str, Any], set[str]]:
     """The source records of one journal, exactly the way the fusion pass
     reads them, plus the fusion's sources whose payload is absent or
-    unreadable."""
+    unreadable. JCT's record rebuilds from deal_journals, not
+    source_records, so it reads its own map."""
     records: dict[str, Any] = {}
     missing: set[str] = set()
     for source, (_entity_type, adapter) in _PAYLOAD_SOURCES.items():
@@ -322,6 +338,15 @@ def _records_for(
             missing.add(source)
         else:
             records[source] = record
+    stored = jct_map.get(row.issn_l)
+    if stored is None:
+        missing.add("jct")
+    else:
+        record = jct_record(*stored)
+        if record is None:
+            missing.add("jct")
+        else:
+            records["jct"] = record
     return records, missing
 
 
@@ -338,6 +363,9 @@ def _fuse(row: Any, records: dict[str, Any]) -> Any:
         records.get("crossref_journals"),
         records.get("wikidata"),
         records.get("issn_portal"),
+        records.get("openapc"),
+        records.get("jufo"),
+        records.get("jct"),
     )
 
 
@@ -386,9 +414,10 @@ async def _verify(session: AsyncSession, *, dry_run: bool) -> DiscrepancyVerific
                 and (key := row_key(by_issn[issn_l], source)) is not None
             ]
             payload_maps[source] = await conn.run_sync(stored_payloads, source, entity_type, keys)
+        jct_map = await conn.run_sync(jct_payloads, list(chunk))
         for issn_l in chunk:
             row = by_issn[issn_l]
-            records, missing = _records_for(row, payload_maps)
+            records, missing = _records_for(row, payload_maps, jct_map)
             venue = _fuse(row, records)
             fresh_entries = (
                 {entry["field"]: entry for entry in venue_provenance(venue)}

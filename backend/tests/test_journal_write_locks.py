@@ -18,9 +18,10 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
+from bibliofabric.jufo.models import Channel
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from conftest import journal_factory, requires_db
 from journal_browser.harvest import issn_backfill, publisher_ror
@@ -30,7 +31,7 @@ from journal_browser.harvest.journal_host_types import harvest_journal_host_type
 from journal_browser.harvest.journal_integrity import build_integrity
 from journal_browser.harvest.journal_oa import derive_oa_colors_local
 from journal_browser.harvest.publishers import harvest_publishers
-from journal_browser.ingest import content_hash
+from journal_browser.ingest import IngestSession, content_hash
 from journal_browser.models import (
     Deal,
     DealJournal,
@@ -81,6 +82,18 @@ async def _assert_one_completed_run(db, source, entity_type):
 # ── L1: channel-levels takes the journals write lock ──────────────────────
 
 
+def ingest_stub(db: AsyncSession) -> IngestSession:
+    """apply_channel_levels stamps payloads under a harvest run it assumes
+    started; the lock test only needs the run id."""
+    ingest = IngestSession(db)
+    ingest.run_id = 1
+    return ingest
+
+
+def jufo_channel(jufo_id: str, level: int) -> Channel:
+    return Channel(jufo_id=jufo_id, level=level, name="Test Journal", type="Lehti/sarja")
+
+
 @requires_db
 async def test_apply_channel_levels_takes_the_journals_lock(db, db_engine):
     db.add_all(
@@ -93,7 +106,9 @@ async def test_apply_channel_levels_takes_the_journals_lock(db, db_engine):
     async with _hold_journals_lock(db_engine):
         await _arm_lock_timeout(db)
         with pytest.raises(DBAPIError) as exc_info:
-            await apply_channel_levels(db, {"0028-0836": (2, 2024, "55377")}, {})
+            await apply_channel_levels(
+                db, {"0028-0836": jufo_channel("55377", 2)}, {}, ingest_stub(db)
+            )
     assert getattr(exc_info.value.orig, "sqlstate", None) == "55P03"
 
 
