@@ -10,12 +10,12 @@
   "loading": "Loading disagreements…",
   "sourceLabel": "Source to report",
   "fieldLabel": "Field",
-  "includeMinor": "Include price differences",
+  "includeMinor": "Include prices given in another currency or within 1%",
   "range": "{from} to {to} of {total}",
   "previous": "Previous page",
   "next": "Next page",
   "emptyFiltered": "No disagreements match these filters.",
-  "empty": "No verified disagreements at this level. Select Include price differences to show them.",
+  "empty": "No verified conflicts. Select Include prices given in another currency or within 1% to show the smaller price differences.",
   "caption": "Journal fields on which the sources disagree",
   "colJournal": "Journal",
   "colField": "Field",
@@ -28,7 +28,7 @@
   "source_openalex": "OpenAlex",
   "source_doaj": "DOAJ",
   "level_conflict": "Conflict",
-  "level_minor": "Price differs",
+  "level_minor": "Currency or under 1%",
   "valueYes": "Yes",
   "valueNo": "No",
   "kept": "kept",
@@ -37,5 +37,7 @@
   "copyFailed": "Copying failed. Try again in a moment.",
   "reportTo": "Report to {source}",
   "loadFailed": "The disagreement list could not be loaded. Try again in a moment.",
-  "notVerified": "The re-check has not run yet."
+  "notVerified": "The re-check has not run yet.",
+  "field_has_apc": "Charges an APC",
+  "hiddenMinor": "The list shows {shown} conflicts. It hides {hidden} prices that differ only in currency or by less than 1%."
 }

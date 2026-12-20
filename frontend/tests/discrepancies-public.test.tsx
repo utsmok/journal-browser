@@ -121,6 +121,31 @@ describe("<PublicDiscrepancies>", () => {
     expect(note).toBeInTheDocument();
   });
 
+  it("labels the APC listing field, formats price lists, and counts hidden price rows", async () => {
+    vi.mocked(apiGet).mockResolvedValue({
+      ...PAGE,
+      items: [
+        {
+          ...PAGE.items[0],
+          field: "has_apc.apc_prices",
+          values: { doaj: false, openalex: [{ value: 1650, currency: "EUR" }] },
+        },
+      ],
+      groups: [{ source: "openalex", field: "has_apc.apc_prices", level: "conflict", count: 1 }],
+      summary: { ...PAGE.summary, rows_total: 5, confirmed: 5, mismatched: 0, payload_missing: 0 },
+    });
+
+    renderPage();
+
+    expect(await screen.findByText("Charges an APC")).toBeInTheDocument();
+    expect(screen.getByText("1,650 EUR")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The re-check confirmed 5 of 5 listed disagreements. The list shows 1 conflicts. It hides 4 prices that differ only in currency or by less than 1%.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("shows the not-verified note while no re-check artifact exists", async () => {
     vi.mocked(apiGet).mockRejectedValue(new ApiError(404, "/public/discrepancies"));
 

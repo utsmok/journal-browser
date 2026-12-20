@@ -9,6 +9,7 @@ import { formatInt } from "@/lib/format";
 
 const FIELD_KEYS: Record<string, string> = {
   apc: "discrepancies.field_apc",
+  "has_apc.apc_prices": "discrepancies.field_has_apc",
   in_doaj: "discrepancies.field_in_doaj",
   open_access: "discrepancies.field_open_access",
 };
@@ -37,11 +38,13 @@ export function labelOf(t: (key: string) => string, keys: Record<string, string>
   return keys[name] ? t(keys[name]) : name;
 }
 
-/** Booleans read as Yes and No; an amount reads as "1,600 EUR". */
+/** Booleans read as Yes and No; an amount reads as "1,600 EUR"; a list
+ * of amounts reads as "1,600 EUR, 1,800 USD". */
 export function valueText(value: unknown, yes: string, no: string): string {
   if (value === true) return yes;
   if (value === false) return no;
   if (value === null || value === undefined) return "—";
+  if (Array.isArray(value)) return value.map((v) => valueText(v, yes, no)).join(", ");
   if (typeof value === "object") {
     const amount = value as { value?: number | null; currency?: string | null };
     if (typeof amount.value === "number") {

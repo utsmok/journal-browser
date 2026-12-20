@@ -24,6 +24,7 @@ const PAGE_SIZE = 50;
 // keys are its own; the admin panels share theirs in the same module.
 const FIELD_KEYS: Record<string, string> = {
   apc: "field_apc",
+  "has_apc.apc_prices": "field_has_apc",
   in_doaj: "field_in_doaj",
   open_access: "field_open_access",
 };
@@ -135,12 +136,16 @@ export function PublicDiscrepancies() {
     perField.set(group.field, (perField.get(group.field) ?? 0) + group.count);
   }
   const allCount = [...perSource.values()].reduce((sum, n) => sum + n, 0);
+  // Without the checkbox the groups count conflicts only; the rest of the
+  // confirmed rows are the hidden price differences.
+  const hiddenMinor =
+    summary && !includeMinor ? summary.confirmed + summary.confirmed_absent - allCount : 0;
 
   const selectCls =
     "rounded-[var(--radius)] border border-input bg-[var(--card)] px-2 py-1 text-xs";
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-screen-2xl space-y-6 px-4 py-10">
       <header className="space-y-2">
         <h1 className="text-2xl font-semibold">{t("heading")}</h1>
         <p className="max-w-3xl text-sm text-muted-foreground">{t("lede")}</p>
@@ -155,6 +160,8 @@ export function PublicDiscrepancies() {
                 mismatched: formatInt(summary.mismatched),
                 missing: formatInt(summary.payload_missing),
               })}`}
+            {hiddenMinor > 0 &&
+              ` ${t("hiddenMinor", { shown: formatInt(allCount), hidden: formatInt(hiddenMinor) })}`}
           </p>
         )}
       </header>
