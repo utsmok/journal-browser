@@ -684,3 +684,37 @@ class PublicDiscrepancyPageOut(BaseModel):
     items: list[PublicDiscrepancyOut]
     groups: list[VenueDiscrepancyGroupOut]
     summary: VerificationSummaryOut
+
+
+class DataIssueExample(BaseModel):
+    """One record that shows a data issue: its key (an ISSN-L, a DOI, or
+    OpenAlex author ids), the dissenting value, and the value OJB keeps."""
+
+    key: str
+    title: str | None = None
+    value: Any = None
+    kept: dict[str, Any] = {}
+    note: str | None = None
+
+
+class DataIssueOut(BaseModel):
+    """One kind of data issue in one source, counted
+    (services/data_issues.py)."""
+
+    id: str
+    entity: Literal["journal", "work", "author"]
+    field: str
+    source: str
+    kind: str
+    count: int
+    examples: list[DataIssueExample] = []
+
+
+class DataIssuesOut(BaseModel):
+    """Every data issue OJB counts, for the public issue register.
+    ``verified_at`` is the run of the disagreement re-check the journal
+    counts come from."""
+
+    generated_at: datetime
+    verified_at: datetime | None = None
+    issues: list[DataIssueOut]

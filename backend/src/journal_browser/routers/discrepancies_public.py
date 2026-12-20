@@ -19,15 +19,24 @@ from fastapi import APIRouter, HTTPException, Query
 
 from ..schemas import (
     CorrectionDraftsOut,
+    DataIssuesOut,
     PublicDiscrepancyOut,
     PublicDiscrepancyPageOut,
     VenueDiscrepancyGroupOut,
 )
+from ..services.data_issues import data_issues
 from ..services.discrepancy_verification import load_verification
 from ..services.venue_discrepancies import correction_channels, correction_drafts, homepage_links
 from .admin.auth import SessionDep
 
 router = APIRouter(prefix="/public", tags=["public"])
+
+
+@router.get("/data-issues", response_model=DataIssuesOut)
+async def list_data_issues(session: SessionDep) -> DataIssuesOut:
+    """The data issues OJB finds in its sources, counted with a few
+    examples each, for the public issue register."""
+    return await data_issues(session)
 
 
 @router.get("/discrepancies", response_model=PublicDiscrepancyPageOut)

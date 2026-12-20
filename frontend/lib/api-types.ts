@@ -1797,6 +1797,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/data-issues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Data Issues
+         * @description The data issues OJB finds in its sources, counted with a few
+         *     examples each, for the public issue register.
+         */
+        get: operations["list_data_issues_api_v1_public_data_issues_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/discrepancies": {
         parameters: {
             query?: never;
@@ -6537,6 +6558,72 @@ export interface components {
             curation: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * DataIssueExample
+         * @description One record that shows a data issue: its key (an ISSN-L, a DOI, or
+         *     OpenAlex author ids), the dissenting value, and the value OJB keeps.
+         */
+        DataIssueExample: {
+            /** Key */
+            key: string;
+            /** Title */
+            title?: string | null;
+            /** Value */
+            value?: unknown;
+            /**
+             * Kept
+             * @default {}
+             */
+            kept: {
+                [key: string]: unknown;
+            };
+            /** Note */
+            note?: string | null;
+        };
+        /**
+         * DataIssueOut
+         * @description One kind of data issue in one source, counted
+         *     (services/data_issues.py).
+         */
+        DataIssueOut: {
+            /** Id */
+            id: string;
+            /**
+             * Entity
+             * @enum {string}
+             */
+            entity: "journal" | "work" | "author";
+            /** Field */
+            field: string;
+            /** Source */
+            source: string;
+            /** Kind */
+            kind: string;
+            /** Count */
+            count: number;
+            /**
+             * Examples
+             * @default []
+             */
+            examples: components["schemas"]["DataIssueExample"][];
+        };
+        /**
+         * DataIssuesOut
+         * @description Every data issue OJB counts, for the public issue register.
+         *     ``verified_at`` is the run of the disagreement re-check the journal
+         *     counts come from.
+         */
+        DataIssuesOut: {
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Verified At */
+            verified_at?: string | null;
+            /** Issues */
+            issues: components["schemas"]["DataIssueOut"][];
         };
         /** DealCreate */
         DealCreate: {
@@ -14790,6 +14877,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_data_issues_api_v1_public_data_issues_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataIssuesOut"];
                 };
             };
         };

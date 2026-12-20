@@ -4848,6 +4848,28 @@
         }
       }
     },
+    "/api/v1/public/data-issues": {
+      "get": {
+        "tags": [
+          "public"
+        ],
+        "summary": "List Data Issues",
+        "description": "The data issues OJB finds in its sources, counted with a few\nexamples each, for the public issue register.",
+        "operationId": "list_data_issues_api_v1_public_data_issues_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataIssuesOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/public/discrepancies": {
       "get": {
         "tags": [
@@ -35492,6 +35514,138 @@
           "curation"
         ],
         "title": "CurationIn"
+      },
+      "DataIssueExample": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "value": {
+            "title": "Value"
+          },
+          "kept": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Kept",
+            "default": {}
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key"
+        ],
+        "title": "DataIssueExample",
+        "description": "One record that shows a data issue: its key (an ISSN-L, a DOI, or\nOpenAlex author ids), the dissenting value, and the value OJB keeps."
+      },
+      "DataIssueOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "entity": {
+            "type": "string",
+            "enum": [
+              "journal",
+              "work",
+              "author"
+            ],
+            "title": "Entity"
+          },
+          "field": {
+            "type": "string",
+            "title": "Field"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "examples": {
+            "items": {
+              "$ref": "#/components/schemas/DataIssueExample"
+            },
+            "type": "array",
+            "title": "Examples",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "entity",
+          "field",
+          "source",
+          "kind",
+          "count"
+        ],
+        "title": "DataIssueOut",
+        "description": "One kind of data issue in one source, counted\n(services/data_issues.py)."
+      },
+      "DataIssuesOut": {
+        "properties": {
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          },
+          "verified_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified At"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/DataIssueOut"
+            },
+            "type": "array",
+            "title": "Issues"
+          }
+        },
+        "type": "object",
+        "required": [
+          "generated_at",
+          "issues"
+        ],
+        "title": "DataIssuesOut",
+        "description": "Every data issue OJB counts, for the public issue register.\n``verified_at`` is the run of the disagreement re-check the journal\ncounts come from."
       },
       "DealCreate": {
         "properties": {

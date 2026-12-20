@@ -146,6 +146,48 @@ async def test_public_homepage_rows_say_which_link_is_broken(client, db):
     }
 
 
+@requires_db
+async def test_data_issues_count_each_kind_per_source(client, db):
+    """The register feed counts verified conflict rows per field, source,
+    and kind: a rejected value, a dead homepage, or a plain difference.
+    Unverified and minor rows stay out."""
+    rejected = _row("1234-5679", "country", "conflict", "confirmed")
+    rejected.update(
+        values={"openalex": "AR", "issn": "II"},
+        chosen=["openalex"],
+        dissent=["issn"],
+        rejected={"issn": "II is not an ISO 3166-1 country code."},
+    )
+    dead = _row("2345-6781", "homepage", "conflict", "confirmed")
+    dead.update(values={"doaj": "https://journal.example/", "jufo": "https://old.example/"})
+    dead["dissent"] = ["jufo"]
+    _write_artifact(
+        [
+            rejected,
+            dead,
+            _row("3456-7892", "in_doaj", "conflict", "confirmed"),
+            _row("4567-8903", "in_doaj", "conflict", "mismatched"),
+            _row("5678-9012", "in_doaj", "minor", "confirmed"),
+        ]
+    )
+    db.add(HomepageCheck(url="https://old.example/", status=404, checked_at=NOW))
+    await db.commit()
+    body = (await client.get("/api/v1/public/data-issues")).json()
+    journal = {i["id"]: i for i in body["issues"] if i["entity"] == "journal"}
+    assert {key: issue["count"] for key, issue in journal.items()} == {
+        "journal-country-issn-rejected": 1,
+        "journal-homepage-jufo-dead": 1,
+        "journal-in_doaj-openalex-differs": 1,
+    }
+    [example] = journal["journal-country-issn-rejected"]["examples"]
+    assert (example["key"], example["value"], example["kept"]) == (
+        "1234-5679",
+        "II",
+        {"openalex": "AR"},
+    )
+    assert example["note"] == "II is not an ISO 3166-1 country code."
+
+
 async def test_public_page_answers_404_before_the_first_verification(client):
     assert (await client.get("/api/v1/public/discrepancies")).status_code == 404
     assert (
