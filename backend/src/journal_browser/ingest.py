@@ -137,8 +137,11 @@ async def store_versions(
                 "harvest_run_id": harvest_run_id,
             },
         )
-    stmt = pg_insert(SourceRecord).values(list(seen.values()))
-    await session.execute(stmt.on_conflict_do_nothing())
+    rows = list(seen.values())
+    # Postgres caps one statement at 32,767 bind parameters (7 per row).
+    for start in range(0, len(rows), 4000):
+        stmt = pg_insert(SourceRecord).values(rows[start : start + 4000])
+        await session.execute(stmt.on_conflict_do_nothing())
     return len(seen)
 
 

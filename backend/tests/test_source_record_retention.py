@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from conftest import requires_db
 from journal_browser.harvest.pure.entities import latest_publication_records
-from journal_browser.ingest import content_hash
+from journal_browser.ingest import content_hash, store_versions
 from journal_browser.models import ApcEvidence, HarvestRun, SourceRecord
 from journal_browser.retention import (
     delete_versions,
@@ -254,3 +254,26 @@ async def test_strip_reports_then_rewrites_only_payloads_with_dropped_keys(db):
     assert report["rows"] == 2
     assert report["payload_bytes_after"] < report["payload_bytes_before"]
     assert (await strip_stored_payloads(db, apply=True))["rows"] == 0
+
+
+@requires_db
+async def test_store_versions_writes_more_rows_than_one_statement_can_bind(db):
+    """JUFO stores about 20,000 journals at once; 7 bind parameters per row
+    would pass Postgres's 32,767 cap in one statement."""
+    run = HarvestRun(
+        source="jufo",
+        entity_type="journal",
+        status="completed",
+        config_fingerprint="jufo-many",
+        stats={},
+    )
+    db.add(run)
+    await db.flush()
+    records = [(f"{n:04d}-0000", {"jufo_id": str(n), "level": 1}) for n in range(5000)]
+
+    stored = await store_versions(
+        db, source="jufo", entity_type="journal", harvest_run_id=run.id, records=records
+    )
+
+    assert stored == 5000
+    assert len(await _stored_ids(db)) == 5000
