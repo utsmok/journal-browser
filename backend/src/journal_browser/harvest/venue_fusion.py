@@ -73,6 +73,7 @@ from ..source_payloads import (
     stored_payloads,
     wikidata_record,
 )
+from .denorm import refresh_list_prices
 
 logger = logging.getLogger(__name__)
 
@@ -429,6 +430,9 @@ def fuse_venues(
             .values(**_UPDATE_COLUMNS),
             updates,
         )
+        # The list price follows the fused charge answer, so it is
+        # recomputed for the journals this batch fused.
+        refresh_list_prices(conn, [str(update["b_issn_l"]) for update in updates])
     next_after = None if only is not None or len(rows) < limit else rows[-1].issn_l
     return {
         "fused": fused,

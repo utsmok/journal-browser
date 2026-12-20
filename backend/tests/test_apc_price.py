@@ -71,8 +71,18 @@ def _usd_in_eur(amount: float) -> float:
 
 def test_list_price_is_the_openalex_eur_entry():
     # One source lists the same price in several currencies.
-    price = _list(apc_prices=MEMBRANE_PRICES, doaj_apc_max=5000, doaj_apc_currency="EUR")
+    price = _list(apc_prices=MEMBRANE_PRICES)
     assert price == ListPrice(ApcSource.OPENALEX, "EUR", 4460.0, 2026, 4460.0)
+
+
+def test_list_price_follows_the_fused_charge_answer():
+    # The venue fusion takes the charge from DOAJ first, so DOAJ's price wins.
+    price = _list(apc_prices=MEMBRANE_PRICES, doaj_apc_max=5000, doaj_apc_currency="EUR")
+    assert price == ListPrice(ApcSource.DOAJ, "EUR", 5000.0, 2025, 5000.0)
+    # A fused no-charge answer leaves no list price, whatever OpenAlex lists
+    # (Journal of Internet Services and Applications, 1867-4828).
+    assert select_list_price(apc_prices=MEMBRANE_PRICES, fused_has_apc=False) is None
+    assert _list(apc_prices=MEMBRANE_PRICES, fused_has_apc=True).source is ApcSource.OPENALEX
 
 
 def test_list_price_converts_to_eur_and_keeps_the_original(rates):

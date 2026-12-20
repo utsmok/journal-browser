@@ -212,25 +212,19 @@ def select_list_price(
     doaj_apc_currency: str | None = None,
     openalex_year: int | None = None,
     doaj_year: int | None = None,
+    fused_has_apc: bool | None = None,
 ) -> ListPrice | None:
     """Pick the publisher list price from the stored source payloads.
 
-    OpenAlex apc_prices wins, else the DOAJ maximum APC. Neither source
-    dates its price, so the year is the year that source was last
-    harvested for the journal.
+    The DOAJ maximum APC wins, else OpenAlex apc_prices: the venue fusion
+    takes the charge from DOAJ first, and the journal page shows the value
+    the fusion keeps. A fused ``has_apc`` of False means no list price at
+    all, whatever OpenAlex lists. Neither source dates its price, so the
+    year is the year that source was last harvested for the journal.
     """
-    entries: list[dict[str, Any]] = []
-    for p in apc_prices if isinstance(apc_prices, list) else []:
-        if not isinstance(p, dict) or not _price_number(p.get("price")):
-            continue
-        amount = float(p["price"])
-        code = _norm_currency(p.get("currency"))
-        if amount > 0 and code is not None:
-            entries.append({"currency": code, "price": amount})
-    if entries:
-        code, amount = _openalex_entry(entries)
-        source, year = ApcSource.OPENALEX, openalex_year
-    elif (
+    if fused_has_apc is False:
+        return None
+    if (
         doaj_apc_max is not None
         and float(doaj_apc_max) > 0
         and (code := _norm_currency(doaj_apc_currency)) is not None
@@ -238,7 +232,18 @@ def select_list_price(
         amount = float(doaj_apc_max)
         source, year = ApcSource.DOAJ, doaj_year
     else:
-        return None
+        entries: list[dict[str, Any]] = []
+        for p in apc_prices if isinstance(apc_prices, list) else []:
+            if not isinstance(p, dict) or not _price_number(p.get("price")):
+                continue
+            price = float(p["price"])
+            entry_code = _norm_currency(p.get("currency"))
+            if price > 0 and entry_code is not None:
+                entries.append({"currency": entry_code, "price": price})
+        if not entries:
+            return None
+        code, amount = _openalex_entry(entries)
+        source, year = ApcSource.OPENALEX, openalex_year
     shown_in, euro = currency.to_eur(amount, code)
     return ListPrice(source, code, amount, year, euro if shown_in == "EUR" else None)
 
@@ -258,6 +263,7 @@ def refresh_list_prices(conn: Connection | Session, issn_ls: list[str] | None = 
             Journal.apc_prices,
             Journal.doaj_apc_max,
             Journal.doaj_apc_currency,
+            Journal.fused_has_apc,
             sql_cast(func.extract("year", Journal.harvested_at), Integer).label("openalex_year"),
             sql_cast(func.extract("year", Journal.doaj_harvested_at), Integer).label("doaj_year"),
             *(getattr(Journal, name) for name in LIST_PRICE_BINDS),
@@ -281,6 +287,7 @@ def refresh_list_prices(conn: Connection | Session, issn_ls: list[str] | None = 
             doaj_apc_currency=row.doaj_apc_currency,
             openalex_year=row.openalex_year,
             doaj_year=row.doaj_year,
+            fused_has_apc=row.fused_has_apc,
         )
         values = _list_price_values(price)
         if any(row[name] != value for name, value in values.items()):
