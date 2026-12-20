@@ -81,7 +81,7 @@
     "europepmc": "Look up works in Europe PMC",
     "europepmcHint": "Adds Europe PMC to full lookups (biomedical literature, one DOI per request).",
     "extraSources": "Extra sources",
-    "extraSourcesHint": "Each source you add makes full lookups slower. PubMed, iCite, and bioRxiv and medRxiv cover biomedicine, dblp covers computer science, and Zenodo covers datasets and software. Semantic Scholar covers every field but answers only with a server key.",
+    "extraSourcesHint": "Each source you add makes full lookups slower. PubMed, iCite, and bioRxiv and medRxiv cover biomedicine, dblp covers computer science, and Zenodo covers datasets and software. Semantic Scholar covers every field but answers only with an API key; add yours under API keys.",
     "pubmed": "PubMed",
     "icite": "iCite",
     "rxiv": "bioRxiv and medRxiv",
