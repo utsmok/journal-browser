@@ -8,6 +8,9 @@ from journal_browser.harvest.jisc_normalize import (
 from journal_browser.services.compliance import (
     ComplianceJournalInput,
     DealFact,
+    _join_or,
+    _licence_label,
+    _licence_labels,
     evaluate_compliance,
     is_capped_deal,
     is_discount_only_deal,
@@ -160,6 +163,16 @@ def test_funder_fit_separates_preprints_from_peer_reviewed():
     )
     assert fit.status == "check"
     assert any("Preprint" in r for r in fit.reasons)
+
+
+def test_licence_display_labels():
+    assert _licence_label("cc_by") == "CC BY"
+    assert _licence_label("cc_by_nc_nd") == "CC BY-NC-ND"
+    assert _licence_label("cc0") == "CC0"
+    assert _licence_labels({"cc_by_nc", "cc_by"}) == "CC BY, CC BY-NC"
+    assert _join_or(["CC BY", "CC BY-ND"]) == "CC BY or CC BY-ND"
+    # Unknown slugs pass through unchanged.
+    assert _licence_label("other_licence") == "other_licence"
 
 
 def test_deal_classification_helpers():
@@ -421,7 +434,7 @@ def test_vor_funder_accepted_license_is_compliant_even_without_cc_by():
     )
     sa = next(r for r in res.routes if r.route == "self_archiving")
     assert sa.status == "compliant"
-    assert "cc_by_nd" in sa.reason
+    assert "CC BY-ND" in sa.reason
 
 
 def test_vor_license_outside_funder_list_is_non_compliant():
@@ -438,4 +451,4 @@ def test_vor_license_outside_funder_list_is_non_compliant():
     )
     sa = next(r for r in res.routes if r.route == "self_archiving")
     assert sa.status == "non-compliant"
-    assert "not funder-accepted" in sa.reason
+    assert "only accepts" in sa.reason

@@ -27,6 +27,7 @@ Settled rules (jb-15a, jb-15b, jb-15c):
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -44,6 +45,7 @@ from ..models import (
     JiscFunder,
     Journal,
     JournalFlags,
+    Publisher,
 )
 from ..schemas import (
     ComplianceFallbackOut,
@@ -150,6 +152,49 @@ def _normalize_license_set(raw: list[str] | None) -> set[str]:
     return out
 
 
+#: Licence slugs the cc_by pattern cannot render, with their display labels.
+_LICENCE_LABELS: dict[str, str] = {
+    "cc0": "CC0",
+    "cc_public_domain": "CC public domain",
+    "open_government_licence": "Open Government Licence",
+}
+
+
+def _licence_label(slug: str) -> str:
+    """Display label for one licence slug: cc_by_nc_nd -> CC BY-NC-ND.
+
+    Unknown slugs pass through unchanged.
+    """
+    slug = slug.strip().lower().replace("-", "_").replace(" ", "_")
+    if slug in _LICENCE_LABELS:
+        return _LICENCE_LABELS[slug]
+    if slug.startswith("cc_by"):
+        return f"CC BY{slug.removeprefix('cc_by').upper().replace('_', '-')}"
+    return slug
+
+
+def _licence_labels(slugs: Iterable[str]) -> str:
+    """Comma list of display labels, e.g. 'CC BY, CC BY-ND'."""
+    return ", ".join(sorted(_licence_label(s) for s in slugs))
+
+
+def _join_or(labels: Iterable[str]) -> str:
+    """'CC BY' / 'CC BY or CC BY-ND' / 'CC BY, CC BY-ND or CC BY-SA'."""
+    parts = sorted(labels)
+    if not parts:
+        return ""
+    if len(parts) == 1:
+        return parts[0]
+    if len(parts) == 2:
+        return f"{parts[0]} or {parts[1]}"
+    return ", ".join([*parts[:-1], f"or {parts[-1]}"])
+
+
+def _deal_name(deal: DealFact) -> str:
+    """Display name of a deal: publisher name, else ESAC id; never the raw deal id."""
+    return deal.publisher_name or deal.esac_id or "the publisher"
+
+
 def _funder_requires_immediate(ap: dict[str, Any]) -> bool:
     when = ap.get("when")
     if isinstance(when, dict) and when.get("when") in IMMEDIATE_WHEN:
@@ -166,36 +211,50 @@ def _evaluate_fully_oa(
     if journal.oa_type in ("gold", "diamond"):
         doaj_lics = _normalize_license_set(journal.doaj_licenses)
         if funder_licenses and doaj_lics and not (doaj_lics & funder_licenses):
-            req = ", ".join(sorted(funder_licenses))
-            got = ", ".join(sorted(doaj_lics))
+            req = _join_or(_licence_label(s) for s in funder_licenses)
+            got = _licence_labels(doaj_lics)
             return ComplianceRouteOut(
                 route="fully_oa",
                 label="Fully OA journal",
                 status="cannot tell",
                 reason=(
-                    f"Fully OA ({journal.oa_type}) journal lists {got};"
-                    f" confirm whether funder-accepted license ({req}) is available"
+                    f"This fully open access journal publishes under {got}. The funder accepts"
+                    f" {req}, so check with the journal whether one of those licences is available."
                 ),
-                missing_fact=f"License option matching {req}",
-                author_action="Select a funder-accepted license at submission",
+                missing_fact=f"A licence option the funder accepts ({req})",
+                author_action=(
+                    "Ask the journal if it offers one of the funder's accepted licences,"
+                    " and choose it at submission."
+                ),
                 source="doaj" if journal.doaj_in_doaj else "venue_fusion",
                 details={"oa_type": journal.oa_type, "doaj_licenses": sorted(doaj_lics)},
             )
-        label_type = "Diamond OA" if journal.oa_type == "diamond" else "Gold OA"
+        kind_label = (
+            "diamond open access journal"
+            if journal.oa_type == "diamond"
+            else "gold open access journal"
+        )
         source = "doaj" if journal.doaj_in_doaj else "venue_fusion"
         return ComplianceRouteOut(
             route="fully_oa",
             label="Fully OA journal",
             status="compliant",
-            reason=f"{label_type} journal (DOAJ/fused fully OA)",
+            reason=(
+                f"This is a {kind_label}, so publishing there makes the article"
+                " open access immediately."
+            ),
             source=source,
             details={"oa_type": journal.oa_type, "doaj_licenses": sorted(doaj_lics)},
         )
+    if journal.oa_type in ("hybrid", "subscription"):
+        not_oa_reason = f"This is a {journal.oa_type} journal, not a fully open access journal."
+    else:
+        not_oa_reason = "This journal is not registered as a fully open access journal."
     return ComplianceRouteOut(
         route="fully_oa",
         label="Fully OA journal",
         status="non-compliant",
-        reason=f"Journal is classified as {journal.oa_type}, not a fully OA (Gold/Diamond) journal",
+        reason=not_oa_reason,
         source="venue_fusion",
         details={"oa_type": journal.oa_type},
     )
@@ -209,17 +268,25 @@ def _evaluate_ta(journal: ComplianceJournalInput) -> ComplianceRouteOut:
             route="ta",
             label="Transformative agreement",
             status="non-compliant",
-            reason="No active transformative agreement covers this journal for this institution",
+            reason="No transformative agreement covers this journal for your institution.",
             source="openaccess_nl+jct",
         )
     eligible = [d for d in active_deals if not is_discount_only_deal(d)]
     if not eligible:
-        names = ", ".join(d.esac_id or d.publisher_name or f"deal #{d.id}" for d in active_deals)
+        seen: list[str] = []
+        for d in active_deals:
+            name = _deal_name(d)
+            if name not in seen:
+                seen.append(name)
+        names = ", ".join(seen)
         return ComplianceRouteOut(
             route="ta",
             label="Transformative agreement",
             status="non-compliant",
-            reason=f"Discount-only deal ({names}) does not count as compliant OA coverage",
+            reason=(
+                f"A transformative agreement with {names} only gives a discount on the open"
+                " access fee. It does not count as full open access coverage."
+            ),
             source="openaccess_nl+jct",
             details={"discount_only_deal_ids": [d.id for d in active_deals]},
         )
@@ -229,14 +296,14 @@ def _evaluate_ta(journal: ComplianceJournalInput) -> ComplianceRouteOut:
     best_rank = 99
     best_outcome: tuple[ComplianceStatus, str, str | None, str | None] | None = None
     for deal in eligible:
-        tag = deal.esac_id or deal.publisher_name or f"deal #{deal.id}"
+        name = _deal_name(deal)
         capped = is_capped_deal(deal)
         ca_only = deal.corresponding_authors_only is True
         if not capped and not ca_only:
             rank = 0
             outcome: tuple[ComplianceStatus, str, str | None, str | None] = (
                 "compliant",
-                f"Active, uncapped transformative agreement ({tag})",
+                f"A transformative agreement with {name} covers this journal, with no article cap.",
                 None,
                 None,
             )
@@ -244,33 +311,39 @@ def _evaluate_ta(journal: ComplianceJournalInput) -> ComplianceRouteOut:
             rank = 3
             outcome = (
                 "cannot tell",
-                f"Agreement ({tag}) has reached its article cap",
-                "Remaining agreement quota or fallback route",
-                "Confirm with the library whether quota remains before submitting",
+                f"The transformative agreement with {name} has used up its article cap"
+                " for this year.",
+                "Articles still covered by the agreement this year",
+                "Ask the library whether articles are still covered before you submit.",
             )
         elif capped and ca_only:
             rank = 2
             outcome = (
                 "cannot tell",
-                f"Agreement ({tag}) is capped and covers corresponding authors only",
-                "Remaining cap quota and corresponding-author eligibility",
-                "Confirm you are the corresponding author and quota remains",
+                f"The transformative agreement with {name} has an article cap and covers"
+                " corresponding authors only.",
+                "Articles remaining under the cap, and whether you are the corresponding author",
+                (
+                    "Check with the library that articles remain, and confirm you are"
+                    " the corresponding author."
+                ),
             )
         elif capped:
             rank = 1
             outcome = (
                 "cannot tell",
-                f"Agreement ({tag}) has an article cap",
-                "Remaining cap quota for this contract year",
-                "Confirm with the library that the cap has not been reached",
+                f"The transformative agreement with {name} has an article cap, so it may not cover"
+                " your article this year.",
+                "Articles remaining under the cap this contract year",
+                "Ask the library whether the cap has been reached before you submit.",
             )
         else:
             rank = 1
             outcome = (
                 "cannot tell",
-                f"Agreement ({tag}) covers corresponding authors only",
-                "Corresponding-author affiliation with this institution",
-                "Confirm the corresponding author is affiliated with this institution",
+                f"The transformative agreement with {name} covers corresponding authors only.",
+                "Whether the corresponding author is affiliated with this institution",
+                "Confirm the corresponding author is affiliated with this institution.",
             )
         if rank < best_rank:
             best_rank = rank
@@ -356,7 +429,7 @@ def _evaluate_self_archiving(
                 route="self_archiving",
                 label="Self-archiving (Green OA)",
                 status="non-compliant",
-                reason="Publisher prohibits open access deposit",
+                reason="The publisher does not allow this article to be deposited in a repository.",
                 source="jisc_opf",
             ),
             False,
@@ -368,8 +441,11 @@ def _evaluate_self_archiving(
                 route="self_archiving",
                 label="Self-archiving (Green OA)",
                 status="cannot tell",
-                reason="No Open Policy Finder record found for this journal",
-                missing_fact="Publisher self-archiving policy in Open Policy Finder",
+                reason=(
+                    "No self-archiving policy is on record for this journal, so check the"
+                    " publisher's website."
+                ),
+                missing_fact="The publisher's self-archiving policy",
                 source="jisc_opf",
             ),
             False,
@@ -388,12 +464,16 @@ def _evaluate_self_archiving(
         return route_lics & funder_licenses if funder_licenses else route_lics & OPEN_LICENSES
 
     def _license_fail(route_lics: set[str], version_label: str) -> str:
-        got = ", ".join(sorted(route_lics))
+        got = _licence_labels(route_lics)
         if funder_licenses:
-            req = ", ".join(sorted(funder_licenses))
-            return f"{version_label} repository license ({got}) is not funder-accepted ({req})"
+            req = _join_or(_licence_label(s) for s in funder_licenses)
+            return (
+                f"The publisher allows {got} for the {version_label},"
+                f" but the funder only accepts {req}."
+            )
         return (
-            f"{version_label} repository license ({got}) is not an open reuse license (e.g. CC-BY)"
+            f"The publisher allows {got} for the {version_label},"
+            " but the funder needs an open licence such as CC BY."
         )
 
     rrs_detected = any(_entry_mentions_rrs(e) for e in (*accepted_entries, *published_entries))
@@ -415,16 +495,17 @@ def _evaluate_self_archiving(
             )
         )
         if embargo_ok and accepted_lics and not _entry_mentions_rrs(entry):
-            lic_label = ", ".join(sorted(accepted_lics))
-            license_kind = "funder-accepted license" if funder_licenses else "open license"
+            lic_label = _licence_labels(accepted_lics)
+            sharing = "immediately" if embargo == 0 else f"after a {embargo}-month embargo"
+            kind = "which the funder accepts" if funder_licenses else "an open licence"
             return (
                 ComplianceRouteOut(
                     route="self_archiving",
                     label="Self-archiving (Green OA)",
                     status="compliant",
                     reason=(
-                        f"Immediate ({embargo}-month embargo) repository sharing of the"
-                        f" published version (VoR) under a {license_kind} ({lic_label})"
+                        f"The published version can be deposited in a repository {sharing}"
+                        f" under {lic_label}, {kind}."
                     ),
                     source="jisc_opf",
                     details={
@@ -442,8 +523,8 @@ def _evaluate_self_archiving(
                 label="Self-archiving (Green OA)",
                 status="non-compliant",
                 reason=(
-                    f"VoR repository embargo is {embargo} months;"
-                    f" funder permits at most {funder_max_embargo} months"
+                    f"The embargo for the published version is {embargo} months, but the funder"
+                    f" allows at most {funder_max_embargo} months."
                 ),
                 source="jisc_opf",
                 details={
@@ -457,7 +538,7 @@ def _evaluate_self_archiving(
                 route="self_archiving",
                 label="Self-archiving (Green OA)",
                 status="non-compliant",
-                reason=_license_fail(lics, "VoR"),
+                reason=_license_fail(lics, "published version"),
                 source="jisc_opf",
                 details={
                     "version": "published",
@@ -466,20 +547,29 @@ def _evaluate_self_archiving(
                 },
             )
         elif embargo is None or not lics or _entry_mentions_rrs(entry):
-            missing = (
-                "Published-version (VoR) embargo period"
-                if embargo is None
-                else "Published-version (VoR) license"
-                if not lics
-                else "Rights-retention author action"
-            )
+            if embargo is None:
+                missing = "The embargo period for the published version"
+                reason = (
+                    "The published version can be shared in a repository, but the publisher"
+                    " has not stated an embargo period."
+                )
+            elif not lics:
+                missing = "The licence permitted for the published version"
+                reason = (
+                    "The published version can be shared in a repository, but the licence"
+                    " is not stated."
+                )
+            else:
+                missing = "A rights retention statement from the author"
+                reason = (
+                    "The publisher allows sharing the published version under a rights"
+                    " retention statement, which the author must apply."
+                )
             best_vor_cannot_tell = best_vor_cannot_tell or ComplianceRouteOut(
                 route="self_archiving",
                 label="Self-archiving (Green OA)",
                 status="cannot tell",
-                reason=(
-                    f"VoR repository sharing is listed, but {missing.lower()} needs confirmation"
-                ),
+                reason=reason,
                 missing_fact=missing,
                 source="jisc_opf",
                 details={
@@ -500,10 +590,10 @@ def _evaluate_self_archiving(
         embargo = entry.get("embargo_months")
         lics = _normalize_license_set(entry.get("licenses"))
         if _entry_mentions_rrs(entry) or (embargo == 0 and _accepted(lics)):
-            lic_label = ", ".join(sorted(_accepted(lics) or lics)) or "CC-BY"
+            lic_label = _licence_labels(_accepted(lics) or lics) or "CC BY"
             note = (
-                f"AAM immediate repository sharing ({lic_label}) depends on author action"
-                " (deposit the accepted manuscript with the required license/statement)"
+                "The accepted manuscript can be shared in a repository immediately under"
+                f" {lic_label}, but you must apply a rights retention statement when you submit."
             )
             rrs_note = note
             best_aam_cannot_tell = best_aam_cannot_tell or ComplianceRouteOut(
@@ -511,9 +601,10 @@ def _evaluate_self_archiving(
                 label="Self-archiving (Green OA)",
                 status="cannot tell",
                 reason=note,
-                missing_fact="Author deposit and license/rights-retention confirmation",
+                missing_fact="Deposit of the accepted manuscript with a rights retention statement",
                 author_action=(
-                    "Deposit AAM immediately in repository with the required open license"
+                    "Deposit the accepted manuscript immediately, with the rights retention"
+                    " statement applied."
                 ),
                 source="jisc_opf",
                 details={
@@ -530,8 +621,8 @@ def _evaluate_self_archiving(
                 label="Self-archiving (Green OA)",
                 status="non-compliant",
                 reason=(
-                    f"Accepted manuscript (AAM) embargo is {embargo} months;"
-                    f" funder permits at most {funder_max_embargo} months"
+                    f"The embargo for the accepted manuscript is {embargo} months, but the"
+                    f" funder allows at most {funder_max_embargo} months."
                 ),
                 source="jisc_opf",
                 details={
@@ -546,7 +637,7 @@ def _evaluate_self_archiving(
                 route="self_archiving",
                 label="Self-archiving (Green OA)",
                 status="non-compliant",
-                reason=_license_fail(lics, "Accepted manuscript (AAM)"),
+                reason=_license_fail(lics, "accepted manuscript"),
                 source="jisc_opf",
                 details={
                     "version": "accepted",
@@ -560,8 +651,11 @@ def _evaluate_self_archiving(
                 route="self_archiving",
                 label="Self-archiving (Green OA)",
                 status="cannot tell",
-                reason="AAM repository route listed, but the embargo period is unstated",
-                missing_fact="Publisher embargo period for accepted manuscript (AAM)",
+                reason=(
+                    "The accepted manuscript can be shared in a repository, but the publisher"
+                    " has not stated an embargo period."
+                ),
+                missing_fact="The embargo period for the accepted manuscript",
                 source="jisc_opf",
                 details={"version": "accepted", "embargo_months": None, "licenses": sorted(lics)},
             )
@@ -571,9 +665,10 @@ def _evaluate_self_archiving(
                 label="Self-archiving (Green OA)",
                 status="cannot tell",
                 reason=(
-                    f"AAM repository route has {embargo}-month embargo, but the license is unstated"
+                    f"The accepted manuscript can be shared in a repository after a {embargo}-month"
+                    " embargo, but the licence is not stated."
                 ),
-                missing_fact="Permitted license for accepted manuscript (AAM)",
+                missing_fact="The licence permitted for the accepted manuscript",
                 source="jisc_opf",
                 details={"version": "accepted", "embargo_months": embargo, "licenses": []},
             )
@@ -593,8 +688,9 @@ def _evaluate_self_archiving(
                 label="Self-archiving (Green OA)",
                 status="non-compliant",
                 reason=(
-                    "Only preprint (submitted version) repository sharing is permitted;"
-                    " peer-reviewed AAM/VoR self-archiving is not confirmed"
+                    "Only the preprint, the version before peer review, can be shared in a"
+                    " repository. No policy entry allows sharing the accepted manuscript or"
+                    " the published version."
                 ),
                 source="jisc_opf",
                 details={"version": "submitted"},
@@ -608,7 +704,10 @@ def _evaluate_self_archiving(
             route="self_archiving",
             label="Self-archiving (Green OA)",
             status="non-compliant",
-            reason="No free repository self-archiving route is permitted for AAM or VoR",
+            reason=(
+                "The publisher does not allow free repository sharing of the accepted"
+                " manuscript or the published version."
+            ),
             source="jisc_opf",
         ),
         False,
@@ -622,7 +721,7 @@ def _evaluate_tj() -> ComplianceRouteOut:
         route="tj",
         label="Transformative journal",
         status="non-compliant",
-        reason="Transformative Journals route was retired by cOAlition S",
+        reason="cOAlition S retired the transformative journals route, so it no longer applies.",
         source="jct",
         retired=True,
     )
@@ -660,9 +759,9 @@ def evaluate_compliance(
             embargo_months=6,
             license="view-only",
             note=(
-                "Informational fallback only: Dutch Art. 25fa allows repository sharing"
-                " after a 6-month embargo with a view-only license, which is not compliant"
-                " with immediate-OA or open-license funder policies"
+                "Dutch law (Article 25fa) allows view-only repository sharing of the published"
+                " version after a 6-month embargo. That does not meet a funder policy requiring"
+                " immediate open access or an open licence."
             ),
         ),
         ComplianceFallbackOut(
@@ -674,13 +773,13 @@ def evaluate_compliance(
             license="cc_by",
             note=rrs_note
             or (
-                "Conditional option (not preferred over Gold/Diamond): requires applying"
-                " a CC-BY rights-retention statement on submission and depositing the AAM"
-                " immediately on publication"
+                "This option requires a rights retention statement on submission, followed by an"
+                " immediate deposit of the accepted manuscript under CC BY. It is conditional and"
+                " not preferred over a fully open access journal."
             ),
             author_action=(
-                "Include the rights-retention statement in your submission and deposit"
-                " the accepted manuscript (AAM) under CC-BY on publication"
+                "Include the rights retention statement in your submission, then deposit the"
+                " accepted manuscript under CC BY on publication."
             ),
         ),
     ]
@@ -692,7 +791,9 @@ def evaluate_compliance(
             funder_name=funder_name,
             overall_status="cannot tell",
             primary_route=None,
-            reason="Funder policy is text-only; verify requirements manually",
+            reason=(
+                "The funder's policy is published as text only, so check the requirements manually."
+            ),
             routes=routes,
             fallbacks=fallbacks,
             source="local_engine",
@@ -718,8 +819,9 @@ def evaluate_compliance(
     else:
         overall_status = "non-compliant"
         reason = (
-            "No compliant route found (not fully OA, no eligible transformative agreement,"
-            " and no immediate openly licensed VoR repository route)"
+            "No route meets the funder's policy. The journal is not fully open access, no"
+            " transformative agreement covers it, and repository sharing is not immediate"
+            " under an open licence."
         )
 
     return JournalComplianceResponse(
@@ -748,6 +850,7 @@ async def load_journal_deals(
                 DealJournal.issn_l,
                 Deal.id,
                 Deal.esac_id,
+                Publisher.name.label("publisher_name"),
                 Deal.status,
                 Deal.corresponding_authors_only,
                 Deal.cap_text,
@@ -757,6 +860,7 @@ async def load_journal_deals(
             )
             .join(Deal, Deal.id == DealJournal.deal_id)
             .join(DealInstitution, DealInstitution.deal_id == Deal.id)
+            .outerjoin(Publisher, Publisher.id == Deal.publisher_id)
             .where(
                 DealInstitution.institution_id == institution_id,
                 DealJournal.issn_l.in_(issn_ls),
@@ -774,6 +878,7 @@ async def load_journal_deals(
             DealFact(
                 id=row.id,
                 esac_id=row.esac_id,
+                publisher_name=row.publisher_name,
                 status=row.status,
                 corresponding_authors_only=row.corresponding_authors_only,
                 cap_text=row.cap_text,

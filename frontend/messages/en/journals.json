@@ -150,8 +150,8 @@
     "missingFact": "Missing: {fact}",
     "fallbacksHeading": "Other options",
     "conditional": "Conditional",
-    "jctSecondOpinion": "JCT: {verdict} (checked {date})",
-    "jctVerify": "Compare on the Journal Checker Tool"
+    "jctSecondOpinion": "Journal Checker Tool: {verdict}, checked {date}.",
+    "jctVerify": "Open this check in the Journal Checker Tool"
   },
   "apc": {
     "title": "APCs paid",
