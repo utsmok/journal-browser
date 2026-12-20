@@ -8,6 +8,11 @@ updates:
     directory: /frontend
     schedule:
       interval: weekly
+    ignore:
+      # Hold TypeScript on 5.x until openapi-typescript supports TypeScript 7.
+      - dependency-name: typescript
+        update-types:
+          - version-update:semver-major
   # Base images and OS packages of the three Dockerfiles; one entry per
   # directory.
   - package-ecosystem: docker
