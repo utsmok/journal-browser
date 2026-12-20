@@ -1,4 +1,4 @@
-"""GET /dumps: the dated CC0 Parquet dump folders read-only.
+"""GET /dumps: the dated CC BY-SA 4.0 Parquet dump folders read-only.
 
 The listing names the latest dump's files with sizes; /{date}/{name}
 streams one file with its content type. Every response carries
@@ -73,7 +73,8 @@ async def list_dumps() -> HTMLResponse:
         f"<title>Open Journal Browser data dump {html.escape(latest.name)}</title></head>"
         "<body><h1>"
         f"Open Journal Browser data dump {html.escape(latest.name)}"
-        "</h1><p>CC0 1.0. One Parquet file per public table, a KBART title "
+        '</h1><p>Data under <a href="https://creativecommons.org/licenses/by-sa/4.0/">'
+        "CC BY-SA 4.0</a>. One Parquet file per public table, a KBART title "
         "list, and a manifest with row counts, schemas, and checksums.</p>"
         f"<table><tbody>{rows}</tbody></table></body></html>",
         headers=NOINDEX,

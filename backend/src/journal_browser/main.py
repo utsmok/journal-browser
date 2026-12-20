@@ -77,7 +77,7 @@ api_router.include_router(mapper.router)
 # The national deals export before the scoped router, same reason as
 # /admin: /api/v1/deals/export must not be captured by /{institution_code}.
 api_router.include_router(deal_export.router)
-# The public discrepancies report and the CC0 dump files before the
+# The public discrepancies report and the CC BY-SA 4.0 dump files before the
 # scoped router: /public and /dumps must not be captured by
 # /{institution_code}.
 api_router.include_router(discrepancies_public.router)

@@ -185,7 +185,7 @@ def dump_tree() -> Path:
     day = root / DUMP_DATE
     day.mkdir(parents=True, exist_ok=True)
     (day / "manifest.json").write_text(f'{{"dump_date": "{DUMP_DATE}"}}\n')
-    (day / "LICENSE").write_text("CC0 1.0 Universal\n")
+    (day / "LICENSE").write_text("CC BY-SA 4.0\n")
     (day / "journals.parquet").write_bytes(b"PAR1-fake")
     (day / f"OpenJournalBrowser_NL_AllJournals_{DUMP_DATE}.txt").write_text("kbart\n")
     older = root / "2026-12-01"
