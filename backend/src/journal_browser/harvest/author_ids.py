@@ -138,8 +138,10 @@ UPSERT_CHUNK = 2000
 def _derived_status(method: str | None, conflicts: int, decision: str | None) -> str:
     """Status of a cascade-derived primary id.
 
-    orcid-exact is fact-grade; the balanced policy's auto-accept rungs
-    (name-exact, name-joined-given) confirm when nothing conflicts; the
+    ``conflicts`` counts contrary rivals only: ids that share a work
+    with the primary or carry only foreign orcids. orcid-exact is
+    fact-grade; the balanced policy's auto-accept rungs (name-exact,
+    name-joined-given) confirm when nothing conflicts; the
     review-decision rungs (name-reversed, name-initials, mononym,
     family-unique, fuzzy) land as candidates for the bulk review queue;
     fragmented primaries stay confirmed (the alternates carry the review
@@ -992,7 +994,32 @@ async def _cascade_identities(
 
             if primary.id:
                 primary_corroborated = bool(porcid) and porcid in arm_orcids.get(primary.id, set())
-                status = _derived_status(method, conflicts, agg.decision)
+                # Contrary evidence: a rival id that shares a work with the
+                # primary (two ids on one authorship list) or carries only
+                # orcids other than the person's own. A never-co-listed
+                # rival without contradicting orcids is an OpenAlex shard
+                # of the same human — the alternates below confirm those
+                # as twins — so it must not veto a deterministic-rung
+                # primary (Hulscher case: 2 shard hits on 293 works).
+                co_works = {
+                    aid
+                    for _w, _pm, ids in outs
+                    if primary.id in ids
+                    for aid in ids
+                    if aid and aid != primary.id
+                }
+                rival_ids = {pm.candidate.id for _w, pm, _i in outs} - {primary.id, None}
+                contrary = {
+                    r
+                    for r in rival_ids
+                    if r in co_works
+                    or (
+                        bool(porcid)
+                        and arm_orcids.get(r, set())
+                        and porcid not in arm_orcids.get(r, set())
+                    )
+                }
+                status = _derived_status(method, len(contrary), agg.decision)
                 row_method = method
                 orcid_works_evidence: dict[str, Any] = {}
                 # orcid-works rung (openalex arm): the person's own ORCID
@@ -1041,6 +1068,7 @@ async def _cascade_identities(
                         "orcid_corroborated": primary_corroborated or bool(orcid_works_evidence),
                         "evidence": {
                             "conflicts": conflicts,
+                            "contrary_conflicts": len(contrary),
                             "author_name": person_name.get(uuid),
                             "names": arm_names.get(primary.id, Counter()).most_common(3),
                             **orcid_works_evidence,
@@ -1058,8 +1086,10 @@ async def _cascade_identities(
                 # of one work, modulo merge artifacts), and the ORCID evidence
                 # across primary and alternates names at most one human. A
                 # co-occurring or orcid-contradicted id is a competitor and
-                # stays a candidate for the review queue; rejects remain the
-                # correction path.
+                # stays a candidate for the review queue; a corroborated one
+                # (the person's own ORCID claims the id) stays confirmed even
+                # when a sibling shard carries a foreign orcid. Rejects
+                # remain the correction path.
                 co_occur = primary.id is not None and any(
                     primary.id in ids and aid in ids for _w, _pm, ids in outs
                 )
@@ -1075,7 +1105,11 @@ async def _cascade_identities(
                         "author_pure_uuid": uuid,
                         "source": src,
                         "external_id": aid,
-                        "status": "confirmed" if is_twin else "candidate",
+                        # The person's own ORCID record claiming this id
+                        # outweighs a foreign orcid seen on a sibling
+                        # shard: corroboration never demotes (Nelson
+                        # case: three shards, two carry his orcid).
+                        "status": "confirmed" if is_twin or corroborated else "candidate",
                         "method": "orcid-corroboration" if corroborated else "fragmentation",
                         "confidence": 0.9 if corroborated else POLICY.confidence(METHOD_FUZZY),
                         "n_works": sum(1 for o in outs if o[1].candidate.id == aid),

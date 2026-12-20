@@ -1823,3 +1823,170 @@ async def test_admin_external_author_lists_the_authors_works(admin_client, db, i
     assert [w["w_id"] for w in r.json()["works"]] == ["W2022"]
     r = await admin_client.get("/api/v1/admin/external-author/A-NOBODY", headers=headers)
     assert r.status_code == 404
+
+
+# ── shard rivals must not veto deterministic primaries, and a
+# corroborated alternate never demotes (JB-18 re-score audit) ──────────
+
+
+async def _minimal_cascade_fixture(db, institution_factory, *, persons, works, edges, oas):
+    """Smallest scenario the work-anchored arms resolve: one department,
+    the persons, their work edges, and the openalex authorships."""
+    inst = await institution_factory(code="ut", name="University of Twente", ror=UT_ROR)
+    db.add_all(
+        [
+            PureOrg(
+                institution_id=inst.id,
+                uuid="root",
+                name="University of Twente",
+                org_type="University",
+            ),
+            PureOrg(institution_id=inst.id, uuid="dept", name="Science", org_type="faculty"),
+            PureOrgParent(institution_id=inst.id, org_uuid="dept", parent_uuid="root"),
+        ]
+    )
+    db.add_all(
+        PurePerson(
+            institution_id=inst.id,
+            uuid=uuid,
+            orcid=orcid,
+            name=f"{first} {family}",
+            payload={
+                "cerif": {
+                    "first_names": first,
+                    "family_names": family,
+                    "affiliations": [{"affiliation_id": "dept"}],
+                }
+            },
+        )
+        for uuid, first, family, orcid in persons
+    )
+    run = HarvestRun(source="pure", entity_type="works", status="completed", config_fingerprint="t")
+    db.add(run)
+    await db.flush()
+    db.add(journal_factory("1234-5678"))
+
+    def _work(uuid, doi):
+        return Work(
+            institution_id=inst.id,
+            pure_uuid=uuid,
+            title=f"Work {uuid}",
+            norm_title=f"work {uuid}",
+            year=2023,
+            doi_normalized=doi,
+            journal_issn_l="1234-5678",
+            first_seen_run=run.id,
+            last_seen_run=run.id,
+        )
+
+    db.add_all([_work(w, doi) for w, doi in works])
+    await db.flush()
+    db.add_all(
+        WorkPureAuthor(
+            institution_id=inst.id,
+            work_pure_uuid=w,
+            person_uuid=person,
+            position=0,
+            first_names=first,
+            family_names=family,
+            affiliations=["dept"],
+        )
+        for w, person, first, family in edges
+    )
+
+    def _oa(w_id, doi, *authorships):
+        return OpenalexWork(
+            institution_id=inst.id,
+            w_id=w_id,
+            doi_normalized=doi,
+            title=f"OA {w_id}",
+            year=2023,
+            work_type="article",
+            oa_status="gold",
+            authorships=list(authorships),
+        )
+
+    db.add_all([_oa(w, doi, *auths) for w, doi, auths in oas])
+    db.add_all(
+        [
+            HarvestRun(
+                source="openaire",
+                entity_type="work",
+                institution_id=inst.id,
+                status="completed",
+                config_fingerprint="t",
+            ),
+            HarvestRun(
+                source="openalex",
+                entity_type="authors",
+                institution_id=inst.id,
+                status="completed",
+                config_fingerprint="t",
+            ),
+        ]
+    )
+    await db.commit()
+    return inst
+
+
+@requires_db
+async def test_cascade_shard_rival_does_not_veto_exact_name(db, institution_factory):
+    """A never-co-listed OpenAlex shard id that matches name-exact on one
+    work is the same human, not a rival: a prolific exact-name primary
+    stays confirmed (the Hulscher class: 2 shard hits on 293 works)."""
+    profs = [("p-prof", "Pia", "Prolific", None)]
+    works = [(f"w-pr{n}", f"10.1000/pr{n}") for n in range(1, 13)] + [("w-prs", "10.1000/prs")]
+    edges = [(w, "p-prof", "Pia", "Prolific") for w, _ in works]
+    oas = [(w, doi, ({"a": "a-prof", "n": "Pia Prolific"},)) for w, doi in works[:-1]]
+    oas.append(("W-prs", "10.1000/prs", ({"a": "a-shard", "n": "Pia Prolific"},)))
+    inst = await _minimal_cascade_fixture(
+        db, institution_factory, persons=profs, works=works, edges=edges, oas=oas
+    )
+
+    stats = await resolve_author_ids(db, inst, run_sweeps=False)
+    await db.commit()
+
+    assert stats["matched"] == 1
+    assert stats["conflicted_authors"] == 1  # the shard shows up as raw conflict
+    rows = await _identity_rows(db)
+    primary = rows[("p-prof", "a-prof")]
+    assert (primary.status, primary.method, primary.confidence) == (
+        "confirmed",
+        "name-exact",
+        0.95,
+    )
+    assert primary.evidence["contrary_conflicts"] == 0
+    shard = rows[("p-prof", "a-shard")]
+    assert (shard.status, shard.method) == ("confirmed", "fragmentation")
+    assert shard.evidence["primary_id"] == "a-prof"
+
+
+@requires_db
+async def test_cascade_corroborated_alternate_stays_confirmed(db, institution_factory):
+    """An alternate whose works carry the person's own ORCID stays
+    confirmed even when a sibling shard carries a foreign orcid (the
+    Nelson class): corroboration never demotes."""
+    orcid_own = "0000-0009-1111-1111"
+    orcid_foreign = "0000-0009-2222-2222"
+    persons = [("p-oral", "Ola", "Oral", orcid_own)]
+    works = [(f"w-o{n}", f"10.1000/o{n}") for n in range(1, 6)]
+    edges = [(w, "p-oral", "Ola", "Oral") for w, _ in works]
+    oas = [(w, doi, ({"a": "a-op", "n": "Ola Oral", "o": orcid_own},)) for w, doi in works[:3]]
+    oas.append(("w-o4", "10.1000/o4", ({"a": "a-oa", "n": "Ola Oral", "o": orcid_own},)))
+    oas.append(("w-o5", "10.1000/o5", ({"a": "a-ox", "n": "Ola Oral", "o": orcid_foreign},)))
+    inst = await _minimal_cascade_fixture(
+        db, institution_factory, persons=persons, works=works, edges=edges, oas=oas
+    )
+
+    await resolve_author_ids(db, inst, run_sweeps=False)
+    await db.commit()
+
+    rows = await _identity_rows(db)
+    primary = rows[("p-oral", "a-op")]
+    assert (primary.status, primary.method) == ("confirmed", "orcid-exact")
+    corroborated = rows[("p-oral", "a-oa")]
+    assert corroborated.status == "confirmed"
+    assert corroborated.method == "orcid-corroboration"
+    assert corroborated.orcid_corroborated is True
+    foreign = rows[("p-oral", "a-ox")]
+    assert (foreign.status, foreign.method) == ("candidate", "fragmentation")

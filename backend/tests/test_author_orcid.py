@@ -60,6 +60,7 @@ pytestmark = pytest.mark.anyio
 
 UT_ROR = "https://ror.org/006hf6230"
 ORCID_P1 = "0000-0002-1825-0097"
+ORCID_X = "0000-0009-3333-3333"
 
 
 def _summary(put_code, doi, title=None):
@@ -399,7 +400,11 @@ class TestOrcidWorksRung:
                     title="OA d2",
                     year=2023,
                     work_type="article",
-                    authorships=[{"a": "a-dana2", "n": "D. Mills"}],
+                    # A foreign orcid on the initials-only A-id makes it
+                    # contrary evidence (never-co-listed orcid-compatible
+                    # shards are twins now), so the rung lands a
+                    # conflicted candidate the claims can upgrade.
+                    authorships=[{"a": "a-dana2", "n": "D. Mills", "o": ORCID_X}],
                 ),
             ]
         )
