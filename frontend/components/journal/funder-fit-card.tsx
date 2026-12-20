@@ -42,26 +42,22 @@ const COMPLIANCE_STYLE: Record<
   {
     Icon: typeof CircleCheck;
     color: string;
-    variant: "default" | "muted" | "outline";
     labelKey: string;
   }
 > = {
   compliant: {
     Icon: CircleCheck,
     color: "text-emerald-700 dark:text-emerald-400",
-    variant: "default",
     labelKey: "funderFit.compliant",
   },
   "non-compliant": {
     Icon: CircleX,
     color: "text-red-700 dark:text-red-400",
-    variant: "outline",
     labelKey: "funderFit.notCompliant",
   },
   "cannot tell": {
     Icon: CircleHelp,
     color: "text-amber-600 dark:text-amber-400",
-    variant: "muted",
     labelKey: "funderFit.cannotTell",
   },
 };
@@ -161,10 +157,7 @@ export function FunderFitCard({
           <>
             <cStyle.Icon aria-hidden className={`size-5 ${cStyle.color}`} />
             <span className="font-medium">{funder.name}</span>
-            <Badge variant={cStyle.variant} className="gap-1">
-              <cStyle.Icon aria-hidden className="size-3.5" />
-              {t(cStyle.labelKey)}
-            </Badge>
+            <span className={`font-medium ${cStyle.color}`}>{t(cStyle.labelKey)}</span>
           </>
         ) : isError ? (
           // The live check failed: show the stored fit instead.
