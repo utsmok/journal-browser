@@ -106,6 +106,7 @@ def source_stages(codes: list[str]) -> list[Stage]:
             minutes=6,
         ),
         _s("openapc", "ingest_openapc.py", after="ecb-rates", minutes=1),
+        _s("channel-levels", "harvest_channel_levels.py", after="journals", minutes=6),
         # DOAJ matches onto the journal rows, so new journals from this
         # week's sweep get their DOAJ record this week.
         _s("doaj", "harvest_doaj.py", after="ecb-rates,journals", minutes=4),
@@ -136,11 +137,19 @@ def source_stages(codes: list[str]) -> list[Stage]:
             needs="doaj",
             after=(
                 "journals,crossref-journals,wikidata-journals,deals-issn-portal,"
-                "openapc,channel-levels,deals-issn-l"
+                "channel-levels,deals-issn-l"
             ),
             groups="heavy",
         ),
-        _s("channel-levels", "harvest_channel_levels.py", after="journals", minutes=6),
+        # The public discrepancy page lists only the rows this re-check
+        # confirms, so it follows every fusion pass.
+        _s(
+            "verify-discrepancies",
+            "verify_discrepancies.py",
+            needs="venue-fusion",
+            groups="heavy",
+            minutes=10,
+        ),
         _s("ltwa-abbrevs", "harvest_ltwa_abbrevs.py", after="journals", minutes=10),
         _s("jisc", "harvest_jisc.py", minutes=2),
         _s("jisc-normalize", "normalize_jisc.py", needs="jisc", after="journals", minutes=15),
