@@ -139,8 +139,9 @@ async def _land(db, run, source, entity_type, pk, payload, *, harvested_at=None)
 @requires_db
 async def test_doaj_harvest(db, monkeypatch):
     """The DOAJ CSV stamps matched journals (direct and variant ISSN) and
-    marks swept-but-unlisted OA candidates; a renamed column or a page
-    without usable ISSNs fails the run instead of landing silent zeros.
+    marks swept-but-unlisted OA candidates; a journal DOAJ dropped loses
+    its flag and DOAJ values; a renamed column or a page without usable
+    ISSNs fails the run instead of landing silent zeros.
     The download goes through the bibliofabric DOAJ client."""
     db.add_all(
         [
@@ -150,6 +151,15 @@ async def test_doaj_harvest(db, monkeypatch):
             ),
             journal_factory("9999-9991", is_oa=True, search_text=None),
             journal_factory("3333-3339", search_text=None),
+            journal_factory(
+                "2222-2222",
+                is_oa=True,
+                search_text=None,
+                doaj_in_doaj=True,
+                doaj_has_apc=True,
+                doaj_apc_max=500,
+                doaj_apc_currency="EUR",
+            ),
         ]
     )
     await db.commit()
@@ -174,7 +184,7 @@ async def test_doaj_harvest(db, monkeypatch):
 
     _serve(payload["csv"])
     stats = await harvest_doaj(db)
-    assert stats["journals_matched"] == 2 and stats["stamped_not_listed"] == 1
+    assert stats["journals_matched"] == 2 and stats["stamped_not_listed"] == 2
     rows = {j.issn_l: j for j in (await db.execute(select(Journal))).scalars()}
     for issn in ("1569-8432", "0303-2434"):
         row = rows[issn]
@@ -203,6 +213,9 @@ async def test_doaj_harvest(db, monkeypatch):
         assert row.doaj_review_process == "Editorial review, Double anonymous peer review"
     assert rows["9999-9991"].doaj_in_doaj is False  # OA candidate, not listed
     assert rows["3333-3339"].doaj_in_doaj is None  # no OA evidence, untouched
+    dropped = rows["2222-2222"]  # DOAJ no longer lists it
+    assert (dropped.doaj_in_doaj, dropped.doaj_has_apc, dropped.doaj_apc_max) == (False, None, None)
+    assert dropped.list_price_source is None
     # Each matched journal also stores its DOAJ record, keyed by ISSN-L.
     stored = {
         record.source_pk: record.payload

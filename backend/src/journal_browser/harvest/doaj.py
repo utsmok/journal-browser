@@ -10,7 +10,9 @@ Each matched row also lands in source_records as a DOAJ journal record
 so harvest/venue_fusion.py runs bibliocanon's own DOAJ adapter on it.
 
 OA candidates that the CSV does not list stamp doaj_in_doaj=false, so NULL
-means "never swept" and classification only trusts swept rows.
+means "never swept" and classification only trusts swept rows. A journal
+the CSV no longer lists (DOAJ withdrew it or it ceased) loses its DOAJ
+flag and DOAJ values the same way.
 
 A full run downloads the CSV and matches every journal. A follow run
 (harvest/follow.py) matches only the journals stamped since the last run
@@ -232,8 +234,9 @@ async def _apply_batch(
     """Denormalize the CSV onto one batch of journals (rows with issn_l,
     issns, is_oa, is_in_doaj, doaj_in_doaj and the doaj_* value columns).
     Returns (matched, stamped, changed): a journal matches via its issn_l
-    or any variant ISSN; an unmatched OA candidate never swept before is
-    stamped as not listed. A matched journal is rewritten, and
+    or any variant ISSN; an unmatched OA candidate never swept before, or
+    an unmatched journal still flagged as listed, is stamped as not listed.
+    A matched journal is rewritten, and
     doaj_harvested_at re-stamped, only when a doaj value differs from the
     stored row — an unchanged CSV produces zero row versions, and
     venue-fusion (which re-fuses rows whose doaj_harvested_at or
@@ -243,13 +246,16 @@ async def _apply_batch(
     re-stamped like one with a changed column."""
     matched: dict[str, tuple[Any, dict[str, Any], dict[str, Any]]] = {}
     not_listed: list[str] = []
+    delisted: list[str] = []
     for row in journals:
         record = next((index[i] for i in (row.issn_l, *(row.issns or ())) if i in index), None)
         if record is not None:
             matched[row.issn_l] = (row, *record)
+        elif row.doaj_in_doaj is True:
+            delisted.append(row.issn_l)
         elif row.doaj_in_doaj is None and (row.is_oa or row.is_in_doaj):
             not_listed.append(row.issn_l)
-    if not matched and not not_listed:
+    if not matched and not not_listed and not delisted:
         return 0, 0, 0
     now = datetime.now(UTC)
 
@@ -323,11 +329,23 @@ async def _apply_batch(
             .where(table.c.issn_l.in_(sorted(not_listed)), table.c.doaj_in_doaj.is_(None))
             .values(doaj_in_doaj=False)
         )
-    if matched:
+    if delisted:
+        # The doaj_harvested_at stamp makes venue fusion re-fuse the
+        # journal without its DOAJ side.
+        await session.execute(
+            table.update()
+            .where(table.c.issn_l.in_(sorted(delisted)))
+            .values(
+                doaj_in_doaj=False,
+                doaj_harvested_at=now,
+                **dict.fromkeys(_APPLY_COLUMNS),
+            )
+        )
+    if matched or delisted:
         # doaj_apc_max feeds the list price columns; refreshing only this
         # batch keeps the journals write lock short beside the sweep.
-        await refresh_apcs(session, sorted(matched))
-    return len(matched), len(not_listed), len(params)
+        await refresh_apcs(session, sorted([*matched, *delisted]))
+    return len(matched), len(not_listed) + len(delisted), len(params) + len(delisted)
 
 
 #: journals.doaj_* column -> journal_fields key: the values one matched
