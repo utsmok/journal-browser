@@ -67,7 +67,6 @@ def dump(tmp_path):
     }
     (day / "manifest.json").write_text(json.dumps(manifest))
     (day / "journals.parquet").write_bytes(b"x")
-    (day / "mapper_works.skg-if.json").write_bytes(b"{}")
     return day
 
 

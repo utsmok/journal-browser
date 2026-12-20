@@ -103,9 +103,7 @@ async def publish(
     """Upload ``dump`` as the next version; return its state entry, or
     None when ``draft_only`` left an unpublished draft."""
     manifest = json.loads((dump / "manifest.json").read_text(encoding="utf-8"))
-    # The mapper export holds the works users looked up in their own
-    # projects; it stays on /dumps/ and is not published.
-    files = sorted(p for p in dump.iterdir() if p.is_file() and not p.name.startswith("mapper_"))
+    files = sorted(p for p in dump.iterdir() if p.is_file())
     previous = state.get("deposition_id")
     if previous is None:
         draft = await client.depositions.create()
