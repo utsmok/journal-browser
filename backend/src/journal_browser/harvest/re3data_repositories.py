@@ -120,15 +120,52 @@ def certificates_of(repo: Any) -> list[dict[str, str | None]]:
     return out
 
 
+_CC_LICENSE = re.compile(r"creativecommons\.org/licenses/([a-z-]+)/(\d\.\d)")
+_URL_LABELS = (
+    (re.compile(r"creativecommons\.org/.*(publicdomain/zero|/cc0)"), "CC0"),
+    (re.compile(r"opendatacommons\.org/licenses/odbl"), "ODbL"),
+    (re.compile(r"opendatacommons\.org/licenses/by"), "ODC-By"),
+    (re.compile(r"opendatacommons\.org/licenses/pddl"), "PDDL"),
+    (re.compile(r"rightsstatements\.org/.*/InC/"), "In copyright"),
+    (re.compile(r"(opensource\.org/licenses?/mit|spdx\.org/licenses/MIT)", re.IGNORECASE), "MIT"),
+    (re.compile(r"gnu\.org/licenses/lgpl-3"), "LGPL 3.0"),
+    (re.compile(r"gnu\.org/licenses/gpl-3"), "GPL 3.0"),
+    (re.compile(r"apache\.org/licenses/LICENSE-2\.0"), "Apache 2.0"),
+    (re.compile(r"BSD-3-Clause"), "BSD 3-Clause"),
+    (re.compile(r"open-government-licence/version/3"), "OGL 3.0"),
+)
+#: re3data's licence vocabulary in words a reader knows.
+_NAME_LABELS = {
+    "CC": "Creative Commons",
+    "ODC": "Open Data Commons",
+    "Copyrights": "Copyright",
+    "OGL": "Open Government Licence",
+    "Apache License 2.0": "Apache 2.0",
+}
+
+
+def license_label(name: str, url: str | None) -> str:
+    """One re3data data licence as a reader label: the licence the URL
+    names (``CC BY-NC 4.0``) when it names one, else the vocabulary name
+    in words. re3data names many licences only by family (``CC``)."""
+    if url:
+        if match := _CC_LICENSE.search(url):
+            return f"CC {match.group(1).upper()} {match.group(2)}"
+        for pattern, label in _URL_LABELS:
+            if pattern.search(url):
+                return label
+    return _NAME_LABELS.get(name, name)
+
+
 def facts_of(repo: Any) -> dict[str, Any]:
     """The stored fact lists of one matched re3data record."""
-    seen: set[str] = set()
     licenses: list[str] = []
     for license in repo.data_licenses or []:
         name = (license.license_name or "").strip()
-        if name and name not in seen:
-            seen.add(name)
-            licenses.append(name)
+        if name:
+            label = license_label(name, license.license_url)
+            if label not in licenses:
+                licenses.append(label)
     return {
         "certificates": certificates_of(repo),
         "pid_systems": [str(p) for p in (repo.pid_systems or []) if p],

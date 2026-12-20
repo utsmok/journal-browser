@@ -15,7 +15,7 @@ from typing import Any, cast
 from bibliofabric import ValidationError
 from bibliofabric.exceptions import APIError
 from bibliofabric.openalex import OpenAlexClient
-from sqlalchemy import delete, select, text, update
+from sqlalchemy import delete, literal_column, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -41,6 +41,13 @@ logger = logging.getLogger(__name__)
 SOURCE = "openalex"
 ENTITY_TYPE = "sources"
 PER_PAGE = 100
+#: Refresh clock for journals in a listed OpenAlex disagreement.
+DISPUTED_STALE_DAYS = 7
+DISPUTED_BY_OPENALEX = literal_column(
+    "EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(journals.fused_provenance, '[]'))"
+    " AS e(entry) WHERE e.entry->>'conflict' = 'conflict'"
+    " AND jsonb_exists(e.entry->'values', 'openalex'))"
+)
 
 #: Continuation key and resume command of the full sweep (harvest/follow.py).
 SWEEP_STEP = "journals"
@@ -565,15 +572,26 @@ async def refresh_existing_journals(
     journal stays unstamped and retries on the next slice."""
     todo: list[str] = []
     if stale_days is not None:
-        cutoff = datetime.now(UTC) - timedelta(days=stale_days)
+        now = datetime.now(UTC)
+        cutoff = now - timedelta(days=stale_days)
+        disputed_cutoff = now - timedelta(days=DISPUTED_STALE_DAYS)
         rows = (
             await session.execute(
-                select(Journal.openalex_id, Journal.openalex_payload_at)
+                select(Journal.openalex_id, Journal.openalex_payload_at, DISPUTED_BY_OPENALEX)
                 .where(Journal.openalex_id.is_not(None))
                 .order_by(Journal.openalex_payload_at.nulls_first())
             )
         ).all()
-        todo = [pk for pk, at in rows if pk is not None and (at is None or at < cutoff)]
+        # Journals where OpenAlex sits on one side of a listed disagreement
+        # go first and on a shorter clock: the public discrepancy page
+        # shows their OpenAlex value, and upstream may have fixed it since.
+        disputed = [
+            pk for pk, at, hit in rows if pk and hit and (at is None or at < disputed_cutoff)
+        ]
+        queued = set(disputed)
+        todo = disputed + [
+            pk for pk, at, _ in rows if pk and pk not in queued and (at is None or at < cutoff)
+        ]
     else:
         todo = sorted(
             pk

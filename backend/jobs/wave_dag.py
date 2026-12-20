@@ -84,7 +84,7 @@ def source_stages(codes: list[str]) -> list[Stage]:
             needs="deals-openaccess-nl,deals-jct,deals-oaforward",
             after="ecb-rates",
             groups="openalex",
-            minutes=70,
+            minutes=100,
         ),
         _s("scimagojr", "ingest_scimagojr.py", needs="journals", minutes=1),
         # Reconcile and both ISSN stages read the journals universe and

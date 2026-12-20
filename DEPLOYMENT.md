@@ -293,7 +293,7 @@ wave" below) repeats a subset of these stages.
 | Job | Source | Produces |
 |---|---|---|
 | `fetch_ecb_rates` | ECB euro foreign-exchange reference rates (`eurofxref-hist.zip`, free) | The daily history zip that `journal_browser.currency` reads (through `CurrencyConverter(currency_file=...)`) when it converts APC prices to EUR. Without a landed copy (a fresh install, or a failed download), the module falls back to the table bundled in the `currencyconverter` wheel, which ends at its 2026-10-30 release. Weekly via `source_wave.sh` (stage `ecb-rates`, first); at bootstrap it runs before the journal steps for the same reason |
-| `harvest_journals` | OpenAlex | The journal universe (~186k rows), ISSNs, topics, OA status. Default route is credit-free (deal seed + singleton delta for missing journals; singleton GETs bill $0); `--refresh` re-fetches every stored journal via $0 singleton GETs to pick up upstream corrections (counts fields). `--refresh-stale` (used by the weekly source wave) re-fetches stored journals whose latest payload is older than 30 days, capped at 25,000 per run. `--sweep-all` lists every source (credit-priced, $0.0001 per 100-source page, about $0.19 in all; needs an API key). The first boot runs it, every page commits with its cursor, and a rerun after a stop continues from that cursor |
+| `harvest_journals` | OpenAlex | The journal universe (~186k rows), ISSNs, topics, OA status. Default route is credit-free (deal seed + singleton delta for missing journals; singleton GETs bill $0); `--refresh` re-fetches every stored journal via $0 singleton GETs to pick up upstream corrections (counts fields). `--refresh-stale` (used by the weekly source wave) re-fetches stored journals whose latest payload is older than 30 days, capped at 40,000 per run. Journals where OpenAlex is on one side of a listed disagreement go first once their payload is older than 7 days, so the public discrepancy page shows a current OpenAlex value. `--sweep-all` lists every source (credit-priced, $0.0001 per 100-source page, about $0.19 in all; needs an API key). The first boot runs it, every page commits with its cursor, and a rerun after a stop continues from that cursor |
 | `harvest_publishers` | OpenAlex | Publisher lineage: `journals.publisher_canonical` groups sub-brands (e.g. IEEE Communications Society) under their root publisher. Ids absent from a response cache as NULL-lineage rows and are retried after a week. Credit-priced only on a fresh install |
 | `scrape_openaccess_nl` | openaccess.nl | Deal pages: narrative, conditions, participation text. Fetching and parsing live in `websources.openaccessnl` (see "The websources package and the drop guard" below); the run fails when the publisher or deal counts drop more than 30 percent below the last full run unless it is started with `--allow-drop` |
 | `ingest_jct` | cOAlition S JCT public dump, read through `bibliofabric.jct` | ESAC agreements + journal lists |
@@ -996,7 +996,7 @@ dependencies):
    `scrape_openaccess_nl`, `ingest_jct`,
    `ingest_oaforward`, and `harvest_journals --refresh-stale` (the default
    credit-free route, which combines the deal seed, $0 singleton GETs for
-   cited journals missing from the table, and a 25,000-journal
+   cited journals missing from the table, and a 40,000-journal
    stale-payload slice). Next come `ingest_scimagojr` (matching every
    journal against the tracked Scopus exports), `reconcile`
    (re-deriving publisher-pattern coverage), `backfill_issn_l`, and

@@ -11,9 +11,12 @@ interrupted or paused sweep from its stored cursor. --refresh re-fetches
 every stored journal via $0 singleton GETs (for upstream corrections such
 as citation re-matches) instead of the delta. --refresh-stale re-fetches
 stored journals whose latest payload is older than 30 days, oldest first,
-capped at 25k per run (the weekly wave's route: the corpus rotates in
+capped at 40k per run (the weekly wave's route: the corpus rotates in
 about seven weekly runs, and upstream host_organization corrections keep
-landing). All routes stop cleanly once the daily budget falls below the
+landing). Journals where OpenAlex is on one side of a listed disagreement
+go first once their payload is older than 7 days, so the public
+discrepancy page shows a current OpenAlex value. All routes stop cleanly
+once the daily budget falls below the
 JB_OPENALEX_RESERVE_USD reserve; a stopped sweep registers itself as
 paused and jobs/resume_paused.py continues it after the 00:00 UTC reset.
 """
@@ -32,10 +35,11 @@ from journal_browser.models import Journal
 from journal_browser.services.search import WORKS_CUTOFF
 
 REFRESH_STALE_DAYS = 30
-# 25k per weekly run: free singleton GETs; the 2026-11-17 full refresh
-# sustained ~7.6/s, so one slice takes about an hour and the ~178k corpus
-# rotates in about seven weekly runs.
-REFRESH_STALE_LIMIT = 25_000
+# 40k per weekly run: free singleton GETs; the 2026-11-17 full refresh
+# sustained ~7.6/s, so one slice takes about 90 minutes. About 15k of it
+# goes to the weekly recheck of disputed journals, and the rest rotates
+# the ~178k corpus in about seven weekly runs.
+REFRESH_STALE_LIMIT = 40_000
 
 
 async def corpus_counts(session) -> dict[str, int]:

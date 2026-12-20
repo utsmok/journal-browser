@@ -237,3 +237,55 @@ async def test_refresh_stale_slice_picks_oldest_payload(db, monkeypatch):
     assert all(
         j.openalex_payload_at is not None and j.openalex_payload_at > cutoff for j in journals
     )
+
+
+@requires_db
+async def test_refresh_stale_checks_disputed_journals_first(db, monkeypatch):
+    now = datetime.now(UTC)
+    conflict = [
+        {
+            "field": "homepage",
+            "conflict": "conflict",
+            "chosen": ["doaj"],
+            "values": {"doaj": "https://a.example/", "openalex": "https://b.example/"},
+        }
+    ]
+    disputed = journal_factory("2222-2227", openalex_id="S2DIS")
+    disputed.fused_provenance = conflict
+    disputed.openalex_payload_at = now - timedelta(days=10)  # past the 7-day clock
+    stale = journal_factory("3333-3330", openalex_id="S2STALE")
+    stale.openalex_payload_at = now - timedelta(days=100)
+    recent = journal_factory("4444-4443", openalex_id="S2RECENT")
+    recent.fused_provenance = conflict
+    recent.openalex_payload_at = now - timedelta(days=2)
+    db.add_all([disputed, stale, recent])
+    await db.commit()
+
+    payloads = {
+        f"https://openalex.org/{pk}": {"id": pk, "issn_l": issn, "type": "journal"}
+        for pk, issn in (("S2DIS", "2222-2227"), ("S2STALE", "3333-3330"))
+    }
+    fake = _FakeSources(payloads)
+
+    class _FakeJournalClient:
+        def __init__(self):
+            self.sources = fake
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(
+        "journal_browser.harvest.openalex_journals.OpenAlexClient",
+        lambda **kw: _FakeJournalClient(),
+    )
+
+    # The disputed journal outranks the older undisputed one.
+    await refresh_existing_journals(db, limit=1, stale_days=30)
+    assert fake.requested == ["https://openalex.org/S2DIS"]
+    # The next slice takes the stale one; the recently checked disputed
+    # journal waits for its 7-day clock.
+    await refresh_existing_journals(db, limit=10, stale_days=30)
+    assert fake.requested[1:] == ["https://openalex.org/S2STALE"]

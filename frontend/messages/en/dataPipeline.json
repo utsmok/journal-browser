@@ -214,6 +214,7 @@
     "scimagojr": "Scimago quartiles",
     "flags": "Corpus flags",
     "doaj": "DOAJ canon",
+    "opindx": "Opindx journal scores",
     "oa-colors": "OA colour sample",
     "pure": "Pure works sweep",
     "pure-cerif": "CERIF authors",
@@ -221,6 +222,7 @@
     "enrich": "Enrich works",
     "openaire": "OpenAIRE products",
     "openaire-facts": "OpenAIRE work facts",
+    "openaire-enrich": "OpenAIRE work enrichment",
     "stats": "Institution stats",
     "openalex-works": "Works store",
     "pure-authors": "Pure author edges",
@@ -251,6 +253,7 @@
     "work-partners": "Partner institutions",
     "ror": "ROR registry",
     "scholix": "Dataset links",
+    "openaire-links": "OpenAIRE work links",
     "embeddings-refresh": "Journal embeddings refresh"
   },
   "bands": {

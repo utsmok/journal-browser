@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-13",
+  "generatedAt": "2026-12-20",
   "steps": [
     {
       "id": "ecb-rates",
@@ -64,6 +64,14 @@
       "band": "global",
       "script": "harvest_doaj.py",
       "deps": []
+    },
+    {
+      "id": "opindx",
+      "band": "global",
+      "script": "harvest_opindx.py",
+      "deps": [
+        "journals"
+      ]
     },
     {
       "id": "venue-fusion",
@@ -202,6 +210,14 @@
       "id": "openaire-facts",
       "band": "institution",
       "script": "derive_openaire_facts.py",
+      "deps": [
+        "openaire"
+      ]
+    },
+    {
+      "id": "openaire-enrich",
+      "band": "institution",
+      "script": "harvest_openaire_enrich.py",
       "deps": [
         "openaire"
       ]
@@ -394,6 +410,14 @@
       "script": "harvest_scholix.py",
       "deps": [
         "ror"
+      ]
+    },
+    {
+      "id": "openaire-links",
+      "band": "final",
+      "script": "harvest_openaire_links.py",
+      "deps": [
+        "scholix"
       ]
     },
     {

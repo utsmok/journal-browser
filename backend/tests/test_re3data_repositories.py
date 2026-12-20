@@ -145,6 +145,30 @@ def test_certificates_accept_dict_and_list_extras():
     assert facts["licenses"] == ["CC0"]  # deduplicated, order kept
     assert facts["pid_systems"] == ["DOI"]
 
+    labelled = Repository(
+        entry_date="2026-01-01",
+        data_licenses=[
+            License(
+                license_name="CC", license_url="https://creativecommons.org/licenses/by-nc/4.0/"
+            ),
+            License(license_name="CC", license_url="https://creativecommons.org/"),
+            License(
+                license_name="CC0",
+                license_url="https://creativecommons.org/publicdomain/zero/1.0/legalcode",
+            ),
+            License(license_name="other", license_url="https://opensource.org/license/MIT"),
+            License(license_name="Copyrights", license_url="https://www.ou.nl/en/disclaimer"),
+            License(license_name="CC", license_url="https://creativecommons.org/licenses/"),
+        ],
+    )
+    assert r3.facts_of(labelled)["licenses"] == [
+        "CC BY-NC 4.0",
+        "Creative Commons",
+        "CC0",
+        "MIT",
+        "Copyright",
+    ]
+
     multiple = Repository(
         entry_date="2026-01-01",
         certificate=[
