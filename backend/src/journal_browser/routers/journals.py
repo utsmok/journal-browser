@@ -1,7 +1,7 @@
 """/api/v1/journals: search + detail bundle with per-field attribution."""
 
 import re
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, cast
 
 from bibliofabric.export import ExportVenue, venue_to_bibtex, venue_to_ris
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -19,6 +19,7 @@ from ..models import (
     Deal,
     DealInstitution,
     DealJournal,
+    FunderComplianceAnswer,
     Institution,
     InstitutionWorksStats,
     IssnMap,
@@ -38,6 +39,10 @@ from ..schemas import (
     ApcEvidenceOut,
     Attribution,
     ChannelLevelOut,
+    ComplianceFallbackOut,
+    ComplianceRouteKey,
+    ComplianceRouteOut,
+    ComplianceStatus,
     CrisGapsResponse,
     DealOut,
     FunderFitOut,
@@ -47,6 +52,7 @@ from ..schemas import (
     JournalBatchItem,
     JournalBatchResponse,
     JournalBibliodiversity,
+    JournalComplianceResponse,
     JournalDetailResponse,
     JournalListItem,
     JournalSearchResponse,
@@ -80,6 +86,7 @@ from ..services import (
     recommend,
     repo_links,
 )
+from ..services import compliance as compliance_service
 from ..services import search as search_service
 from ..services.cache import SWR_CACHE, digest, swr_fetch, swr_put, swr_schedule
 from ..services.concurrency import together
@@ -737,6 +744,84 @@ async def _build_journal_gaps(
     )
 
 
+@router.get("/{issn_l}/compliance", response_model=JournalComplianceResponse)
+async def journal_compliance(
+    issn_l: str,
+    funder_id: Annotated[int, Query(description="Jisc OPF funder id")],
+    session: SessionDep,
+    institution: InstitutionDep,
+) -> JournalComplianceResponse:
+    """Additive 4-route JCT-mirror compliance verdict for one journal and funder.
+
+    Reads the cached ``funder_compliance_answers`` row when present, falling
+    back to the local engine live for funders outside the precomputed set.
+    """
+    journal = await session.get(Journal, issn_l)
+    if journal is None:
+        raise HTTPException(status_code=404, detail=f"journal {issn_l} not found")
+    funder = await session.get(JiscFunder, funder_id)
+    if funder is None:
+        raise HTTPException(status_code=404, detail=f"funder {funder_id} not found")
+    cached = await session.get(FunderComplianceAnswer, (institution.id, issn_l, funder_id))
+    if cached is not None:
+        fallbacks_raw = (cached.fallbacks or {}).get("items") or []
+        return JournalComplianceResponse(
+            issn_l=issn_l,
+            funder_id=funder_id,
+            funder_name=funder.name,
+            overall_status=cast(ComplianceStatus, cached.overall_status),
+            primary_route=cast(ComplianceRouteKey | None, cached.primary_route),
+            reason=cached.reason,
+            routes=[ComplianceRouteOut.model_validate(r) for r in (cached.routes or [])],
+            fallbacks=[ComplianceFallbackOut.model_validate(f) for f in fallbacks_raw],
+            source="table",
+            computed_at=cached.computed_at,
+        )
+    flags = await session.get(JournalFlags, (institution.id, issn_l))
+    deal_facts = await compliance_service.load_journal_deals(session, institution.id, [issn_l])
+    deals_for_journal = tuple(
+        compliance_service.DealFact(
+            id=d.id,
+            esac_id=d.esac_id,
+            publisher_name=d.publisher_name,
+            status=d.status,
+            corresponding_authors_only=d.corresponding_authors_only,
+            cap_text=d.cap_text,
+            cap_numbers=d.cap_numbers,
+            summary=d.summary,
+            conditions_text=d.conditions_text,
+            cap_reached=bool(flags.deal_cap_reached) if flags is not None else False,
+        )
+        for d in deal_facts.get(issn_l, ())
+    )
+    oa_type_val = search_service.oa_type_value(
+        journal.is_in_doaj,
+        journal.is_oa,
+        journal.latest_apc_euro is not None,
+        search_service.has_positive_openalex_price(journal.apc_prices),
+        bool(deals_for_journal) or bool(flags.deal_covered if flags is not None else False),
+        journal.oa_status_observed,
+        doaj_in_doaj=journal.doaj_in_doaj,
+        doaj_has_apc=journal.doaj_has_apc,
+        openaire_diamond=bool(flags.openaire_diamond) if flags is not None else False,
+        fused_oa_model=journal.fused_oa_model,
+        fused_has_apc=journal.fused_has_apc,
+    )
+    inp = compliance_service.ComplianceJournalInput(
+        issn_l=journal.issn_l,
+        oa_type=oa_type_val,
+        doaj_in_doaj=journal.doaj_in_doaj,
+        doaj_licenses=journal.doaj_licenses if isinstance(journal.doaj_licenses, list) else None,
+        jisc_in_opf=journal.jisc_in_opf,
+        jisc_oa_prohibited=journal.jisc_oa_prohibited,
+        jisc_policy=journal.jisc_policy if isinstance(journal.jisc_policy, dict) else None,
+        deals=deals_for_journal,
+    )
+    return compliance_service.evaluate_compliance(
+        funder.id, funder.name, funder.publications_policy, inp
+    )
+
+
 @router.get("/{issn_l}", response_model=JournalDetailResponse)
 async def journal_detail(
     issn_l: str,
@@ -1093,6 +1178,27 @@ async def _build_journal_detail(
     funder_policy = await _funder_policy(session, funder)
     funder_fit = None
     if funder_policy is not None:
+        deal_facts = [
+            compliance_service.DealFact(
+                id=d.id,
+                esac_id=d.esac_id,
+                publisher_name=publisher_names.get(d.id),
+                status=d.status,
+                corresponding_authors_only=d.corresponding_authors_only,
+                cap_text=d.cap_text,
+                cap_numbers=d.cap_numbers,
+                summary=d.summary,
+                conditions_text=d.conditions_text,
+            )
+            for d in deals
+        ]
+        active_non_discount = [
+            df
+            for df in deal_facts
+            if df.status == "current" and not compliance_service.is_discount_only_deal(df)
+        ]
+        accepted_route = routes.get("accepted")
+        published_route = routes.get("published")
         fit = compute_funder_fit(
             funder_policy,
             JournalFacts(
@@ -1103,6 +1209,27 @@ async def _build_journal_detail(
                 sa_published=journal.jisc_allows_sa_published,
                 deal_covered=bool(deals),
                 publisher_name=journal.publisher_name,
+                embargo_accepted_months=journal.jisc_embargo_accepted_months,
+                embargo_published_months=(
+                    published_route.embargo_months if published_route is not None else None
+                ),
+                accepted_licenses=(
+                    list(accepted_route.licenses) if accepted_route is not None else None
+                ),
+                published_licenses=(
+                    list(published_route.licenses) if published_route is not None else None
+                ),
+                deal_ca_only=(
+                    all(df.corresponding_authors_only is True for df in active_non_discount)
+                    if active_non_discount
+                    else None
+                ),
+                deal_capped=(
+                    all(compliance_service.is_capped_deal(df) for df in active_non_discount)
+                    if active_non_discount
+                    else False
+                ),
+                deal_discount_only=bool(deal_facts) and not active_non_discount,
             ),
         )
         funder_fit = FunderFitOut(status=fit.status, reasons=fit.reasons)

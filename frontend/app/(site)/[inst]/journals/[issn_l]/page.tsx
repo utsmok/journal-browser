@@ -769,7 +769,12 @@ function JournalPageInner() {
           )}
 
           {funder && !isPlaceholderData && (
-            <FunderFitCard fit={data.funder_fit ?? null} funder={funder} inst={inst} />
+            <FunderFitCard
+              fit={data.funder_fit ?? null}
+              funder={funder}
+              inst={inst}
+              issnL={data.journal.issn_l}
+            />
           )}
 
           {hasApc && (

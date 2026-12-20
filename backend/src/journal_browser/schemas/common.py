@@ -29,6 +29,52 @@ class FunderFitOut(BaseModel):
     reasons: list[str] = []
 
 
+ComplianceStatus = Literal["compliant", "non-compliant", "cannot tell"]
+ComplianceRouteKey = Literal["fully_oa", "ta", "self_archiving", "tj"]
+
+
+class ComplianceRouteOut(BaseModel):
+    """One JCT-mirror compliance route evaluation for a (journal, funder)."""
+
+    route: ComplianceRouteKey
+    label: str
+    status: ComplianceStatus
+    reason: str
+    missing_fact: str | None = None
+    author_action: str | None = None
+    source: str | None = None
+    retired: bool = False
+    details: dict[str, Any] = {}
+
+
+class ComplianceFallbackOut(BaseModel):
+    """Informational or conditional OA fallback (Taverne or Rights Retention)."""
+
+    key: Literal["taverne", "rights_retention"]
+    label: str
+    compliant: bool
+    conditional: bool = False
+    embargo_months: int | None = None
+    license: str | None = None
+    note: str
+    author_action: str | None = None
+
+
+class JournalComplianceResponse(BaseModel):
+    """Additive 4-route JCT-mirror compliance verdict for one journal and funder."""
+
+    issn_l: str
+    funder_id: int
+    funder_name: str | None = None
+    overall_status: ComplianceStatus
+    primary_route: ComplianceRouteKey | None = None
+    reason: str
+    routes: list[ComplianceRouteOut]
+    fallbacks: list[ComplianceFallbackOut] = []
+    source: Literal["local_engine", "table"] = "local_engine"
+    computed_at: datetime | None = None
+
+
 class StatsYear(BaseModel):
     year: int
     works_count: int

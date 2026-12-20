@@ -200,3 +200,21 @@ UNIVERSITY_ROOT_NAME = "University of Twente"
 def canonical_faculty(name: str) -> str:
     """Full faculty name for any member of the faculty name set."""
     return FACULTY_ALIASES.get(name, name)
+
+
+#: OPF location slugs that represent actual self-archiving repositories
+#: (excludes websites, academic social networks, authors_homepage, and
+#: this_journal). Verified against the live jisc_policies corpus.
+REPOSITORY_LOCATIONS: frozenset[str] = frozenset(
+    {
+        "any_repository",
+        "funder_designated_location",
+        "institutional_repository",
+        "named_repository",
+        "non_commercial_institutional_repository",
+        "non_commercial_repository",
+        "non_commercial_subject_repository",
+        "preprint_repository",
+        "subject_repository",
+    }
+)

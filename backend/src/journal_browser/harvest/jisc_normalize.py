@@ -28,6 +28,7 @@ from ..models import (
     Journal,
     SourceRecord,
 )
+from ..vocab import REPOSITORY_LOCATIONS
 from .common import HarvestDataError, normalize_issn, run_harvest
 from .follow import journals_write_lock
 from .jisc_opf import SOURCE, SWEEP_TYPES
@@ -357,16 +358,78 @@ async def _issn_l_map(session: AsyncSession, issns: set[str]) -> dict[str, str]:
     return mapping
 
 
-def _blank_route() -> dict[str, Any]:
+def _blank_route_bucket() -> dict[str, Any]:
     return {
         "locations": [],
+        "repository_locations": [],
         "repositories": [],
         "licenses": [],
         "embargo_months": None,
         "conditions": [],
+    }
+
+
+def _blank_route() -> dict[str, Any]:
+    return {
+        **_blank_route_bucket(),
         "additional_oa_fee": None,
         "fee_only": False,
+        "free_route": None,
+        "paid_route": None,
+        "entries": [],
     }
+
+
+def _normalize_oa_entry(oa: dict[str, Any]) -> dict[str, Any]:
+    """One permitted_oa entry kept intact so free and paid routes never mix."""
+    raw_loc = oa.get("location")
+    loc: dict[str, Any] = raw_loc if isinstance(raw_loc, dict) else {}
+    raw_locations = sorted({str(v) for v in (loc.get("location") or []) if v})
+    repo_locations = [v for v in raw_locations if v in REPOSITORY_LOCATIONS]
+    raw_fee = _yesno(oa.get("additional_oa_fee"))
+    return {
+        "locations": raw_locations,
+        "repository_locations": repo_locations,
+        "repositories": sorted({str(v) for v in (loc.get("named_repository") or []) if v}),
+        "licenses": sorted(
+            {
+                str(lic.get("license"))
+                for lic in (oa.get("license") or [])
+                if isinstance(lic, dict) and lic.get("license")
+            }
+        ),
+        "embargo_months": _embargo_months(loc.get("embargo")),
+        "conditions": sorted({str(c) for c in (oa.get("conditions") or []) if c}),
+        "additional_oa_fee": "yes" if raw_fee is True else "no" if raw_fee is False else None,
+        "fee_is_yes": raw_fee is True,
+    }
+
+
+def _merge_bucket(entries: list[dict[str, Any]]) -> dict[str, Any]:
+    """Merge a homogeneous list of entries (all free or all paid) into one summary."""
+    bucket = _blank_route_bucket()
+    locations: set[str] = set()
+    repo_locations: set[str] = set()
+    repositories: set[str] = set()
+    licenses: set[str] = set()
+    conditions: set[str] = set()
+    embargo: int | None = None
+    for entry in entries:
+        locations.update(entry["locations"])
+        repo_locations.update(entry["repository_locations"])
+        repositories.update(entry["repositories"])
+        licenses.update(entry["licenses"])
+        conditions.update(entry["conditions"])
+        months = entry["embargo_months"]
+        if months is not None and (embargo is None or months < embargo):
+            embargo = months
+    bucket["locations"] = sorted(locations)
+    bucket["repository_locations"] = sorted(repo_locations)
+    bucket["repositories"] = sorted(repositories)
+    bucket["licenses"] = sorted(licenses)
+    bucket["conditions"] = sorted(conditions)
+    bucket["embargo_months"] = embargo
+    return bucket
 
 
 def _embargo_months(embargo: Any) -> int | None:
@@ -390,16 +453,19 @@ def _embargo_months(embargo: Any) -> int | None:
 
 def _merge_policies(payloads: list[dict[str, Any]], sherpa_id: int) -> dict[str, Any]:
     """journals.jisc_policy display object across every OPF publication
-    record matching one journal: permitted_oa routes union per
-    article_version, embargo months take the minimum stated, and
-    open_access_prohibited is an OR. License versions stay verbatim in
-    jisc_policies.permitted_oa, so the display keeps license names only."""
-    routes: dict[str, dict[str, Any]] = {}
+    record matching one journal.
+
+    Paid (``additional_oa_fee == "yes"``) and free entries are kept strictly
+    separated inside ``entries``, ``free_route``, and ``paid_route`` so a
+    paid route's 0-month embargo or license never contaminates a free green
+    route. When a version has at least one free entry, the top-level summary
+    fields reflect the free entries only; otherwise they reflect the paid
+    entries and ``fee_only`` is True.
+    """
+    entries_by_version: dict[str, list[dict[str, Any]]] = {}
     prohibited = False
     moniker: str | None = None
     urls: list[Any] = []
-    fee_stated: dict[str, int] = {}
-    fee_yes: dict[str, int] = {}
     for payload in payloads:
         for pol in _strip_phrases(payload.get("publisher_policy")) or []:
             prohibited = prohibited or _yesno(pol.get("open_access_prohibited")) is True
@@ -410,56 +476,36 @@ def _merge_policies(payloads: list[dict[str, Any]], sherpa_id: int) -> dict[str,
             for oa in pol.get("permitted_oa") or []:
                 if not isinstance(oa, dict):
                     continue
-                fee = _yesno(oa.get("additional_oa_fee"))
+                normalized = _normalize_oa_entry(oa)
                 versions = oa.get("article_version")
                 versions = versions if isinstance(versions, list) else [versions]
-                loc = oa.get("location") or {}
                 for version in versions:
-                    if not isinstance(version, str):
-                        continue
-                    route = routes.setdefault(version, _blank_route())
-                    route["locations"] = sorted(
-                        {*route["locations"], *(str(v) for v in loc.get("location") or [])}
-                    )
-                    route["repositories"] = sorted(
-                        {
-                            *route["repositories"],
-                            *(str(v) for v in loc.get("named_repository") or []),
-                        }
-                    )
-                    route["licenses"] = sorted(
-                        {
-                            *route["licenses"],
-                            *(
-                                str(lic.get("license"))
-                                for lic in oa.get("license") or []
-                                if isinstance(lic, dict) and lic.get("license")
-                            ),
-                        }
-                    )
-                    route["conditions"] = sorted(
-                        {*route["conditions"], *(str(c) for c in oa.get("conditions") or [])}
-                    )
-                    if fee is True:
-                        route["additional_oa_fee"] = "yes"
-                    elif fee is False and route["additional_oa_fee"] is None:
-                        route["additional_oa_fee"] = "no"
-                    # Green semantics: a version only self-archives free when
-                    # at least one of its routes is not fee-gated.
-                    if fee is not None:
-                        fee_stated[version] = fee_stated.get(version, 0) + 1
-                        if fee is True:
-                            fee_yes[version] = fee_yes.get(version, 0) + 1
-                    months = _embargo_months(loc.get("embargo"))
-                    if months is not None and (
-                        route["embargo_months"] is None or months < route["embargo_months"]
-                    ):
-                        route["embargo_months"] = months
+                    if isinstance(version, str):
+                        entries_by_version.setdefault(version, []).append(normalized)
+
+    routes: dict[str, dict[str, Any]] = {}
+    for version, all_entries in entries_by_version.items():
+        free_entries = [e for e in all_entries if not e["fee_is_yes"]]
+        paid_entries = [e for e in all_entries if e["fee_is_yes"]]
+        fee_only = bool(paid_entries) and not free_entries
+        source_entries = free_entries if free_entries else paid_entries
+        summary = _merge_bucket(source_entries)
+        route = _blank_route()
+        route.update(summary)
+        route["fee_only"] = fee_only
+        if free_entries and any(e["additional_oa_fee"] == "no" for e in free_entries):
+            route["additional_oa_fee"] = "no"
+        elif paid_entries and not free_entries:
+            route["additional_oa_fee"] = "yes"
+        else:
+            route["additional_oa_fee"] = None
+        route["free_route"] = _merge_bucket(free_entries) if free_entries else None
+        route["paid_route"] = _merge_bucket(paid_entries) if paid_entries else None
+        route["entries"] = [{k: v for k, v in e.items() if k != "fee_is_yes"} for e in all_entries]
+        routes[version] = route
+
     ordered = {v: routes[v] for v in ROUTE_ORDER if v in routes}
     ordered.update({k: routes[k] for k in routes if k not in ROUTE_ORDER})
-    for version, route in ordered.items():
-        stated = fee_stated.get(version, 0)
-        route["fee_only"] = stated > 0 and fee_yes.get(version, 0) == stated
     return {
         "routes": ordered,
         "open_access_prohibited": prohibited,
@@ -467,6 +513,37 @@ def _merge_policies(payloads: list[dict[str, Any]], sherpa_id: int) -> dict[str,
         "urls": urls,
         "policy_uri": POLICY_URI.format(sherpa_id),
     }
+
+
+def _has_free_repo_route(policy: dict[str, Any], version: str) -> bool:
+    """True when `version` has at least one non-paid entry targeting a real repository."""
+    route = (policy.get("routes") or {}).get(version)
+    if not isinstance(route, dict) or route.get("fee_only"):
+        return False
+    free_route = route.get("free_route")
+    if isinstance(free_route, dict):
+        return bool(free_route.get("repository_locations"))
+    # Fallback for older stored policies without free_route: check repository slugs.
+    return any(loc in REPOSITORY_LOCATIONS for loc in (route.get("locations") or []))
+
+
+def _free_repo_embargo(policy: dict[str, Any], version: str) -> int | None:
+    """Minimum stated embargo in months across free repository entries of `version`."""
+    route = (policy.get("routes") or {}).get(version)
+    if not isinstance(route, dict) or route.get("fee_only"):
+        return None
+    entries = route.get("entries")
+    if isinstance(entries, list):
+        embargoes = [
+            e["embargo_months"]
+            for e in entries
+            if isinstance(e, dict)
+            and e.get("additional_oa_fee") != "yes"
+            and e.get("repository_locations")
+            and e.get("embargo_months") is not None
+        ]
+        return min(embargoes) if embargoes else None
+    return route.get("embargo_months")
 
 
 async def _stamp_journals(
@@ -501,7 +578,7 @@ async def _stamp_journals(
         if not pids:
             continue
         policy = _merge_policies([pubs_by_id[pid] for pid in pids], pids[0])
-        accepted_embargo = policy["routes"].get("accepted", {}).get("embargo_months")
+        accepted_embargo = _free_repo_embargo(policy, "accepted")
         if accepted_embargo is not None:
             embargo_present += 1
         params.append(
@@ -509,12 +586,9 @@ async def _stamp_journals(
                 "b_issn_l": issn_l,
                 "b_prohibited": policy["open_access_prohibited"],
                 "b_sherpa_id": pids[0],
-                "b_submitted": "submitted" in policy["routes"]
-                and not policy["routes"]["submitted"].get("fee_only"),
-                "b_accepted": "accepted" in policy["routes"]
-                and not policy["routes"]["accepted"].get("fee_only"),
-                "b_published": "published" in policy["routes"]
-                and not policy["routes"]["published"].get("fee_only"),
+                "b_submitted": _has_free_repo_route(policy, "submitted"),
+                "b_accepted": _has_free_repo_route(policy, "accepted"),
+                "b_published": _has_free_repo_route(policy, "published"),
                 "b_embargo": accepted_embargo,
                 "b_policy": policy,
                 "b_now": now,

@@ -142,7 +142,15 @@
     "checkManually": "The funder's policy has no machine-readable rules, so check it yourself.",
     "compliant": "Compliant",
     "check": "Check",
-    "notCompliant": "Not compliant"
+    "notCompliant": "Not compliant",
+    "cannotTell": "Cannot tell",
+    "complianceRoutes": "4-route compliance check",
+    "routeRetired": "Retired",
+    "authorAction": "Author action: {action}",
+    "missingFact": "Missing: {fact}",
+    "fallbacksHeading": "Conditional and informational fallbacks",
+    "conditional": "Conditional",
+    "informationalOnly": "Informational only (not compliant)"
   },
   "apc": {
     "title": "APCs paid",

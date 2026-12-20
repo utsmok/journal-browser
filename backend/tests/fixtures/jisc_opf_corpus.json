@@ -340,30 +340,93 @@
 		"routes": {
 			"submitted": {
 				"locations": ["any_repository"],
+				"repository_locations": ["any_repository"],
 				"repositories": ["arXiv"],
 				"licenses": ["cc_by"],
 				"embargo_months": 12,
 				"conditions": ["Deposit in any repository"],
 				"additional_oa_fee": "no",
-				"fee_only": false
+				"fee_only": false,
+				"free_route": {
+					"locations": ["any_repository"],
+					"repository_locations": ["any_repository"],
+					"repositories": ["arXiv"],
+					"licenses": ["cc_by"],
+					"embargo_months": 12,
+					"conditions": ["Deposit in any repository"]
+				},
+				"paid_route": null,
+				"entries": [
+					{
+						"locations": ["any_repository"],
+						"repository_locations": ["any_repository"],
+						"repositories": ["arXiv"],
+						"licenses": ["cc_by"],
+						"embargo_months": 12,
+						"conditions": ["Deposit in any repository"],
+						"additional_oa_fee": "no"
+					}
+				]
 			},
 			"accepted": {
 				"locations": ["institutional_repository"],
+				"repository_locations": ["institutional_repository"],
 				"repositories": ["arXiv"],
 				"licenses": ["cc_by_nc"],
 				"embargo_months": 6,
 				"conditions": ["Publisher copyright notice"],
 				"additional_oa_fee": "yes",
-				"fee_only": true
+				"fee_only": true,
+				"free_route": null,
+				"paid_route": {
+					"locations": ["institutional_repository"],
+					"repository_locations": ["institutional_repository"],
+					"repositories": ["arXiv"],
+					"licenses": ["cc_by_nc"],
+					"embargo_months": 6,
+					"conditions": ["Publisher copyright notice"]
+				},
+				"entries": [
+					{
+						"locations": ["institutional_repository"],
+						"repository_locations": ["institutional_repository"],
+						"repositories": ["arXiv"],
+						"licenses": ["cc_by_nc"],
+						"embargo_months": 6,
+						"conditions": ["Publisher copyright notice"],
+						"additional_oa_fee": "yes"
+					}
+				]
 			},
 			"published": {
 				"locations": ["this_journal"],
+				"repository_locations": [],
 				"repositories": [],
 				"licenses": ["cc_by"],
 				"embargo_months": null,
 				"conditions": [],
 				"additional_oa_fee": "no",
-				"fee_only": false
+				"fee_only": false,
+				"free_route": {
+					"locations": ["this_journal"],
+					"repository_locations": [],
+					"repositories": [],
+					"licenses": ["cc_by"],
+					"embargo_months": null,
+					"conditions": []
+				},
+				"paid_route": null,
+				"entries": [
+					{
+						"locations": ["this_journal"],
+						"repository_locations": [],
+						"repositories": [],
+						"licenses": ["cc_by"],
+						"embargo_months": null,
+						"conditions": [],
+						"additional_oa_fee": "no"
+					}
+				]
 			}
 		},
 		"open_access_prohibited": true,

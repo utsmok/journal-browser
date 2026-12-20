@@ -6113,6 +6113,69 @@
         }
       }
     },
+    "/api/v1/{institution_code}/journals/{issn_l}/compliance": {
+      "get": {
+        "tags": [
+          "journals"
+        ],
+        "summary": "Journal Compliance",
+        "description": "Additive 4-route JCT-mirror compliance verdict for one journal and funder.\n\nReads the cached ``funder_compliance_answers`` row when present, falling\nback to the local engine live for funders outside the precomputed set.",
+        "operationId": "journal_compliance_api_v1__institution_code__journals__issn_l__compliance_get",
+        "parameters": [
+          {
+            "name": "issn_l",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Issn L"
+            }
+          },
+          {
+            "name": "institution_code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Institution Code"
+            }
+          },
+          {
+            "name": "funder_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "description": "Jisc OPF funder id",
+              "title": "Funder Id"
+            },
+            "description": "Jisc OPF funder id"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalComplianceResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/{institution_code}/journals/{issn_l}": {
       "get": {
         "tags": [
@@ -34697,6 +34760,161 @@
         ],
         "title": "CollaborationYearCount"
       },
+      "ComplianceFallbackOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "taverne",
+              "rights_retention"
+            ],
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "compliant": {
+            "type": "boolean",
+            "title": "Compliant"
+          },
+          "conditional": {
+            "type": "boolean",
+            "title": "Conditional",
+            "default": false
+          },
+          "embargo_months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Embargo Months"
+          },
+          "license": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          },
+          "author_action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Action"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "compliant",
+          "note"
+        ],
+        "title": "ComplianceFallbackOut",
+        "description": "Informational or conditional OA fallback (Taverne or Rights Retention)."
+      },
+      "ComplianceRouteOut": {
+        "properties": {
+          "route": {
+            "type": "string",
+            "enum": [
+              "fully_oa",
+              "ta",
+              "self_archiving",
+              "tj"
+            ],
+            "title": "Route"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "compliant",
+              "non-compliant",
+              "cannot tell"
+            ],
+            "title": "Status"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "missing_fact": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing Fact"
+          },
+          "author_action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Action"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "retired": {
+            "type": "boolean",
+            "title": "Retired",
+            "default": false
+          },
+          "details": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Details",
+            "default": {}
+          }
+        },
+        "type": "object",
+        "required": [
+          "route",
+          "label",
+          "status",
+          "reason"
+        ],
+        "title": "ComplianceRouteOut",
+        "description": "One JCT-mirror compliance route evaluation for a (journal, funder)."
+      },
       "ContractTextIndexRow": {
         "properties": {
           "deal_id": {
@@ -39223,6 +39441,105 @@
         "type": "object",
         "title": "JournalBibliodiversity",
         "description": "Per-journal bibliodiversity indicators (services/\nbibliodiversity.py, framed by Ithaka S+R \"Assessing collections for\nbibliodiversity\", November 2026). oa_model repeats the venue's\nclassified business model (journal.oa_type vocabulary) so the block\nis self-contained."
+      },
+      "JournalComplianceResponse": {
+        "properties": {
+          "issn_l": {
+            "type": "string",
+            "title": "Issn L"
+          },
+          "funder_id": {
+            "type": "integer",
+            "title": "Funder Id"
+          },
+          "funder_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Funder Name"
+          },
+          "overall_status": {
+            "type": "string",
+            "enum": [
+              "compliant",
+              "non-compliant",
+              "cannot tell"
+            ],
+            "title": "Overall Status"
+          },
+          "primary_route": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "fully_oa",
+                  "ta",
+                  "self_archiving",
+                  "tj"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primary Route"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "routes": {
+            "items": {
+              "$ref": "#/components/schemas/ComplianceRouteOut"
+            },
+            "type": "array",
+            "title": "Routes"
+          },
+          "fallbacks": {
+            "items": {
+              "$ref": "#/components/schemas/ComplianceFallbackOut"
+            },
+            "type": "array",
+            "title": "Fallbacks",
+            "default": []
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "local_engine",
+              "table"
+            ],
+            "title": "Source",
+            "default": "local_engine"
+          },
+          "computed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Computed At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "issn_l",
+          "funder_id",
+          "overall_status",
+          "reason",
+          "routes"
+        ],
+        "title": "JournalComplianceResponse",
+        "description": "Additive 4-route JCT-mirror compliance verdict for one journal and funder."
       },
       "JournalDetailResponse": {
         "properties": {

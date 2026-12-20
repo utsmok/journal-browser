@@ -8,7 +8,7 @@ policies, funders, funder groups, repositories. Raw payloads live in
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Boolean, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -135,3 +135,40 @@ class FunderLink(Base):
     source_id: Mapped[str] = mapped_column(Text, primary_key=True)
     via: Mapped[str] = mapped_column(Text, nullable=False)
     updated_at: Mapped[datetime] = _tstamp()
+
+
+class FunderComplianceAnswer(Base):
+    """Cached local 4-route JCT-mirror compliance answer per (institution, journal, funder).
+
+    Rebuilt by jobs/compute_compliance.py (and after normalize_jisc) so
+    the journal detail endpoint and bulk reporting share one auditable table."""
+
+    __tablename__ = "funder_compliance_answers"
+
+    institution_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("institutions.id", ondelete="CASCADE"), primary_key=True
+    )
+    issn_l: Mapped[str] = mapped_column(
+        String(9), ForeignKey("journals.issn_l", ondelete="CASCADE"), primary_key=True
+    )
+    funder_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("jisc_funders.id", ondelete="CASCADE"), primary_key=True
+    )
+    overall_status: Mapped[str] = mapped_column(Text, nullable=False)
+    primary_route: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    routes: Mapped[list[Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'[]'::jsonb")
+    )
+    fallbacks: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    computed_at: Mapped[datetime] = _tstamp()
+
+    __table_args__ = (
+        CheckConstraint(
+            "overall_status IN ('compliant', 'non-compliant', 'cannot tell')",
+            name="ck_fca_overall_status",
+        ),
+        Index("ix_fca_inst_funder_status", "institution_id", "funder_id", "overall_status"),
+    )

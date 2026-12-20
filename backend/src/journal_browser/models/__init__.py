@@ -35,6 +35,7 @@ from .evidence import ApcEvidence, InstitutionTrend, InstitutionWorksStats, Jour
 from .funder_ror import FunderRorMap
 from .harvest import HarvestRun, HarvestState, RawFile, SourceRecord
 from .jisc import (
+    FunderComplianceAnswer,
     FunderLink,
     JiscFunder,
     JiscFunderGroup,
@@ -133,6 +134,7 @@ __all__ = [
     "Feedback",
     "FunderAlias",
     "FunderAward",
+    "FunderComplianceAnswer",
     "FunderLink",
     "FunderRorMap",
     "HarvestRun",

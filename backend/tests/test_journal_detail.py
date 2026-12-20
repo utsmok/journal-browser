@@ -546,7 +546,7 @@ FIT_TIERS = [
         901,
         "check",
         [
-            "Green route available; publisher embargo is unstated, "
+            "Green route (published version (VoR)) available; publisher embargo is unstated, "
             "verify the funder's deposit timing"
         ],
     ),

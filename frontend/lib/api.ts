@@ -64,6 +64,9 @@ export type FunderDetailResponse = Schemas["FunderDetailResponse"];
 export type FunderAwardItem = Schemas["FunderAwardItem"];
 export type FunderAwardsResponse = Schemas["FunderAwardsResponse"];
 export type FunderFitOut = Schemas["FunderFitOut"];
+export type ComplianceRouteOut = Schemas["ComplianceRouteOut"];
+export type ComplianceFallbackOut = Schemas["ComplianceFallbackOut"];
+export type JournalComplianceResponse = Schemas["JournalComplianceResponse"];
 export type Attribution = Schemas["Attribution"];
 
 // --- Collaboration partners (ROR-identified co-author institutions) ---
@@ -944,6 +947,19 @@ export async function fetchJournalCrisGaps(
       year_to: years?.year_to,
       parts,
     },
+    signal,
+  );
+}
+
+export async function fetchJournalCompliance(
+  inst: string,
+  issnL: string,
+  funderId: number,
+  signal?: AbortSignal,
+): Promise<JournalComplianceResponse> {
+  return apiGet<JournalComplianceResponse>(
+    `/${inst}/journals/${encodeURIComponent(issnL)}/compliance`,
+    { funder_id: funderId },
     signal,
   );
 }

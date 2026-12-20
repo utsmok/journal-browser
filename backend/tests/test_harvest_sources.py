@@ -524,7 +524,7 @@ async def test_jisc_normalize(db):
     stats = await normalize_jisc(db)
     await db.commit()
     assert stats["jisc_publications"] == 3 and stats["journals_matched"] == 1
-    assert stats["embargo_present"] == 1
+    assert stats["embargo_present"] == 0  # accepted is fee-only, so no free repo embargo
     pubs = {p.id: p for p in (await db.execute(select(JiscPublication))).scalars()}
     assert pubs[101].title == "Journal One" and pubs[101].listed_in_doaj is True
     assert pubs[101].policy_ids == [500]
@@ -543,8 +543,9 @@ async def test_jisc_normalize(db):
     j = await db.get(Journal, "1111-1111")
     assert j.jisc_in_opf is True and j.jisc_oa_prohibited is True  # policy 501 prohibits
     flags = (j.jisc_allows_sa_submitted, j.jisc_allows_sa_accepted, j.jisc_allows_sa_published)
-    assert flags == (True, False, True)  # accepted is fee-only
-    assert j.jisc_embargo_accepted_months == 6
+    # accepted is fee-only; published has only "this_journal" (not a repository)
+    assert flags == (True, False, False)
+    assert j.jisc_embargo_accepted_months is None
     assert j.jisc_policy == corpus["expected_policy"]
     assert (await db.get(Journal, "9999-9999")).jisc_in_opf is None  # tri-state: unswept
 

@@ -1995,6 +1995,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/{institution_code}/journals/{issn_l}/compliance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Journal Compliance
+         * @description Additive 4-route JCT-mirror compliance verdict for one journal and funder.
+         *
+         *     Reads the cached ``funder_compliance_answers`` row when present, falling
+         *     back to the local engine live for funders outside the precomputed set.
+         */
+        get: operations["journal_compliance_api_v1__institution_code__journals__issn_l__compliance_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/{institution_code}/journals/{issn_l}": {
         parameters: {
             query?: never;
@@ -6216,6 +6239,72 @@ export interface components {
             oa_closed: number;
         };
         /**
+         * ComplianceFallbackOut
+         * @description Informational or conditional OA fallback (Taverne or Rights Retention).
+         */
+        ComplianceFallbackOut: {
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "taverne" | "rights_retention";
+            /** Label */
+            label: string;
+            /** Compliant */
+            compliant: boolean;
+            /**
+             * Conditional
+             * @default false
+             */
+            conditional: boolean;
+            /** Embargo Months */
+            embargo_months?: number | null;
+            /** License */
+            license?: string | null;
+            /** Note */
+            note: string;
+            /** Author Action */
+            author_action?: string | null;
+        };
+        /**
+         * ComplianceRouteOut
+         * @description One JCT-mirror compliance route evaluation for a (journal, funder).
+         */
+        ComplianceRouteOut: {
+            /**
+             * Route
+             * @enum {string}
+             */
+            route: "fully_oa" | "ta" | "self_archiving" | "tj";
+            /** Label */
+            label: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "compliant" | "non-compliant" | "cannot tell";
+            /** Reason */
+            reason: string;
+            /** Missing Fact */
+            missing_fact?: string | null;
+            /** Author Action */
+            author_action?: string | null;
+            /** Source */
+            source?: string | null;
+            /**
+             * Retired
+             * @default false
+             */
+            retired: boolean;
+            /**
+             * Details
+             * @default {}
+             */
+            details: {
+                [key: string]: unknown;
+            };
+        };
+        /**
          * ContractTextIndexRow
          * @description One deal's stored contract text as plain markdown, for the deals
          *     page's client-side search (fetched lazily, only once the reader
@@ -7781,6 +7870,42 @@ export interface components {
             /** Oa Model */
             oa_model?: string | null;
             topic_diversity?: components["schemas"]["JournalTopicDiversity"] | null;
+        };
+        /**
+         * JournalComplianceResponse
+         * @description Additive 4-route JCT-mirror compliance verdict for one journal and funder.
+         */
+        JournalComplianceResponse: {
+            /** Issn L */
+            issn_l: string;
+            /** Funder Id */
+            funder_id: number;
+            /** Funder Name */
+            funder_name?: string | null;
+            /**
+             * Overall Status
+             * @enum {string}
+             */
+            overall_status: "compliant" | "non-compliant" | "cannot tell";
+            /** Primary Route */
+            primary_route?: ("fully_oa" | "ta" | "self_archiving" | "tj") | null;
+            /** Reason */
+            reason: string;
+            /** Routes */
+            routes: components["schemas"]["ComplianceRouteOut"][];
+            /**
+             * Fallbacks
+             * @default []
+             */
+            fallbacks: components["schemas"]["ComplianceFallbackOut"][];
+            /**
+             * Source
+             * @default local_engine
+             * @enum {string}
+             */
+            source: "local_engine" | "table";
+            /** Computed At */
+            computed_at?: string | null;
         };
         /** JournalDetailResponse */
         JournalDetailResponse: {
@@ -14707,6 +14832,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CrisGapsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    journal_compliance_api_v1__institution_code__journals__issn_l__compliance_get: {
+        parameters: {
+            query: {
+                /** @description Jisc OPF funder id */
+                funder_id: number;
+            };
+            header?: never;
+            path: {
+                issn_l: string;
+                institution_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JournalComplianceResponse"];
                 };
             };
             /** @description Validation Error */

@@ -30,6 +30,7 @@ from ..schemas import (
 )
 from ..services import funders as funders_service
 from ..services.cache import SWR_CACHE, swr_fetch, swr_put, swr_schedule
+from ..services.funder_fit import policy_structured as is_policy_structured
 from ..services.works_query import clamped_year_range
 from .params import split_multi
 
@@ -64,7 +65,7 @@ def _to_item(
     data_policy = (
         funder.data_archiving_policy if isinstance(funder.data_archiving_policy, dict) else {}
     )
-    structured = bool(pub_policy.get("archiving_policy"))
+    structured = is_policy_structured(pub_policy)
     # Link to the twin that stands for the funder itself where programme
     # records share its twins; elsewhere to the twin the works cite most,
     # ties to the lowest id. Bare ids everywhere. n_ut_works is the
