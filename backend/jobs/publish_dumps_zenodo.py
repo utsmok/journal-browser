@@ -67,6 +67,9 @@ def metadata(date: str, manifest: dict[str, Any]) -> dict[str, Any]:
         "and the date each table's sources were last updated.</li>"
         "<li><code>deletions.json</code>: the keys removed since the previous "
         "version.</li></ul>"
+        "<p>Licence: CC BY-SA 4.0, which follows from the DOAJ journal metadata "
+        "licence. SCImago data is left out, because SCImago allows only "
+        "non-commercial use.</p>"
         f'<p>Website: <a href="{SITE}">{SITE}</a>. Source code: '
         f'<a href="{REPO}">{REPO}</a>.</p>'
     )
@@ -82,7 +85,7 @@ def metadata(date: str, manifest: dict[str, Any]) -> dict[str, Any]:
             }
         ],
         "access_right": "open",
-        "license": "cc-zero",
+        "license": "cc-by-sa-4.0",
         "version": date,
         "publication_date": date,
         "keywords": ["open access", "journals", "open access agreements", "KBART"],

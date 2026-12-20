@@ -1,4 +1,4 @@
-"""Periodic CC0 Parquet dumps of the public canonical tables (ECO-8).
+"""Periodic CC BY-SA 4.0 Parquet dumps of the public canonical tables (ECO-8).
 
 Usage: uv run python jobs/export_dumps.py [--out DIR] [--date YYYY-MM-DD]
 
@@ -6,15 +6,15 @@ Writes one dated directory per run (`<landing>/dumps/<YYYY-MM-DD>/`,
 default) with a Parquet file per public table (journals, works, deals,
 discrepancy stats and records), a manifest.json (row counts, sha256,
 schemas, source snapshot dates), a deletions.json diff against the
-previous dump, a CC0-1.0 LICENSE, and a KBART title list (NISO RP-9-2026
+previous dump, a CC-BY-SA-4.0 LICENSE, and a KBART title list (NISO RP-9-2026
 column order) for the journals OJB lists. Read-only on the database; the
 tables hold only the fields the public site shows, never harvest state,
 embeddings, or curation workflow columns. The discrepancy records are the
 rows the public discrepancy page lists: only those the last
 jobs/verify_discrepancies.py run confirmed, none before its first run.
 
-jobs/publish_dumps_zenodo.py uploads a dump to Zenodo; jobs/monthly_dump.sh
-runs fusion, verification, this export, and the upload once a month.
+jobs/publish_dumps_zenodo.py uploads a dump to Zenodo; scripts/zenodo_dump.sh
+runs verification, this export, and the upload once a month.
 """
 
 import argparse
@@ -50,10 +50,11 @@ DUMP_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 # ── Public column selections ────────────────────────────────────────────────
 # Everything the public journal page shows (OpenAlex, DOAJ, Crossref, Jisc,
-# JUFO/HK-dir, venue fusion). Excluded: publisher_id, all harvest stamps
-# (*_harvested_at, openalex_payload_at, wikidata_checked_at, harvested_at,
-# fused_at), search_text/search_vector/embedding/embedding_text_hash/
-# ingest_seq, and the openaire_meta blob.
+# JUFO/HK-dir, venue fusion). Excluded: the SCImago columns (in_scimago,
+# latest_quartile; SCImago allows only non-commercial use), publisher_id,
+# all harvest stamps (*_harvested_at, openalex_payload_at,
+# wikidata_checked_at, harvested_at, fused_at), search_text/search_vector/
+# embedding/embedding_text_hash/ingest_seq, and the openaire_meta blob.
 JOURNAL_COLUMNS: tuple[str, ...] = (
     "issn_l",
     "openalex_id",
@@ -75,9 +76,7 @@ JOURNAL_COLUMNS: tuple[str, ...] = (
     "cited_by_count",
     "last_active_year",
     "works_2020_plus",
-    "in_scimago",
     "listed_in",
-    "latest_quartile",
     "latest_apc_euro",
     "latest_apc_period",
     "list_price_source",
@@ -322,22 +321,26 @@ KBART_COLUMNS: tuple[str, ...] = (
     "ojb_issns",
 )
 
-LICENSE_TEXT = """CC0 1.0 Universal (Public Domain Dedication)
+LICENSE_TEXT = """Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
 
-The data files in this dump are released under CC0 1.0: to the extent
-possible under law, the publishers of this dump have waived all copyright
-and related or neighboring rights to the data. You may copy, modify,
-distribute and use the data, even for commercial purposes, all without
-asking permission.
+The data files in this dump are released under CC BY-SA 4.0. You may copy,
+redistribute, and adapt the data for any purpose, including commercial
+use, if you credit the Open Journal Browser NL and release what you derive
+from it under the same licence.
 
-Summary: https://creativecommons.org/publicdomain/zero/1.0/
-Legal code: https://creativecommons.org/publicdomain/zero/1.0/legalcode
+Summary: https://creativecommons.org/licenses/by-sa/4.0/
+Legal code: https://creativecommons.org/licenses/by-sa/4.0/legalcode
 
-The dump is derived factual metadata harvested from public sources
-(OpenAlex, DOAJ, Crossref, Wikidata, Jisc Open Policy Finder, the ISSN
-Portal, national publication-level registers, and open deal registers).
-It carries no third-party full texts. Source quirks apply; see the
-manifest for snapshot dates.
+Credit: Open Journal Browser NL, University of Twente,
+https://journalbrowser.samuelmok.cc
+
+The dump is factual metadata harvested from public sources: OpenAlex
+(CC0), DOAJ (journal metadata CC BY-SA 4.0), Crossref, Wikidata (CC0),
+Jisc Open Policy Finder, the ISSN Portal, JUFO (CC BY 4.0), the national
+publication-level registers, and the open deal registers. ShareAlike
+follows from the DOAJ licence. SCImago data is left out, because SCImago
+allows only non-commercial use. The dump carries no third-party full
+texts. See manifest.json for the date of each source snapshot.
 """
 
 
@@ -588,7 +591,7 @@ async def _dump(
     manifest = {
         "generated_at": generated_at,
         "dump_date": today,
-        "license": "CC0-1.0",
+        "license": "CC-BY-SA-4.0",
         "generator": "journal-browser jobs/export_dumps.py",
         "tables": [],
     }

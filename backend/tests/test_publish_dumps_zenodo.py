@@ -80,7 +80,7 @@ async def test_new_version_replaces_the_carried_files(dump):
         ("delete_file", "f-old_journals"),
         ("upload", "journals.parquet"),
         ("upload", "manifest.json"),
-        ("update", "2026-02-01", "cc-zero"),
+        ("update", "2026-02-01", "cc-by-sa-4.0"),
         ("publish",),
     ]
 

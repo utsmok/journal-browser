@@ -1,4 +1,4 @@
-"""jobs/export_dumps.py: dated CC0 Parquet dumps with manifest, deletion
+"""jobs/export_dumps.py: dated CC BY-SA 4.0 Parquet dumps with manifest, deletion
 log, and KBART emission."""
 
 import hashlib
@@ -68,6 +68,8 @@ async def test_dump_manifest_and_deletion_log(db, institution_factory, tmp_path)
     assert rows["works"] == works.num_rows == 3
     assert rows["deals"] == deals.num_rows == 1
     # Public fields only: no institution or Pure ids, no harvest stamps.
+    assert "in_scimago" not in journals.column_names
+    assert "latest_quartile" not in journals.column_names
     assert "institution_id" not in works.column_names
     assert "pure_uuid" not in works.column_names
     assert "needs_curation" not in deals.column_names
@@ -77,7 +79,7 @@ async def test_dump_manifest_and_deletion_log(db, institution_factory, tmp_path)
     assert works_entry["sha256"] == sha
     assert {"name": "doi_normalized", "type": "string"} in works_entry["schema"]
     assert works_entry["source_updated_at"] is not None
-    assert (day1 / "LICENSE").read_text().startswith("CC0 1.0 Universal")
+    assert (day1 / "LICENSE").read_text().startswith("Creative Commons Attribution-ShareAlike 4.0")
 
     kbart_path = next(p for p in day1.iterdir() if p.name.endswith(".txt"))
     lines = kbart_path.read_text(encoding="utf-8").splitlines()

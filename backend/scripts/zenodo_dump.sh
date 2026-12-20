@@ -1,5 +1,5 @@
 #!/bin/sh
-# Monthly CC0 dump on Zenodo (ECO-8): re-checks the discrepancy list
+# Monthly CC BY-SA 4.0 dump on Zenodo (ECO-8): re-checks the discrepancy list
 # against the stored source records (jobs/verify_discrepancies.py), writes
 # the dated Parquet dump (jobs/export_dumps.py), and publishes it as the
 # next version of the Zenodo record (jobs/publish_dumps_zenodo.py). Waits

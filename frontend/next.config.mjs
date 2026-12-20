@@ -13,7 +13,7 @@ const nextConfig = {
     const api = process.env.API_PROXY_URL || "http://localhost:8000";
     return [
       { source: "/api/:path*", destination: `${api}/api/:path*` },
-      // The CC0 dump files the backend serves from the landing dir; the
+      // The CC BY-SA 4.0 dump files the backend serves from the landing dir; the
       // backend adds the noindex header and the content types.
       { source: "/dumps/:path*", destination: `${api}/api/v1/dumps/:path*` },
     ];
