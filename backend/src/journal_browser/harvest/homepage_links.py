@@ -85,7 +85,7 @@ async def _check(
                 row["final_url"] = str(response.url)
         except httpx.ConnectError:
             row["error"] = CONNECT_ERROR
-        except (httpx.HTTPError, ValueError) as exc:
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
             row["error"] = type(exc).__name__
     row["checked_at"] = datetime.now(UTC)
     return row

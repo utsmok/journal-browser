@@ -1,8 +1,10 @@
 """Homepage link checks: link states, the fusion order they set, the
 check job's guards, and the public page's link notes."""
 
+import asyncio
 from datetime import UTC, datetime
 
+import httpx
 import pytest
 from sqlalchemy import select
 
@@ -140,3 +142,15 @@ async def test_check_writes_nothing_when_most_hosts_do_not_answer(db, monkeypatc
     await db.rollback()
     assert await db.get(HomepageCheck, OLD) is None
     assert await db.scalar(select(Journal.fused_at).where(Journal.issn_l == "1234-5679")) == NOW
+
+
+async def test_a_malformed_redirect_is_an_error_not_a_crash():
+    def answer(_request):
+        return httpx.Response(302, headers={"Location": "http:foo"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(answer), follow_redirects=True) as c:
+        row = await homepage_links._check(
+            c, "http://example.org/", asyncio.Semaphore(1), asyncio.Semaphore(1)
+        )
+    assert row["error"] == "InvalidURL"
+    assert link_state(row["url"], row["status"], row["final_url"], row["error"]) is None
