@@ -785,6 +785,97 @@ async def load_journal_deals(
     return by_issn
 
 
+async def load_compliance_inputs(
+    session: AsyncSession, institution_id: int, *, only_inst_works: bool = False
+) -> list[ComplianceJournalInput]:
+    """Journal facts of one institution as the engine consumes them: one
+    ComplianceJournalInput per journal, active deals attached.
+
+    Shared by refresh_compliance_answers (the funder_compliance_answers
+    table) and the JCT calculate prefill's cross-check, so both answer
+    from the same facts. With only_inst_works, journals the institution
+    never published in drop out: the universe both jobs precompute for.
+    """
+    from . import search as search_service
+
+    j_stmt = select(
+        Journal.issn_l,
+        Journal.is_in_doaj,
+        Journal.is_oa,
+        Journal.apc_prices,
+        Journal.latest_apc_euro,
+        Journal.oa_status_observed,
+        Journal.doaj_in_doaj,
+        Journal.doaj_has_apc,
+        Journal.doaj_licenses,
+        Journal.fused_oa_model,
+        Journal.fused_has_apc,
+        Journal.jisc_in_opf,
+        Journal.jisc_oa_prohibited,
+        Journal.jisc_policy,
+        JournalFlags.openaire_diamond,
+        JournalFlags.deal_covered,
+        JournalFlags.deal_cap_reached,
+        JournalFlags.works_count,
+    ).join(
+        JournalFlags,
+        (JournalFlags.issn_l == Journal.issn_l) & (JournalFlags.institution_id == institution_id),
+    )
+    if only_inst_works:
+        j_stmt = j_stmt.where(JournalFlags.works_count > 0)
+    journals = (await session.execute(j_stmt)).all()
+    deal_issns = [r.issn_l for r in journals if r.deal_covered]
+    deals_by_issn: dict[str, list[DealFact]] = {}
+    for at in range(0, len(deal_issns), 5_000):
+        deals_by_issn.update(
+            await load_journal_deals(session, institution_id, deal_issns[at : at + 5_000])
+        )
+
+    inputs: list[ComplianceJournalInput] = []
+    for row in journals:
+        deal_facts = tuple(
+            DealFact(
+                id=d.id,
+                esac_id=d.esac_id,
+                publisher_name=d.publisher_name,
+                status=d.status,
+                corresponding_authors_only=d.corresponding_authors_only,
+                cap_text=d.cap_text,
+                cap_numbers=d.cap_numbers,
+                summary=d.summary,
+                conditions_text=d.conditions_text,
+                cap_reached=bool(row.deal_cap_reached),
+            )
+            for d in deals_by_issn.get(row.issn_l, ())
+        )
+        oa_type_val = search_service.oa_type_value(
+            row.is_in_doaj,
+            row.is_oa,
+            row.latest_apc_euro is not None,
+            search_service.has_positive_openalex_price(row.apc_prices),
+            bool(deal_facts) or bool(row.deal_covered),
+            row.oa_status_observed,
+            doaj_in_doaj=row.doaj_in_doaj,
+            doaj_has_apc=row.doaj_has_apc,
+            openaire_diamond=bool(row.openaire_diamond),
+            fused_oa_model=row.fused_oa_model,
+            fused_has_apc=row.fused_has_apc,
+        )
+        inputs.append(
+            ComplianceJournalInput(
+                issn_l=row.issn_l,
+                oa_type=oa_type_val,
+                doaj_in_doaj=row.doaj_in_doaj,
+                doaj_licenses=row.doaj_licenses if isinstance(row.doaj_licenses, list) else None,
+                jisc_in_opf=row.jisc_in_opf,
+                jisc_oa_prohibited=row.jisc_oa_prohibited,
+                jisc_policy=row.jisc_policy if isinstance(row.jisc_policy, dict) else None,
+                deals=deal_facts,
+            )
+        )
+    return inputs
+
+
 async def refresh_compliance_answers(
     session: AsyncSession,
     *,
@@ -793,8 +884,6 @@ async def refresh_compliance_answers(
     only_inst_works: bool = False,
 ) -> dict[str, int]:
     """Compute and upsert funder_compliance_answers rows for active institutions x funders."""
-    from . import search as search_service
-
     inst_stmt = select(Institution.id)
     if institution_ids:
         inst_stmt = inst_stmt.where(Institution.id.in_(institution_ids))
@@ -812,91 +901,18 @@ async def refresh_compliance_answers(
     now = datetime.now(UTC)
     total_rows = 0
     for inst_id in inst_ids:
-        j_stmt = select(
-            Journal.issn_l,
-            Journal.is_in_doaj,
-            Journal.is_oa,
-            Journal.apc_prices,
-            Journal.latest_apc_euro,
-            Journal.oa_status_observed,
-            Journal.doaj_in_doaj,
-            Journal.doaj_has_apc,
-            Journal.doaj_licenses,
-            Journal.fused_oa_model,
-            Journal.fused_has_apc,
-            Journal.jisc_in_opf,
-            Journal.jisc_oa_prohibited,
-            Journal.jisc_policy,
-            JournalFlags.openaire_diamond,
-            JournalFlags.deal_covered,
-            JournalFlags.deal_cap_reached,
-            JournalFlags.works_count,
-        ).join(
-            JournalFlags,
-            (JournalFlags.issn_l == Journal.issn_l) & (JournalFlags.institution_id == inst_id),
-        )
-        if only_inst_works:
-            j_stmt = j_stmt.where(JournalFlags.works_count > 0)
-        journals = (await session.execute(j_stmt)).all()
-        deal_issns = [r.issn_l for r in journals if r.deal_covered]
-        deals_by_issn: dict[str, list[DealFact]] = {}
-        for at in range(0, len(deal_issns), 5_000):
-            deals_by_issn.update(
-                await load_journal_deals(session, inst_id, deal_issns[at : at + 5_000])
-            )
+        inputs = await load_compliance_inputs(session, inst_id, only_inst_works=only_inst_works)
 
         batch: list[dict[str, Any]] = []
-        for row in journals:
-            deal_facts = tuple(
-                DealFact(
-                    id=d.id,
-                    esac_id=d.esac_id,
-                    publisher_name=d.publisher_name,
-                    status=d.status,
-                    corresponding_authors_only=d.corresponding_authors_only,
-                    cap_text=d.cap_text,
-                    cap_numbers=d.cap_numbers,
-                    summary=d.summary,
-                    conditions_text=d.conditions_text,
-                    cap_reached=bool(row.deal_cap_reached),
-                )
-                for d in deals_by_issn.get(row.issn_l, ())
-            )
-            oa_type_val = search_service.oa_type_value(
-                row.is_in_doaj,
-                row.is_oa,
-                row.latest_apc_euro is not None,
-                search_service.has_positive_openalex_price(row.apc_prices),
-                bool(deal_facts) or bool(row.deal_covered),
-                row.oa_status_observed,
-                doaj_in_doaj=row.doaj_in_doaj,
-                doaj_has_apc=row.doaj_has_apc,
-                openaire_diamond=bool(row.openaire_diamond),
-                fused_oa_model=row.fused_oa_model,
-                fused_has_apc=row.fused_has_apc,
-            )
-            inp = ComplianceJournalInput(
-                issn_l=row.issn_l,
-                oa_type=oa_type_val,
-                doaj_in_doaj=row.doaj_in_doaj,
-                doaj_licenses=row.doaj_licenses if isinstance(row.doaj_licenses, list) else None,
-                jisc_in_opf=row.jisc_in_opf,
-                jisc_oa_prohibited=row.jisc_oa_prohibited,
-                jisc_policy=row.jisc_policy if isinstance(row.jisc_policy, dict) else None,
-                deals=deal_facts,
-            )
-            for funder in funders:
+        for funder in funders:
+            for inp in inputs:
                 res = evaluate_compliance(
-                    funder.id,
-                    funder.name,
-                    funder.publications_policy,
-                    inp,
-                    computed_at=now,
+                    funder.id, funder.name, funder.publications_policy, inp, computed_at=now
                 )
                 batch.append(
                     {
                         "institution_id": inst_id,
-                        "issn_l": row.issn_l,
+                        "issn_l": inp.issn_l,
                         "funder_id": funder.id,
                         "overall_status": res.overall_status,
                         "primary_route": res.primary_route,
