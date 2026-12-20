@@ -538,7 +538,7 @@ async def test_rescore_dry_run_matches_write(db, institution_factory):
     await db.commit()
 
     assert stats["rescore_protected_skipped"] >= 2  # p-name + p-orcid
-    protected_expected = {key: (current[key].status, current[key].method) for key in protected}
+    protected_expected = {(k[1], k[3]): (current[k].status, current[k].method) for k in protected}
     db.expire_all()  # the sessionmaker keeps committed objects stale
     after = {
         (r.author_pure_uuid, r.external_id): r

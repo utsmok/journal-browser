@@ -923,6 +923,10 @@ class _IdentitySink:
                 continue
             if self.apply is not None and self._key(row) in self.apply:
                 self.protected += 1
+                if not self.write:
+                    # Dry run: the diff needs the computed values to
+                    # report the rows the write would leave untouched.
+                    self.collected.append(row)
                 continue
             if not self.write:
                 self.collected.append(row)
