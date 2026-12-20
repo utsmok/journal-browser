@@ -39,6 +39,7 @@ const PAGE: PublicDiscrepancyPage = {
       dissent: ["openalex"],
       fix_at: {},
       evidence: null,
+      links: {},
     },
   ],
   groups: [{ source: "openalex", field: "in_doaj", level: "conflict", count: 1 }],
@@ -120,6 +121,52 @@ describe("<PublicDiscrepancies>", () => {
       "The re-check confirmed 1 of 3 listed disagreements. Withheld: 1 because the source records now give different values, and 1 because a source record is missing.",
     );
     expect(note).toBeInTheDocument();
+  });
+
+  it("says which homepage no longer loads or moved, and names minor homepage rows", async () => {
+    vi.mocked(apiGet).mockResolvedValue({
+      ...PAGE,
+      items: [
+        {
+          ...PAGE.items[0],
+          field: "homepage",
+          chosen: ["openalex"],
+          values: {
+            issn: "http://www.elsevier.com/locate/x",
+            openalex: "https://www.sciencedirect.com/journal/x",
+            jufo: "http://old.example.org/",
+          },
+          dissent: ["issn", "jufo"],
+          links: {
+            issn: {
+              state: "moved",
+              moved_to: "sciencedirect.com",
+              status: null,
+              checked_at: "2026-12-20T00:00:00Z",
+            },
+            jufo: {
+              state: "dead",
+              status: 404,
+              moved_to: null,
+              checked_at: "2026-12-20T00:00:00Z",
+            },
+          },
+        },
+        {
+          ...PAGE.items[0],
+          issn_l: "2345-6781",
+          field: "homepage",
+          level: "minor",
+          values: { doaj: "https://journals.example.org/x", openalex: "https://example.org/x" },
+        },
+      ],
+    });
+    renderPage();
+    expect(await screen.findByText("redirects to sciencedirect.com")).toBeInTheDocument();
+    expect(screen.getByText("does not load (HTTP 404)")).toBeInTheDocument();
+    expect(screen.getAllByText("(error)")).toHaveLength(2);
+    expect(screen.getByText("Same site")).toBeInTheDocument();
+    expect(screen.getByText("(differs)")).toBeInTheDocument();
   });
 
   it("labels the APC listing field, formats price lists, and counts hidden price rows", async () => {

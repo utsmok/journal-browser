@@ -19,6 +19,7 @@ only the stored fields, like bibliocanon's ``agreement()``.
 """
 
 from collections import Counter
+from collections.abc import Iterable
 
 from bibliocanon.discrepancies import (
     APC_CROSS_FIELD,
@@ -32,10 +33,12 @@ from bibliocanon.venue import Venue
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models import Journal
+from ..homepage_links import LinkState, link_state, site_of
+from ..models import HomepageCheck, Journal
 from ..queries import cache_epoch
 from ..schemas import (
     CorrectionChannel,
+    HomepageLinkOut,
     VenueAgreementOut,
     VenueDiscrepancyGroupOut,
     VenueDiscrepancyIndex,
@@ -191,6 +194,39 @@ async def venue_discrepancies(
     )
 
 
+async def homepage_links(session: AsyncSession, urls: Iterable[str]) -> dict[str, HomepageLinkOut]:
+    """The homepages among ``urls`` whose last link check found them dead
+    or moved (harvest/homepage_links.py), keyed on the URL."""
+    wanted = set(urls)
+    if not wanted:
+        return {}
+    rows = (
+        await session.execute(select(HomepageCheck).where(HomepageCheck.url.in_(wanted)))
+    ).scalars()
+    links: dict[str, HomepageLinkOut] = {}
+    for row in rows:
+        state = link_state(row.url, row.status, row.final_url, row.error)
+        if state is None:
+            continue
+        links[row.url] = HomepageLinkOut(
+            state=state.value,
+            status=row.status if state is LinkState.DEAD else None,
+            moved_to=site_of(row.final_url) if state is LinkState.MOVED and row.final_url else None,
+            checked_at=row.checked_at,
+        )
+    return links
+
+
+def link_sentence(url: str, link: HomepageLinkOut) -> str:
+    """The link check as one sentence of evidence for a correction report."""
+    day = link.checked_at.date().isoformat()
+    if link.state == "moved":
+        return f"On {day}, {url} redirected to another site, {link.moved_to}."
+    if link.status is not None:
+        return f"On {day}, {url} answered HTTP {link.status}."
+    return f"On {day}, the host of {url} did not answer."
+
+
 async def correction_drafts(
     session: AsyncSession, issn_l: str, field: str
 ) -> dict[str, str] | None:
@@ -256,4 +292,11 @@ async def correction_drafts(
         + ([Pid(scheme="openalex", value=row.openalex_id)] if row.openalex_id else []),
         name=row.title,
     )
-    return correction_payload(item, venue)
+    drafts = correction_payload(item, venue)
+    if field == "homepage":
+        links = await homepage_links(session, (values[s] for s in drafts if s in values))
+        for source, draft in drafts.items():
+            link = links.get(values.get(source))
+            if link is not None:
+                drafts[source] = f"{draft}\n\n{link_sentence(values[source], link)}"
+    return drafts

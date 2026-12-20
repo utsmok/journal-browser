@@ -29,6 +29,7 @@ import csv
 import json
 import logging
 from collections import Counter
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from itertools import batched
 from pathlib import Path
@@ -50,6 +51,7 @@ from journal_browser.harvest.venue_fusion import (
     jct_payloads,
     venue_provenance,
 )
+from journal_browser.homepage_links import LinkState, link_states
 from journal_browser.models import Journal
 from journal_browser.schemas import (
     DiscrepancyVerificationOut,
@@ -347,7 +349,7 @@ def _records_for(
     return records, missing
 
 
-def _fuse(row: Any, records: dict[str, Any]) -> Any:
+def _fuse(row: Any, records: dict[str, Any], links: Mapping[str, LinkState]) -> Any:
     """The fusion pass's own journal build over the re-derived records;
     None like the pass leaves it when a listed journal's DOAJ record
     never landed."""
@@ -362,6 +364,7 @@ def _fuse(row: Any, records: dict[str, Any]) -> Any:
         records.get("issn_portal"),
         jufo=records.get("jufo"),
         jct=records.get("jct"),
+        links=links,
     )
 
 
@@ -411,10 +414,15 @@ async def _verify(session: AsyncSession, *, dry_run: bool) -> DiscrepancyVerific
             ]
             payload_maps[source] = await conn.run_sync(stored_payloads, source, entity_type, keys)
         jct_map = await conn.run_sync(jct_payloads, list(chunk))
+        built = {issn_l: _records_for(by_issn[issn_l], payload_maps, jct_map) for issn_l in chunk}
+        links = await conn.run_sync(
+            link_states,
+            [record for records, _missing in built.values() for record in records.values()],
+        )
         for issn_l in chunk:
             row = by_issn[issn_l]
-            records, missing = _records_for(row, payload_maps, jct_map)
-            venue = _fuse(row, records)
+            records, missing = built[issn_l]
+            venue = _fuse(row, records, links)
             fresh_entries = (
                 {entry["field"]: entry for entry in venue_provenance(venue)}
                 if venue is not None

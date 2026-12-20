@@ -7596,6 +7596,28 @@ export interface components {
          */
         HarvestStatus: "running" | "completed" | "failed" | "superseded";
         /**
+         * HomepageLinkOut
+         * @description What the last link check found for one source's homepage: it does
+         *     not load (``dead``, with the HTTP status when there was one) or it
+         *     redirects to another site (``moved``, with that site).
+         */
+        HomepageLinkOut: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "dead" | "moved";
+            /** Status */
+            status?: number | null;
+            /** Moved To */
+            moved_to?: string | null;
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+        };
+        /**
          * IdentityStatus
          * @description author_identities.status (ck_author_identities_status).
          * @enum {string}
@@ -9525,7 +9547,8 @@ export interface components {
          * PublicDiscrepancyOut
          * @description One listed disagreement shown on the public page: for rows whose
          *     kept answer the DOAJ CSV feed confirms without the stored record,
-         *     the evidence sentence says so.
+         *     the evidence sentence says so. Homepage rows carry the link check of
+         *     each source's homepage that does not load or moved.
          */
         PublicDiscrepancyOut: {
             /** Issn L */
@@ -9564,6 +9587,13 @@ export interface components {
             };
             /** Evidence */
             evidence?: string | null;
+            /**
+             * Links
+             * @default {}
+             */
+            links: {
+                [key: string]: components["schemas"]["HomepageLinkOut"];
+            };
         };
         /**
          * PublicDiscrepancyPageOut

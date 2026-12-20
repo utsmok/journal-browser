@@ -38512,6 +38512,52 @@
         "title": "HarvestStatus",
         "description": "harvest_runs.status (ck_harvest_runs_status)."
       },
+      "HomepageLinkOut": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "dead",
+              "moved"
+            ],
+            "title": "State"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "moved_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moved To"
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Checked At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "checked_at"
+        ],
+        "title": "HomepageLinkOut",
+        "description": "What the last link check found for one source's homepage: it does\nnot load (``dead``, with the HTTP status when there was one) or it\nredirects to another site (``moved``, with that site)."
+      },
       "IdentityStatus": {
         "type": "string",
         "enum": [
@@ -43852,6 +43898,14 @@
               }
             ],
             "title": "Evidence"
+          },
+          "links": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/HomepageLinkOut"
+            },
+            "type": "object",
+            "title": "Links",
+            "default": {}
           }
         },
         "type": "object",
@@ -43861,7 +43915,7 @@
           "level"
         ],
         "title": "PublicDiscrepancyOut",
-        "description": "One listed disagreement shown on the public page: for rows whose\nkept answer the DOAJ CSV feed confirms without the stored record,\nthe evidence sentence says so."
+        "description": "One listed disagreement shown on the public page: for rows whose\nkept answer the DOAJ CSV feed confirms without the stored record,\nthe evidence sentence says so. Homepage rows carry the link check of\neach source's homepage that does not load or moved."
       },
       "PublicDiscrepancyPageOut": {
         "properties": {

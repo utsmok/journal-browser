@@ -327,3 +327,17 @@ class JournalFlags(Base):
     browse_excluded: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
     )
+
+
+class HomepageCheck(Base):
+    """The last link check of one journal homepage URL that a source names
+    (harvest/homepage_links.py): the HTTP status after redirects, the URL
+    the redirects ended on, or the connection error."""
+
+    __tablename__ = "homepage_checks"
+
+    url: Mapped[str] = mapped_column(Text, primary_key=True)
+    status: Mapped[int | None] = mapped_column(Integer)
+    final_url: Mapped[str | None] = mapped_column(Text)
+    error: Mapped[str | None] = mapped_column(Text)
+    checked_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)

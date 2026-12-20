@@ -131,13 +131,16 @@ def source_stages(codes: list[str]) -> list[Stage]:
             groups="crossref",
             minutes=7,
         ),
+        # Reads last fusion's homepage disagreements; a changed link state
+        # queues the journal for this wave's fusion pass.
+        _s("homepage-checks", "check_homepages.py", after="journals", minutes=40),
         _s(
             "venue-fusion",
             "fuse_venues.py",
             needs="doaj",
             after=(
                 "journals,crossref-journals,wikidata-journals,deals-issn-portal,"
-                "channel-levels,deals-issn-l"
+                "channel-levels,deals-issn-l,homepage-checks"
             ),
             groups="heavy",
         ),

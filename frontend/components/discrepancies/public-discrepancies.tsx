@@ -40,6 +40,7 @@ const SOURCE_KEYS: Record<string, string> = {
   jct: "source_jct",
   issn: "source_issn",
   crossref: "source_crossref",
+  wikidata: "source_wikidata",
 };
 
 const LEVEL_KEYS: Record<string, string> = {
@@ -47,10 +48,27 @@ const LEVEL_KEYS: Record<string, string> = {
   minor: "level_minor",
 };
 
+// What a minor difference means depends on the field's comparison.
+const MINOR_KEYS: Record<string, string> = {
+  homepage: "level_minor_homepage",
+  name: "level_minor_name",
+  publisher: "level_minor_name",
+};
+
 type Schemas = components["schemas"];
 type PublicDiscrepancyPage = Schemas["PublicDiscrepancyPageOut"];
 type VenueDiscrepancy = Schemas["VenueDiscrepancyOut"];
+type HomepageLink = Schemas["HomepageLinkOut"];
 type CorrectionDrafts = Schemas["CorrectionDraftsOut"];
+
+/** The link check of a homepage that does not load or moved to another site. */
+function linkText(
+  t: (key: string, values?: Record<string, string | number>) => string,
+  link: HomepageLink,
+) {
+  if (link.state === "moved") return t("linkMoved", { site: link.moved_to ?? "" });
+  return link.status != null ? t("linkDeadStatus", { status: link.status }) : t("linkDead");
+}
 
 /** Loads the report text for one verified disagreement and puts it on the
  * clipboard; the drafts are read-only renders of what to send each source. */
@@ -274,7 +292,12 @@ export function PublicDiscrepancies() {
                           )}
                           {item.dissent.includes(name) && (
                             <span className="ml-1 text-xs text-muted-foreground">
-                              ({t("error")})
+                              ({item.level === "conflict" ? t("error") : t("differs")})
+                            </span>
+                          )}
+                          {item.links?.[name] && (
+                            <span className="ml-1 text-xs text-muted-foreground">
+                              {linkText(t, item.links[name])}
                             </span>
                           )}
                         </dd>
@@ -283,7 +306,9 @@ export function PublicDiscrepancies() {
                   </dl>
                 </TableCell>
                 <TableCell className="whitespace-nowrap text-xs">
-                  {labelOf(t, LEVEL_KEYS, item.level)}
+                  {item.level === "minor" && MINOR_KEYS[item.field]
+                    ? t(MINOR_KEYS[item.field])
+                    : labelOf(t, LEVEL_KEYS, item.level)}
                   {item.evidence && (
                     <span className="mt-1 block max-w-40 whitespace-normal text-muted-foreground">
                       {item.evidence}

@@ -24,7 +24,7 @@ from ..schemas import (
     VenueDiscrepancyGroupOut,
 )
 from ..services.discrepancy_verification import load_verification
-from ..services.venue_discrepancies import correction_channels, correction_drafts
+from ..services.venue_discrepancies import correction_channels, correction_drafts, homepage_links
 from .admin.auth import SessionDep
 
 router = APIRouter(prefix="/public", tags=["public"])
@@ -32,6 +32,7 @@ router = APIRouter(prefix="/public", tags=["public"])
 
 @router.get("/discrepancies", response_model=PublicDiscrepancyPageOut)
 async def list_public_discrepancies(
+    session: SessionDep,
     source: Annotated[str | None, Query(max_length=32)] = None,
     field: Annotated[str | None, Query(max_length=64)] = None,
     include_minor: bool = False,
@@ -59,9 +60,16 @@ async def list_public_discrepancies(
         and (field is None or row.field == field)
     ]
     groups = Counter((s, row.field, row.level) for row in shown for s in row.dissent)
+    page = shown[offset : offset + limit]
+    homepages = [row for row in page if row.field == "homepage"]
+    links = await homepage_links(
+        session, (value for row in homepages for value in row.values.values())
+    )
+    for row in homepages:
+        row.links = {s: links[v] for s, v in row.values.items() if v in links}
     return PublicDiscrepancyPageOut(
         total=len(shown),
-        items=shown[offset : offset + limit],
+        items=page,
         groups=[
             VenueDiscrepancyGroupOut(source=s, field=f, level=level, count=n)
             for (s, f, level), n in sorted(groups.items())

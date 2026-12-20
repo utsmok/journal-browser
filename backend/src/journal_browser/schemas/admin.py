@@ -652,12 +652,25 @@ class DiscrepancyVerificationOut(BaseModel):
     rows: list[VerifiedDiscrepancyOut]
 
 
+class HomepageLinkOut(BaseModel):
+    """What the last link check found for one source's homepage: it does
+    not load (``dead``, with the HTTP status when there was one) or it
+    redirects to another site (``moved``, with that site)."""
+
+    state: Literal["dead", "moved"]
+    status: int | None = None
+    moved_to: str | None = None
+    checked_at: datetime
+
+
 class PublicDiscrepancyOut(VenueDiscrepancyOut):
     """One listed disagreement shown on the public page: for rows whose
     kept answer the DOAJ CSV feed confirms without the stored record,
-    the evidence sentence says so."""
+    the evidence sentence says so. Homepage rows carry the link check of
+    each source's homepage that does not load or moved."""
 
     evidence: str | None = None
+    links: dict[str, HomepageLinkOut] = {}
 
 
 class PublicDiscrepancyPageOut(BaseModel):

@@ -13,6 +13,7 @@ from jobs.verify_discrepancies import main
 
 from conftest import requires_db
 from journal_browser.config import get_settings
+from journal_browser.models import HomepageCheck
 from journal_browser.schemas import DiscrepancyVerificationOut
 from journal_browser.services.discrepancy_verification import verification_path
 from test_verify_discrepancies import _seed_verified_journal
@@ -121,6 +122,28 @@ async def test_public_rows_carry_the_current_correction_channels(client):
     [item] = (await client.get("/api/v1/public/discrepancies")).json()["items"]
     assert list(item["fix_at"]) == ["jufo"]
     assert "propose-a-change" in item["fix_at"]["jufo"]["url"]
+
+
+@requires_db
+async def test_public_homepage_rows_say_which_link_is_broken(client, db):
+    """A homepage row names the dissenting link the last check found dead."""
+    row = _row("1234-5679", "homepage", "conflict", "confirmed")
+    row["values"] = {"doaj": "https://journal.example/", "jufo": "https://old.example/"}
+    row["dissent"] = ["jufo"]
+    _write_artifact([row])
+    checked = datetime(2026, 12, 20, tzinfo=UTC)
+    db.add(HomepageCheck(url="https://old.example/", status=404, checked_at=checked))
+    db.add(HomepageCheck(url="https://journal.example/", status=200, checked_at=checked))
+    await db.commit()
+    [item] = (await client.get("/api/v1/public/discrepancies")).json()["items"]
+    assert item["links"] == {
+        "jufo": {
+            "state": "dead",
+            "status": 404,
+            "moved_to": None,
+            "checked_at": "2026-12-20T00:00:00Z",
+        }
+    }
 
 
 async def test_public_page_answers_404_before_the_first_verification(client):

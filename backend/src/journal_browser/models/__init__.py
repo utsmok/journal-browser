@@ -46,7 +46,7 @@ from .jisc import (
     JiscRepository,
 )
 from .journal_integrity import DoajWithdrawal, HijackedJournalEntry, JournalIntegrity
-from .journals import Journal, JournalFlags, ScimagojrMetric
+from .journals import HomepageCheck, Journal, JournalFlags, ScimagojrMetric
 from .mapper import (
     MapperArtifact,
     MapperCitationEdge,
@@ -141,6 +141,7 @@ __all__ = [
     "HarvestRun",
     "HarvestState",
     "HijackedJournalEntry",
+    "HomepageCheck",
     "Institution",
     "InstitutionTrend",
     "InstitutionWorksStats",

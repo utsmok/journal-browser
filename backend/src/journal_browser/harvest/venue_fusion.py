@@ -44,13 +44,16 @@ Two more sources join from what the harvests already store:
 """
 
 import logging
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any, cast
 
 from bibliocanon.adapters.venue.doaj import doaj_venue
 from bibliocanon.curation import Pin, apply_pins
 from bibliocanon.fusion import fuse
+from bibliocanon.model import EntityKind
 from bibliocanon.record import SourceRecord
+from bibliocanon.rules import FusionPolicy
 from bibliofabric.doaj.models import Journal as DoajJournal
 from pydantic import ValidationError
 from sqlalchemy import Table, bindparam, func, or_, select
@@ -58,6 +61,7 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..homepage_links import LinkState, link_states
 from ..models import Deal, DealJournal, Journal
 from ..models import SourceRecord as StoredRecord
 from ..source_payloads import (
@@ -118,6 +122,27 @@ def doaj_record(payload: Any, harvested_at: datetime) -> SourceRecord | None:
     return doaj_venue(model, fetched_at=harvested_at)
 
 
+_LINK_RANK = {LinkState.MOVED: 1, LinkState.DEAD: 2}
+
+
+def _homepage_policy(
+    records: list[SourceRecord], links: Mapping[str, LinkState]
+) -> FusionPolicy | None:
+    """The default policy, with the homepage order demoting broken links;
+    None when no homepage the records name is dead or moved."""
+    if not any(getattr(record.facts, "homepage", None) in links for record in records):
+        return None
+    default = FusionPolicy()
+    ranked = sorted(
+        records,
+        key=lambda record: (
+            _LINK_RANK.get(links.get(getattr(record.facts, "homepage", None) or ""), 0),
+            default.rank(EntityKind.VENUE, "homepage", record.source),
+        ),
+    )
+    return FusionPolicy(fields={"venue.homepage": tuple(r.source for r in ranked)})
+
+
 def fuse_journal(
     issn_l: str,
     doaj: SourceRecord | None,
@@ -127,10 +152,15 @@ def fuse_journal(
     issn: SourceRecord | None = None,
     jufo: SourceRecord | None = None,
     jct: SourceRecord | None = None,
+    links: Mapping[str, LinkState] | None = None,
 ) -> Any | None:
     """Fuse one journal's records across DOAJ, OpenAlex, Crossref, Wikidata,
     ISSN Portal, JUFO, and JCT; None without any record, leaving
-    the fused columns NULL so classification falls back to raw evidence."""
+    the fused columns NULL so classification falls back to raw evidence.
+
+    ``links`` holds the dead and moved homepages (harvest/homepage_links.py):
+    a moved homepage ranks after the working ones and a dead one last, so
+    the kept homepage is a working one when any source names one."""
     records = [
         record
         for record in (doaj, openalex, crossref, wikidata, issn, jufo, jct)
@@ -146,7 +176,7 @@ def fuse_journal(
         if issn_l not in carried:
             logger.info("venue fusion: openalex payload re-keyed away from %s", issn_l)
             records = [r for r in records if r is not openalex]
-    return fuse(records)[0]
+    return fuse(records, _homepage_policy(records, links or {}))[0]
 
 
 async def _stored_payload(
@@ -233,7 +263,10 @@ async def preview_pin(
         lambda sync_conn: jct_payloads(sync_conn, [issn_l]).get(issn_l)
     )
     jct = jct_record(*jct_stored) if jct_stored is not None else None
-    venue = fuse_journal(issn_l, doaj, openalex, crossref, wikidata, issn, jct=jct)
+    links = await conn.run_sync(
+        lambda sync_conn: link_states(sync_conn, (doaj, openalex, crossref, wikidata, issn))
+    )
+    venue = fuse_journal(issn_l, doaj, openalex, crossref, wikidata, issn, jct=jct, links=links)
     if venue is None:
         return None
     pin = Pin(kind=venue.KIND, canonical_id=venue.canonical_id, field=field, source=source)
@@ -341,6 +374,7 @@ def fuse_venues(
     now = datetime.now(UTC)
     fused = charged = modeled = skipped = 0
     updates = []
+    batch = []
     for row in rows:
         doaj = None
         if row.doaj_in_doaj is True:
@@ -364,8 +398,11 @@ def fuse_venues(
         jufo = jufo_record(*ju_stored) if ju_stored is not None else None
         jct_stored = jct_map.get(row.issn_l)
         jct = jct_record(*jct_stored) if jct_stored is not None else None
+        batch.append((row.issn_l, doaj, openalex, crossref, wikidata, issn, jufo, jct))
+    links = link_states(conn, (record for _issn_l, *records in batch for record in records))
+    for issn_l, doaj, openalex, crossref, wikidata, issn, jufo, jct in batch:
         venue = fuse_journal(
-            row.issn_l, doaj, openalex, crossref, wikidata, issn, jufo=jufo, jct=jct
+            issn_l, doaj, openalex, crossref, wikidata, issn, jufo=jufo, jct=jct, links=links
         )
         if venue is None:
             continue
@@ -377,7 +414,7 @@ def fuse_venues(
         provenance = venue_provenance(venue)
         updates.append(
             {
-                "b_issn_l": row.issn_l,
+                "b_issn_l": issn_l,
                 "b_has_apc": venue.has_apc,
                 "b_oa_model": venue.oa_model,
                 "b_provenance": provenance or None,
