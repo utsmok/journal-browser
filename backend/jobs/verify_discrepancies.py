@@ -229,16 +229,16 @@ def _absent_outcome(
         if level is ConflictLevel.NONE:
             return None
     recorded = (
-        row.doaj_harvested_at.strftime("%Y-%m-%d")
+        f"the DOAJ journal list of {row.doaj_harvested_at:%Y-%m-%d}"
         if row.doaj_harvested_at is not None
-        else "an earlier harvest"
+        else "an earlier DOAJ journal list"
     )
-    feed = f", feed data as of {dump_at:%Y-%m-%d}" if dump_at is not None else ""
+    as_of = f" (data as of {dump_at:%Y-%m-%d})" if dump_at is not None else ""
     return RowVerificationOut(
         status="confirmed_absent",
         evidence=(
-            f"DOAJ's journal feed lists this journal (flag recorded {recorded}{feed}); "
-            "the stored record is absent, and the feed's own answer confirms the kept value"
+            f"Checked against {recorded}{as_of}, which lists this journal with"
+            " the kept value. The full DOAJ record is not stored."
         ),
         missing=["doaj"],
     )

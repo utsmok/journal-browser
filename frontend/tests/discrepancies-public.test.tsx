@@ -106,9 +106,7 @@ describe("<PublicDiscrepancies>", () => {
       await screen.findByText(/feed lists this journal/, { exact: false }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(
-        "1 of 3 listed disagreements were re-checked against the stored source records",
-      ),
+      screen.getByText("The re-check confirmed 1 of 3 listed disagreements."),
     ).toBeInTheDocument();
   });
 
@@ -118,7 +116,7 @@ describe("<PublicDiscrepancies>", () => {
     renderPage();
 
     const note = await screen.findByText(
-      "1 of 3 listed disagreements were re-checked against the stored source records 1 withheld because the source records now give different values, 1 withheld because a source record is missing",
+      "The re-check confirmed 1 of 3 listed disagreements. Withheld: 1 because the source records now give different values, and 1 because a source record is missing.",
     );
     expect(note).toBeInTheDocument();
   });

@@ -59,8 +59,9 @@ function CorrectionButton({ item }: { item: VenueDiscrepancy }) {
       setState("copied");
       setMessage(t("copied"));
     } catch (err) {
+      console.error(err);
       setState("failed");
-      setMessage(t("copyFailed", { message: err instanceof Error ? err.message : String(err) }));
+      setMessage(t("copyFailed"));
     }
   }
 
