@@ -17,3 +17,9 @@
 # Dump (3.5 to 4 GB compressed on the ~36 GB live instance, ~2 h 10 min)
 # after the wave's priced stages finish; backup.sh prunes to JB_BACKUP_KEEP.
 0 4 * * * /bin/sh /app/scripts/backup.sh
+# Monthly JCT /calculate prefill: refreshes jct_calculations (NWO + Horizon
+# Europe across UT's published-in journals, ~15k calls at JCT's own
+# one-request-per-second pace, about 4 hours) and writes the local-engine
+# cross-check report under landing/reports/jct-crosscheck/. Day 3 at 05:00
+# UTC, clear of the nightly wave (01:30) and the backup (04:00).
+0 5 3 * * /bin/sh /app/scripts/jct_prefill.sh

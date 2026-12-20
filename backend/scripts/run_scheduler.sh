@@ -33,6 +33,11 @@ if [ -n "${JB_BACKUP_CRON:-}" ]; then
     grep -Fq "${JB_BACKUP_CRON} /bin/sh /app/scripts/backup.sh" "$rendered" ||
         { echo "scheduler: failed to apply JB_BACKUP_CRON"; exit 1; }
 fi
+if [ -n "${JB_JCT_PREFILL_CRON:-}" ]; then
+    sed -i "s#^.*\( /bin/sh /app/scripts/jct_prefill.sh\)#${JB_JCT_PREFILL_CRON}\1#" "$rendered"
+    grep -Fq "${JB_JCT_PREFILL_CRON} /bin/sh /app/scripts/jct_prefill.sh" "$rendered" ||
+        { echo "scheduler: failed to apply JB_JCT_PREFILL_CRON"; exit 1; }
+fi
 
 supercronic -test "$rendered"
 echo "scheduler: starting supercronic with:"

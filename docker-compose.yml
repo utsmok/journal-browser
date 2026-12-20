@@ -107,6 +107,8 @@ x-backend-env: &backend-env
   JB_SOURCE_WAVE_CRON: ${JB_SOURCE_WAVE_CRON:-0 22 * * 0}
   JB_REFRESH_WAVE_CRON: ${JB_REFRESH_WAVE_CRON:-30 1 * * *}
   JB_BACKUP_CRON: ${JB_BACKUP_CRON:-0 4 * * *}
+  # Monthly JCT /calculate prefill (backend/scripts/jct_prefill.sh).
+  JB_JCT_PREFILL_CRON: ${JB_JCT_PREFILL_CRON:-0 5 3 * *}
   JB_BACKUP_KEEP: ${JB_BACKUP_KEEP:-7}
   JB_BACKUP_LOCK_WAIT: ${JB_BACKUP_LOCK_WAIT:-}
   # A wave (and the enrich phase) that starts while another wave still
@@ -243,7 +245,7 @@ services:
   # wave script self-skips its credit-priced stages at a spent OpenAlex
   # budget, so an unexpected daytime start is safe. Schedules are UTC and
   # overridable via JB_SOURCE_WAVE_CRON / JB_REFRESH_WAVE_CRON /
-  # JB_BACKUP_CRON in .env.
+  # JB_BACKUP_CRON / JB_JCT_PREFILL_CRON in .env.
   scheduler:
     image: journal-browser-backend:latest
     restart: unless-stopped
