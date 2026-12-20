@@ -144,13 +144,12 @@
     "check": "Check",
     "notCompliant": "Not compliant",
     "cannotTell": "Cannot tell",
-    "complianceRoutes": "4-route compliance check",
+    "complianceRoutes": "Compliance by route",
     "routeRetired": "Retired",
     "authorAction": "Author action: {action}",
     "missingFact": "Missing: {fact}",
-    "fallbacksHeading": "Conditional and informational fallbacks",
-    "conditional": "Conditional",
-    "informationalOnly": "Informational only (not compliant)"
+    "fallbacksHeading": "Other options",
+    "conditional": "Conditional"
   },
   "apc": {
     "title": "APCs paid",

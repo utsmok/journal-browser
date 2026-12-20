@@ -500,7 +500,7 @@ export async function apiGet<T>(
     return (await res.json()) as T;
   } catch (err) {
     if (!(err instanceof ApiError) && !signal?.aborted) {
-      console.error(`Fetch failed on ${path}`, err);
+      console.error(`Fetch failed on ${path}: ${err instanceof Error ? err.message : String(err)}`);
     }
     throw err;
   } finally {
@@ -650,7 +650,8 @@ export async function apiPost<T>(path: string, body: unknown): Promise<T> {
     }
     return (await res.json()) as T;
   } catch (err) {
-    if (!(err instanceof ApiError)) console.error(`Fetch failed on ${path}`, err);
+    if (!(err instanceof ApiError))
+      console.error(`Fetch failed on ${path}: ${err instanceof Error ? err.message : String(err)}`);
     throw err;
   }
 }

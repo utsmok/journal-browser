@@ -59,7 +59,8 @@
     "copyLink": "Copy share link",
     "linkCopied": "Share link copied",
     "linkCopyFailed": "Copying failed. Select the link below and copy it.",
-    "print": "Print"
+    "print": "Print",
+    "exportFailed": "{format} export failed. Try again or use the CSV export."
   },
   "confirmClear": "Remove all {count, plural, one {# journal} other {# journals}} from your shortlist?",
   "states": {

@@ -59,6 +59,7 @@ export function ShortlistView({
   React.useEffect(() => setHydrated(true), []);
 
   const [copyResult, setCopyResult] = React.useState<{ copied: boolean; url: string } | null>(null);
+  const [exportFailed, setExportFailed] = React.useState<"ris" | "bibtex" | null>(null);
   const [justSaved, setJustSaved] = React.useState(false);
 
   const issnLs = React.useMemo(
@@ -180,9 +181,10 @@ export function ShortlistView({
             size="sm"
             className="gap-1.5"
             disabled={rows.length === 0}
-            onClick={() =>
-              void downloadExport(inst, issnLs, "ris").catch((err) => console.error(err))
-            }
+            onClick={() => {
+              setExportFailed(null);
+              void downloadExport(inst, issnLs, "ris").catch(() => setExportFailed("ris"));
+            }}
           >
             <Download aria-hidden className="size-3.5" />
             {t("actions.exportRis")}
@@ -192,9 +194,10 @@ export function ShortlistView({
             size="sm"
             className="gap-1.5"
             disabled={rows.length === 0}
-            onClick={() =>
-              void downloadExport(inst, issnLs, "bibtex").catch((err) => console.error(err))
-            }
+            onClick={() => {
+              setExportFailed(null);
+              void downloadExport(inst, issnLs, "bibtex").catch(() => setExportFailed("bibtex"));
+            }}
           >
             <Download aria-hidden className="size-3.5" />
             {t("actions.exportBibtex")}
@@ -238,6 +241,11 @@ export function ShortlistView({
               />
             )}
           </div>
+        )}
+        {exportFailed && (
+          <p role="status" className={NOTICE}>
+            {t("actions.exportFailed", { format: exportFailed === "ris" ? "RIS" : "BibTeX" })}
+          </p>
         )}
         {query.isError && (
           <p

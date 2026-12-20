@@ -64,7 +64,7 @@ export function JournalDetailSkeleton() {
   const tj = useTranslations("journals");
   return (
     <div className="mx-auto max-w-5xl px-4 py-10" aria-busy="true" aria-live="polite">
-      <span className="sr-only">{t("states.loadingJournal")}</span>
+      <p className="text-sm text-[var(--muted-foreground)]">{t("states.loadingJournal")}</p>
       <div className="flex flex-wrap items-center gap-2">
         <div className="h-8 w-72 max-w-full animate-pulse rounded bg-[var(--muted)]" />
         <div className="h-6 w-24 animate-pulse rounded bg-[var(--muted)]" />

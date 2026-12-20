@@ -255,7 +255,7 @@ ATTRIBUTION = {
         caveat_codes=["doaj-canon", "crossref-enrichment"],
     ),
     "ltwa": Attribution(
-        source="issn ltwa",
+        source="ISSN LTWA",
         url="https://www.issn.org/2-resources/3-multi-sector/ltwa",
         caveat_codes=["ltwa-approximate"],
     ),

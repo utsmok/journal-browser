@@ -169,7 +169,7 @@ export function GreenOaPanel({
               {route.conditions.length > 0 && (
                 // Jisc policy text is CC BY-NC-ND: shown verbatim, never paraphrased.
                 <div>
-                  <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+                  <h4 className="mb-1 text-xs font-semibold text-[var(--muted-foreground)]">
                     {t("greenOa.conditionsHeading")}
                   </h4>
                   <ul className="list-disc space-y-1 pl-4">

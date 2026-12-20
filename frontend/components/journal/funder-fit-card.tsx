@@ -122,17 +122,26 @@ export function FunderFitCard({
   return (
     <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] p-4 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        {tier && <tier.Icon aria-hidden className={`size-5 ${tier.color}`} />}
-        <span className="font-medium">
-          {tier
-            ? t("funderFit.withStatus", { funderName: funder.name, status: t(tier.labelKey) })
-            : t("funderFit.textOnly", { funderName: funder.name })}
-        </span>
-        {compliance && cStyle && (
-          <Badge variant={cStyle.variant} className="gap-1">
-            <cStyle.Icon aria-hidden className="size-3.5" />
-            {t(cStyle.labelKey)}
-          </Badge>
+        {compliance && cStyle ? (
+          // Live verdict replaces the stored fit verdict; the funder name
+          // stays as the header.
+          <>
+            <cStyle.Icon aria-hidden className={`size-5 ${cStyle.color}`} />
+            <span className="font-medium">{funder.name}</span>
+            <Badge variant={cStyle.variant} className="gap-1">
+              <cStyle.Icon aria-hidden className="size-3.5" />
+              {t(cStyle.labelKey)}
+            </Badge>
+          </>
+        ) : (
+          <>
+            {tier && <tier.Icon aria-hidden className={`size-5 ${tier.color}`} />}
+            <span className="font-medium">
+              {tier
+                ? t("funderFit.withStatus", { funderName: funder.name, status: t(tier.labelKey) })
+                : t("funderFit.textOnly", { funderName: funder.name })}
+            </span>
+          </>
         )}
         <Link
           href={`/${inst}/funders/${funder.id}`}
@@ -141,14 +150,17 @@ export function FunderFitCard({
           {t("funderFit.viewPolicy")}
         </Link>
       </div>
-      {compliance && (
-        <p className="mt-1.5 text-xs text-[var(--muted-foreground)]">{compliance.reason}</p>
+      {compliance ? (
+        compliance.reason && (
+          <p className="mt-1.5 text-xs text-[var(--muted-foreground)]">{compliance.reason}</p>
+        )
+      ) : (
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-[var(--muted-foreground)]">
+          {(fit?.reasons ?? [t("funderFit.checkManually")]).map((reason) => (
+            <li key={reason}>{reason}</li>
+          ))}
+        </ul>
       )}
-      <ul className="mt-2 list-disc space-y-1 pl-5 text-[var(--muted-foreground)]">
-        {(fit?.reasons ?? [t("funderFit.checkManually")]).map((reason) => (
-          <li key={reason}>{reason}</li>
-        ))}
-      </ul>
       {compliance && (
         <div className="mt-3 border-t border-[var(--border)] pt-2">
           <button
@@ -173,7 +185,7 @@ export function FunderFitCard({
               </div>
               {compliance.fallbacks.length > 0 && (
                 <div className="space-y-1.5 pt-1">
-                  <div className="text-[11px] font-medium uppercase tracking-wide text-[var(--muted-foreground)]">
+                  <div className="text-xs font-medium text-[var(--muted-foreground)]">
                     {t("funderFit.fallbacksHeading")}
                   </div>
                   {compliance.fallbacks.map((fb) => (
@@ -183,11 +195,11 @@ export function FunderFitCard({
                     >
                       <div className="flex flex-wrap items-center gap-2 font-medium">
                         <span>{fb.label}</span>
-                        <Badge variant="muted" className="text-[10px]">
-                          {fb.conditional
-                            ? t("funderFit.conditional")
-                            : t("funderFit.informationalOnly")}
-                        </Badge>
+                        {fb.conditional && (
+                          <Badge variant="muted" className="text-[10px]">
+                            {t("funderFit.conditional")}
+                          </Badge>
+                        )}
                       </div>
                       <p className="mt-1 text-[var(--muted-foreground)]">{fb.note}</p>
                       {fb.author_action && (
