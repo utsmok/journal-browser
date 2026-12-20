@@ -1,7 +1,7 @@
 """Admin, ops, feedback, docs, and usage Pydantic schemas."""
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from bibliocanon.curation import FusionChange
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -594,3 +594,64 @@ class PinPreviewOut(BaseModel):
     changes: list[FusionChange]
     oa_model_before: str | None
     oa_model_after: str | None
+
+
+class VerificationCounts(BaseModel):
+    """How many listed disagreements one field, source, or the whole
+    listing reached in the raw-payload re-check (jobs/verify_discrepancies.py)."""
+
+    confirmed: int = 0
+    mismatched: int = 0
+    payload_missing: int = 0
+
+
+class RowVerificationOut(BaseModel):
+    """The outcome of the deterministic re-check of one listed
+    disagreement: every source's value re-derived from the stored raw
+    payload, the dissent re-run through bibliocanon's comparator."""
+
+    status: Literal["confirmed", "mismatched", "payload_missing"]
+    reasons: list[str] = []
+    """Why a row is mismatched, in checked order."""
+    missing: list[str] = []
+    """Sources whose stored payload is absent or no longer parses."""
+
+
+class VerifiedDiscrepancyOut(VenueDiscrepancyOut):
+    """One listed disagreement with its verification outcome attached."""
+
+    verification: RowVerificationOut
+
+
+class VerificationSummaryOut(BaseModel):
+    """The re-check totals: every listed row in one of the three
+    outcomes, per field and per dissenting source."""
+
+    generated_at: datetime
+    rows_total: int
+    confirmed: int = 0
+    mismatched: int = 0
+    payload_missing: int = 0
+    by_field: dict[str, VerificationCounts] = {}
+    by_source: dict[str, VerificationCounts] = {}
+    unlisted_new: int = 0
+    """Fields the stored payloads now fuse into a disagreement the
+    listing does not carry yet (the next fusion will list them)."""
+
+
+class DiscrepancyVerificationOut(BaseModel):
+    """The stored re-check of the whole listing, one file per run
+    (services/discrepancy_verification.py reads it for the public page)."""
+
+    summary: VerificationSummaryOut
+    rows: list[VerifiedDiscrepancyOut]
+
+
+class PublicDiscrepancyPageOut(BaseModel):
+    """One page of verified journal disagreements for the public
+    discrepancies page, with the withheld-row counts."""
+
+    total: int
+    items: list[VenueDiscrepancyOut]
+    groups: list[VenueDiscrepancyGroupOut]
+    summary: VerificationSummaryOut

@@ -22,56 +22,17 @@ import {
   type VenueDiscrepancy,
   type VenueDiscrepancyPage,
 } from "@/lib/admin";
+import {
+  FIELD_KEYS,
+  labelOf,
+  LEVEL_KEYS,
+  MODEL_KEYS,
+  SOURCE_KEYS,
+  valueText,
+} from "@/lib/discrepancy-labels";
 import { formatInt } from "@/lib/format";
 
 const PAGE_SIZE = 50;
-
-const FIELD_KEYS: Record<string, string> = {
-  apc: "discrepancies.field_apc",
-  in_doaj: "discrepancies.field_in_doaj",
-  open_access: "discrepancies.field_open_access",
-};
-
-const SOURCE_KEYS: Record<string, string> = {
-  openalex: "discrepancies.source_openalex",
-  doaj: "discrepancies.source_doaj",
-  opindx: "discrepancies.source_opindx",
-};
-
-const LEVEL_KEYS: Record<string, string> = {
-  conflict: "discrepancies.level_conflict",
-  minor: "discrepancies.level_minor",
-};
-
-export { FIELD_KEYS, LEVEL_KEYS, SOURCE_KEYS };
-
-const MODEL_KEYS: Record<string, string> = {
-  gold: "discrepancies.model_gold",
-  diamond: "discrepancies.model_diamond",
-  open: "discrepancies.model_open",
-};
-
-/** A source or field without a message key shows its stored spelling. */
-export function labelOf(t: (key: string) => string, keys: Record<string, string>, name: string) {
-  return keys[name] ? t(keys[name]) : name;
-}
-
-/** Booleans read as Yes and No; an amount reads as "1,600 EUR". */
-export function valueText(value: unknown, yes: string, no: string): string {
-  if (value === true) return yes;
-  if (value === false) return no;
-  if (value === null || value === undefined) return "—";
-  if (typeof value === "object") {
-    const amount = value as { value?: number | null; currency?: string | null };
-    if (typeof amount.value === "number") {
-      return amount.currency
-        ? `${formatInt(amount.value)} ${amount.currency}`
-        : formatInt(amount.value);
-    }
-    return JSON.stringify(value);
-  }
-  return String(value);
-}
 
 /** Loads the correction for one disagreement and puts it on the clipboard. */
 function CorrectionButton({

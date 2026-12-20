@@ -29,7 +29,9 @@ from .routers import (
     collaborations,
     deal_export,
     deals,
+    discrepancies_public,
     docs,
+    dumps_public,
     feedback,
     funders,
     institutions,
@@ -75,6 +77,11 @@ api_router.include_router(mapper.router)
 # The national deals export before the scoped router, same reason as
 # /admin: /api/v1/deals/export must not be captured by /{institution_code}.
 api_router.include_router(deal_export.router)
+# The public discrepancies report and the CC0 dump files before the
+# scoped router: /public and /dumps must not be captured by
+# /{institution_code}.
+api_router.include_router(discrepancies_public.router)
+api_router.include_router(dumps_public.router)
 # Institution-scoped surface: /api/v1/{code}/journals|deals|meta/...
 scoped_router = APIRouter(prefix="/{institution_code}")
 scoped_router.include_router(journals.router)

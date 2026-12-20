@@ -1,0 +1,314 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useTranslations } from "next-intl";
+
+import { Button } from "@/components/ui/button";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { ApiError, apiGet } from "@/lib/api";
+import { labelOf, valueText } from "@/lib/discrepancy-labels";
+import { formatInt } from "@/lib/format";
+
+import type { components } from "@/lib/api-types";
+
+const PAGE_SIZE = 50;
+
+// The public page names fields and sources in its own voice, so its label
+// keys are its own; the admin panels share theirs in the same module.
+const FIELD_KEYS: Record<string, string> = {
+  apc: "field_apc",
+  in_doaj: "field_in_doaj",
+  open_access: "field_open_access",
+};
+
+const SOURCE_KEYS: Record<string, string> = {
+  openalex: "source_openalex",
+  doaj: "source_doaj",
+};
+
+const LEVEL_KEYS: Record<string, string> = {
+  conflict: "level_conflict",
+  minor: "level_minor",
+};
+
+type Schemas = components["schemas"];
+type PublicDiscrepancyPage = Schemas["PublicDiscrepancyPageOut"];
+type VenueDiscrepancy = Schemas["VenueDiscrepancyOut"];
+type CorrectionDrafts = Schemas["CorrectionDraftsOut"];
+
+/** Loads the report text for one verified disagreement and puts it on the
+ * clipboard; the drafts are read-only renders of what to send each source. */
+function CorrectionButton({ item }: { item: VenueDiscrepancy }) {
+  const t = useTranslations("discrepancies");
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  const [message, setMessage] = useState("");
+
+  async function copy() {
+    try {
+      const { drafts } = await apiGet<CorrectionDrafts>(
+        `/public/discrepancies/${encodeURIComponent(item.issn_l)}/${item.field}/corrections`,
+      );
+      await navigator.clipboard.writeText(Object.values(drafts).join("\n\n"));
+      setState("copied");
+      setMessage(t("copied"));
+    } catch (err) {
+      setState("failed");
+      setMessage(t("copyFailed", { message: err instanceof Error ? err.message : String(err) }));
+    }
+  }
+
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <Button size="sm" variant="outline" onClick={() => void copy()}>
+        {state === "idle" ? t("copyCorrection") : message}
+      </Button>
+      <span role="status" className="sr-only">
+        {state === "idle" ? "" : message}
+      </span>
+    </span>
+  );
+}
+
+/** The verified source disagreements anyone can read: filters, one table,
+ * the withheld counts, and the report text per source. No login and no
+ * curation actions; the admin surface keeps those. */
+export function PublicDiscrepancies() {
+  const t = useTranslations("discrepancies");
+  const [source, setSource] = useState("all");
+  const [field, setField] = useState("all");
+  const [includeMinor, setIncludeMinor] = useState(false);
+  const [page, setPage] = useState(0);
+  const [data, setData] = useState<PublicDiscrepancyPage | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const params = new URLSearchParams({
+    limit: String(PAGE_SIZE),
+    offset: String(page * PAGE_SIZE),
+  });
+  if (source !== "all") params.set("source", source);
+  if (field !== "all") params.set("field", field);
+  if (includeMinor) params.set("include_minor", "true");
+  const query = params.toString();
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    apiGet<PublicDiscrepancyPage>(`/public/discrepancies?${query}`, undefined, controller.signal)
+      .then((result) => {
+        setData(result);
+        setError(null);
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        if (err instanceof ApiError && err.status === 404) {
+          setError(t("notVerified"));
+        } else if (!controller.signal.aborted) {
+          setError(t("loadFailed", { message: err instanceof Error ? err.message : String(err) }));
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [query, t]);
+
+  const items = data?.items ?? [];
+  const summary = data?.summary;
+  const perSource = new Map<string, number>();
+  const perField = new Map<string, number>();
+  for (const group of data?.groups ?? []) {
+    perSource.set(group.source, (perSource.get(group.source) ?? 0) + group.count);
+    perField.set(group.field, (perField.get(group.field) ?? 0) + group.count);
+  }
+  const allCount = [...perSource.values()].reduce((sum, n) => sum + n, 0);
+
+  const selectCls =
+    "rounded-[var(--radius)] border border-input bg-[var(--card)] px-2 py-1 text-xs";
+
+  return (
+    <div className="space-y-6">
+      <header className="space-y-2">
+        <h1 className="text-2xl font-semibold">{t("heading")}</h1>
+        <p className="max-w-3xl text-sm text-muted-foreground">{t("lede")}</p>
+        {summary && (
+          <p className="text-sm text-muted-foreground">
+            {t("verifiedNote", {
+              confirmed: formatInt(summary.confirmed),
+              total: formatInt(summary.rows_total),
+            })}
+            {summary.mismatched + summary.payload_missing > 0 &&
+              ` ${t("withheld", {
+                mismatched: formatInt(summary.mismatched),
+                missing: formatInt(summary.payload_missing),
+              })}`}
+          </p>
+        )}
+      </header>
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <div className="flex items-center gap-2">
+          <label htmlFor="public-discrepancies-source" className="text-muted-foreground">
+            {t("sourceLabel")}
+          </label>
+          <select
+            id="public-discrepancies-source"
+            className={selectCls}
+            value={source}
+            onChange={(e) => {
+              setSource(e.target.value);
+              setPage(0);
+            }}
+          >
+            <option value="all">All ({formatInt(allCount)})</option>
+            {[...perSource].map(([name, count]) => (
+              <option key={name} value={name}>
+                {labelOf(t, SOURCE_KEYS, name)} ({formatInt(count)})
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex items-center gap-2">
+          <label htmlFor="public-discrepancies-field" className="text-muted-foreground">
+            {t("fieldLabel")}
+          </label>
+          <select
+            id="public-discrepancies-field"
+            className={selectCls}
+            value={field}
+            onChange={(e) => {
+              setField(e.target.value);
+              setPage(0);
+            }}
+          >
+            <option value="all">All ({formatInt(data?.total ?? 0)})</option>
+            {[...perField].map(([name, count]) => (
+              <option key={name} value={name}>
+                {labelOf(t, FIELD_KEYS, name)} ({formatInt(count)})
+              </option>
+            ))}
+          </select>
+        </div>
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={includeMinor}
+            onChange={(e) => {
+              setIncludeMinor(e.target.checked);
+              setPage(0);
+            }}
+          />
+          {t("includeMinor")}
+        </label>
+      </div>
+      {error && <p className="text-sm text-destructive">{error}</p>}
+      {loading && !error && <p className="text-sm text-muted-foreground">…</p>}
+      {!loading && !error && items.length === 0 && (
+        <p className="text-sm text-muted-foreground">
+          {allCount === 0 ? t("empty") : t("emptyFiltered")}
+        </p>
+      )}
+      {!error && items.length > 0 && (
+        <Table>
+          <caption className="sr-only">{t("caption")}</caption>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t("colJournal")}</TableHead>
+              <TableHead>{t("colField")}</TableHead>
+              <TableHead>{t("colValues")}</TableHead>
+              <TableHead>{t("colDifference")}</TableHead>
+              <TableHead>{t("colCorrection")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {items.map((item) => (
+              <TableRow key={`${item.issn_l}:${item.field}`}>
+                <TableCell className="max-w-56">
+                  <span className="font-medium">{item.title ?? item.issn_l}</span>
+                  <span className="block text-xs text-muted-foreground">{item.issn_l}</span>
+                </TableCell>
+                <TableCell className="whitespace-nowrap">
+                  {labelOf(t, FIELD_KEYS, item.field)}
+                </TableCell>
+                <TableCell>
+                  <dl className="space-y-0.5">
+                    {Object.entries(item.values).map(([name, value]) => (
+                      <div key={name} className="flex gap-2">
+                        <dt className="text-muted-foreground">{labelOf(t, SOURCE_KEYS, name)}</dt>
+                        <dd>
+                          {valueText(value, t("valueYes"), t("valueNo"))}
+                          {item.chosen.includes(name) && (
+                            <span className="ml-1 text-xs text-muted-foreground">
+                              ({t("kept")})
+                            </span>
+                          )}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </TableCell>
+                <TableCell className="whitespace-nowrap text-xs">
+                  {labelOf(t, LEVEL_KEYS, item.level)}
+                </TableCell>
+                <TableCell>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <CorrectionButton item={item} />
+                    {item.dissent.map((name) => {
+                      const url = item.fix_at[name]?.url;
+                      return url ? (
+                        <a
+                          key={name}
+                          href={url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-sm underline underline-offset-2"
+                        >
+                          {t("reportTo", { source: labelOf(t, SOURCE_KEYS, name) })}
+                        </a>
+                      ) : null;
+                    })}
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+      {!error && data && data.total > PAGE_SIZE && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <p className="text-muted-foreground">
+            {t("range", {
+              from: formatInt(page * PAGE_SIZE + 1),
+              to: formatInt(Math.min((page + 1) * PAGE_SIZE, data.total)),
+              total: formatInt(data.total),
+            })}
+          </p>
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={page === 0}
+              onClick={() => setPage(page - 1)}
+            >
+              {t("previous")}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={(page + 1) * PAGE_SIZE >= data.total}
+              onClick={() => setPage(page + 1)}
+            >
+              {t("next")}
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

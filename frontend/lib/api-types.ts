@@ -1797,6 +1797,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/discrepancies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Public Discrepancies
+         * @description The verified disagreements, optionally those where ``source``
+         *     dissents on ``field``; minor ones only on request. Unverified rows
+         *     never list; the summary says how many are withheld and why.
+         */
+        get: operations["list_public_discrepancies_api_v1_public_discrepancies_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/discrepancies/{issn_l}/{field}/corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Public Correction Drafts
+         * @description The text to send each dissenting source for one verified
+         *     disagreement, in the shape its channel takes.
+         */
+        get: operations["get_public_correction_drafts_api_v1_public_discrepancies__issn_l___field__corrections_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dumps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Dumps
+         * @description The files of the latest dump, sizes included; earlier dump dates
+         *     stay fetchable by their path.
+         */
+        get: operations["list_dumps_api_v1_dumps_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dumps/{date}/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Dump File
+         * @description One file of one dated dump, bytes as written.
+         */
+        get: operations["read_dump_file_api_v1_dumps__date___name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/{institution_code}/journals": {
         parameters: {
             query?: never;
@@ -9358,6 +9442,20 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /**
+         * PublicDiscrepancyPageOut
+         * @description One page of verified journal disagreements for the public
+         *     discrepancies page, with the withheld-row counts.
+         */
+        PublicDiscrepancyPageOut: {
+            /** Total */
+            total: number;
+            /** Items */
+            items: components["schemas"]["VenueDiscrepancyOut"][];
+            /** Groups */
+            groups: components["schemas"]["VenueDiscrepancyGroupOut"][];
+            summary: components["schemas"]["VerificationSummaryOut"];
+        };
         /** PublishedIn */
         PublishedIn: {
             /** Source */
@@ -10895,6 +10993,76 @@ export interface components {
              * @default []
              */
             dissent: string[];
+        };
+        /**
+         * VerificationCounts
+         * @description How many listed disagreements one field, source, or the whole
+         *     listing reached in the raw-payload re-check (jobs/verify_discrepancies.py).
+         */
+        VerificationCounts: {
+            /**
+             * Confirmed
+             * @default 0
+             */
+            confirmed: number;
+            /**
+             * Mismatched
+             * @default 0
+             */
+            mismatched: number;
+            /**
+             * Payload Missing
+             * @default 0
+             */
+            payload_missing: number;
+        };
+        /**
+         * VerificationSummaryOut
+         * @description The re-check totals: every listed row in one of the three
+         *     outcomes, per field and per dissenting source.
+         */
+        VerificationSummaryOut: {
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Rows Total */
+            rows_total: number;
+            /**
+             * Confirmed
+             * @default 0
+             */
+            confirmed: number;
+            /**
+             * Mismatched
+             * @default 0
+             */
+            mismatched: number;
+            /**
+             * Payload Missing
+             * @default 0
+             */
+            payload_missing: number;
+            /**
+             * By Field
+             * @default {}
+             */
+            by_field: {
+                [key: string]: components["schemas"]["VerificationCounts"];
+            };
+            /**
+             * By Source
+             * @default {}
+             */
+            by_source: {
+                [key: string]: components["schemas"]["VerificationCounts"];
+            };
+            /**
+             * Unlisted New
+             * @default 0
+             */
+            unlisted_new: number;
         };
         /** VersionGroupOut */
         VersionGroupOut: {
@@ -14425,6 +14593,125 @@ export interface operations {
             };
             header?: never;
             path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_public_discrepancies_api_v1_public_discrepancies_get: {
+        parameters: {
+            query?: {
+                source?: string | null;
+                field?: string | null;
+                include_minor?: boolean;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicDiscrepancyPageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_public_correction_drafts_api_v1_public_discrepancies__issn_l___field__corrections_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                issn_l: string;
+                field: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorrectionDraftsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_dumps_api_v1_dumps_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+        };
+    };
+    read_dump_file_api_v1_dumps__date___name__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                date: string;
+                name: string;
+            };
             cookie?: never;
         };
         requestBody?: never;

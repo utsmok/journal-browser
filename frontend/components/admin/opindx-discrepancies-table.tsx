@@ -3,13 +3,7 @@
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 
-import {
-  FIELD_KEYS,
-  labelOf,
-  LEVEL_KEYS,
-  SOURCE_KEYS,
-  valueText,
-} from "@/components/admin/discrepancies-table";
+import { FIELD_KEYS, labelOf, LEVEL_KEYS, SOURCE_KEYS, valueText } from "@/lib/discrepancy-labels";
 import {
   Table,
   TableBody,

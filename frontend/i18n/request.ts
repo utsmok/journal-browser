@@ -10,6 +10,7 @@ import collaborations from "../messages/en/collaborations.json";
 import common from "../messages/en/common.json";
 import dataPipeline from "../messages/en/dataPipeline.json";
 import deals from "../messages/en/deals.json";
+import discrepancies from "../messages/en/discrepancies.json";
 import docs from "../messages/en/docs.json";
 import funders from "../messages/en/funders.json";
 import guide from "../messages/en/guide.json";
@@ -47,6 +48,7 @@ export default getRequestConfig(async () => ({
     funders,
     guide,
     deals,
+    discrepancies,
     docs,
     about,
     dataPipeline,

@@ -1,0 +1,81 @@
+"""GET /public/discrepancies: the verified venue disagreements anyone can
+read, and /{issn_l}/{field}/corrections the report text for one of them.
+
+Read-only by design: the rows come from the raw-payload re-check
+(jobs/verify_discrepancies.py stores the outcome as one JSON artifact,
+services/discrepancy_verification.py), so only rows whose stored values
+still reproduce from the stored payloads are listed; the summary counts
+the withheld rows and why. No login, no curation actions, no pin
+preview: the admin surface keeps those. Correction drafts are the one
+write-shaped output, and they render read-only text for confirmed rows
+only, for reports to the sources."""
+
+from collections import Counter
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Query
+
+from ..schemas import (
+    CorrectionDraftsOut,
+    PublicDiscrepancyPageOut,
+    VenueDiscrepancyGroupOut,
+)
+from ..services.discrepancy_verification import load_verification
+from ..services.venue_discrepancies import correction_drafts
+from .admin.auth import SessionDep
+
+router = APIRouter(prefix="/public", tags=["public"])
+
+
+@router.get("/discrepancies", response_model=PublicDiscrepancyPageOut)
+async def list_public_discrepancies(
+    source: Annotated[str | None, Query(max_length=32)] = None,
+    field: Annotated[str | None, Query(max_length=64)] = None,
+    include_minor: bool = False,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> PublicDiscrepancyPageOut:
+    """The verified disagreements, optionally those where ``source``
+    dissents on ``field``; minor ones only on request. Unverified rows
+    never list; the summary says how many are withheld and why."""
+    artifact = load_verification()
+    if artifact is None:
+        raise HTTPException(404, "not verified yet: jobs/verify_discrepancies.py writes the report")
+    levels = {"conflict", "minor"} if include_minor else {"conflict"}
+    shown = [
+        row
+        for row in artifact.rows
+        if row.verification.status == "confirmed"
+        and row.level in levels
+        and (source is None or source in row.dissent)
+        and (field is None or row.field == field)
+    ]
+    groups = Counter((s, row.field, row.level) for row in shown for s in row.dissent)
+    return PublicDiscrepancyPageOut(
+        total=len(shown),
+        items=shown[offset : offset + limit],
+        groups=[
+            VenueDiscrepancyGroupOut(source=s, field=f, level=level, count=n)
+            for (s, f, level), n in sorted(groups.items())
+        ],
+        summary=artifact.summary,
+    )
+
+
+@router.get("/discrepancies/{issn_l}/{field}/corrections", response_model=CorrectionDraftsOut)
+async def get_public_correction_drafts(
+    session: SessionDep, issn_l: str, field: str
+) -> CorrectionDraftsOut:
+    """The text to send each dissenting source for one verified
+    disagreement, in the shape its channel takes."""
+    artifact = load_verification()
+    confirmed = bool(artifact) and any(
+        row.issn_l == issn_l and row.field == field and row.verification.status == "confirmed"
+        for row in artifact.rows
+    )
+    if not confirmed:
+        raise HTTPException(404, f"{issn_l} has no verified disagreement on {field}")
+    drafts = await correction_drafts(session, issn_l, field)
+    if drafts is None:
+        raise HTTPException(404, f"{issn_l} has no disagreement on {field}")
+    return CorrectionDraftsOut(issn_l=issn_l, field=field, drafts=drafts)

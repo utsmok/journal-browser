@@ -4848,6 +4848,231 @@
         }
       }
     },
+    "/api/v1/public/discrepancies": {
+      "get": {
+        "tags": [
+          "public"
+        ],
+        "summary": "List Public Discrepancies",
+        "description": "The verified disagreements, optionally those where ``source``\ndissents on ``field``; minor ones only on request. Unverified rows\nnever list; the summary says how many are withheld and why.",
+        "operationId": "list_public_discrepancies_api_v1_public_discrepancies_get",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 32
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source"
+            }
+          },
+          {
+            "name": "field",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Field"
+            }
+          },
+          {
+            "name": "include_minor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Include Minor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicDiscrepancyPageOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/discrepancies/{issn_l}/{field}/corrections": {
+      "get": {
+        "tags": [
+          "public"
+        ],
+        "summary": "Get Public Correction Drafts",
+        "description": "The text to send each dissenting source for one verified\ndisagreement, in the shape its channel takes.",
+        "operationId": "get_public_correction_drafts_api_v1_public_discrepancies__issn_l___field__corrections_get",
+        "parameters": [
+          {
+            "name": "issn_l",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Issn L"
+            }
+          },
+          {
+            "name": "field",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Field"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorrectionDraftsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/dumps": {
+      "get": {
+        "tags": [
+          "public"
+        ],
+        "summary": "List Dumps",
+        "description": "The files of the latest dump, sizes included; earlier dump dates\nstay fetchable by their path.",
+        "operationId": "list_dumps_api_v1_dumps_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/dumps/{date}/{name}": {
+      "get": {
+        "tags": [
+          "public"
+        ],
+        "summary": "Read Dump File",
+        "description": "One file of one dated dump, bytes as written.",
+        "operationId": "read_dump_file_api_v1_dumps__date___name__get",
+        "parameters": [
+          {
+            "name": "date",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Date"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/{institution_code}/journals": {
       "get": {
         "tags": [
@@ -43422,6 +43647,40 @@
         "type": "object",
         "title": "ProjectPatch"
       },
+      "PublicDiscrepancyPageOut": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VenueDiscrepancyOut"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/VenueDiscrepancyGroupOut"
+            },
+            "type": "array",
+            "title": "Groups"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/VerificationSummaryOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "items",
+          "groups",
+          "summary"
+        ],
+        "title": "PublicDiscrepancyPageOut",
+        "description": "One page of verified journal disagreements for the public\ndiscrepancies page, with the withheld-row counts."
+      },
       "PublishedIn": {
         "properties": {
           "source": {
@@ -47772,6 +48031,84 @@
         ],
         "title": "VenueFieldProvenance",
         "description": "One fused OA-model field's per-source values (bibliocanon venue\nfusion, harvest/venue_fusion.py): which source chose the value, what\neach contributing source said, and the conflict level when sources\ndisagree."
+      },
+      "VerificationCounts": {
+        "properties": {
+          "confirmed": {
+            "type": "integer",
+            "title": "Confirmed",
+            "default": 0
+          },
+          "mismatched": {
+            "type": "integer",
+            "title": "Mismatched",
+            "default": 0
+          },
+          "payload_missing": {
+            "type": "integer",
+            "title": "Payload Missing",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "VerificationCounts",
+        "description": "How many listed disagreements one field, source, or the whole\nlisting reached in the raw-payload re-check (jobs/verify_discrepancies.py)."
+      },
+      "VerificationSummaryOut": {
+        "properties": {
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          },
+          "rows_total": {
+            "type": "integer",
+            "title": "Rows Total"
+          },
+          "confirmed": {
+            "type": "integer",
+            "title": "Confirmed",
+            "default": 0
+          },
+          "mismatched": {
+            "type": "integer",
+            "title": "Mismatched",
+            "default": 0
+          },
+          "payload_missing": {
+            "type": "integer",
+            "title": "Payload Missing",
+            "default": 0
+          },
+          "by_field": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/VerificationCounts"
+            },
+            "type": "object",
+            "title": "By Field",
+            "default": {}
+          },
+          "by_source": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/VerificationCounts"
+            },
+            "type": "object",
+            "title": "By Source",
+            "default": {}
+          },
+          "unlisted_new": {
+            "type": "integer",
+            "title": "Unlisted New",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "generated_at",
+          "rows_total"
+        ],
+        "title": "VerificationSummaryOut",
+        "description": "The re-check totals: every listed row in one of the three\noutcomes, per field and per dissenting source."
       },
       "VersionGroupOut": {
         "properties": {

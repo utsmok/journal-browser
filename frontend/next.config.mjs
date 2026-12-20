@@ -11,11 +11,27 @@ const nextConfig = {
   async rewrites() {
     // Proxy API calls to the backend in development; in docker, set API_PROXY_URL.
     const api = process.env.API_PROXY_URL || "http://localhost:8000";
-    return [{ source: "/api/:path*", destination: `${api}/api/:path*` }];
+    return [
+      { source: "/api/:path*", destination: `${api}/api/:path*` },
+      // The CC0 dump files the backend serves from the landing dir; the
+      // backend adds the noindex header and the content types.
+      { source: "/dumps/:path*", destination: `${api}/api/v1/dumps/:path*` },
+    ];
   },
   async headers() {
     // CSP is left out: Next's inline bootstrap scripts need nonces first.
     return [
+      {
+        // The public discrepancies report and the dump files are public
+        // but unlinked on purpose: no crawler may list them, and no other
+        // page or sitemap links to them.
+        source: "/ut/discrepancies",
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      },
+      {
+        source: "/dumps/:path*",
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      },
       {
         source: "/:path*",
         headers: [
