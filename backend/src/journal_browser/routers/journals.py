@@ -87,6 +87,7 @@ from ..services import (
     repo_links,
 )
 from ..services import compliance as compliance_service
+from ..services import jct_calculate as jct_service
 from ..services import search as search_service
 from ..services.cache import SWR_CACHE, digest, swr_fetch, swr_put, swr_schedule
 from ..services.concurrency import together
@@ -755,6 +756,8 @@ async def journal_compliance(
 
     Reads the cached ``funder_compliance_answers`` row when present, falling
     back to the local engine live for funders outside the precomputed set.
+    ``jct`` carries the Journal Checker Tool's own answer when it covers the
+    funder: stored by the monthly prefill, fetched once live on a miss.
     """
     journal = await session.get(Journal, issn_l)
     if journal is None:
@@ -762,6 +765,7 @@ async def journal_compliance(
     funder = await session.get(JiscFunder, funder_id)
     if funder is None:
         raise HTTPException(status_code=404, detail=f"funder {funder_id} not found")
+    jct = await jct_service.get_second_opinion(session, institution, issn_l, funder_id)
     cached = await session.get(FunderComplianceAnswer, (institution.id, issn_l, funder_id))
     if cached is not None:
         fallbacks_raw = (cached.fallbacks or {}).get("items") or []
@@ -776,6 +780,7 @@ async def journal_compliance(
             fallbacks=[ComplianceFallbackOut.model_validate(f) for f in fallbacks_raw],
             source="table",
             computed_at=cached.computed_at,
+            jct=jct,
         )
     flags = await session.get(JournalFlags, (institution.id, issn_l))
     deal_facts = await compliance_service.load_journal_deals(session, institution.id, [issn_l])
@@ -817,9 +822,11 @@ async def journal_compliance(
         jisc_policy=journal.jisc_policy if isinstance(journal.jisc_policy, dict) else None,
         deals=deals_for_journal,
     )
-    return compliance_service.evaluate_compliance(
+    verdict = compliance_service.evaluate_compliance(
         funder.id, funder.name, funder.publications_policy, inp
     )
+    verdict.jct = jct
+    return verdict
 
 
 @router.get("/{issn_l}", response_model=JournalDetailResponse)

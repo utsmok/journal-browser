@@ -34,6 +34,7 @@ from .deals import Deal, DealInstitution, DealJournal
 from .evidence import ApcEvidence, InstitutionTrend, InstitutionWorksStats, JournalApcAggregate
 from .funder_ror import FunderRorMap
 from .harvest import HarvestRun, HarvestState, RawFile, SourceRecord
+from .jct import JctCalculation
 from .jisc import (
     FunderComplianceAnswer,
     FunderLink,
@@ -144,6 +145,7 @@ __all__ = [
     "InstitutionTrend",
     "InstitutionWorksStats",
     "IssnMap",
+    "JctCalculation",
     "JiscFunder",
     "JiscFunderGroup",
     "JiscPolicy",

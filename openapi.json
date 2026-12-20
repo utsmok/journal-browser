@@ -6344,7 +6344,7 @@
           "journals"
         ],
         "summary": "Journal Compliance",
-        "description": "Additive 4-route JCT-mirror compliance verdict for one journal and funder.\n\nReads the cached ``funder_compliance_answers`` row when present, falling\nback to the local engine live for funders outside the precomputed set.",
+        "description": "Additive 4-route JCT-mirror compliance verdict for one journal and funder.\n\nReads the cached ``funder_compliance_answers`` row when present, falling\nback to the local engine live for funders outside the precomputed set.\n``jct`` carries the Journal Checker Tool's own answer when it covers the\nfunder: stored by the monthly prefill, fetched once live on a miss.",
         "operationId": "journal_compliance_api_v1__institution_code__journals__issn_l__compliance_get",
         "parameters": [
           {
@@ -39100,6 +39100,79 @@
         "title": "IntegrityRetractions",
         "description": "Retraction signals over the journal's works in the local store;\nnumerator and denominator cover the same rows."
       },
+      "JctRouteVerdictOut": {
+        "properties": {
+          "route": {
+            "type": "string",
+            "title": "Route"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "compliant",
+              "non-compliant",
+              "cannot tell"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "route",
+          "status"
+        ],
+        "title": "JctRouteVerdictOut",
+        "description": "JCT's verdict for one of its routes: our four keys, plus the\n`hybrid` route JCT adds (an APC-in-a-hybrid check with no local\ncounterpart) and which can flip its overall verdict."
+      },
+      "JctSecondOpinionOut": {
+        "properties": {
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "compliant",
+              "non-compliant",
+              "cannot tell"
+            ],
+            "title": "Verdict"
+          },
+          "compliant": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compliant"
+          },
+          "routes": {
+            "items": {
+              "$ref": "#/components/schemas/JctRouteVerdictOut"
+            },
+            "type": "array",
+            "title": "Routes",
+            "default": []
+          },
+          "fetched_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Fetched At"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "verdict",
+          "fetched_at",
+          "url"
+        ],
+        "title": "JctSecondOpinionOut",
+        "description": "The Journal Checker Tool's own /calculate answer, stored from the\nmonthly prefill (or fetched on demand). A second opinion only: OJB's\nverdict is never merged with it."
+      },
       "JobOut": {
         "properties": {
           "id": {
@@ -39753,6 +39826,16 @@
               }
             ],
             "title": "Computed At"
+          },
+          "jct": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JctSecondOpinionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -39764,7 +39847,7 @@
           "routes"
         ],
         "title": "JournalComplianceResponse",
-        "description": "Additive 4-route JCT-mirror compliance verdict for one journal and funder."
+        "description": "Additive 4-route JCT-mirror compliance verdict for one journal and funder.\n\n`jct` carries the Journal Checker Tool's own answer when it has one for\nthis funder: a second opinion, never merged into `overall_status`."
       },
       "JournalDetailResponse": {
         "properties": {

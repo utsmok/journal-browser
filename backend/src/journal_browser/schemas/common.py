@@ -47,6 +47,27 @@ class ComplianceRouteOut(BaseModel):
     details: dict[str, Any] = {}
 
 
+class JctRouteVerdictOut(BaseModel):
+    """JCT's verdict for one of its routes: our four keys, plus the
+    `hybrid` route JCT adds (an APC-in-a-hybrid check with no local
+    counterpart) and which can flip its overall verdict."""
+
+    route: str
+    status: ComplianceStatus
+
+
+class JctSecondOpinionOut(BaseModel):
+    """The Journal Checker Tool's own /calculate answer, stored from the
+    monthly prefill (or fetched on demand). A second opinion only: OJB's
+    verdict is never merged with it."""
+
+    verdict: ComplianceStatus
+    compliant: bool | None = None
+    routes: list[JctRouteVerdictOut] = []
+    fetched_at: datetime
+    url: str
+
+
 class ComplianceFallbackOut(BaseModel):
     """Informational or conditional OA fallback (Taverne or Rights Retention)."""
 
@@ -61,7 +82,10 @@ class ComplianceFallbackOut(BaseModel):
 
 
 class JournalComplianceResponse(BaseModel):
-    """Additive 4-route JCT-mirror compliance verdict for one journal and funder."""
+    """Additive 4-route JCT-mirror compliance verdict for one journal and funder.
+
+    `jct` carries the Journal Checker Tool's own answer when it has one for
+    this funder: a second opinion, never merged into `overall_status`."""
 
     issn_l: str
     funder_id: int
@@ -73,6 +97,7 @@ class JournalComplianceResponse(BaseModel):
     fallbacks: list[ComplianceFallbackOut] = []
     source: Literal["local_engine", "table"] = "local_engine"
     computed_at: datetime | None = None
+    jct: JctSecondOpinionOut | None = None
 
 
 class StatsYear(BaseModel):
