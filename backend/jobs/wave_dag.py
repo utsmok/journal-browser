@@ -102,6 +102,7 @@ def source_stages(codes: list[str]) -> list[Stage]:
             "harvest_issn_portal.py",
             needs="deals-issn-l",
             after="journals",
+            groups="issn_portal",
             minutes=6,
         ),
         _s("openapc", "ingest_openapc.py", after="ecb-rates", minutes=1),
@@ -111,11 +112,17 @@ def source_stages(codes: list[str]) -> list[Stage]:
         _s("opindx", "harvest_opindx.py", after="journals", minutes=6),
         _s("hijacked-journals", "load_hijacked_journals.py", minutes=1),
         _s("doaj-withdrawals", "load_doaj_withdrawals.py", minutes=1),
-        _s("venue-fusion", "fuse_venues.py", needs="doaj", after="journals", groups="heavy"),
         _s("ai-policies", "probe_ai_policies.py", needs="journals,doaj", minutes=180),
         _s("preservation", "harvest_preservation.py", needs="doaj", groups="crossref"),
-        # Gap fills for what DOAJ and OpenAlex left empty.
-        _s("wikidata-journals", "harvest_wikidata_journals.py", after="journals,doaj", minutes=48),
+        # Gap fills & extra venue sources run in parallel resource groups
+        # outside openalex/heavy; venue-fusion runs after all of them (JB-12).
+        _s(
+            "wikidata-journals",
+            "harvest_wikidata_journals.py",
+            after="journals,doaj",
+            groups="wikidata",
+            minutes=48,
+        ),
         _s(
             "crossref-journals",
             "harvest_crossref_journals.py",
@@ -123,14 +130,35 @@ def source_stages(codes: list[str]) -> list[Stage]:
             groups="crossref",
             minutes=7,
         ),
+        _s(
+            "venue-fusion",
+            "fuse_venues.py",
+            needs="doaj",
+            after="journals,crossref-journals,wikidata-journals,deals-issn-portal",
+            groups="heavy",
+        ),
         _s("channel-levels", "harvest_channel_levels.py", after="journals", minutes=6),
         _s("ltwa-abbrevs", "harvest_ltwa_abbrevs.py", after="journals", minutes=10),
         _s("jisc", "harvest_jisc.py", minutes=2),
         _s("jisc-normalize", "normalize_jisc.py", needs="jisc", after="journals", minutes=15),
         _s(
+            "oai-repositories",
+            "harvest_oai_repositories.py",
+            needs="jisc-normalize",
+            groups="oai_pmh",
+            minutes=10,
+        ),
+        _s(
             "flags",
             "backfill_flags.py",
-            after="journals,scimagojr,doaj,channel-levels,jisc-normalize",
+            after="journals,scimagojr,doaj,channel-levels,jisc-normalize,venue-fusion",
+            minutes=2,
+        ),
+        _s(
+            "compute-compliance",
+            "compute_compliance.py",
+            needs="jisc-normalize,flags",
+            after="venue-fusion",
             minutes=2,
         ),
     ]

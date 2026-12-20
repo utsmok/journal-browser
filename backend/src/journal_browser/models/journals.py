@@ -186,6 +186,12 @@ class Journal(Base):
     crossref_harvested_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP(timezone=True), nullable=True
     )
+    # When the ISSN Portal corpus harvester last stored this journal's
+    # ISSN-L record (harvest/issn_portal.py). Drives the incremental
+    # venue fusion like the other per-source stamps.
+    issn_portal_checked_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
+    )
     # Jisc Open Policy Finder journal canon (harvest/jisc_opf.py + normalizer):
     # same tri-state convention as DOAJ — NULL = never swept, never read as
     # "no policy". jisc_policy is the normalizer-built display object

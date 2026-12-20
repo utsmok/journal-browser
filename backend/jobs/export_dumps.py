@@ -38,7 +38,7 @@ from journal_browser.config import get_settings
 from journal_browser.models import Deal, DealJournal, Journal, Publisher, Work
 from journal_browser.services.mapper import works as mapper_works_service
 from journal_browser.services.search import WORKS_CUTOFF
-from journal_browser.services.venue_discrepancies import DISAGREEMENTS_SQL, PAIRS_SQL
+from journal_browser.services.venue_discrepancies import DISAGREEMENTS_SQL, agreement_rows
 
 logger = logging.getLogger(__name__)
 
@@ -390,26 +390,18 @@ async def _write_parquet(
 async def _discrepancy_parquets(session: AsyncSession, out: Path) -> tuple[int, int]:
     """The venue-fusion agreement stats and the per-journal disagreement
     rows (the discrepancy views the site serves)."""
-    stats: dict[tuple[str, str, str], dict[str, int]] = {}
-    level_map = {"none": "agreed", "minor": "minor", "conflict": "conflicted"}
-    for field, left, right, level, n in (await session.execute(PAIRS_SQL)).all():
-        bucket = stats.setdefault(
-            (field, left, right), {"compared": 0, "agreed": 0, "minor": 0, "conflicted": 0}
-        )
-        bucket["compared"] += n
-        bucket[level_map.get(level, "minor")] += n
     rows = [
         {
-            "field": field,
-            "left_source": left,
-            "right_source": right,
-            "compared": b["compared"],
-            "agreed": b["agreed"],
-            "minor": b["minor"],
-            "conflicted": b["conflicted"],
-            "rate": b["agreed"] / b["compared"] if b["compared"] else None,
+            "field": a.field,
+            "left_source": a.left,
+            "right_source": a.right,
+            "compared": a.compared,
+            "agreed": a.agreed,
+            "minor": a.minor,
+            "conflicted": a.conflicted,
+            "rate": a.rate,
         }
-        for (field, left, right), b in sorted(stats.items())
+        for a in await agreement_rows(session)
     ]
     pq.write_table(pa.Table.from_pylist(rows, schema=DISCREPANCY_STATS_SCHEMA), out)
     records: list[dict[str, Any]] = []

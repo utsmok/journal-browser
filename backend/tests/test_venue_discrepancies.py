@@ -43,7 +43,7 @@ _LISTED = [
         "chosen": ["doaj"],
         "values": {
             "doaj": {"value": 1200.0, "currency": "EUR"},
-            "openalex": {"value": 1490.0, "currency": "USD"},
+            "openalex": {"value": 2400.0, "currency": "EUR"},
         },
         "dissent": ["openalex"],
         "conflict": "conflict",
@@ -53,13 +53,14 @@ _LISTED = [
 
 
 def _apc(level: str) -> dict:
+    other = {"none": 1200.0, "minor": 1210.0}.get(level, 2400.0)
     return {
         "field": "apc",
         "strategy": "authority",
         "chosen": ["doaj"],
         "values": {
             "doaj": {"value": 1200.0, "currency": "EUR"},
-            "openalex": {"value": 1210.0, "currency": "EUR"},
+            "openalex": {"value": other, "currency": "EUR"},
         },
         "dissent": ["openalex"],
         "conflict": level,
@@ -125,7 +126,7 @@ async def test_discrepancies_group_by_source_and_count_agreement(db):
     item = page.items[0]
     assert item.title == "Journal 1234-5679" and item.openalex_id == "S123456789"
     assert item.chosen == ["doaj"] and item.dissent == ["openalex"]
-    assert item.values["openalex"] == {"value": 1490.0, "currency": "USD"}
+    assert item.values["openalex"] == {"value": 2400.0, "currency": "EUR"}
     assert item.fix_at["openalex"].url == "https://help.openalex.org/access/fixing-errors/works"
     assert item.fix_at["openalex"].format == "openalex"
 

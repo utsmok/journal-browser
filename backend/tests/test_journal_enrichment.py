@@ -60,7 +60,7 @@ class _FakeSparql:
         self._rows = rows
 
     async def query(self, query: str, **_kw):
-        assert "VALUES ?issn" in query
+        assert "VALUES ?id" in query
         # The live client answers with SparqlBindingValue models, not dicts;
         # the harvest must turn them into JSON before storing them.
         bindings = [

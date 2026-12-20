@@ -28,11 +28,13 @@ from bibliofabric.exceptions import ConfigurationError, NotFoundError
 from bibliofabric.issn import IssnClient
 from sqlalchemy import or_, select, update
 from sqlalchemy.dialects.postgresql import distinct_on
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from ..config import get_settings
 from ..models import DealJournal, IssnMap, Journal, SourceRecord
+from .cited_works import acquire_run_lock, release_run_lock
 from .common import run_harvest
+from .follow import journals_write_lock
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +58,9 @@ CHUNK = 100
 #: re-asking; past it the pass probes once more, so a changed Portal
 #: answer (a registered ISSN, a new cluster link) still surfaces.
 PORTAL_ANSWER_TTL_DAYS = 90
+
+#: Postgres advisory lock key for corpus-wide ISSN Portal sweeps (JB-12).
+ISSN_PORTAL_LOCK_KEY = 42_012_177
 
 
 def _is_cancelled(record: Any) -> bool:
@@ -284,3 +289,154 @@ async def _flag(session: AsyncSession, issn: str, reason: str) -> None:
         )
         .values(needs_curation_reason=reason)
     )
+
+
+async def harvest_issn_portal_corpus(
+    session: AsyncSession,
+    *,
+    limit: int | None = None,
+    ttl_days: int = PORTAL_ANSWER_TTL_DAYS,
+    only_unseen: bool = False,
+) -> dict[str, Any]:
+    """Idempotent, resumable ISSN Portal harvester over ``journals`` (JB-12).
+
+    Safety features for the 177,747-journal one-shot backfill and ongoing
+    incremental runs:
+    - Acquires a Postgres advisory run lock so concurrent runs exit cleanly
+      instead of racing or doubling Portal traffic.
+    - Tracks per-ISSN timestamps in ``source_records`` (source ``issn_portal``,
+      entity_type ``issn``) and skips ISSNs fetched within ``ttl_days`` (or any
+      previously seen ISSN when ``only_unseen=True``).
+    - Commits in chunks of ``CHUNK`` (100 ISSNs), so restarts resume cleanly
+      without repeating finished work.
+    """
+    # Whole-run lock on its own connection (cited_works.acquire_run_lock): the
+    # per-chunk commits inside run_harvest would otherwise move the
+    # session-level advisory lock between pooled connections and leak it.
+    bind = session.bind
+    lock = (
+        await acquire_run_lock(bind, ISSN_PORTAL_LOCK_KEY)
+        if isinstance(bind, AsyncEngine)
+        else None
+    )
+    if lock is None:
+        logger.info("issn_portal corpus: another run holds the advisory lock; skipping")
+        return {"skipped_locked": True}
+
+    settings = get_settings()
+    stats: dict[str, Any] = {
+        "selected": 0,
+        "skipped_recent": 0,
+        "resolved": 0,
+        "unregistered": 0,
+        "invalid_issn": 0,
+        "no_link": 0,
+        "failed": 0,
+    }
+    try:
+
+        async def body(ingest: Any) -> dict[str, Any]:
+            all_issns = list(
+                (await session.execute(select(Journal.issn_l).order_by(Journal.issn_l))).scalars()
+            )
+            if only_unseen:
+                seen_rows = await session.execute(
+                    select(SourceRecord.source_pk)
+                    .where(
+                        SourceRecord.source == SOURCE,
+                        SourceRecord.entity_type == ENTITY,
+                    )
+                    .distinct()
+                )
+                skip_set = set(seen_rows.scalars())
+            else:
+                cutoff = datetime.now(UTC) - timedelta(days=ttl_days)
+                seen_rows = await session.execute(
+                    select(SourceRecord.source_pk, SourceRecord.harvested_at)
+                    .ext(distinct_on(SourceRecord.source_pk))
+                    .where(
+                        SourceRecord.source == SOURCE,
+                        SourceRecord.entity_type == ENTITY,
+                    )
+                    .order_by(
+                        SourceRecord.source_pk,
+                        SourceRecord.harvested_at.desc(),
+                        SourceRecord.id.desc(),
+                    )
+                )
+                skip_set = {pk for pk, at in seen_rows.all() if at is not None and at > cutoff}
+
+            probe = [issn for issn in all_issns if issn not in skip_set]
+            stats["skipped_recent"] = len(all_issns) - len(probe)
+            if limit is not None:
+                probe = probe[:limit]
+            stats["selected"] = len(probe)
+            if not probe:
+                return stats
+
+            async with IssnClient(mailto=settings.contact_email or None) as client:
+                for start in range(0, len(probe), CHUNK):
+                    chunk = probe[start : start + CHUNK]
+                    for issn in chunk:
+                        try:
+                            issn_l, _cancelled, raw = await resolve_issn(client, issn)
+                        except NotFoundError:
+                            stats["unregistered"] += 1
+                            await ingest.ingest_record(issn, {"portal": "unregistered"})
+                            continue
+                        except ConfigurationError:
+                            stats["invalid_issn"] += 1
+                            await ingest.ingest_record(issn, {"portal": "invalid"})
+                            continue
+                        except Exception as exc:
+                            stats["failed"] += 1
+                            logger.warning(
+                                "issn_portal corpus: %s failed: %s: %s",
+                                issn,
+                                type(exc).__name__,
+                                exc,
+                            )
+                            continue
+                        if raw:
+                            await ingest.ingest_record(issn, raw)
+                        if issn_l:
+                            existing = await session.scalar(
+                                select(IssnMap.issn_l).where(IssnMap.issn == issn)
+                            )
+                            if not existing:
+                                session.add(IssnMap(issn=issn, issn_l=issn_l, source=SOURCE))
+                            stats["resolved"] += 1
+                        else:
+                            stats["no_link"] += 1
+                    await ingest.commit()
+                    # Stamp the fusion input per chunk so the incremental
+                    # venue-fusion pass re-fuses these journals (the
+                    # stored payload alone bumps no journal column).
+                    await journals_write_lock(session)
+                    await session.execute(
+                        update(Journal)
+                        .where(Journal.issn_l.in_(chunk))
+                        .values(issn_portal_checked_at=datetime.now(UTC))
+                    )
+                    await session.commit()
+                    logger.info(
+                        "issn_portal corpus: progress %d/%d (resolved=%d unreg=%d fail=%d)",
+                        min(start + len(chunk), len(probe)),
+                        len(probe),
+                        stats["resolved"],
+                        stats["unregistered"],
+                        stats["failed"],
+                    )
+            await ingest.commit()
+            return stats
+
+        return await run_harvest(
+            SOURCE,
+            ENTITY,
+            "corpus",
+            {"limit": limit, "ttl_days": ttl_days, "only_unseen": only_unseen},
+            body,
+            session,
+        )
+    finally:
+        await release_run_lock(lock, ISSN_PORTAL_LOCK_KEY)

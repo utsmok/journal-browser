@@ -51,17 +51,24 @@ DEFAULT_LIMIT = 15_000
 #: default of 30 seconds failed a live run on 2026-11-30.
 SPARQL_TIMEOUT_S = 60.0
 
-#: Wikidata P236 (ISSN), P856 (official website), P407 (language), and the
-#: language item's P424 (Wikimedia language code, the ISO-639-1-shaped
-#: value journals.language stores).
-QUERY_TEMPLATE = """
-SELECT ?issn ?website ?code WHERE {
-  VALUES ?issn { %s }
-  ?item wdt:P236 ?issn .
-  OPTIONAL { ?item wdt:P856 ?website . }
-  OPTIONAL { ?item wdt:P407 ?lang . ?lang wdt:P424 ?code . }
-}
-"""
+#: Expanded bibliocanon venue query: ISSN (P236), ISSN-L (P7363), label,
+#: publisher (P123), country ISO code (P495/P297), official website (P856),
+#: and language ISO codes (P407/P424). Also matches by ISSN-L directly.
+QUERY_TEMPLATE = (
+    "SELECT ?issn ?item ?itemLabel ?issnl ?publisherLabel ?cc ?homepage"
+    ' (GROUP_CONCAT(DISTINCT ?langCode; separator=" ") AS ?langCodes) WHERE {\n'
+    "  VALUES ?id { %s }\n"
+    "  { ?item wdt:P236 ?id . BIND(?id AS ?issn) }\n"
+    "  UNION\n"
+    "  { ?item wdt:P7363 ?id . OPTIONAL { ?item wdt:P236 ?issn } }\n"
+    "  OPTIONAL { ?item wdt:P7363 ?issnl }\n"
+    "  OPTIONAL { ?item wdt:P123 ?publisher }\n"
+    "  OPTIONAL { ?item wdt:P495 ?country . ?country wdt:P297 ?cc }\n"
+    "  OPTIONAL { ?item wdt:P856 ?homepage }\n"
+    "  OPTIONAL { ?item wdt:P407 ?language . ?language wdt:P424 ?langCode }\n"
+    '  SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }\n'
+    "} GROUP BY ?issn ?item ?itemLabel ?issnl ?publisherLabel ?cc ?homepage LIMIT 1000"
+)
 
 
 def issn_values_for(row: Any) -> list[str]:
@@ -98,15 +105,16 @@ def parse_bindings(rows: list[dict[str, Any]]) -> dict[str, tuple[str | None, st
     websites: dict[str, set[str]] = {}
     codes: dict[str, set[str]] = {}
     for row in rows:
-        issn = row.get("issn", {}).get("value")
+        issn = row.get("issn", {}).get("value") or row.get("issnl", {}).get("value")
         if not issn:
             continue
-        website = row.get("website", {}).get("value")
+        website = (row.get("homepage") or row.get("website") or {}).get("value")
         if website:
             websites.setdefault(issn, set()).add(website)
-        code = row.get("code", {}).get("value")
-        if code and 2 <= len(code) <= 8 and code.replace("-", "").isalpha():
-            codes.setdefault(issn, set()).add(code)
+        raw_codes = (row.get("langCodes") or row.get("code") or {}).get("value") or ""
+        for code in raw_codes.split():
+            if code and 2 <= len(code) <= 8 and code.replace("-", "").isalpha():
+                codes.setdefault(issn, set()).add(code)
     return {
         issn: (
             sorted(websites.get(issn, ()))[0] if issn in websites else None,
@@ -168,6 +176,14 @@ async def harvest_wikidata_journals(
                     f"sparql:{index:04d}",
                     {"issns": batch, "rows": rows},
                 )
+                # Persist per-ISSN-L rows for O(1) lookup by venue_fusion.
+                seen_item_keys: set[str] = set()
+                for row in rows:
+                    key_issn = (row.get("issn") or row.get("issnl") or {}).get("value")
+                    issn_l = by_issn.get(key_issn) if key_issn else None
+                    if issn_l and issn_l not in seen_item_keys:
+                        seen_item_keys.add(issn_l)
+                        await ingest.ingest_record(issn_l, row)
                 # Writes queue on the journals write lock; the SPARQL call
                 # above stays outside it (harvest/follow.py).
                 await journals_write_lock(session)
@@ -224,5 +240,10 @@ async def harvest_wikidata_journals(
         }
 
     return await run_harvest(
-        SOURCE, ENTITY_TYPE, "null_fill", {"limit": limit, "query": "P236+P856+P407"}, body, session
+        SOURCE,
+        ENTITY_TYPE,
+        "null_fill",
+        {"limit": limit, "query": "bibliocanon_venue_v1"},
+        body,
+        session,
     )

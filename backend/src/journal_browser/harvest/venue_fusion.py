@@ -49,7 +49,13 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import Journal
-from ..source_payloads import openalex_record, stored_payloads
+from ..source_payloads import (
+    crossref_record,
+    issn_record,
+    openalex_record,
+    stored_payloads,
+    wikidata_record,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -59,9 +65,19 @@ logger = logging.getLogger(__name__)
 BATCH = 2_000
 
 #: Fused fields whose per-source provenance is stored on the journal
-#: (journal detail endpoint). Everything else bibliocanon fuses for
-#: venues is display data journal-browser keeps from the sweep.
-PROVENANCE_FIELDS = ("open_access", "in_doaj", "has_apc", "apc", "apc_prices")
+#: (journal detail endpoint and multi-source discrepancy checks).
+PROVENANCE_FIELDS = (
+    "open_access",
+    "in_doaj",
+    "has_apc",
+    "apc",
+    "apc_prices",
+    "name",
+    "publisher",
+    "country",
+    "homepage",
+    "languages",
+)
 
 #: Oldest possible input stamp, for the greatest() comparison against
 #: journals that only one of the two sources ever touched.
@@ -93,10 +109,16 @@ def fuse_journal(
     issn_l: str,
     doaj: SourceRecord | None,
     openalex: SourceRecord | None,
+    crossref: SourceRecord | None = None,
+    wikidata: SourceRecord | None = None,
+    issn: SourceRecord | None = None,
 ) -> Any | None:
-    """Fuse one journal's records; None without any record, leaving the
-    fused columns NULL so classification falls back to raw evidence."""
-    records = [record for record in (doaj, openalex) if record is not None]
+    """Fuse one journal's records across DOAJ, OpenAlex, Crossref, Wikidata,
+    and ISSN Portal; None without any record, leaving the fused columns NULL
+    so classification falls back to raw evidence."""
+    records = [
+        record for record in (doaj, openalex, crossref, wikidata, issn) if record is not None
+    ]
     if not records:
         return None
     if openalex is not None and doaj is not None:
@@ -106,7 +128,7 @@ def fuse_journal(
         carried = {link.pid.value for link in openalex.links if link.pid.scheme == "issnl"}
         if issn_l not in carried:
             logger.info("venue fusion: openalex payload re-keyed away from %s", issn_l)
-            records = [doaj]
+            records = [r for r in records if r is not openalex]
     return fuse(records)[0]
 
 
@@ -144,7 +166,13 @@ async def preview_pin(
     if row.openalex_id:
         stored = await _stored_payload(session, "openalex", "sources", row.openalex_id)
         openalex = openalex_record(*stored) if stored is not None else None
-    venue = fuse_journal(issn_l, doaj, openalex)
+    cr_stored = await _stored_payload(session, "crossref_journals", "journal", issn_l)
+    crossref = crossref_record(*cr_stored) if cr_stored is not None else None
+    wd_stored = await _stored_payload(session, "wikidata", "journal", issn_l)
+    wikidata = wikidata_record(*wd_stored) if wd_stored is not None else None
+    issn_stored = await _stored_payload(session, "issn_portal", "issn", issn_l)
+    issn = issn_record(*issn_stored) if issn_stored is not None else None
+    venue = fuse_journal(issn_l, doaj, openalex, crossref, wikidata, issn)
     if venue is None:
         return None
     pin = Pin(kind=venue.KIND, canonical_id=venue.canonical_id, field=field, source=source)
@@ -196,6 +224,9 @@ def fuse_venues(
                     < func.greatest(
                         func.coalesce(Journal.doaj_harvested_at, _EPOCH),
                         func.coalesce(Journal.harvested_at, _EPOCH),
+                        func.coalesce(Journal.crossref_harvested_at, _EPOCH),
+                        func.coalesce(Journal.wikidata_checked_at, _EPOCH),
+                        func.coalesce(Journal.issn_portal_checked_at, _EPOCH),
                     ),
                 )
             )
@@ -211,12 +242,16 @@ def fuse_venues(
             },
             None,
         )
+    all_issn_ls = [row.issn_l for row in rows]
     openalex_payloads = stored_payloads(
         conn, "openalex", "sources", [row.openalex_id for row in rows if row.openalex_id]
     )
     doaj_payloads = stored_payloads(
         conn, "doaj", "journal", [row.issn_l for row in rows if row.doaj_in_doaj is True]
     )
+    crossref_payloads = stored_payloads(conn, "crossref_journals", "journal", all_issn_ls)
+    wikidata_payloads = stored_payloads(conn, "wikidata", "journal", all_issn_ls)
+    issn_payloads = stored_payloads(conn, "issn_portal", "issn", all_issn_ls)
     now = datetime.now(UTC)
     fused = charged = modeled = skipped = 0
     updates = []
@@ -233,7 +268,13 @@ def fuse_venues(
         stored = openalex_payloads.get(row.openalex_id) if row.openalex_id else None
         if stored is not None:
             openalex = openalex_record(stored[0], stored[1])
-        venue = fuse_journal(row.issn_l, doaj, openalex)
+        cr_stored = crossref_payloads.get(row.issn_l)
+        crossref = crossref_record(*cr_stored) if cr_stored is not None else None
+        wd_stored = wikidata_payloads.get(row.issn_l)
+        wikidata = wikidata_record(*wd_stored) if wd_stored is not None else None
+        is_stored = issn_payloads.get(row.issn_l)
+        issn = issn_record(*is_stored) if is_stored is not None else None
+        venue = fuse_journal(row.issn_l, doaj, openalex, crossref, wikidata, issn)
         if venue is None:
             continue
         fused += 1

@@ -26,6 +26,7 @@ from bibliocanon.discrepancies import (
     Discrepancy,
     correction_payload,
 )
+from bibliocanon.discrepancies import agreement as bc_agreement
 from bibliocanon.model import ConflictLevel, EntityKind, FieldProvenance, Pid
 from bibliocanon.venue import Venue
 from sqlalchemy import select, text
@@ -69,18 +70,12 @@ DISAGREEMENTS_SQL = text(
     ") u ORDER BY issn_l, entry->>'field'"
 ).bindparams(apc_cross=APC_CROSS_FIELD)
 
-# One row per field and ordered pair of sources that both gave a value.
-# shortcut: a pair's level is the field's stored conflict level, which is
-# the pairwise level while two sources feed a field; with a third venue
-# source, count the agreement in the fusion job with agreement() instead.
-PAIRS_SQL = text(
-    "SELECT entry->>'field' AS field, a.key AS left_source, b.key AS right_source,"
-    " entry->>'conflict' AS level, count(*) AS n"
-    " FROM journals j CROSS JOIN LATERAL jsonb_array_elements(j.fused_provenance) entry"
-    " CROSS JOIN LATERAL jsonb_each_text(entry->'values') a"
-    " CROSS JOIN LATERAL jsonb_each_text(entry->'values') b"
-    " WHERE entry->>'strategy' IN ('authority', 'any_true') AND a.key < b.key"
-    " GROUP BY 1, 2, 3, 4"
+# Pairwise agreement across 2, 3, or more sources per field is computed
+# via bibliocanon.discrepancies.agreement() over reconstructed Venue
+# entities in _build(), so each ordered source pair gets its true comparator
+# outcome instead of the field's aggregate conflict level (JB-12).
+PROVENANCE_ROWS_SQL = text(
+    "SELECT issn_l, fused_provenance FROM journals WHERE fused_provenance IS NOT NULL"
 )
 
 _LEVELS = {"conflict": ConflictLevel.CONFLICT, "minor": ConflictLevel.MINOR}
@@ -94,11 +89,47 @@ def _channels(sources: list[str]) -> dict[str, CorrectionChannel]:
     }
 
 
+async def agreement_rows(session: AsyncSession) -> list[VenueAgreementOut]:
+    """Compute pairwise agreement across 2, 3, or more sources per field via
+    bibliocanon.discrepancies.agreement() over reconstructed Venue entities."""
+    venues: list[Venue] = []
+    for issn_l, prov_entries in (await session.execute(PROVENANCE_ROWS_SQL)).all():
+        if not isinstance(prov_entries, list):
+            continue
+        provenance: dict[str, FieldProvenance] = {}
+        for entry in prov_entries:
+            if not isinstance(entry, dict) or not entry.get("field"):
+                continue
+            try:
+                provenance[entry["field"]] = FieldProvenance.model_validate(entry)
+            except Exception:
+                continue
+        if provenance:
+            venues.append(
+                Venue(
+                    canonical_id=f"urn:biblio:venue:issnl:{issn_l}",
+                    identifiers=[Pid(scheme="issnl", value=issn_l)],
+                    provenance=provenance,
+                )
+            )
+    return [
+        VenueAgreementOut(
+            field=row.field,
+            left=row.left,
+            right=row.right,
+            compared=row.compared,
+            agreed=row.agreed,
+            minor=row.minor,
+            conflicted=row.conflicted,
+            rate=row.agreed / row.compared if row.compared else None,
+        )
+        for row in bc_agreement(venues)
+    ]
+
+
 async def _build(session: AsyncSession) -> VenueDiscrepancyIndex:
     rows = (await session.execute(DISAGREEMENTS_SQL)).all()
-    counts: dict[tuple[str, str, str], Counter[str]] = {}
-    for field, left, right, level, n in (await session.execute(PAIRS_SQL)).all():
-        counts.setdefault((field, left, right), Counter())[level] += n
+    agreement = await agreement_rows(session)
     return VenueDiscrepancyIndex(
         rows=[
             VenueDiscrepancyOut(
@@ -114,19 +145,7 @@ async def _build(session: AsyncSession) -> VenueDiscrepancyIndex:
             )
             for issn_l, title, openalex_id, entry in rows
         ],
-        agreement=[
-            VenueAgreementOut(
-                field=field,
-                left=left,
-                right=right,
-                compared=sum(levels.values()),
-                agreed=levels["none"],
-                minor=levels["minor"],
-                conflicted=levels["conflict"],
-                rate=levels["none"] / total if (total := sum(levels.values())) else None,
-            )
-            for (field, left, right), levels in sorted(counts.items())
-        ],
+        agreement=agreement,
     )
 
 
