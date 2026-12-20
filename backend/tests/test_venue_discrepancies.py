@@ -31,7 +31,7 @@ _LISTED = [
     {
         "field": "in_doaj",
         "strategy": "any_true",
-        "chosen": ["doaj", "openalex"],
+        "chosen": ["doaj"],
         "values": {"doaj": True, "openalex": False},
         "dissent": ["openalex"],
         "conflict": "conflict",
@@ -164,7 +164,8 @@ async def test_correction_drafts_name_the_record_and_the_values(db):
     assert drafts is not None
     assert list(drafts) == ["openalex"]
     assert "Where: https://openalex.org/S123456789" in drafts["openalex"]
-    assert "OpenAlex says false. Other sources disagree: doaj says true." in drafts["openalex"]
+    assert "OpenAlex says no; DOAJ says yes." in drafts["openalex"]
+    assert "What it should be: yes, according to DOAJ." in drafts["openalex"]
     # A field both sources agree on, and an unknown journal, have no draft.
     assert await correction_drafts(db, "1234-5679", "open_access") is None
     assert await correction_drafts(db, "9999-999X", "apc") is None
