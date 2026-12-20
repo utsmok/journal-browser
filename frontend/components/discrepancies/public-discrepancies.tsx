@@ -27,6 +27,10 @@ const FIELD_KEYS: Record<string, string> = {
   "has_apc.apc_prices": "field_has_apc",
   in_doaj: "field_in_doaj",
   open_access: "field_open_access",
+  homepage: "field_homepage",
+  country: "field_country",
+  publisher: "field_publisher",
+  name: "field_name",
 };
 
 const SOURCE_KEYS: Record<string, string> = {
@@ -34,6 +38,8 @@ const SOURCE_KEYS: Record<string, string> = {
   doaj: "source_doaj",
   jufo: "source_jufo",
   jct: "source_jct",
+  issn: "source_issn",
+  crossref: "source_crossref",
 };
 
 const LEVEL_KEYS: Record<string, string> = {
@@ -264,6 +270,11 @@ export function PublicDiscrepancies() {
                           {item.chosen.includes(name) && (
                             <span className="ml-1 text-xs text-muted-foreground">
                               ({t("kept")})
+                            </span>
+                          )}
+                          {item.dissent.includes(name) && (
+                            <span className="ml-1 text-xs text-muted-foreground">
+                              ({t("error")})
                             </span>
                           )}
                         </dd>

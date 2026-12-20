@@ -76,10 +76,11 @@ describe("<PublicDiscrepancies>", () => {
 
     expect(await screen.findByText("Journal of Fusion Testing")).toBeInTheDocument();
     expect(screen.getByText("Listed in DOAJ")).toBeInTheDocument();
-    // DOAJ's value is the kept one; OpenAlex's dissent is labelled.
+    // DOAJ's value is the kept one; OpenAlex's dissenting value is marked as its error.
     expect(screen.getAllByText("Yes").length).toBeGreaterThan(0);
     expect(screen.getByText("No")).toBeInTheDocument();
     expect(screen.getByText("(kept)")).toBeInTheDocument();
+    expect(screen.getByText("(error)")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy report text" })).toBeInTheDocument();
   });
 
