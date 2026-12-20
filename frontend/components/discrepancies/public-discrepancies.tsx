@@ -66,11 +66,8 @@ function linkText(
   t: (key: string, values?: Record<string, string | number>) => string,
   link: HomepageLink,
 ) {
-  if (link.state === "moved")
-    return t("linkMoved", { site: link.moved_to ?? "" });
-  return link.status != null
-    ? t("linkDeadStatus", { status: link.status })
-    : t("linkDead");
+  if (link.state === "moved") return t("linkMoved", { site: link.moved_to ?? "" });
+  return link.status != null ? t("linkDeadStatus", { status: link.status }) : t("linkDead");
 }
 
 /** Loads the report text for one verified disagreement and puts it on the
@@ -133,11 +130,7 @@ export function PublicDiscrepancies() {
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
-    apiGet<PublicDiscrepancyPage>(
-      `/public/discrepancies?${query}`,
-      undefined,
-      controller.signal,
-    )
+    apiGet<PublicDiscrepancyPage>(`/public/discrepancies?${query}`, undefined, controller.signal)
       .then((result) => {
         setData(result);
         setError(null);
@@ -165,19 +158,14 @@ export function PublicDiscrepancies() {
   const perSource = new Map<string, number>();
   const perField = new Map<string, number>();
   for (const group of data?.groups ?? []) {
-    perSource.set(
-      group.source,
-      (perSource.get(group.source) ?? 0) + group.count,
-    );
+    perSource.set(group.source, (perSource.get(group.source) ?? 0) + group.count);
     perField.set(group.field, (perField.get(group.field) ?? 0) + group.count);
   }
   const allCount = [...perSource.values()].reduce((sum, n) => sum + n, 0);
   // Without the checkbox the groups count conflicts only; the rest of the
   // confirmed rows are the hidden price differences.
   const hiddenMinor =
-    summary && !includeMinor
-      ? summary.confirmed + summary.confirmed_absent - allCount
-      : 0;
+    summary && !includeMinor ? summary.confirmed + summary.confirmed_absent - allCount : 0;
 
   const selectCls =
     "rounded-[var(--radius)] border border-input bg-[var(--card)] px-2 py-1 text-xs";
@@ -190,9 +178,7 @@ export function PublicDiscrepancies() {
         {summary && (
           <p className="text-sm text-muted-foreground">
             {t("verifiedNote", {
-              confirmed: formatInt(
-                summary.confirmed + summary.confirmed_absent,
-              ),
+              confirmed: formatInt(summary.confirmed + summary.confirmed_absent),
               total: formatInt(summary.rows_total),
             })}
             {summary.mismatched + summary.payload_missing > 0 &&
@@ -207,10 +193,7 @@ export function PublicDiscrepancies() {
       </header>
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <div className="flex items-center gap-2">
-          <label
-            htmlFor="public-discrepancies-source"
-            className="text-muted-foreground"
-          >
+          <label htmlFor="public-discrepancies-source" className="text-muted-foreground">
             {t("sourceLabel")}
           </label>
           <select
@@ -222,9 +205,7 @@ export function PublicDiscrepancies() {
               setPage(0);
             }}
           >
-            <option value="all">
-              {t("all", { count: formatInt(data?.total ?? 0) })}
-            </option>
+            <option value="all">{t("all", { count: formatInt(data?.total ?? 0) })}</option>
             {[...perSource].map(([name, count]) => (
               <option key={name} value={name}>
                 {labelOf(t, SOURCE_KEYS, name)} ({formatInt(count)})
@@ -233,10 +214,7 @@ export function PublicDiscrepancies() {
           </select>
         </div>
         <div className="flex items-center gap-2">
-          <label
-            htmlFor="public-discrepancies-field"
-            className="text-muted-foreground"
-          >
+          <label htmlFor="public-discrepancies-field" className="text-muted-foreground">
             {t("fieldLabel")}
           </label>
           <select
@@ -248,9 +226,7 @@ export function PublicDiscrepancies() {
               setPage(0);
             }}
           >
-            <option value="all">
-              {t("all", { count: formatInt(data?.total ?? 0) })}
-            </option>
+            <option value="all">{t("all", { count: formatInt(data?.total ?? 0) })}</option>
             {[...perField].map(([name, count]) => (
               <option key={name} value={name}>
                 {labelOf(t, FIELD_KEYS, name)} ({formatInt(count)})
@@ -271,9 +247,7 @@ export function PublicDiscrepancies() {
         </label>
       </div>
       {error && <p className="text-sm text-destructive">{error}</p>}
-      {loading && (
-        <p className="text-sm text-muted-foreground">{t("loading")}</p>
-      )}
+      {loading && <p className="text-sm text-muted-foreground">{t("loading")}</p>}
       {!loading && notVerified && (
         <p className="text-sm text-muted-foreground">{t("notVerified")}</p>
       )}
@@ -303,12 +277,8 @@ export function PublicDiscrepancies() {
               return (
                 <TableRow key={`${item.issn_l}:${item.field}`}>
                   <TableCell className="max-w-56">
-                    <span className="font-medium">
-                      {item.title ?? item.issn_l}
-                    </span>
-                    <span className="block text-xs text-muted-foreground">
-                      {item.issn_l}
-                    </span>
+                    <span className="font-medium">{item.title ?? item.issn_l}</span>
+                    <span className="block text-xs text-muted-foreground">{item.issn_l}</span>
                   </TableCell>
                   <TableCell className="whitespace-nowrap">
                     {labelOf(t, FIELD_KEYS, item.field)}
@@ -317,9 +287,7 @@ export function PublicDiscrepancies() {
                     <dl className="space-y-0.5">
                       {Object.entries(item.values).map(([name, value]) => (
                         <div key={name} className="flex gap-2">
-                          <dt className="text-muted-foreground">
-                            {labelOf(t, SOURCE_KEYS, name)}
-                          </dt>
+                          <dt className="text-muted-foreground">{labelOf(t, SOURCE_KEYS, name)}</dt>
                           <dd>
                             {valueText(value, t("valueYes"), t("valueNo"))}
                             {item.chosen.includes(name) && (
@@ -329,11 +297,7 @@ export function PublicDiscrepancies() {
                             )}
                             {!allDead && item.dissent.includes(name) && (
                               <span className="ml-1 text-xs text-muted-foreground">
-                                (
-                                {item.level === "conflict"
-                                  ? t("error")
-                                  : t("differs")}
-                                )
+                                ({item.level === "conflict" ? t("error") : t("differs")})
                               </span>
                             )}
                             {item.links?.[name] && (

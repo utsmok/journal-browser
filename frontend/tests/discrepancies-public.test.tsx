@@ -42,9 +42,7 @@ const PAGE: PublicDiscrepancyPage = {
       links: {},
     },
   ],
-  groups: [
-    { source: "openalex", field: "in_doaj", level: "conflict", count: 1 },
-  ],
+  groups: [{ source: "openalex", field: "in_doaj", level: "conflict", count: 1 }],
   summary: {
     generated_at: "2026-12-20T00:00:00Z",
     rows_total: 3,
@@ -77,18 +75,14 @@ describe("<PublicDiscrepancies>", () => {
 
     renderPage();
 
-    expect(
-      await screen.findByText("Journal of Fusion Testing"),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Journal of Fusion Testing")).toBeInTheDocument();
     expect(screen.getByText("Listed in DOAJ")).toBeInTheDocument();
     // DOAJ's value is the kept one; OpenAlex's dissenting value is marked as its error.
     expect(screen.getAllByText("Yes").length).toBeGreaterThan(0);
     expect(screen.getByText("No")).toBeInTheDocument();
     expect(screen.getByText("(kept)")).toBeInTheDocument();
     expect(screen.getByText("(error)")).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Copy report text" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy report text" })).toBeInTheDocument();
   });
 
   it("shows the evidence note on a row the DOAJ journal list confirms", async () => {
@@ -173,9 +167,7 @@ describe("<PublicDiscrepancies>", () => {
       ],
     });
     renderPage();
-    expect(
-      await screen.findByText("redirects to sciencedirect.com"),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("redirects to sciencedirect.com")).toBeInTheDocument();
     expect(screen.getByText("does not load (HTTP 404)")).toBeInTheDocument();
     expect(screen.getAllByText("(error)")).toHaveLength(2);
     expect(screen.getByText("Same site")).toBeInTheDocument();
@@ -207,9 +199,7 @@ describe("<PublicDiscrepancies>", () => {
       ],
     });
     renderPage();
-    expect(
-      await screen.findByText("No source gives a homepage that loads."),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("No source gives a homepage that loads.")).toBeInTheDocument();
     expect(screen.queryByText("(error)")).not.toBeInTheDocument();
     expect(screen.queryByText("Copy report text")).not.toBeInTheDocument();
     expect(screen.queryByText("Report to JUFO")).not.toBeInTheDocument();
@@ -254,15 +244,11 @@ describe("<PublicDiscrepancies>", () => {
   });
 
   it("shows the not-verified note while no re-check artifact exists", async () => {
-    vi.mocked(apiGet).mockRejectedValue(
-      new ApiError(404, "/public/discrepancies"),
-    );
+    vi.mocked(apiGet).mockRejectedValue(new ApiError(404, "/public/discrepancies"));
 
     renderPage();
 
-    expect(
-      await screen.findByText("The re-check has not run yet."),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("The re-check has not run yet.")).toBeInTheDocument();
   });
 });
 
@@ -273,19 +259,12 @@ describe("next.config robots headers", () => {
         ? await nextConfig.headers()
         : (nextConfig.headers ?? []);
     const rules = Object.fromEntries(
-      headers.map(
-        (rule: {
-          source: string;
-          headers: { key: string; value: string }[];
-        }) => [
-          rule.source,
-          Object.fromEntries(rule.headers.map((h) => [h.key, h.value])),
-        ],
-      ),
+      headers.map((rule: { source: string; headers: { key: string; value: string }[] }) => [
+        rule.source,
+        Object.fromEntries(rule.headers.map((h) => [h.key, h.value])),
+      ]),
     );
-    expect(rules["/:inst/discrepancies"]["X-Robots-Tag"]).toBe(
-      "noindex, nofollow",
-    );
+    expect(rules["/:inst/discrepancies"]["X-Robots-Tag"]).toBe("noindex, nofollow");
     // One source covers every institution's copy of the report (/ut, /rug, …);
     // the dumps rules keep their own sources.
     expect(Object.keys(rules)).toContain("/dumps/:path*");
