@@ -375,3 +375,67 @@ def test_compliance_self_archiving_vor_vs_aam_rrs_vs_preprint():
     assert pre.overall_status == "non-compliant"
     sa_pre = next(r for r in pre.routes if r.route == "self_archiving")
     assert "preprint" in sa_pre.reason.lower()
+
+
+def _vor_policy(license_slug: str) -> dict:
+    """One free repository VoR entry, 0-month embargo, given license."""
+    return _merge_policies(
+        [
+            {
+                "publisher_policy": [
+                    {
+                        "id": 20,
+                        "open_access_prohibited": "no",
+                        "permitted_oa": [
+                            {
+                                "article_version": ["published"],
+                                "additional_oa_fee": "no",
+                                "license": [{"license": license_slug}],
+                                "location": {
+                                    "location": ["institutional_repository"],
+                                    "embargo": [{"amount_units": 0, "units": "months"}],
+                                },
+                            }
+                        ],
+                    }
+                ]
+            }
+        ],
+        20,
+    )
+
+
+def test_vor_funder_accepted_license_is_compliant_even_without_cc_by():
+    """NWO accepts cc_by AND cc_by_nd: a 0-month VoR route under cc_by_nd is
+    compliant; the route license only needs to be funder-accepted."""
+    res = evaluate_compliance(
+        459,
+        "NWO",
+        EMBARGO_6M_POLICY,
+        ComplianceJournalInput(
+            issn_l="1234-5678",
+            oa_type="hybrid",
+            jisc_in_opf=True,
+            jisc_policy=_vor_policy("cc_by_nd"),
+        ),
+    )
+    sa = next(r for r in res.routes if r.route == "self_archiving")
+    assert sa.status == "compliant"
+    assert "cc_by_nd" in sa.reason
+
+
+def test_vor_license_outside_funder_list_is_non_compliant():
+    res = evaluate_compliance(
+        459,
+        "NWO",
+        EMBARGO_6M_POLICY,
+        ComplianceJournalInput(
+            issn_l="1234-5678",
+            oa_type="hybrid",
+            jisc_in_opf=True,
+            jisc_policy=_vor_policy("cc_by_nc"),
+        ),
+    )
+    sa = next(r for r in res.routes if r.route == "self_archiving")
+    assert sa.status == "non-compliant"
+    assert "not funder-accepted" in sa.reason

@@ -72,8 +72,9 @@ OPEN_LICENSES: frozenset[str] = frozenset(
     }
 )
 
-#: Priority funders persisted in funder_compliance_answers after each harvest
-#: (NWO, ZonMw, European Commission Horizon Europe, ERC Horizon Europe).
+#: Priority funders persisted in funder_compliance_answers after each
+#: harvest, in id order: 459 NWO, 763 European Commission [Horizon Europe],
+#: 1389 European Research Council (Horizon Europe), 1397 ZonMw.
 PRIORITY_FUNDER_IDS: tuple[int, ...] = (459, 763, 1389, 1397)
 
 _DISCOUNT_RE = re.compile(r"\bdiscount\b", re.IGNORECASE)
@@ -82,7 +83,11 @@ _FREE_RE = re.compile(
     r"|at no cost|cost free|free publishing)\b",
     re.IGNORECASE,
 )
-_RRS_RE = re.compile(r"\brights?\s+retention\b|\brrs\b|\bplan\s*s\b", re.IGNORECASE)
+#: Rights-retention wording only. "Plan S" is deliberately not matched: a
+#: neutral mention ("Plan S funded authors may ...") is not a rights-retention
+#: demand, and no condition string in the live jisc_policies corpus mentions
+#: "rights retention" or "RRS" at all (checked 2026-12-20).
+_RRS_RE = re.compile(r"\brights?\s+retention\b|\brrs\b", re.IGNORECASE)
 
 _UPSERT_CHUNK = 1_000
 
@@ -288,6 +293,10 @@ def _evaluate_ta(journal: ComplianceJournalInput) -> ComplianceRouteOut:
             "capped": is_capped_deal(best_deal),
             "cap_reached": best_deal.cap_reached,
             "corresponding_authors_only": best_deal.corresponding_authors_only,
+            # Honest limit: whether the funder accepts this deal's coverage is
+            # not checked locally; the JCT /calculate prefill (JB-15 part 2)
+            # cross-checks it.
+            "funder_acceptance": "not checked locally",
         },
     )
 
@@ -372,6 +381,21 @@ def _evaluate_self_archiving(
     published_entries = _extract_version_entries(journal.jisc_policy, "published")
     submitted_entries = _extract_version_entries(journal.jisc_policy, "submitted")
 
+    def _accepted(route_lics: set[str]) -> set[str]:
+        # A funder that lists accepted licenses decides acceptance on its own
+        # list (NWO, for example, accepts cc_by and cc_by_nd); OPEN_LICENSES
+        # is the fallback only for funders without a license list.
+        return route_lics & funder_licenses if funder_licenses else route_lics & OPEN_LICENSES
+
+    def _license_fail(route_lics: set[str], version_label: str) -> str:
+        got = ", ".join(sorted(route_lics))
+        if funder_licenses:
+            req = ", ".join(sorted(funder_licenses))
+            return f"{version_label} repository license ({got}) is not funder-accepted ({req})"
+        return (
+            f"{version_label} repository license ({got}) is not an open reuse license (e.g. CC-BY)"
+        )
+
     rrs_detected = any(_entry_mentions_rrs(e) for e in (*accepted_entries, *published_entries))
     rrs_note: str | None = None
 
@@ -381,8 +405,7 @@ def _evaluate_self_archiving(
     for entry in published_entries:
         embargo = entry.get("embargo_months")
         lics = _normalize_license_set(entry.get("licenses"))
-        open_lics = lics & OPEN_LICENSES
-        accepted_lics = (lics & funder_licenses) if funder_licenses else open_lics
+        accepted_lics = _accepted(lics)
         embargo_ok = (
             embargo == 0
             if immediate_required
@@ -391,16 +414,17 @@ def _evaluate_self_archiving(
                 and (funder_max_embargo is None or embargo <= funder_max_embargo)
             )
         )
-        if embargo_ok and open_lics and accepted_lics and not _entry_mentions_rrs(entry):
+        if embargo_ok and accepted_lics and not _entry_mentions_rrs(entry):
             lic_label = ", ".join(sorted(accepted_lics))
+            license_kind = "funder-accepted license" if funder_licenses else "open license"
             return (
                 ComplianceRouteOut(
                     route="self_archiving",
                     label="Self-archiving (Green OA)",
                     status="compliant",
                     reason=(
-                        f"Immediate ({embargo}-month embargo), openly licensed ({lic_label})"
-                        " repository sharing of the published version (VoR)"
+                        f"Immediate ({embargo}-month embargo) repository sharing of the"
+                        f" published version (VoR) under a {license_kind} ({lic_label})"
                     ),
                     source="jisc_opf",
                     details={
@@ -428,15 +452,12 @@ def _evaluate_self_archiving(
                     "licenses": sorted(lics),
                 },
             )
-        elif lics and not open_lics:
+        elif lics and not accepted_lics:
             best_vor_non_compliant = best_vor_non_compliant or ComplianceRouteOut(
                 route="self_archiving",
                 label="Self-archiving (Green OA)",
                 status="non-compliant",
-                reason=(
-                    f"VoR repository license ({', '.join(sorted(lics))}) is not an open"
-                    " reuse license (e.g. CC-BY)"
-                ),
+                reason=_license_fail(lics, "VoR"),
                 source="jisc_opf",
                 details={
                     "version": "published",
@@ -478,9 +499,8 @@ def _evaluate_self_archiving(
     for entry in accepted_entries:
         embargo = entry.get("embargo_months")
         lics = _normalize_license_set(entry.get("licenses"))
-        open_lics = lics & OPEN_LICENSES
-        if _entry_mentions_rrs(entry) or (embargo == 0 and open_lics):
-            lic_label = ", ".join(sorted(open_lics or lics)) or "CC-BY"
+        if _entry_mentions_rrs(entry) or (embargo == 0 and _accepted(lics)):
+            lic_label = ", ".join(sorted(_accepted(lics) or lics)) or "CC-BY"
             note = (
                 f"AAM immediate repository sharing ({lic_label}) depends on author action"
                 " (deposit the accepted manuscript with the required license/statement)"
@@ -521,15 +541,12 @@ def _evaluate_self_archiving(
                 },
             )
             continue
-        if lics and not open_lics and (funder_licenses or immediate_required):
+        if lics and not _accepted(lics) and (funder_licenses or immediate_required):
             best_aam_non_compliant = best_aam_non_compliant or ComplianceRouteOut(
                 route="self_archiving",
                 label="Self-archiving (Green OA)",
                 status="non-compliant",
-                reason=(
-                    f"Accepted manuscript (AAM) license ({', '.join(sorted(lics))}) is not an open"
-                    " reuse license"
-                ),
+                reason=_license_fail(lics, "Accepted manuscript (AAM)"),
                 source="jisc_opf",
                 details={
                     "version": "accepted",
