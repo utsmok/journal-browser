@@ -1,12 +1,15 @@
 """Re-score author identities under the bibliocanon person_match cascade
-(JB-18): every row the cascade recomputes gets the new engine's
-status/method/confidence; curated rows (any row with an admin status
-flip in status_changes) are preserved by the resolver's sticky upsert.
+(JB-18): every unreviewed row takes the new engine's computed status,
+method and confidence; protected rows keep the stored state. A row is
+protected when it has an admin status flip in status_changes (curated)
+or its stored status is rejected — a human decision even when the log
+predates it. The same predicate drives the dry-run diff and the write,
+so the prediction equals what gets written.
 
 --dry-run computes the whole pass without writing (the sink collects the
 rows, the cache epoch stays put) and writes a diff report against the
 rows stored today: new matches, lost matches, changed matches (status /
-method / confidence), curated rows the pass would leave untouched, and
+method / confidence), protected rows the pass leaves untouched, and
 stale rows the pass no longer emits (they are never deleted; the review
 surface still shows them). Changed rows are bucketed by name script
 (Han / Hangul / other non-Latin / Latin multi-token / mononym) so
@@ -15,8 +18,8 @@ regressions surface per region.
 uv run python jobs/rescore_author_identities.py [--institution ut]
     [--dry-run] [--report backend/.audit/2026-12-20-jb18-rescore/diff.json]
 
-Without --dry-run this performs the real re-score (writes author_identities
-under the sticky rules); run the dry run first and audit the report.
+Without --dry-run this performs the real re-score (writes
+author_identities); run the dry run first and audit the report.
 """
 
 import asyncio
@@ -29,7 +32,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from journal_browser.config import get_settings
-from journal_browser.harvest.author_ids import resolve_author_ids
+from journal_browser.harvest.author_ids import protected_keys, resolve_author_ids
 from journal_browser.harvest.common import resolve_institution
 from journal_browser.models import AuthorIdentity, StatusChangeLog
 from journal_browser.queries import get_active_institutions
@@ -104,12 +107,13 @@ async def curated_keys(session) -> set[tuple]:
 
 
 def build_diff(current: dict, curated: set, computed: list[dict]) -> dict:
-    """Predicted final state (computed rows, curated statuses pinned)
-    against the rows stored now."""
+    """Predicted final state (the re-score write) against the rows stored
+    now. Protection uses the same predicate as the write path
+    (protected_keys), so what this reports is what gets written."""
+    protected = protected_keys(current, curated)
     new = []
     changed = []
-    curated_guarded = []
-    curated_unchanged = 0
+    protected_untouched = []
     unchanged = []
     computed_keys = {row_key(r) for r in computed}
     for row in computed:
@@ -124,17 +128,15 @@ def build_diff(current: dict, curated: set, computed: list[dict]) -> dict:
                     **vals,
                 }
             )
-        elif key in curated:
-            if vals["status"] != cur.status:
-                curated_guarded.append(
+        elif key in protected:
+            if vals["status"] != cur.status or vals["method"] != cur.method:
+                protected_untouched.append(
                     {
                         "key": key,
                         "stored": {"status": cur.status, "method": cur.method},
                         "computed": {"status": vals["status"], "method": vals["method"]},
                     }
                 )
-            else:
-                curated_unchanged += 1
         elif (
             vals["status"] != cur.status
             or vals["method"] != cur.method
@@ -171,15 +173,14 @@ def build_diff(current: dict, curated: set, computed: list[dict]) -> dict:
             "computed": len(computed),
             "new": len(new),
             "changed": len(changed),
-            "unchanged": len(unchanged) - curated_unchanged,
-            "curated_guarded": len(curated_guarded),
-            "curated_unchanged": curated_unchanged,
+            "unchanged": len(unchanged),
+            "protected_untouched": len(protected_untouched),
             "stale_not_recomputed": len(stale),
             "buckets": dict(buckets),
         },
         "new": new,
         "changed": changed,
-        "curated_guarded": curated_guarded,
+        "protected_untouched": protected_untouched,
         "stale": stale,
     }
 
@@ -194,7 +195,7 @@ def render_markdown(diff: dict) -> str:
         f"- new matches: {t['new']}",
         f"- changed matches: {t['changed']}",
         f"- unchanged: {t['unchanged']}",
-        f"- curated rows guarded (sticky keeps the stored status): {len(diff['curated_guarded'])}",
+        f"- protected rows untouched (curated or rejected): {len(diff['protected_untouched'])}",
         f"- stale rows not recomputed (kept as stored): {t['stale_not_recomputed']}",
         f"- changed/new by name bucket: {json.dumps(t['buckets'], sort_keys=True)}",
         "",
@@ -223,6 +224,19 @@ def render_markdown(diff: dict) -> str:
         lines.append(
             f"| {item.get('author_name') or ''} | {key} | {item['status']} | {item['method']} |"
         )
+    lines += [
+        "",
+        "## Protected rows (stored state kept)",
+        "",
+        "| author | key | stored status | stored method | computed status | computed method |",
+        "|---|---|---|---|---|---|",
+    ]
+    for item in diff["protected_untouched"]:
+        key = ":".join(str(part) for part in item["key"])
+        lines.append(
+            f"| | {key} | {item['stored']['status']} | {item['stored']['method']} "
+            f"| {item['computed']['status']} | {item['computed']['method']} |"
+        )
     return "\n".join(lines) + "\n"
 
 
@@ -236,8 +250,10 @@ async def main(code: str | None, dry_run: bool, report_dir: Path) -> None:
             institutions = await get_active_institutions(session)
         per_inst: dict[str, dict] = {}
         for institution in institutions:
-            current = await current_rows(session)
-            curated = await curated_keys(session)
+            iid = institution.id
+            current = {k: v for k, v in (await current_rows(session)).items() if k[0] == iid}
+            curated = {k for k in await curated_keys(session) if k[0] == iid}
+            protected = protected_keys(current, curated)
             computed: list[dict] = []
             stats = await resolve_author_ids(
                 session,
@@ -245,10 +261,9 @@ async def main(code: str | None, dry_run: bool, report_dir: Path) -> None:
                 run_sweeps=False,
                 dry_run=dry_run,
                 collect=computed,
+                rescore=True,
+                protected=protected,
             )
-            iid = institution.id
-            current = {k: v for k, v in current.items() if k[0] == iid}
-            curated = {k for k in curated if k[0] == iid}
             diff = build_diff(current, curated, computed)
             per_inst[institution.code or str(iid)] = {
                 "stats": {k: v for k, v in stats.items() if k != "seconds"},
@@ -265,7 +280,7 @@ async def main(code: str | None, dry_run: bool, report_dir: Path) -> None:
             "computed": p["diff"]["totals"]["computed"],
             "new": p["diff"]["totals"]["new"],
             "changed": p["diff"]["totals"]["changed"],
-            "curated_guarded": len(p["diff"]["curated_guarded"]),
+            "protected_untouched": len(p["diff"]["protected_untouched"]),
             "stale": p["diff"]["totals"]["stale_not_recomputed"],
             "buckets": p["diff"]["totals"]["buckets"],
         }

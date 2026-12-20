@@ -831,8 +831,31 @@ async def _load_orcid_employment_uuids(
     return {uuid for (uuid,) in rows.all()}
 
 
-async def _upsert_identities(session: AsyncSession, chunk: list[dict[str, Any]]) -> None:
+async def _upsert_identities(
+    session: AsyncSession, chunk: list[dict[str, Any]], *, sticky: bool = True
+) -> None:
     stmt = pg_insert(AuthorIdentity).values(chunk)
+    set_: dict[str, Any] = {
+        "method": stmt.excluded.method,
+        "confidence": stmt.excluded.confidence,
+        "n_works": stmt.excluded.n_works,
+        "orcid_corroborated": stmt.excluded.orcid_corroborated,
+        "evidence": stmt.excluded.evidence,
+        "updated_at": func.now(),
+    }
+    if sticky:
+        # Admin decisions are sticky: rejected stays rejected, confirmed
+        # is never silently demoted (additive-only spirit); only
+        # candidates follow new evidence.
+        set_["status"] = case(
+            (AuthorIdentity.status == "candidate", stmt.excluded.status),
+            else_=AuthorIdentity.status,
+        )
+    else:
+        # The re-score write: unprotected rows take their computed status
+        # (legacy auto-confirmed weak rows demote, strong candidates
+        # promote); protected rows never reach this statement.
+        set_["status"] = stmt.excluded.status
     await session.execute(
         stmt.on_conflict_do_update(
             index_elements=[
@@ -841,23 +864,21 @@ async def _upsert_identities(session: AsyncSession, chunk: list[dict[str, Any]])
                 AuthorIdentity.source,
                 AuthorIdentity.external_id,
             ],
-            set_={
-                "method": stmt.excluded.method,
-                "confidence": stmt.excluded.confidence,
-                "n_works": stmt.excluded.n_works,
-                "orcid_corroborated": stmt.excluded.orcid_corroborated,
-                "evidence": stmt.excluded.evidence,
-                # Admin decisions are sticky: rejected stays rejected,
-                # confirmed is never silently demoted (additive-only
-                # spirit); only candidates follow new evidence.
-                "status": case(
-                    (AuthorIdentity.status == "candidate", stmt.excluded.status),
-                    else_=AuthorIdentity.status,
-                ),
-                "updated_at": func.now(),
-            },
+            set_=set_,
         )
     )
+
+
+def protected_keys(current_rows: dict, curated: set) -> set:
+    """Keys the re-score must not touch: a status_changes entry makes a
+    row curated, and a rejected status is a human decision even when
+    the log predates it. One predicate for the re-score write path and
+    the dry-run diff, so the prediction equals what gets written."""
+    return curated | {
+        key
+        for key, row in current_rows.items()
+        if (row["status"] if isinstance(row, dict) else row.status) == "rejected"
+    }
 
 
 class _IdentitySink:
@@ -866,7 +887,10 @@ class _IdentitySink:
     row binds 10). Also keeps what the later rungs read back from the
     rows: the ids each person already bound, who is confirmed, and the
     row counts. ``write=False`` (the re-score dry run) keeps the
-    bookkeeping but collects the rows instead of upserting them."""
+    bookkeeping but collects the rows instead of upserting them.
+    ``apply`` (the re-score write) holds the protected keys: those rows
+    are left untouched and the rest take their computed status instead
+    of the nightly sticky rules."""
 
     def __init__(
         self,
@@ -874,21 +898,31 @@ class _IdentitySink:
         *,
         write: bool = True,
         collect: list[dict[str, Any]] | None = None,
+        apply: set[tuple] | None = None,
     ) -> None:
         self.session = session
         self.write = write
         self.collected = collect if collect is not None else []
+        self.apply = apply
         self.pending: list[dict[str, Any]] = []
         self.claimed: dict[str, set[str]] = defaultdict(set)
         self.confirmed_uuids: set[str] = set()
         self.proposed: set[tuple[str, str]] = set()
         self.rows = 0
         self.candidate_rows = 0
+        self.protected = 0
+
+    @staticmethod
+    def _key(row: dict[str, Any]) -> tuple:
+        return (row["institution_id"], row["author_pure_uuid"], row["source"], row["external_id"])
 
     async def add(self, rows: list[dict[str, Any]]) -> None:
         for row in rows:
             # Identities without an external id are noise (nothing collectable).
             if not row["external_id"]:
+                continue
+            if self.apply is not None and self._key(row) in self.apply:
+                self.protected += 1
                 continue
             if not self.write:
                 self.collected.append(row)
@@ -905,7 +939,11 @@ class _IdentitySink:
     async def flush(self) -> None:
         if self.write:
             for start in range(0, len(self.pending), UPSERT_CHUNK):
-                await _upsert_identities(self.session, self.pending[start : start + UPSERT_CHUNK])
+                await _upsert_identities(
+                    self.session,
+                    self.pending[start : start + UPSERT_CHUNK],
+                    sticky=self.apply is None,
+                )
         self.pending.clear()
 
 
@@ -1066,12 +1104,18 @@ async def resolve_author_ids(
     sweep_budget: int | None = None,
     dry_run: bool = False,
     collect: list[dict[str, Any]] | None = None,
+    rescore: bool = False,
+    protected: set[tuple] | None = None,
 ) -> dict[str, Any]:
     """Full resolution pass for one institution. run_sweeps=False (tests)
     resolves against store contents only. sweep_budget caps the trailing
     per-author works sweep (None = the settings default). dry_run=True
     (the re-score job) computes every identity row without writing:
     the sink collects them into `collect` and the cache epoch stays put.
+    rescore=True (the re-score job's write) leaves the keys in
+    `protected` (curated rows and every rejected row, see
+    protected_keys) untouched and gives all other rows their computed
+    status, replacing the nightly sticky rules.
 
     What stays in memory for the whole pass is global by nature and kept
     compact: one record per matched (person, work), the persons' ORCIDs
@@ -1267,7 +1311,9 @@ async def resolve_author_ids(
     orcid_claims = await _load_orcid_claims(session, iid)
     stats["orcid_claimed_persons"] = len(orcid_claims)
     # ── aggregation + corroboration + identity rows ─────────────────────
-    sink = _IdentitySink(session, write=not dry_run, collect=collect)
+    sink = _IdentitySink(
+        session, write=not dry_run, collect=collect, apply=protected if rescore else None
+    )
     per_arm, corroborated_alts = await _cascade_identities(
         institution,
         outcomes,
@@ -1395,6 +1441,7 @@ async def resolve_author_ids(
             "identity_rows": sink.rows,
             "confirmed_rows": sink.rows - sink.candidate_rows,
             "candidate_rows": sink.candidate_rows,
+            "rescore_protected_skipped": sink.protected,
             "corroborated_alts": corroborated_alts,
             "orcid_works": per_arm["orcid-works"]["confirmed"],
             "openaire": per_arm[SOURCE_OPENAIRE],
