@@ -264,12 +264,20 @@ async def main(code: str | None, dry_run: bool, report_dir: Path) -> None:
                 rescore=True,
                 protected=protected,
             )
-            diff = build_diff(current, curated, computed)
             per_inst[institution.code or str(iid)] = {
                 "stats": {k: v for k, v in stats.items() if k != "seconds"},
-                "diff": diff,
+                # The sink collects rows only in a dry run; a write run has
+                # nothing to diff against.
+                "diff": build_diff(current, curated, computed) if dry_run else None,
             }
     await engine.dispose()
+    if not dry_run:
+        written = ("identity_rows", "confirmed_rows", "candidate_rows", "rescore_protected_skipped")
+        summary = {
+            inst: {key: p["stats"].get(key) for key in written} for inst, p in per_inst.items()
+        }
+        print(json.dumps({"dry_run": False, "summary": summary}))
+        return
     report_dir.mkdir(parents=True, exist_ok=True)
     (report_dir / "diff.json").write_text(json.dumps(per_inst, indent=1, default=str))
     for code_, payload in per_inst.items():
