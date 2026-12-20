@@ -254,6 +254,38 @@ async def test_harvest_write_path_and_ttl(db, monkeypatch):
 
 
 @requires_db
+async def test_failed_check_is_retried_next_run(db, monkeypatch):
+    db.add(JiscRepository(id=1, name="RepOD", url="https://repod.icm.edu.pl/"))
+    await db.commit()
+
+    async def broken(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/repositories"):
+            return httpx.Response(200, content=LISTS["RepOD"].encode())
+        return httpx.Response(200, content=b"<not-re3data/>")
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(broken))
+    settings = Re3dataSettings(max_requests_per_second=None, max_concurrency=8)
+    monkeypatch.setattr(r3, "_client", lambda: Re3dataClient(settings=settings, http_client=http))
+    try:
+        first = await r3.harvest_re3data_repositories(db)
+    finally:
+        await http.aclose()
+    assert first["failed"] == 1
+
+    calls: list[str] = []
+    client, http = _serve_details(calls)
+    monkeypatch.setattr(r3, "_client", lambda: client)
+    try:
+        again = await r3.harvest_re3data_repositories(db)
+    finally:
+        await http.aclose()
+    assert again["skipped_recent"] == 0
+    assert again["matched_name"] == 1
+    repo = await db.get(JiscRepository, 1)
+    assert repo is not None and repo.re3data_id == "r3d100011903"
+
+
+@requires_db
 async def test_repository_facts_serving(db):
     db.add_all(
         [
@@ -262,9 +294,13 @@ async def test_repository_facts_serving(db):
                 name="Zenodo",
                 url="https://zenodo.org/",
                 re3data_id="r3d100010468",
-                re3data_certificates=[{"name": "CoreTrustSeal", "url": "https://cts.example/"}],
-                re3data_pid_systems=["DOI"],
-                re3data_licenses=["CC0"],
+                re3data_certificates=[
+                    {"name": "CoreTrustSeal", "url": "https://cts.example/"},
+                    {"name": "other", "url": None},
+                ],
+                # re3data's "other" and "none" entries carry no fact and stay off the panel.
+                re3data_pid_systems=["DOI", "none"],
+                re3data_licenses=["CC0", "other"],
             ),
             # Matched canon row without a re3data twin.
             JiscRepository(id=2, name="RepOD", url="https://repod.icm.edu.pl/"),

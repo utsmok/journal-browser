@@ -81,11 +81,16 @@ def _facts_payload(
         "certificates": [
             cert["name"]
             for cert in (certificates or [])
-            if isinstance(cert, dict) and cert.get("name")
+            if isinstance(cert, dict) and _named(cert.get("name"))
         ],
-        "pid_systems": [str(pid) for pid in (pid_systems or [])],
-        "licenses": [str(license) for license in (licenses or [])],
+        "pid_systems": [str(pid) for pid in (pid_systems or []) if _named(pid)],
+        "licenses": [str(license) for license in (licenses or []) if _named(license)],
     }
+
+
+def _named(value: Any) -> bool:
+    """re3data's "other" and "none" vocabulary entries tell a reader nothing."""
+    return bool(value) and str(value).casefold() not in ("other", "none")
 
 
 async def _canon_list(session: AsyncSession) -> list[tuple[str, str, dict[str, Any] | None]]:

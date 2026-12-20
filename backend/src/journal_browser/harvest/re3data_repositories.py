@@ -137,7 +137,8 @@ def facts_of(repo: Any) -> dict[str, Any]:
 
 
 async def _recent_checks(session: AsyncSession, keys: list[str], ttl_days: int) -> set[str]:
-    """jisc ids with a re3data check newer than the TTL."""
+    """jisc ids with a re3data check newer than the TTL; a failed check
+    does not count, so the next run retries it."""
     if not keys:
         return set()
     cutoff = datetime.now(UTC) - timedelta(days=ttl_days)
@@ -148,6 +149,7 @@ async def _recent_checks(session: AsyncSession, keys: list[str], ttl_days: int) 
             SourceRecord.source == SOURCE,
             SourceRecord.entity_type == ENTITY_TYPE,
             SourceRecord.source_pk.in_(keys),
+            ~SourceRecord.payload.has_key("error"),
         )
         .order_by(SourceRecord.source_pk, SourceRecord.harvested_at.desc(), SourceRecord.id.desc())
     )
