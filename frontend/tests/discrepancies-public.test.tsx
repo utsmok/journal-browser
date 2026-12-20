@@ -42,7 +42,9 @@ const PAGE: PublicDiscrepancyPage = {
       links: {},
     },
   ],
-  groups: [{ source: "openalex", field: "in_doaj", level: "conflict", count: 1 }],
+  groups: [
+    { source: "openalex", field: "in_doaj", level: "conflict", count: 1 },
+  ],
   summary: {
     generated_at: "2026-12-20T00:00:00Z",
     rows_total: 3,
@@ -75,14 +77,18 @@ describe("<PublicDiscrepancies>", () => {
 
     renderPage();
 
-    expect(await screen.findByText("Journal of Fusion Testing")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Journal of Fusion Testing"),
+    ).toBeInTheDocument();
     expect(screen.getByText("Listed in DOAJ")).toBeInTheDocument();
     // DOAJ's value is the kept one; OpenAlex's dissenting value is marked as its error.
     expect(screen.getAllByText("Yes").length).toBeGreaterThan(0);
     expect(screen.getByText("No")).toBeInTheDocument();
     expect(screen.getByText("(kept)")).toBeInTheDocument();
     expect(screen.getByText("(error)")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Copy report text" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Copy report text" }),
+    ).toBeInTheDocument();
   });
 
   it("shows the evidence note on a row the DOAJ journal list confirms", async () => {
@@ -105,7 +111,9 @@ describe("<PublicDiscrepancies>", () => {
     });
     renderPage();
     expect(
-      await screen.findByText(/DOAJ journal list of 2026-11-19/, { exact: false }),
+      await screen.findByText(/DOAJ journal list of 2026-11-19/, {
+        exact: false,
+      }),
     ).toBeInTheDocument();
     expect(
       screen.getByText("The re-check confirmed 1 of 3 listed disagreements."),
@@ -157,16 +165,54 @@ describe("<PublicDiscrepancies>", () => {
           issn_l: "2345-6781",
           field: "homepage",
           level: "minor",
-          values: { doaj: "https://journals.example.org/x", openalex: "https://example.org/x" },
+          values: {
+            doaj: "https://journals.example.org/x",
+            openalex: "https://example.org/x",
+          },
         },
       ],
     });
     renderPage();
-    expect(await screen.findByText("redirects to sciencedirect.com")).toBeInTheDocument();
+    expect(
+      await screen.findByText("redirects to sciencedirect.com"),
+    ).toBeInTheDocument();
     expect(screen.getByText("does not load (HTTP 404)")).toBeInTheDocument();
     expect(screen.getAllByText("(error)")).toHaveLength(2);
     expect(screen.getByText("Same site")).toBeInTheDocument();
     expect(screen.getByText("(differs)")).toBeInTheDocument();
+  });
+
+  it("offers no report when no homepage on the row loads", async () => {
+    const dead = {
+      state: "dead",
+      status: 404,
+      moved_to: null,
+      checked_at: "2026-12-20T00:00:00Z",
+    };
+    vi.mocked(apiGet).mockResolvedValue({
+      ...PAGE,
+      items: [
+        {
+          ...PAGE.items[0],
+          field: "homepage",
+          chosen: ["openalex"],
+          values: {
+            openalex: "http://old.example.org/a",
+            jufo: "http://old.example.org/b",
+          },
+          dissent: ["jufo"],
+          fix_at: { jufo: { url: "https://jufo.example/report" } },
+          links: { openalex: dead, jufo: dead },
+        },
+      ],
+    });
+    renderPage();
+    expect(
+      await screen.findByText("No source gives a homepage that loads."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("(error)")).not.toBeInTheDocument();
+    expect(screen.queryByText("Copy report text")).not.toBeInTheDocument();
+    expect(screen.queryByText("Report to JUFO")).not.toBeInTheDocument();
   });
 
   it("labels the APC listing field, formats price lists, and counts hidden price rows", async () => {
@@ -179,8 +225,21 @@ describe("<PublicDiscrepancies>", () => {
           values: { doaj: false, openalex: [{ value: 1650, currency: "EUR" }] },
         },
       ],
-      groups: [{ source: "openalex", field: "has_apc.apc_prices", level: "conflict", count: 1 }],
-      summary: { ...PAGE.summary, rows_total: 5, confirmed: 5, mismatched: 0, payload_missing: 0 },
+      groups: [
+        {
+          source: "openalex",
+          field: "has_apc.apc_prices",
+          level: "conflict",
+          count: 1,
+        },
+      ],
+      summary: {
+        ...PAGE.summary,
+        rows_total: 5,
+        confirmed: 5,
+        mismatched: 0,
+        payload_missing: 0,
+      },
     });
 
     renderPage();
@@ -195,11 +254,15 @@ describe("<PublicDiscrepancies>", () => {
   });
 
   it("shows the not-verified note while no re-check artifact exists", async () => {
-    vi.mocked(apiGet).mockRejectedValue(new ApiError(404, "/public/discrepancies"));
+    vi.mocked(apiGet).mockRejectedValue(
+      new ApiError(404, "/public/discrepancies"),
+    );
 
     renderPage();
 
-    expect(await screen.findByText("The re-check has not run yet.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("The re-check has not run yet."),
+    ).toBeInTheDocument();
   });
 });
 
@@ -210,12 +273,19 @@ describe("next.config robots headers", () => {
         ? await nextConfig.headers()
         : (nextConfig.headers ?? []);
     const rules = Object.fromEntries(
-      headers.map((rule: { source: string; headers: { key: string; value: string }[] }) => [
-        rule.source,
-        Object.fromEntries(rule.headers.map((h) => [h.key, h.value])),
-      ]),
+      headers.map(
+        (rule: {
+          source: string;
+          headers: { key: string; value: string }[];
+        }) => [
+          rule.source,
+          Object.fromEntries(rule.headers.map((h) => [h.key, h.value])),
+        ],
+      ),
     );
-    expect(rules["/:inst/discrepancies"]["X-Robots-Tag"]).toBe("noindex, nofollow");
+    expect(rules["/:inst/discrepancies"]["X-Robots-Tag"]).toBe(
+      "noindex, nofollow",
+    );
     // One source covers every institution's copy of the report (/ut, /rug, …);
     // the dumps rules keep their own sources.
     expect(Object.keys(rules)).toContain("/dumps/:path*");

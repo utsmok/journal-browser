@@ -48,6 +48,7 @@
   "linkDead": "does not load",
   "linkDeadStatus": "does not load (HTTP {status})",
   "linkMoved": "redirects to {site}",
+  "noWorkingHomepage": "No source gives a homepage that loads.",
   "copyCorrection": "Copy report text",
   "copied": "Report text copied",
   "copyFailed": "Copying failed. Try again in a moment.",
