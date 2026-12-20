@@ -4,8 +4,10 @@ bibliocanon keeps every raw response and adapted record in a SQLite
 store at ``{landing_dir}/mapper/canon.sqlite``; each fused Work is
 projected into Postgres `mapper_works` for fast queries. Tiers:
 `light` asks OpenAlex only, `full` asks OpenAlex, Crossref, OpenAIRE and
-DataCite (Europe PMC joins when the project setting ``europepmc`` is
-true). Identity is any of doi/openalex_id/pmid/pmcid/arxiv/s2: an
+DataCite. A source in `OPT_IN_SOURCES` joins the full tier only when the
+project setting of the same name is true (Europe PMC for biomedicine;
+the rest are slow and only add coverage in their own fields).
+Identity is any of doi/openalex_id/pmid/pmcid/arxiv/s2: an
 existing row is merged, never duplicated. Ids answered within
 `mapper_freshness_days` are skipped for the requested tier (the canon
 ``max_age`` applies the same rule to stored asks, so a rerun makes zero
@@ -53,11 +55,12 @@ logger = logging.getLogger(__name__)
 Tier = Literal["light", "full"]
 
 LIGHT_SOURCES: tuple[str, ...] = ("openalex",)
-FULL_SOURCES: tuple[str, ...] = (
-    "openalex",
-    "crossref",
-    "openaire",
-    "datacite",
+FULL_SOURCES: tuple[str, ...] = ("openalex", "crossref", "openaire", "datacite")
+
+#: Full-tier sources that join only when the project setting of the same
+#: name is true (slower lookups, partial-field coverage).
+OPT_IN_SOURCES: tuple[str, ...] = (
+    "europepmc",
     "pubmed",
     "icite",
     "rxiv",
@@ -162,11 +165,14 @@ def canon_store() -> Store:
 
 
 def tier_sources(tier: Tier, settings: dict[str, Any] | None = None) -> list[str]:
-    """The canon sources for one tier; Europe PMC only when the project
-    asks for it (biomedical literature, one DOI per request)."""
+    """The canon sources for one tier. Each opt-in source joins the full
+    tier only when the project setting of the same name is true."""
     sources = list(LIGHT_SOURCES if tier == "light" else FULL_SOURCES)
-    if tier == "full" and (settings or {}).get("europepmc") and "europepmc" in _KNOWN_SOURCES:
-        sources.append("europepmc")
+    if tier == "full":
+        wanted = settings or {}
+        sources.extend(
+            name for name in OPT_IN_SOURCES if wanted.get(name) is True and name in _KNOWN_SOURCES
+        )
     return sources
 
 

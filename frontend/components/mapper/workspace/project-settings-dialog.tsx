@@ -15,15 +15,38 @@ import { mapperPatch, type MapperProject } from "@/lib/mapper/api";
 type SettingsState = {
   institutionCode: string;
   europepmc: boolean;
+  pubmed: boolean;
+  icite: boolean;
+  rxiv: boolean;
+  dblp: boolean;
+  zenodo: boolean;
+  semanticscholar: boolean;
   coreFulltext: boolean;
   freshnessDays: string;
 };
+
+/** The extra full-tier sources, in dialog order; `key` is the project
+ * settings key and the state field name. */
+const EXTRA_SOURCES = [
+  { key: "pubmed", label: "settings.pubmed" },
+  { key: "icite", label: "settings.icite" },
+  { key: "rxiv", label: "settings.rxiv" },
+  { key: "dblp", label: "settings.dblp" },
+  { key: "zenodo", label: "settings.zenodo" },
+  { key: "semanticscholar", label: "settings.semanticscholar" },
+] as const;
 
 function settingsFrom(project: MapperProject): SettingsState {
   const settings = project.settings ?? {};
   return {
     institutionCode: project.institution_code ?? "",
     europepmc: settings.europepmc === true,
+    pubmed: settings.pubmed === true,
+    icite: settings.icite === true,
+    rxiv: settings.rxiv === true,
+    dblp: settings.dblp === true,
+    zenodo: settings.zenodo === true,
+    semanticscholar: settings.semanticscholar === true,
     coreFulltext: settings.core_fulltext === true,
     freshnessDays: settings.freshness_days != null ? String(settings.freshness_days) : "",
   };
@@ -38,6 +61,12 @@ export function mergeSettings(
   const merged: Record<string, unknown> = {
     ...current,
     europepmc: state.europepmc,
+    pubmed: state.pubmed,
+    icite: state.icite,
+    rxiv: state.rxiv,
+    dblp: state.dblp,
+    zenodo: state.zenodo,
+    semanticscholar: state.semanticscholar,
     core_fulltext: state.coreFulltext,
   };
   const days = Number.parseInt(state.freshnessDays, 10);
@@ -51,8 +80,9 @@ export function mergeSettings(
 
 /**
  * Project settings: the institution (the map's home view and the Pure
- * seeds read it), the Europe PMC opt-in, the CORE full-text option, and
- * the freshness window. Saves through the project PATCH.
+ * seeds read it), the Europe PMC opt-in, the extra full-tier sources,
+ * the CORE full-text option, and the freshness window. Saves through
+ * the project PATCH.
  */
 export function ProjectSettingsDialog({
   project,
@@ -141,6 +171,26 @@ export function ProjectSettingsDialog({
             {t("settings.europepmcHint")}
           </span>
         </label>
+        <div className="grid gap-2">
+          <p className="text-sm font-medium">{t("settings.extraSources")}</p>
+          {EXTRA_SOURCES.map(({ key, label }) => (
+            <label key={key} className="text-sm font-medium">
+              <span className="inline-flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={state[key]}
+                  onChange={(event) =>
+                    setState((value) => ({ ...value, [key]: event.target.checked }))
+                  }
+                />
+                {t(label)}
+              </span>
+            </label>
+          ))}
+          <p className="text-xs font-normal text-[var(--muted-foreground)]">
+            {t("settings.extraSourcesHint")}
+          </p>
+        </div>
         <label className="grid gap-1 text-sm font-medium">
           <span className="inline-flex items-center gap-2">
             <input

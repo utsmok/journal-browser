@@ -188,13 +188,27 @@ async def test_ensure_embeddings_hashes_and_stores(db, monkeypatch) -> None:
     assert calls == []
 
 
-def test_tier_sources_europepmc_setting() -> None:
+def test_tier_sources_opt_in_settings() -> None:
     assert works.tier_sources("light") == ["openalex"]
-    assert works.tier_sources("full") == [
+    # A project without the opt-in keys gets only the four default sources.
+    assert works.tier_sources("full") == ["openalex", "crossref", "openaire", "datacite"]
+    assert works.tier_sources(
+        "full",
+        {
+            "europepmc": True,
+            "pubmed": True,
+            "icite": True,
+            "rxiv": True,
+            "dblp": True,
+            "zenodo": True,
+            "semanticscholar": True,
+        },
+    ) == [
         "openalex",
         "crossref",
         "openaire",
         "datacite",
+        "europepmc",
         "pubmed",
         "icite",
         "rxiv",
@@ -203,7 +217,13 @@ def test_tier_sources_europepmc_setting() -> None:
         "semanticscholar",
     ]
     assert works.tier_sources("full", {"europepmc": True})[-1] == "europepmc"
-    assert works.tier_sources("light", {"europepmc": True}) == ["openalex"]
+    assert works.tier_sources("light", {"europepmc": True, "pubmed": True}) == ["openalex"]
+    assert works.tier_sources("full", {"pubmed": False, "dblp": 1}) == [
+        "openalex",
+        "crossref",
+        "openaire",
+        "datacite",
+    ]
 
 
 async def _no_client(*_a, **_k):  # pragma: no cover - seam stub
@@ -564,6 +584,14 @@ async def test_full_tier_failing_optin_source_does_not_break_the_resolve(
     (Semantic Scholar answering 403 anonymously) is recorded as a stored
     failed ask while the OpenAlex answer still fuses into a row."""
     monkeypatch.setattr(works, "canon_store", lambda: Store(tmp_path / "canon.sqlite"))
+    settings = {
+        "pubmed": True,
+        "icite": True,
+        "rxiv": True,
+        "dblp": True,
+        "zenodo": True,
+        "semanticscholar": True,
+    }
     stubs = {
         "openalex": _stub_openalex(),
         "semanticscholar": _stub_semanticscholar(),
@@ -575,7 +603,7 @@ async def test_full_tier_failing_optin_source_does_not_break_the_resolve(
             return _client
 
         monkeypatch.setattr(works.mapper_clients, source, _getter)
-    out = await works.lookup(db, ["10.1234/mapper-test"], tier="full")
+    out = await works.lookup(db, ["10.1234/mapper-test"], tier="full", settings=settings)
     assert out.keys() == {"10.1234/mapper-test"}
     row = await db.get(MapperWork, out["10.1234/mapper-test"])
     assert row.title == "A mapper test work"
