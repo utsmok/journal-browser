@@ -34,7 +34,7 @@
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "sigma": "^4.1.1",
-    "tailwind-merge": "^3.4.0",
+    "tailwind-merge": "^3.7.3",
     "umap-js": "^1.4.0"
   },
   "devDependencies": {
