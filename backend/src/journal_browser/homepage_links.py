@@ -56,7 +56,12 @@ def link_states(conn: Connection, records: Iterable[SourceRecord | None]) -> dic
     urls = _homepages(records)
     if not urls:
         return {}
-    rows = conn.execute(select(HomepageCheck).where(HomepageCheck.url.in_(urls))).scalars()
+    # Columns, not the entity: on a Core Connection, scalars() yields only the url.
+    rows = conn.execute(
+        select(
+            HomepageCheck.url, HomepageCheck.status, HomepageCheck.final_url, HomepageCheck.error
+        ).where(HomepageCheck.url.in_(urls))
+    )
     return {
         row.url: state
         for row in rows

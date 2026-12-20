@@ -10,7 +10,7 @@ from conftest import journal_factory, requires_db
 from journal_browser.harvest import homepage_links
 from journal_browser.harvest.homepage_links import check_homepages
 from journal_browser.harvest.venue_fusion import fuse_journal
-from journal_browser.homepage_links import LinkState, link_state
+from journal_browser.homepage_links import LinkState, link_state, link_states
 from journal_browser.models import HomepageCheck, Journal
 from journal_browser.source_payloads import issn_record, wikidata_record
 
@@ -122,6 +122,9 @@ async def test_check_requeues_journals_whose_link_state_changed(db, monkeypatch)
     assert await db.scalar(select(Journal.fused_at).where(Journal.issn_l == "1234-5679")) is None
     stored = await db.get(HomepageCheck, OLD)
     assert stored is not None and stored.final_url == NEW
+    # verify_discrepancies reads the states through a Core connection.
+    conn = await db.connection()
+    assert await conn.run_sync(link_states, _records()) == {OLD: LinkState.MOVED}
 
 
 @requires_db
