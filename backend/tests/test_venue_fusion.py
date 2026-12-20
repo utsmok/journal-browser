@@ -96,7 +96,7 @@ def test_stored_doaj_record_goes_through_bibliocanons_adapter():
     assert isinstance(facts, VenueFacts)
     assert facts.name == "Journal of Fusion Testing"
     assert facts.publisher == "Fusion Press"
-    assert facts.country is None  # the CSV names the country; the adapter takes ISO codes
+    assert facts.country == "NL"  # the CSV country name, mapped to its ISO code
     assert (facts.open_access, facts.in_doaj) == (True, True)
     assert [(price.value, price.currency) for price in facts.apc_prices or []] == [
         (1200.0, "EUR"),

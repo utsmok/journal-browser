@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any, cast
 from uuid import uuid4
 
+from bibliocanon.vocab import country_of
 from bibliofabric.doaj import DoajClient, DoajSettings
 from sqlalchemy import Table, bindparam, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -67,6 +68,7 @@ _C = {
     "pissn": "Journal ISSN (print version)",
     "eissn": "Journal EISSN (online version)",
     "publisher": "Publisher",
+    "country": "Country of publisher",
     "apc": "APC",
     "apc_amount": "APC amount",
     "licenses": "Journal license",
@@ -132,9 +134,9 @@ def _medium_issns(row: dict[str, str]) -> dict[str, str]:
 
 def journal_payload(row: dict[str, str], fields: dict[str, Any]) -> dict[str, Any]:
     """One CSV row as the DOAJ record its API serves (the ``bibjson``
-    shape), the form bibliocanon's DOAJ adapter reads. The publisher
-    country stays out: the CSV names countries and the adapter takes ISO
-    codes only, which OpenAlex's record carries."""
+    shape), the form bibliocanon's DOAJ adapter reads. The CSV names the
+    publisher country where the API gives its ISO code, so the name is
+    mapped to the code."""
     prices = []
     for amount in (row.get(_C["apc_amount"]) or "").split(";"):
         parts = amount.strip().split()
@@ -148,7 +150,10 @@ def journal_payload(row: dict[str, str], fields: dict[str, Any]) -> dict[str, An
             "title": (row.get(_C["title"]) or "").strip() or None,
             "alternative_title": (row.get(_PAYLOAD_C["alternative_title"]) or "").strip() or None,
             **_medium_issns(row),
-            "publisher": {"name": (row.get(_C["publisher"]) or "").strip() or None},
+            "publisher": {
+                "name": (row.get(_C["publisher"]) or "").strip() or None,
+                "country": country_of(row.get(_C["country"])),
+            },
             "license": [{"type": value} for value in fields["licenses"] or []],
             "language": fields["languages"],
             "subject": [
