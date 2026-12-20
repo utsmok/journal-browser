@@ -172,6 +172,35 @@ async def test_correction_drafts_name_the_record_and_the_values(db):
 
 
 @requires_db
+async def test_rejected_value_lists_at_conflict_level_with_its_reason(db):
+    """A value that fails the field's check (the ISSN Portal's II for
+    0001-6764) dissents at conflict level even when no other source
+    disagrees, and the report text names the reason."""
+    entry = {
+        "field": "country",
+        "strategy": "authority",
+        "chosen": ["openalex"],
+        "values": {"openalex": "AR"},
+        "dissent": [],
+        "conflict": "none",
+        "pinned": False,
+        "rejected": {"issn": {"value": "II", "reason": "II is not an ISO 3166-1 country code."}},
+    }
+    db.add(journal_factory("0001-6764", fused_provenance=[entry]))
+    await db.commit()
+
+    page = await venue_discrepancies(db)
+    assert [(row.field, row.level, row.dissent) for row in page.items] == [
+        ("country", "conflict", ["issn"])
+    ]
+    assert page.items[0].values == {"openalex": "AR", "issn": "II"}
+    assert page.items[0].rejected == {"issn": "II is not an ISO 3166-1 country code."}
+    drafts = await correction_drafts(db, "0001-6764", "country")
+    assert drafts is not None
+    assert "II is not an ISO 3166-1 country code." in drafts["issn"]
+
+
+@requires_db
 async def test_discrepancies_follow_a_new_fusion(db):
     """The index is built per cache epoch: a fusion that stamps new
     provenance and bumps the epoch changes the listing."""

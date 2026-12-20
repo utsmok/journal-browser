@@ -506,6 +506,9 @@ class VenueDiscrepancyOut(BaseModel):
     chosen: list[str] = []
     values: dict[str, Any] = {}
     dissent: list[str] = []
+    rejected: dict[str, str] = {}
+    """Dissenting sources whose value fails the field's check, with the
+    reason; such a value is wrong whatever the other sources say."""
     fix_at: dict[str, CorrectionChannel] = {}
 
 

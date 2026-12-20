@@ -60,7 +60,7 @@ from journal_browser.schemas import (
     VerificationSummaryOut,
     VerifiedDiscrepancyOut,
 )
-from journal_browser.services.venue_discrepancies import DISAGREEMENTS_SQL
+from journal_browser.services.venue_discrepancies import DISAGREEMENTS_SQL, listed_entry
 from journal_browser.source_payloads import (
     crossref_record,
     issn_record,
@@ -273,11 +273,12 @@ def _verify_row(
             reasons=["the stored payloads no longer fuse this journal"],
             missing=sorted(missing),
         )
-    if missing & set(entry["values"]):
+    named = set(entry["values"]) | set(entry.get("rejected") or {})
+    if missing & named:
         return RowVerificationOut(
             status="payload_missing",
             reasons=["payload absent or unreadable for a named source"],
-            missing=sorted(missing & set(entry["values"])),
+            missing=sorted(missing & named),
         )
     fresh = _fresh_cross_field(venue) if field == APC_CROSS_FIELD else fresh_entries.get(field)
     if fresh is None:
@@ -296,6 +297,8 @@ def _verify_row(
     for source in fresh["values"]:
         if source not in entry["values"]:
             reasons.append(f"{source} now carries a value the listing does not show")
+    if _cell(entry.get("rejected") or {}) != _cell(fresh.get("rejected") or {}):
+        reasons.append("the values that fail the field's check changed")
     if sorted(entry["chosen"]) != sorted(fresh["chosen"]):
         reasons.append("the kept sources changed")
     if sorted(entry["dissent"]) != sorted(fresh["dissent"]):
@@ -433,29 +436,28 @@ async def _verify(session: AsyncSession, *, dry_run: bool) -> DiscrepancyVerific
                 fresh_fields = {
                     name
                     for name, entry in fresh_entries.items()
-                    if entry["conflict"] != ConflictLevel.NONE.value
+                    if entry["conflict"] != ConflictLevel.NONE.value or entry.get("rejected")
                 }
                 unlisted_new += len(fresh_fields - listed_fields)
                 if _fresh_cross_field(venue) is not None and APC_CROSS_FIELD not in listed_fields:
                     unlisted_new += 1
             for entry in listed[issn_l]["entries"]:
                 outcome = _verify_row(entry, venue, fresh_entries, missing, row, records, dump_at)
+                shown = listed_entry(entry)
                 verified.append(
                     VerifiedDiscrepancyOut(
                         issn_l=issn_l,
                         title=listed[issn_l]["title"],
                         openalex_id=listed[issn_l]["openalex_id"],
                         field=entry["field"],
-                        level=entry["conflict"],
                         chosen=entry["chosen"],
-                        values=entry["values"],
-                        dissent=entry["dissent"],
                         verification=outcome,
+                        **shown,
                     )
                 )
                 field_counts = by_field.setdefault(entry["field"], VerificationCounts())
                 setattr(field_counts, outcome.status, getattr(field_counts, outcome.status) + 1)
-                for source in entry["dissent"] or ["(none)"]:
+                for source in shown["dissent"] or ["(none)"]:
                     source_counts = by_source.setdefault(source, VerificationCounts())
                     setattr(
                         source_counts, outcome.status, getattr(source_counts, outcome.status) + 1

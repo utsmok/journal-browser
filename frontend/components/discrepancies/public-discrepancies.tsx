@@ -161,9 +161,12 @@ export function PublicDiscrepancies() {
     perSource.set(group.source, (perSource.get(group.source) ?? 0) + group.count);
     perField.set(group.field, (perField.get(group.field) ?? 0) + group.count);
   }
-  const allCount = [...perSource.values()].reduce((sum, n) => sum + n, 0);
-  // Without the checkbox the groups count conflicts only; the rest of the
-  // confirmed rows are the hidden price differences.
+  // Each listed row has one field, so the field counts add up to the rows
+  // at the selected level; the source counts do not, as a row can name two
+  // dissenting sources.
+  const allCount = [...perField.values()].reduce((sum, n) => sum + n, 0);
+  // Without the checkbox the list holds conflicts only; the rest of the
+  // confirmed rows are the hidden small differences.
   const hiddenMinor =
     summary && !includeMinor ? summary.confirmed + summary.confirmed_absent - allCount : 0;
 
@@ -205,7 +208,7 @@ export function PublicDiscrepancies() {
               setPage(0);
             }}
           >
-            <option value="all">{t("all", { count: formatInt(data?.total ?? 0) })}</option>
+            <option value="all">{t("all", { count: formatInt(allCount) })}</option>
             {[...perSource].map(([name, count]) => (
               <option key={name} value={name}>
                 {labelOf(t, SOURCE_KEYS, name)} ({formatInt(count)})
@@ -226,7 +229,7 @@ export function PublicDiscrepancies() {
               setPage(0);
             }}
           >
-            <option value="all">{t("all", { count: formatInt(data?.total ?? 0) })}</option>
+            <option value="all">{t("all", { count: formatInt(allCount) })}</option>
             {[...perField].map(([name, count]) => (
               <option key={name} value={name}>
                 {labelOf(t, FIELD_KEYS, name)} ({formatInt(count)})
@@ -297,7 +300,18 @@ export function PublicDiscrepancies() {
                             )}
                             {!allDead && item.dissent.includes(name) && (
                               <span className="ml-1 text-xs text-muted-foreground">
-                                ({item.level === "conflict" ? t("error") : t("differs")})
+                                {/* A value that fails the field's check, or a homepage
+                                    that no longer loads or moved, is wrong. */}
+                                (
+                                {item.rejected[name] || item.links?.[name]
+                                  ? t("error")
+                                  : t("differs")}
+                                )
+                              </span>
+                            )}
+                            {item.rejected?.[name] && (
+                              <span className="block text-xs text-muted-foreground">
+                                {item.rejected[name]}
                               </span>
                             )}
                             {item.links?.[name] && (

@@ -9579,6 +9579,13 @@ export interface components {
              */
             dissent: string[];
             /**
+             * Rejected
+             * @default {}
+             */
+            rejected: {
+                [key: string]: string;
+            };
+            /**
              * Fix At
              * @default {}
              */
@@ -11090,6 +11097,13 @@ export interface components {
              * @default []
              */
             dissent: string[];
+            /**
+             * Rejected
+             * @default {}
+             */
+            rejected: {
+                [key: string]: string;
+            };
             /**
              * Fix At
              * @default {}

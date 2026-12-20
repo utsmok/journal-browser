@@ -43880,6 +43880,14 @@
             "title": "Dissent",
             "default": []
           },
+          "rejected": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Rejected",
+            "default": {}
+          },
           "fix_at": {
             "additionalProperties": {
               "$ref": "#/components/schemas/CorrectionChannel"
@@ -48199,6 +48207,14 @@
             "type": "array",
             "title": "Dissent",
             "default": []
+          },
+          "rejected": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Rejected",
+            "default": {}
           },
           "fix_at": {
             "additionalProperties": {

@@ -20,6 +20,7 @@ only the stored fields, like bibliocanon's ``agreement()``.
 
 from collections import Counter
 from collections.abc import Iterable
+from typing import Any
 
 from bibliocanon.discrepancies import (
     APC_CROSS_FIELD,
@@ -52,6 +53,7 @@ DISAGREEMENTS_SQL = text(
     " SELECT j.issn_l, j.title, j.openalex_id, entry"
     " FROM journals j CROSS JOIN LATERAL jsonb_array_elements(j.fused_provenance) entry"
     " WHERE entry->>'conflict' <> 'none'"
+    "  OR coalesce(entry->'rejected', '{}'::jsonb) <> '{}'::jsonb"
     " UNION ALL"
     # The cross-field row: values merge like bibliocanon's setdefault,
     # the has_apc winner source (jsonb || keeps the right side's key),
@@ -82,6 +84,20 @@ PROVENANCE_ROWS_SQL = text(
 )
 
 _LEVELS = {"conflict": ConflictLevel.CONFLICT, "minor": ConflictLevel.MINOR}
+
+
+def listed_entry(entry: dict[str, Any]) -> dict[str, Any]:
+    """One stored provenance entry as the listing shows it, the way
+    bibliocanon lists discrepancies: a value that fails the field's check
+    is wrong whatever the other sources say, so it dissents at conflict
+    level, beside the reason."""
+    rejected = entry.get("rejected") or {}
+    return {
+        "level": "conflict" if rejected else entry["conflict"],
+        "values": {**entry["values"], **{s: r["value"] for s, r in rejected.items()}},
+        "dissent": [*entry["dissent"], *rejected],
+        "rejected": {s: r["reason"] for s, r in rejected.items()},
+    }
 
 
 def correction_channels(sources: list[str]) -> dict[str, CorrectionChannel]:
@@ -140,13 +156,12 @@ async def _build(session: AsyncSession) -> VenueDiscrepancyIndex:
                 title=title,
                 openalex_id=openalex_id,
                 field=entry["field"],
-                level=entry["conflict"],
                 chosen=entry["chosen"],
-                values=entry["values"],
-                dissent=entry["dissent"],
-                fix_at=correction_channels(entry["dissent"]),
+                fix_at=correction_channels(listed["dissent"]),
+                **listed,
             )
             for issn_l, title, openalex_id, entry in rows
+            for listed in [listed_entry(entry)]
         ],
         agreement=agreement,
     )
@@ -156,7 +171,7 @@ async def _index(session: AsyncSession) -> VenueDiscrepancyIndex:
     epoch = await cache_epoch(session)
     return await cache_build(
         SNAPSHOT_CACHE,
-        ("venue_discrepancies_v1", epoch),
+        ("venue_discrepancies_v2", epoch),
         SNAPSHOT_TTL,
         lambda: _build(session),
     )
@@ -252,11 +267,12 @@ async def correction_drafts(
         )
         if listed is None:
             return None
-        level, chosen, values, dissent = (
+        level, chosen, values, dissent, rejected = (
             _LEVELS[listed.level],
             listed.chosen,
             listed.values,
             listed.dissent,
+            {},
         )
     else:
         entry = next(
@@ -267,14 +283,15 @@ async def correction_drafts(
             ),
             None,
         )
-        if entry is None or entry.conflict not in _LEVELS.values():
+        if entry is None or (entry.conflict not in _LEVELS.values() and not entry.rejected):
             return None
         level, chosen, values, dissent = (
-            entry.conflict,
+            ConflictLevel.CONFLICT if entry.rejected else entry.conflict,
             entry.chosen,
-            entry.values,
-            entry.dissent,
+            {**entry.values, **{s: r.value for s, r in entry.rejected.items()}},
+            [*entry.dissent, *entry.rejected],
         )
+        rejected = {s: r.reason for s, r in entry.rejected.items()}
     item = Discrepancy(
         kind=EntityKind.VENUE,
         canonical_id=f"urn:biblio:venue:issnl:{issn_l}",
@@ -284,6 +301,7 @@ async def correction_drafts(
         chosen_value=values.get(chosen[0]) if chosen else None,
         values=values,
         dissent=dissent,
+        rejected=rejected,
         fix_at={s: CORRECTIONS[s] for s in dissent if s in CORRECTIONS},
     )
     venue = Venue(

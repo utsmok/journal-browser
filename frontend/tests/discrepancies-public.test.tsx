@@ -37,6 +37,7 @@ const PAGE: PublicDiscrepancyPage = {
       chosen: ["doaj"],
       values: { doaj: true, openalex: false },
       dissent: ["openalex"],
+      rejected: {},
       fix_at: {},
       evidence: null,
       links: {},
@@ -77,11 +78,11 @@ describe("<PublicDiscrepancies>", () => {
 
     expect(await screen.findByText("Journal of Fusion Testing")).toBeInTheDocument();
     expect(screen.getByText("Listed in DOAJ")).toBeInTheDocument();
-    // DOAJ's value is the kept one; OpenAlex's dissenting value is marked as its error.
+    // DOAJ's value is the kept one; OpenAlex's value differs from it.
     expect(screen.getAllByText("Yes").length).toBeGreaterThan(0);
     expect(screen.getByText("No")).toBeInTheDocument();
     expect(screen.getByText("(kept)")).toBeInTheDocument();
-    expect(screen.getByText("(error)")).toBeInTheDocument();
+    expect(screen.getByText("(differs from the value OJB uses)")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy report text" })).toBeInTheDocument();
   });
 
@@ -123,6 +124,25 @@ describe("<PublicDiscrepancies>", () => {
       "The re-check confirmed 1 of 3 listed disagreements. Withheld: 1 because the source records now give different values, and 1 because a source record is missing.",
     );
     expect(note).toBeInTheDocument();
+  });
+
+  it("marks a value that fails the field's check as an error, with the reason", async () => {
+    vi.mocked(apiGet).mockResolvedValue({
+      ...PAGE,
+      items: [
+        {
+          ...PAGE.items[0],
+          field: "country",
+          chosen: ["openalex"],
+          values: { openalex: "AR", issn: "II" },
+          dissent: ["issn"],
+          rejected: { issn: "II is not an ISO 3166-1 country code." },
+        },
+      ],
+    });
+    renderPage();
+    expect(await screen.findByText("(error)")).toBeInTheDocument();
+    expect(screen.getByText("II is not an ISO 3166-1 country code.")).toBeInTheDocument();
   });
 
   it("says which homepage no longer loads or moved, and names minor homepage rows", async () => {
@@ -171,7 +191,7 @@ describe("<PublicDiscrepancies>", () => {
     expect(screen.getByText("does not load (HTTP 404)")).toBeInTheDocument();
     expect(screen.getAllByText("(error)")).toHaveLength(2);
     expect(screen.getByText("Same site")).toBeInTheDocument();
-    expect(screen.getByText("(differs)")).toBeInTheDocument();
+    expect(screen.getByText("(differs from the value OJB uses)")).toBeInTheDocument();
   });
 
   it("offers no report when no homepage on the row loads", async () => {
@@ -238,7 +258,7 @@ describe("<PublicDiscrepancies>", () => {
     expect(screen.getByText("1,650 EUR")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "The re-check confirmed 5 of 5 listed disagreements. The list shows 1 conflicts. It hides 4 prices that differ only in currency or by less than 1%.",
+        "The re-check confirmed 5 of 5 listed disagreements. The list shows 1 conflicts. It hides 4 small differences, such as another spelling of a name or a price in another currency.",
       ),
     ).toBeInTheDocument();
   });

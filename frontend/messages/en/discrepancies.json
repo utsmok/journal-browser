@@ -10,12 +10,12 @@
   "loading": "Loading disagreements…",
   "sourceLabel": "Source to report",
   "fieldLabel": "Field",
-  "includeMinor": "Include prices given in another currency or within 1%",
+  "includeMinor": "Include small differences",
   "range": "{from} to {to} of {total}",
   "previous": "Previous page",
   "next": "Next page",
   "emptyFiltered": "No disagreements match these filters.",
-  "empty": "No verified conflicts. Select Include prices given in another currency or within 1% to show the smaller price differences.",
+  "empty": "No verified conflicts. Select Include small differences to show the smaller ones.",
   "caption": "Journal fields on which the sources disagree",
   "colJournal": "Journal",
   "colField": "Field",
@@ -44,7 +44,7 @@
   "valueNo": "No",
   "kept": "kept",
   "error": "error",
-  "differs": "differs",
+  "differs": "differs from the value OJB uses",
   "linkDead": "does not load",
   "linkDeadStatus": "does not load (HTTP {status})",
   "linkMoved": "redirects to {site}",
@@ -56,5 +56,5 @@
   "loadFailed": "The disagreement list could not be loaded. Try again in a moment.",
   "notVerified": "The re-check has not run yet.",
   "field_has_apc": "Charges an APC",
-  "hiddenMinor": "The list shows {shown} conflicts. It hides {hidden} prices that differ only in currency or by less than 1%."
+  "hiddenMinor": "The list shows {shown} conflicts. It hides {hidden} small differences, such as another spelling of a name or a price in another currency."
 }

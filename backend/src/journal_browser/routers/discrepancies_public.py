@@ -46,6 +46,11 @@ async def list_public_discrepancies(
     if artifact is None:
         raise HTTPException(404, "not verified yet: jobs/verify_discrepancies.py writes the report")
     levels = {"conflict", "minor"} if include_minor else {"conflict"}
+    listed = [
+        row
+        for row in artifact.rows
+        if row.verification.status in ("confirmed", "confirmed_absent") and row.level in levels
+    ]
     shown = [
         # The channels are bibliocanon's current CORRECTIONS, not job output.
         PublicDiscrepancyOut(
@@ -53,13 +58,11 @@ async def list_public_discrepancies(
             fix_at=correction_channels(row.dissent),
             evidence=row.verification.evidence,
         )
-        for row in artifact.rows
-        if row.verification.status in ("confirmed", "confirmed_absent")
-        and row.level in levels
-        and (source is None or source in row.dissent)
-        and (field is None or row.field == field)
+        for row in listed
+        if (source is None or source in row.dissent) and (field is None or row.field == field)
     ]
-    groups = Counter((s, row.field, row.level) for row in shown for s in row.dissent)
+    # The filter menus count every listed row, whatever the filters select.
+    groups = Counter((s, row.field, row.level) for row in listed for s in row.dissent)
     page = shown[offset : offset + limit]
     homepages = [row for row in page if row.field == "homepage"]
     links = await homepage_links(
