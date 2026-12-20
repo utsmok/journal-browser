@@ -186,7 +186,15 @@ def sandbox(tmp_path):
         "JB_DATABASE_URL": "postgresql+asyncpg://u:p@db:5432/x",
         "JB_BACKUP_DIR": str(tmp_path / "backups"),
     }
-    for key in ("JB_ALERT_HOST", "REAPED", "FAIL_DUMP", "FAIL_RESTORE"):
+    for key in (
+        "JB_ALERT_HOST",
+        "JB_HEARTBEAT_REFRESH_URL",
+        "JB_HEARTBEAT_SOURCE_URL",
+        "JB_HEARTBEAT_BACKUP_URL",
+        "REAPED",
+        "FAIL_DUMP",
+        "FAIL_RESTORE",
+    ):
         env.pop(key, None)
     _Receiver.posts, _Receiver.gets = [], []
     yield Sandbox(tmp_path, env, _Receiver.posts, _Receiver.gets)
