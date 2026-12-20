@@ -126,7 +126,7 @@ _URL_LABELS = (
     (re.compile(r"opendatacommons\.org/licenses/odbl"), "ODbL"),
     (re.compile(r"opendatacommons\.org/licenses/by"), "ODC-By"),
     (re.compile(r"opendatacommons\.org/licenses/pddl"), "PDDL"),
-    (re.compile(r"rightsstatements\.org/.*/InC/"), "In copyright"),
+    (re.compile(r"rightsstatements\.org/.*/InC/"), "Copyright"),
     (re.compile(r"(opensource\.org/licenses?/mit|spdx\.org/licenses/MIT)", re.IGNORECASE), "MIT"),
     (re.compile(r"gnu\.org/licenses/lgpl-3"), "LGPL 3.0"),
     (re.compile(r"gnu\.org/licenses/gpl-3"), "GPL 3.0"),
@@ -140,6 +140,7 @@ _NAME_LABELS = {
     "ODC": "Open Data Commons",
     "Copyrights": "Copyright",
     "OGL": "Open Government Licence",
+    "OGLC": "Open Government Licence Canada",
     "Apache License 2.0": "Apache 2.0",
 }
 

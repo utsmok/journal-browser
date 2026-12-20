@@ -54,7 +54,7 @@ _DISPUTED_URLS = text(
     FROM journals j,
          jsonb_array_elements(j.fused_provenance) p,
          jsonb_each_text(p->'values') v
-    WHERE p->>'field' = 'homepage' AND p->>'conflict' <> 'none'
+    WHERE p->>'field' = 'homepage' AND p->>'conflict' <> 'none' AND v.value <> ''
     """
 )
 
@@ -113,11 +113,12 @@ async def check_homepages(
     next fusion pass."""
     disputed = {row.url for row in await session.execute(_DISPUTED_URLS)}
     cutoff = datetime.now(UTC) - timedelta(days=ttl_days)
+    # The table holds only disputed homepages, so reading it whole is
+    # cheaper than an IN list past asyncpg's 32,767-argument limit.
     previous = {
         row.url: row
-        for row in (
-            await session.execute(select(HomepageCheck).where(HomepageCheck.url.in_(disputed)))
-        ).scalars()
+        for row in (await session.execute(select(HomepageCheck))).scalars()
+        if row.url in disputed
     }
     due = sorted(
         url for url in disputed if url not in previous or previous[url].checked_at < cutoff
