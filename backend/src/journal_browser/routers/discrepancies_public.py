@@ -24,7 +24,7 @@ from ..schemas import (
     VenueDiscrepancyGroupOut,
 )
 from ..services.discrepancy_verification import load_verification
-from ..services.venue_discrepancies import correction_drafts
+from ..services.venue_discrepancies import correction_channels, correction_drafts
 from .admin.auth import SessionDep
 
 router = APIRouter(prefix="/public", tags=["public"])
@@ -46,7 +46,12 @@ async def list_public_discrepancies(
         raise HTTPException(404, "not verified yet: jobs/verify_discrepancies.py writes the report")
     levels = {"conflict", "minor"} if include_minor else {"conflict"}
     shown = [
-        PublicDiscrepancyOut(**row.model_dump(), evidence=row.verification.evidence)
+        # The channels are bibliocanon's current CORRECTIONS, not job output.
+        PublicDiscrepancyOut(
+            **row.model_dump(exclude={"fix_at"}),
+            fix_at=correction_channels(row.dissent),
+            evidence=row.verification.evidence,
+        )
         for row in artifact.rows
         if row.verification.status in ("confirmed", "confirmed_absent")
         and row.level in levels

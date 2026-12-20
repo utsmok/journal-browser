@@ -110,6 +110,19 @@ async def test_public_page_lists_verified_rows_only(client):
     assert (await client.get("/api/v1/public/discrepancies?source=doaj")).json()["total"] == 0
 
 
+@requires_db
+async def test_public_rows_carry_the_current_correction_channels(client):
+    """The re-check artifact stores no channels; the page adds bibliocanon's
+    current ones, so a JUFO dissent links to the JUFO change proposal."""
+    row = _row("1234-5679", "homepage", "conflict", "confirmed")
+    row["values"] = {"doaj": "https://journal.example/", "jufo": "https://old.example/"}
+    row["dissent"] = ["jufo"]
+    _write_artifact([row])
+    [item] = (await client.get("/api/v1/public/discrepancies")).json()["items"]
+    assert list(item["fix_at"]) == ["jufo"]
+    assert "propose-a-change" in item["fix_at"]["jufo"]["url"]
+
+
 async def test_public_page_answers_404_before_the_first_verification(client):
     assert (await client.get("/api/v1/public/discrepancies")).status_code == 404
     assert (

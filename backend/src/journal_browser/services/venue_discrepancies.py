@@ -81,7 +81,7 @@ PROVENANCE_ROWS_SQL = text(
 _LEVELS = {"conflict": ConflictLevel.CONFLICT, "minor": ConflictLevel.MINOR}
 
 
-def _channels(sources: list[str]) -> dict[str, CorrectionChannel]:
+def correction_channels(sources: list[str]) -> dict[str, CorrectionChannel]:
     return {
         source: CorrectionChannel(**CORRECTIONS[source].model_dump())
         for source in sources
@@ -141,7 +141,7 @@ async def _build(session: AsyncSession) -> VenueDiscrepancyIndex:
                 chosen=entry["chosen"],
                 values=entry["values"],
                 dissent=entry["dissent"],
-                fix_at=_channels(entry["dissent"]),
+                fix_at=correction_channels(entry["dissent"]),
             )
             for issn_l, title, openalex_id, entry in rows
         ],
