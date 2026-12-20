@@ -2092,6 +2092,8 @@ export interface paths {
          *
          *     Reads the cached ``funder_compliance_answers`` row when present, falling
          *     back to the local engine live for funders outside the precomputed set.
+         *     ``jct`` carries the Journal Checker Tool's own answer when it covers the
+         *     funder: stored by the monthly prefill, fetched once live on a miss.
          */
         get: operations["journal_compliance_api_v1__institution_code__journals__issn_l__compliance_get"];
         put?: never;
@@ -7794,6 +7796,48 @@ export interface components {
              */
             by_year: components["schemas"]["IntegrityRetractionYear"][];
         };
+        /**
+         * JctRouteVerdictOut
+         * @description JCT's verdict for one of its routes: our four keys, plus the
+         *     `hybrid` route JCT adds (an APC-in-a-hybrid check with no local
+         *     counterpart) and which can flip its overall verdict.
+         */
+        JctRouteVerdictOut: {
+            /** Route */
+            route: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "compliant" | "non-compliant" | "cannot tell";
+        };
+        /**
+         * JctSecondOpinionOut
+         * @description The Journal Checker Tool's own /calculate answer, stored from the
+         *     monthly prefill (or fetched on demand). A second opinion only: OJB's
+         *     verdict is never merged with it.
+         */
+        JctSecondOpinionOut: {
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "compliant" | "non-compliant" | "cannot tell";
+            /** Compliant */
+            compliant?: boolean | null;
+            /**
+             * Routes
+             * @default []
+             */
+            routes: components["schemas"]["JctRouteVerdictOut"][];
+            /**
+             * Fetched At
+             * Format: date-time
+             */
+            fetched_at: string;
+            /** Url */
+            url: string;
+        };
         /** JobOut */
         JobOut: {
             /** Id */
@@ -7958,6 +8002,9 @@ export interface components {
         /**
          * JournalComplianceResponse
          * @description Additive 4-route JCT-mirror compliance verdict for one journal and funder.
+         *
+         *     `jct` carries the Journal Checker Tool's own answer when it has one for
+         *     this funder: a second opinion, never merged into `overall_status`.
          */
         JournalComplianceResponse: {
             /** Issn L */
@@ -7990,6 +8037,7 @@ export interface components {
             source: "local_engine" | "table";
             /** Computed At */
             computed_at?: string | null;
+            jct?: components["schemas"]["JctSecondOpinionOut"] | null;
         };
         /** JournalDetailResponse */
         JournalDetailResponse: {

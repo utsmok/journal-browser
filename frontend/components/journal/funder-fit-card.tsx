@@ -13,6 +13,7 @@ import {
   fetchJournalCompliance,
   type JournalComplianceResponse,
 } from "@/lib/api";
+import { formatDate } from "@/lib/format";
 import type { FunderPrefs } from "@/lib/funder-prefs";
 
 /** Small card in the green-OA area: how the selected funder's policy
@@ -97,6 +98,38 @@ function RouteRow({ route }: { route: ComplianceRouteOut }) {
   );
 }
 
+/** The Journal Checker Tool's own answer, when it has one for this funder.
+ * A second opinion under our verdict; a link to JCT's check appears only
+ * when the two disagree. */
+function JctLine({ compliance }: { compliance: JournalComplianceResponse }) {
+  const t = useTranslations("journals");
+  const jct = compliance.jct;
+  if (!jct) return null;
+  const style = COMPLIANCE_STYLE[jct.verdict];
+  const differs = jct.verdict !== compliance.overall_status;
+  return (
+    <p className="mt-1 text-xs text-[var(--muted-foreground)]">
+      {t("funderFit.jctSecondOpinion", {
+        verdict: t(style.labelKey),
+        date: formatDate(jct.fetched_at),
+      })}
+      {differs && (
+        <>
+          {" "}
+          <a
+            href={jct.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline decoration-dotted underline-offset-2"
+          >
+            {t("funderFit.jctVerify")}
+          </a>
+        </>
+      )}
+    </p>
+  );
+}
+
 export function FunderFitCard({
   fit,
   funder,
@@ -161,6 +194,7 @@ export function FunderFitCard({
           ))}
         </ul>
       )}
+      {compliance && <JctLine compliance={compliance} />}
       {compliance && (
         <div className="mt-3 border-t border-[var(--border)] pt-2">
           <button
