@@ -188,6 +188,17 @@ async def db_engine(_test_db):
         )
         await conn.exec_driver_sql(f"TRUNCATE {tables} RESTART IDENTITY CASCADE")
     yield engine
+    # Background rebuilds and jobs open sessions through the module-global
+    # engine; a pooled asyncpg connection made on this test's loop breaks
+    # on the next test's loop, so let the rebuilds finish and drop that
+    # engine with the loop.
+    await asyncio.gather(*cache._rebuild_tasks, return_exceptions=True)
+    from journal_browser import db
+
+    if db._engine is not None:
+        await db._engine.dispose()
+    db._engine = None
+    db._sessionmaker = None
     # Admin-write tests spawn background tasks (flags_refresh) whose pools
     # die with the test's event loop; terminate their connections here so
     # they cannot accumulate into a slow final database drop.
