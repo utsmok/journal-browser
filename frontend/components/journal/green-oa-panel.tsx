@@ -61,11 +61,40 @@ export function greenOaLinkLabel(
   return null;
 }
 
+/** The re3data facts of one linked repository, as the panel shows them. */
+export type GreenOaRepoFacts = NonNullable<GreenOaPolicy["repository_facts"]>[string];
+
+/** Muted fact fragment after a linked repository name: certificates, PID
+ * systems, data licences, and the re3data record link. Only present for
+ * repositories that matched re3data. */
+export function repoFactsNote(
+  t: (key: string, values?: Record<string, string>) => string,
+  facts: GreenOaRepoFacts,
+): React.ReactNode {
+  const parts = [
+    ...facts.certificates.map((name) => t("greenOa.certified", { name })),
+    ...facts.pid_systems,
+    ...facts.licenses,
+  ];
+  return (
+    <span className="text-xs text-[var(--muted-foreground)]">
+      {" ("}
+      {[...parts, ""].join(" · ")}
+      <External href={facts.re3data_url} className="min-h-0">
+        {t("greenOa.re3dataLink")}
+      </External>
+      {")"}
+    </span>
+  );
+}
+
 export function locationPhrase(
+  t: (key: string, values?: Record<string, string>) => string,
   base: React.ReactNode,
   location: string,
   repositories: string[],
   links: Record<string, string>,
+  facts: Record<string, GreenOaRepoFacts> = {},
 ): React.ReactNode {
   if (!(location.startsWith("named_") && repositories.length > 0)) return base;
   return (
@@ -76,9 +105,12 @@ export function locationPhrase(
           {i > 0 && ", "}
           {/* Linked when the name matched a jisc_repositories row. */}
           {links[name] ? (
-            <External href={links[name]} className="min-h-0">
-              {name}
-            </External>
+            <>
+              <External href={links[name]} className="min-h-0">
+                {name}
+              </External>
+              {facts[name] && repoFactsNote(t, facts[name])}
+            </>
           ) : (
             name
           )}
@@ -145,6 +177,7 @@ export function GreenOaPanel({
                     <React.Fragment key={location}>
                       {i > 0 && "; "}
                       {locationPhrase(
+                        t,
                         GREEN_OA_LOCATION_KEYS[location]
                           ? t(GREEN_OA_LOCATION_KEYS[location])
                           : location.charAt(0).toUpperCase() +
@@ -152,6 +185,7 @@ export function GreenOaPanel({
                         location,
                         route.repositories,
                         greenOa.repository_links,
+                        greenOa.repository_facts,
                       )}
                     </React.Fragment>
                   ))}

@@ -38210,6 +38210,14 @@
             "title": "Repository Links",
             "default": {}
           },
+          "repository_facts": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/GreenOaRepositoryFacts"
+            },
+            "type": "object",
+            "title": "Repository Facts",
+            "default": {}
+          },
           "policy_uri": {
             "anyOf": [
               {
@@ -38240,6 +38248,44 @@
         ],
         "title": "GreenOaPolicy",
         "description": "Jisc Open Policy Finder green-OA policy bundle (journals.jisc_policy\ndisplay object + stamp columns); null when the journal was never swept."
+      },
+      "GreenOaRepositoryFacts": {
+        "properties": {
+          "re3data_url": {
+            "type": "string",
+            "title": "Re3Data Url"
+          },
+          "certificates": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Certificates",
+            "default": []
+          },
+          "pid_systems": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Pid Systems",
+            "default": []
+          },
+          "licenses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Licenses",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "re3data_url"
+        ],
+        "title": "GreenOaRepositoryFacts",
+        "description": "re3data facts for one linked green-OA repository (jisc_repositories\nre3data_* columns); present only where the repository matched re3data."
       },
       "GreenOaRoute": {
         "properties": {

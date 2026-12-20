@@ -113,6 +113,13 @@ class JiscRepository(Base):
     content_types: Mapped[list[Any] | None] = mapped_column(JSONB, nullable=True)
     full_text_record_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     metadata_record_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # re3data facts (harvest/re3data_repositories.py): certificates is a
+    # list of {name, url, start_date, end_date}; pid_systems and licenses
+    # are plain name lists. All NULL until a re3data match was checked.
+    re3data_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    re3data_certificates: Mapped[list[Any] | None] = mapped_column(JSONB, nullable=True)
+    re3data_pid_systems: Mapped[list[Any] | None] = mapped_column(JSONB, nullable=True)
+    re3data_licenses: Mapped[list[Any] | None] = mapped_column(JSONB, nullable=True)
     date_modified: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     harvested_at: Mapped[datetime] = _tstamp()
 

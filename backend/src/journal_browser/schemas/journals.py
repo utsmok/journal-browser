@@ -514,6 +514,16 @@ class GreenOaRoute(BaseModel):
     additional_oa_fee: str | None = None
 
 
+class GreenOaRepositoryFacts(BaseModel):
+    """re3data facts for one linked green-OA repository (jisc_repositories
+    re3data_* columns); present only where the repository matched re3data."""
+
+    re3data_url: str
+    certificates: list[str] = []
+    pid_systems: list[str] = []
+    licenses: list[str] = []
+
+
 class GreenOaPolicy(BaseModel):
     """Jisc Open Policy Finder green-OA policy bundle (journals.jisc_policy
     display object + stamp columns); null when the journal was never swept."""
@@ -526,6 +536,9 @@ class GreenOaPolicy(BaseModel):
     # Route repository short name -> jisc_repositories url; names the
     # normalizer could not match are absent (frontend keeps them plain).
     repository_links: dict[str, str] = {}
+    # Route repository short name -> re3data facts (certificates, PID
+    # systems, data licences, registry link); keys mirror repository_links.
+    repository_facts: dict[str, GreenOaRepositoryFacts] = {}
     policy_uri: str | None = None
     harvested_at: datetime | None = None
 

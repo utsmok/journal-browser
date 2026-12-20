@@ -7448,10 +7448,41 @@ export interface components {
             repository_links: {
                 [key: string]: string;
             };
+            /**
+             * Repository Facts
+             * @default {}
+             */
+            repository_facts: {
+                [key: string]: components["schemas"]["GreenOaRepositoryFacts"];
+            };
             /** Policy Uri */
             policy_uri?: string | null;
             /** Harvested At */
             harvested_at?: string | null;
+        };
+        /**
+         * GreenOaRepositoryFacts
+         * @description re3data facts for one linked green-OA repository (jisc_repositories
+         *     re3data_* columns); present only where the repository matched re3data.
+         */
+        GreenOaRepositoryFacts: {
+            /** Re3Data Url */
+            re3data_url: string;
+            /**
+             * Certificates
+             * @default []
+             */
+            certificates: string[];
+            /**
+             * Pid Systems
+             * @default []
+             */
+            pid_systems: string[];
+            /**
+             * Licenses
+             * @default []
+             */
+            licenses: string[];
         };
         /**
          * GreenOaRoute

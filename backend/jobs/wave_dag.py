@@ -160,6 +160,15 @@ def source_stages(codes: list[str]) -> list[Stage]:
             groups="oai_pmh",
             minutes=10,
         ),
+        # re3data facts read the re3data ids the OAI pass mined from
+        # Identify descriptions; matching itself only needs the canon rows.
+        _s(
+            "re3data-repositories",
+            "harvest_re3data_repositories.py",
+            needs="jisc-normalize",
+            after="oai-repositories",
+            minutes=10,
+        ),
         _s(
             "flags",
             "backfill_flags.py",

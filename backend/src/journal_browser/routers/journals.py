@@ -1147,6 +1147,11 @@ async def _build_journal_detail(
         version: GreenOaRoute(**route)
         for version, route in ((policy.get("routes") or {}) if policy else {}).items()
     }
+    # Sorted, because the order of a set changes from one process to the
+    # next and becomes the key order of this response.
+    green_names = sorted(
+        {name for route in routes.values() for name in route.repositories}, key=str.lower
+    )
     green_oa = (
         GreenOaPolicy(
             in_opf=journal.jisc_in_opf is True,
@@ -1154,15 +1159,8 @@ async def _build_journal_detail(
             routes=routes,
             internal_moniker=policy.get("internal_moniker"),
             urls=policy.get("urls") or [],
-            # Sorted, because the order of a set changes from one process
-            # to the next and becomes the key order of this response.
-            repository_links=await repo_links.repository_links(
-                session,
-                sorted(
-                    {name for route in routes.values() for name in route.repositories},
-                    key=str.lower,
-                ),
-            ),
+            repository_links=await repo_links.repository_links(session, green_names),
+            repository_facts=await repo_links.repository_facts(session, green_names),
             policy_uri=policy.get("policy_uri"),
             harvested_at=journal.jisc_harvested_at,
         )
