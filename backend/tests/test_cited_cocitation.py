@@ -28,6 +28,9 @@ async def test_cocitation_counts(cited_api, client):  # noqa: F811
     assert top["in_publishing_deal"] is False
     assert top["read_access"] is None
     assert data["overlap"] == {"k": 10, "shared": 0, "jaccard_at_k": 0.0}
+    assert data["focus"]["publisher"] == "Alpha Publishers"
+    assert top["name"] == "Journal B"
+    assert top["publisher_name"] == "Beta Books"
 
 
 @requires_db

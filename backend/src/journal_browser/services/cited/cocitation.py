@@ -196,7 +196,7 @@ async def cocitation(
         # The focus itself may sit outside the returned page but still needs
         # its name and publisher resolved.
         page_sids = ([f_sid] if f_sid else []) + [r["source_id"] for r in page]
-        names, publisher_names, pub_display = await _page_names(session, page_sids)
+        names, publisher_names, pub_display = await _page_names(session, page_sids, sources)
         deal_issns = await _dealt_issns(
             session, institution, [i for i in (r["issn_l"] for r in page) if i]
         )
@@ -293,7 +293,7 @@ async def cocitation(
 
 
 async def _page_names(
-    session: AsyncSession, sids: list[str]
+    session: AsyncSession, sids: list[str], sources: list[dict[str, Any]]
 ) -> tuple[
     dict[str, tuple[str | None, str | None]],
     dict[str, str | None],
@@ -301,7 +301,9 @@ async def _page_names(
 ]:
     """(source_id -> (title, issn_l), source_id -> top publisher display
     name) for a page of sources: canonical journal titles first, the
-    cited_works source name as fallback."""
+    cited_works source name as fallback. The fallback comes from the
+    cached cocitation_sources rows: a facts query by source_id alone fits
+    no index and read the whole 1.5 GB table on every journal page."""
     if not sids:
         return {}, {}, {}
     journal_names = {
@@ -312,20 +314,11 @@ async def _page_names(
             )
         )
     }
+    wanted = set(sids)
     fallback = {
-        row[0]: (row[1], row[2], row[3])
-        for row in await session.execute(
-            select(
-                _F.source_id,
-                func.min(CitedWork.source_name),
-                func.min(_F.top_publisher_id),
-                func.min(_F.journal_issn_l),
-            )
-            .select_from(_F)
-            .join(CitedWork, CitedWork.w_id == _F.cited_w_id)
-            .where(_F.source_id.in_(sids))
-            .group_by(_F.source_id)
-        )
+        row["source_id"]: (row["name"], row["top_publisher_id"], row["issn_l"])
+        for row in sources
+        if row["source_id"] in wanted
     }
     names = {
         sid: (
@@ -386,7 +379,7 @@ async def cocitation_sources(
     and cited_works lookups; kept in the SWR cache per filter set so the
     picker filters it in memory per keystroke."""
     epoch = await cache_epoch(session)
-    key = ("cited_cocitation_sources", institution.id, filters, epoch)
+    key = ("cited_cocitation_source_rows", institution.id, filters, epoch)
 
     async def _build() -> list[dict[str, Any]]:
         conds = conditions(institution, filters)
@@ -398,6 +391,7 @@ async def cocitation_sources(
                 "citing_works": int(row[4]),
                 "source_type": row[5],
                 "read_deal_id": row[6],
+                "top_publisher_id": row[7],
             }
             for row in await session.execute(
                 select(
@@ -408,6 +402,7 @@ async def cocitation_sources(
                     func.count(distinct(_F.pure_uuid)),
                     func.min(_F.source_type),
                     func.min(_F.read_deal_id),
+                    func.min(_F.top_publisher_id),
                 )
                 .select_from(_F)
                 .outerjoin(Journal, Journal.openalex_id == _F.source_id)
@@ -492,7 +487,9 @@ async def cocitation_pairs(
     )
 
     sids = sorted(works_of)
-    names, _publisher_names, _pub_display = await _page_names(session, sids)
+    names, _publisher_names, _pub_display = await _page_names(
+        session, sids, await cocitation_sources(session, institution, filters)
+    )
     out = []
     for sid_a, sid_b, co in pair_rows:
         works_a, works_b = works_of[sid_a], works_of[sid_b]

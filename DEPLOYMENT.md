@@ -1473,6 +1473,20 @@ the whole rewrite, so API requests that read payloads wait (estimate 10 to
 20 minutes for the live table), and it needs free disk space of about the
 table's final size.
 
+After a crash of the host or of Postgres, and after `VACUUM FULL`, check
+that the large tables still have a visibility map. A crash clears the
+counters that start autovacuum, and `VACUUM FULL` leaves the map empty.
+Without the map, the covering indexes read the table for every row, and
+author and publisher pages can hit the 60-second statement timeout:
+
+```sql
+SELECT relname, relpages, relallvisible FROM pg_class
+WHERE relkind = 'r' AND relpages > 5000 AND relallvisible = 0;
+```
+
+Run `VACUUM (ANALYZE)` on each table that the query lists. To limit the
+disk load, run `SET vacuum_cost_delay = '4ms'` first in the same session.
+
 The weekly source wave adds new versions and ends with a
 `prune-source-records` stage (`prune_source_records.py --apply`), so the
 table no longer grows back; autovacuum makes the freed space reusable.
