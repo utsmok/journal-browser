@@ -3,15 +3,19 @@
 Covers curated deals (Deal, DealJournal including excluded flags,
 DealInstitution mapped by institution code, annual caps and cap usage),
 ManualOverride rows, ignored_issns in settings.yaml, confirmed/rejected
-AuthorIdentity rows, curated WorkIdentity rows, and DocEdit rows.
+AuthorIdentity rows, curated WorkIdentity rows, DocEdit rows, and the
+literature mapper projects with their papers, decisions, and event log.
+A mapper project id gives access to the project, so keep a bundle private.
+Maps, topic links, and embeddings are left out: the mapper builds them again.
 
-Usage:
+Usage (a name that ends in .gz is compressed):
     uv run python jobs/curation_bundle.py export --out curation.json
     uv run python jobs/curation_bundle.py import --in curation.json
 """
 
 import argparse
 import asyncio
+import gzip
 import json
 import os
 from datetime import UTC, date, datetime
@@ -19,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from sqlalchemy import select, text, tuple_
+from sqlalchemy import DateTime, or_, select, text, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
@@ -32,12 +36,17 @@ from journal_browser.config import (
 from journal_browser.harvest.common import normalize_issn
 from journal_browser.models import (
     AuthorIdentity,
+    Base,
     Deal,
     DealInstitution,
     DealJournal,
     DocEdit,
     Institution,
     ManualOverride,
+    MapperProject,
+    MapperProjectEvent,
+    MapperProjectPaper,
+    MapperWork,
     Publisher,
     StatusChangeLog,
     Work,
@@ -420,6 +429,54 @@ async def _export_doc_edits(session: AsyncSession) -> list[dict[str, Any]]:
     ]
 
 
+def _dump_row(row: Any, skip: tuple[str, ...] = ()) -> dict[str, Any]:
+    return {
+        k: _iso_dt(v) if isinstance(v, datetime) else v
+        for k, v in row._mapping.items()
+        if k not in skip
+    }
+
+
+def _load_row(model: type[Base], entry: dict[str, Any]) -> dict[str, Any]:
+    """The columns of ``model`` that a dumped row carries, dates parsed."""
+    return {
+        c.key: _parse_dt(entry[c.key]) if isinstance(c.type, DateTime) else entry[c.key]
+        for c in model.__table__.columns
+        if c.key in entry
+    }
+
+
+async def _export_mapper(session: AsyncSession) -> dict[str, list[dict[str, Any]]]:
+    """Every mapper project, and the works that its papers point at. Work ids
+    are the ones of this database; the import translates them."""
+    projects = [
+        {**_dump_row(row), "papers": [], "events": []}
+        for row in await session.execute(
+            select(*MapperProject.__table__.c).order_by(MapperProject.id)
+        )
+    ]
+    by_id = {p["id"]: p for p in projects}
+    for row in await session.execute(
+        select(*MapperProjectPaper.__table__.c).order_by(
+            MapperProjectPaper.project_id, MapperProjectPaper.work_id
+        )
+    ):
+        by_id[row.project_id]["papers"].append(_dump_row(row, ("project_id",)))
+    for row in await session.execute(
+        select(*MapperProjectEvent.__table__.c).order_by(MapperProjectEvent.id)
+    ):
+        by_id[row.project_id]["events"].append(_dump_row(row, ("project_id", "id")))
+    work_columns = [
+        c for c in MapperWork.__table__.c if c.key not in ("embedding", "embedding_text_hash")
+    ]
+    works = await session.execute(
+        select(*work_columns)
+        .where(MapperWork.id.in_(select(MapperProjectPaper.work_id)))
+        .order_by(MapperWork.id)
+    )
+    return {"mapper_projects": projects, "mapper_works": [_dump_row(row) for row in works]}
+
+
 async def export_bundle(session: AsyncSession) -> dict[str, Any]:
     """Build the full JSON-serializable curation bundle from the database and settings."""
     overrides = (
@@ -437,6 +494,7 @@ async def export_bundle(session: AsyncSession) -> dict[str, Any]:
     author_identities = await _export_author_identities(session)
     work_identities = await _export_work_identities(session)
     doc_edits = await _export_doc_edits(session)
+    mapper = await _export_mapper(session)
     return {
         "format_version": BUNDLE_VERSION,
         "exported_at": datetime.now(UTC).isoformat(),
@@ -446,6 +504,7 @@ async def export_bundle(session: AsyncSession) -> dict[str, Any]:
         "author_identities": author_identities,
         "work_identities": work_identities,
         "doc_edits": doc_edits,
+        **mapper,
     }
 
 
@@ -836,6 +895,90 @@ async def _import_doc_edits(session: AsyncSession, entries: list[dict[str, Any]]
     return imported
 
 
+def _translate_work_ids(value: Any, new_ids: dict[int, int]) -> Any:
+    """Point the work ids inside a JSON value at this database's rows."""
+    if isinstance(value, list):
+        return [_translate_work_ids(v, new_ids) for v in value]
+    if not isinstance(value, dict):
+        return value
+    out: dict[str, Any] = {}
+    for key, v in value.items():
+        if key in ("work_id", "from_work_id"):
+            out[key] = new_ids.get(v)
+        elif key == "work_ids":
+            out[key] = [new_ids[i] for i in v if i in new_ids]
+        else:
+            out[key] = _translate_work_ids(v, new_ids)
+    return out
+
+
+async def _import_mapper_works(
+    session: AsyncSession, entries: list[dict[str, Any]]
+) -> dict[int, int]:
+    """Bundle work id -> row id here. A work this database already holds
+    keeps its row, because the mapper may have fetched a newer version."""
+    new_ids: dict[int, int] = {}
+    for entry in entries:
+        same = [
+            getattr(MapperWork, key) == entry[key]
+            for key in ("doi", "openalex_id", "pmid", "canonical_id")
+            if entry[key] is not None
+        ]
+        row_id = await session.scalar(
+            select(MapperWork.id).where(or_(*same)).order_by(MapperWork.id).limit(1)
+        )
+        if row_id is None:
+            values = _load_row(MapperWork, entry)
+            del values["id"]
+            inserted = await session.execute(
+                pg_insert(MapperWork).values(**values).returning(MapperWork.id)
+            )
+            row_id = inserted.scalar_one()
+        new_ids[entry["id"]] = row_id
+    return new_ids
+
+
+async def _import_mapper(
+    session: AsyncSession, projects: list[dict[str, Any]], works: list[dict[str, Any]]
+) -> dict[str, int]:
+    new_ids = await _import_mapper_works(session, works)
+    papers = 0
+    for entry in projects:
+        is_new = await session.get(MapperProject, entry["id"]) is None
+        values = _load_row(MapperProject, entry)
+        await session.execute(
+            pg_insert(MapperProject)
+            .values(**values)
+            .on_conflict_do_update(
+                index_elements=["id"], set_={k: v for k, v in values.items() if k != "id"}
+            )
+        )
+        for paper in entry["papers"]:
+            values = _load_row(
+                MapperProjectPaper,
+                {**_translate_work_ids(paper, new_ids), "project_id": entry["id"]},
+            )
+            await session.execute(
+                pg_insert(MapperProjectPaper)
+                .values(**values)
+                .on_conflict_do_update(
+                    index_elements=["project_id", "work_id"],
+                    set_={k: v for k, v in values.items() if k not in ("project_id", "work_id")},
+                )
+            )
+            papers += 1
+        # The event log has no key to match rows on, so a project that is
+        # already here keeps its own log.
+        if is_new:
+            for event in entry["events"]:
+                values = _load_row(MapperProjectEvent, event)
+                values["payload"] = _translate_work_ids(values["payload"], new_ids)
+                await session.execute(
+                    pg_insert(MapperProjectEvent).values(project_id=entry["id"], **values)
+                )
+    return {"mapper_projects": len(projects), "mapper_papers": papers}
+
+
 async def import_bundle(session: AsyncSession, bundle: dict[str, Any]) -> dict[str, Any]:
     """Idempotently upsert a previously exported curation bundle into DB and settings.yaml."""
     inst_by_code = {
@@ -859,6 +1002,9 @@ async def import_bundle(session: AsyncSession, bundle: dict[str, Any]) -> dict[s
         session, bundle.get("work_identities") or [], inst_by_code
     )
     doc_edits_count = await _import_doc_edits(session, bundle.get("doc_edits") or [])
+    mapper_counts = await _import_mapper(
+        session, bundle.get("mapper_projects") or [], bundle.get("mapper_works") or []
+    )
     await bump_cache_epoch(session)
     await session.commit()
     return {
@@ -868,7 +1014,12 @@ async def import_bundle(session: AsyncSession, bundle: dict[str, Any]) -> dict[s
         **author_counts,
         **work_counts,
         "doc_edits": doc_edits_count,
+        **mapper_counts,
     }
+
+
+def _open(path: Path, mode: str) -> Any:
+    return (gzip.open if path.suffix == ".gz" else open)(path, mode, encoding="utf-8")
 
 
 async def _run_export(out_path: Path) -> None:
@@ -880,7 +1031,8 @@ async def _run_export(out_path: Path) -> None:
     finally:
         await engine.dispose()
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(bundle, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    with _open(out_path, "wt") as fh:
+        fh.write(json.dumps(bundle, indent=2, sort_keys=True) + "\n")
     summary = {
         "out": str(out_path),
         "deals": len(bundle["deals"]),
@@ -889,12 +1041,15 @@ async def _run_export(out_path: Path) -> None:
         "author_identities": len(bundle["author_identities"]),
         "work_identities": len(bundle["work_identities"]),
         "doc_edits": len(bundle["doc_edits"]),
+        "mapper_projects": len(bundle["mapper_projects"]),
+        "mapper_works": len(bundle["mapper_works"]),
     }
     print(json.dumps(summary, indent=2))
 
 
 async def _run_import(in_path: Path) -> None:
-    bundle = json.loads(in_path.read_text(encoding="utf-8"))
+    with _open(in_path, "rt") as fh:
+        bundle = json.load(fh)
     engine = create_async_engine(get_settings().database_url)
     maker = async_sessionmaker(engine, expire_on_commit=False)
     try:

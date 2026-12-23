@@ -322,13 +322,16 @@ card shows the latest wave, the next scheduled jobs, the latest backup and
 any steps paused at the OpenAlex budget. A fresh install starts with flagged
 deals (61 on the trial). Curation decisions are not part of the harvest.
 
-The `scheduler` service runs three jobs, in UTC:
+The `scheduler` service runs these jobs, in UTC:
 
 | Job | Default schedule | `.env` variable |
 |---|---|---|
 | Nightly refresh wave | 01:30 every day | `JB_REFRESH_WAVE_CRON` |
 | Weekly source wave | 22:00 on Sunday | `JB_SOURCE_WAVE_CRON` |
 | Database backup to `./backups` | 04:00 every day | `JB_BACKUP_CRON`, `JB_BACKUP_KEEP` |
+| Export of hand-made data to `./backups/curation` | 01:15 every day | none |
+| Answers of the Journal Checker Tool per funder | 05:00 on day 3 | `JB_JCT_PREFILL_CRON` |
+| Public data dump, and its upload to Zenodo when configured | 06:00 on day 10 | `JB_ZENODO_DUMP_CRON` |
 
 The two waves never run at the same time. When one starts while the other
 still runs, it waits up to `JB_WAVE_WAIT_SECONDS` (default 12 hours), then

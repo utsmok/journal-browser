@@ -496,6 +496,7 @@ These jobs are not in bootstrap or the daily wave. All run from `backend/` as
 | `jobs/oneoff/import_utmetadata_raw.py` | Twente only: copies the verbatim OpenAlex/OpenAIRE/Pure/Crossref records behind that corpus into `source_records` and rebuilds the OA stats window |
 | `jobs/oneoff/verify_utmetadata.py` | Dev-only gate comparing the local works table against ut-metadata (needs a reachable DSN) |
 | `jobs/oneoff/bulk_work_identity.py` | Deploy-time curation: bulk-confirm/bulk-miss work identities from a decisions file |
+| `jobs/oneoff/prune_sweep_payloads.py` | Deletes the `source_records` that the author sweep stored for external co-authors before December 24, 2026: payloads without the institution's ROR, without a confirmed author, and without a DOI in `works`. Dry run by default, `--apply` deletes. Rebuild with `jobs/build_openalex_works.py` afterwards |
 | `jobs/oneoff/ingest_emerald_contract.py <contract.xlsx>` | Repair while JCT serves the wrong UKB sheet upstream: rebuilds the Emerald deal journal list from the signed contract's title list (pass the xlsx path as the argument) |
 | `jobs/funder_link_matrix.py` | Prints the funder-to-institution link matrix (report) |
 | `jobs/enrich_usage_geo.py` | Backfills `usage_events.country` from the local DB-IP Country Lite database (downloads the monthly file into `landing/dbip/` on first use; requires `JB_ENABLE_USAGE_IP_TRACKING=true` to store IPs). Country data by DB-IP.com, CC BY 4.0 (https://db-ip.com) |
@@ -1021,8 +1022,8 @@ dependencies):
    runs `harvest_openaire`, `derive_openaire_facts`, `harvest_openaire_enrich`,
    and `harvest_openaire_persons`. `author-sweep` (`resolve_author_ids
    --sweep-budget 14000`) runs after the CERIF author lists, the org edges,
-   the OpenAIRE works it reads, and every institution's `stats` stage (step 3). It sweeps 14,000 of the institution's
-   confirmed OpenAlex authors per run: authors never swept first, then the
+   the OpenAIRE works it reads, and every institution's `stats` stage (step 3). It sweeps up to 14,000 OpenAlex
+   profiles per run, only of authors with a confirmed affiliation (`authors.confirmed`): authors never swept first, then the
    least recently swept. Each 50-author batch records its author ids in
    its run, so a stopped sweep resumes with the authors it did not reach.
 3. `backfill_flags` once (works_2020_plus / last_active_year recompute over
@@ -1242,6 +1243,22 @@ newest `JB_BACKUP_KEEP` (default 7) archives. The backend image installs
 `pg_restore` always match Postgres 17 and support zstd. The bootstrap
 service hands the root-owned `./backups` bind mount to uid 1000 on first
 start.
+
+Hand-made data has its own nightly export, because a harvest can't rebuild it
+and the full backup keeps few archives. At 01:15 UTC
+`scripts/curation_export.sh` writes
+`./backups/curation/curation-<UTC timestamp>.json.gz` and keeps the newest 30
+files (20 MB each on December 23, 2026). A file holds the curated deals, the
+overrides, the identity decisions, the doc edits, and the literature mapper
+projects with their papers and decisions. The id of a mapper project gives
+access to that project, so the files are readable by their owner only. To
+restore one into a database that has its harvested data, run this command. It
+adds missing rows and overwrites changed ones:
+
+```bash
+docker compose run --rm --entrypoint uv scheduler run --no-dev python \
+    jobs/curation_bundle.py import --in /backups/curation/curation-<timestamp>.json.gz
+```
 
 Run a backup on demand:
 

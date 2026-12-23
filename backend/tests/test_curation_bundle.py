@@ -1,5 +1,6 @@
 """Round-trip and idempotency tests for jobs/curation_bundle.py."""
 
+import gzip
 import importlib.util
 import json
 import os
@@ -8,7 +9,7 @@ import sys
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from sqlalchemy import func, select, text
+from sqlalchemy import delete, func, select, text
 
 from conftest import requires_db
 from journal_browser.config import get_settings, load_settings_yaml, reset_settings_cache
@@ -21,6 +22,10 @@ from journal_browser.models import (
     HarvestRun,
     Institution,
     ManualOverride,
+    MapperProject,
+    MapperProjectEvent,
+    MapperProjectPaper,
+    MapperWork,
     Publisher,
     StatusChangeLog,
     Work,
@@ -545,3 +550,98 @@ async def test_curation_bundle_cli_subprocess(db, institution_factory, tmp_path)
     )
     assert imp.returncode == 0, imp.stderr
     assert json.loads(imp.stdout)["doc_edits"] == 1
+
+
+@requires_db
+async def test_mapper_projects_survive_a_restore_into_other_work_ids(db, tmp_path, monkeypatch):
+    monkeypatch.setenv("JB_SETTINGS_YAML", str(tmp_path / "settings.yaml"))
+    reset_settings_cache()
+    works = [
+        MapperWork(canonical_id=f"doi:10.5555/{n}", doi=f"10.5555/{n}", title=f"Work {n}")
+        for n in ("seed", "found")
+    ]
+    db.add_all(works)
+    project = MapperProject(id="p1", name="Oxygenators", brief="My question")
+    db.add(project)
+    await db.flush()
+    seed, found = (w.id for w in works)
+    db.add_all(
+        [
+            MapperProjectPaper(project_id="p1", work_id=seed, state="core", note="start here"),
+            MapperProjectPaper(
+                project_id="p1",
+                work_id=found,
+                state="excluded",
+                provenance=[{"via": "expansion", "from_work_id": seed}],
+            ),
+            MapperProjectEvent(
+                project_id="p1", kind="state", payload={"work_ids": [seed], "state": "core"}
+            ),
+        ]
+    )
+    await db.commit()
+    bundle = json.loads(json.dumps(await curation_bundle.export_bundle(db)))
+
+    # The new database already knows one of the works, under another id.
+    await db.execute(delete(MapperProject))
+    await db.execute(delete(MapperWork))
+    db.add(MapperWork(canonical_id="W9", doi="10.5555/found", title="Newer title"))
+    await db.commit()
+    db.expunge_all()
+
+    for _ in range(2):  # the second import changes nothing
+        await curation_bundle.import_bundle(db, bundle)
+        restored = await db.get(MapperProject, "p1")
+        assert (restored.name, restored.brief) == ("Oxygenators", "My question")
+        ids = dict((await db.execute(select(MapperWork.doi, MapperWork.id))).all())
+        assert len(ids) == 2
+        assert ids["10.5555/seed"] != seed
+        papers = {p.work_id: p for p in await db.scalars(select(MapperProjectPaper))}
+        assert papers[ids["10.5555/seed"]].note == "start here"
+        excluded = papers[ids["10.5555/found"]]
+        assert excluded.state == "excluded"
+        assert excluded.provenance[0]["from_work_id"] == ids["10.5555/seed"]
+        events = (await db.scalars(select(MapperProjectEvent))).all()
+        assert [e.payload["work_ids"] for e in events] == [[ids["10.5555/seed"]]]
+        db.expunge_all()
+
+    # A bundle written before the mapper was covered still imports.
+    del bundle["mapper_projects"], bundle["mapper_works"]
+    assert (await curation_bundle.import_bundle(db, bundle))["mapper_projects"] == 0
+
+
+@requires_db
+async def test_nightly_export_script_writes_private_files_and_keeps_30(db, tmp_path):
+    db.add(DocEdit(doc_slug="a", block_key="b0", original_hash="h", replacement="text"))
+    await db.commit()
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "uv").write_text(f'#!/bin/sh\nshift 3\nexec "{sys.executable}" "$@"\n')
+    (bin_dir / "uv").chmod(0o755)
+    target = tmp_path / "backups" / "curation"
+    target.mkdir(parents=True)
+    for n in range(31):
+        old = target / f"curation-20260101-0000{n:02}.json.gz"
+        old.write_bytes(b"")
+        os.utime(old, (n, n))
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "JB_BACKUP_DIR": str(tmp_path / "backups"),
+        "JB_SETTINGS_YAML": str(tmp_path / "settings.yaml"),
+    }
+    env.pop("JB_ALERT_WEBHOOK_URL", None)
+    script = Path(__file__).resolve().parents[1] / "scripts" / "curation_export.sh"
+    done = subprocess.run(["sh", script], env=env, capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+
+    files = sorted(target.iterdir(), key=lambda p: p.stat().st_mtime)
+    assert len(files) == 30
+    assert files[-1].stat().st_mode & 0o777 == 0o600
+    with gzip.open(files[-1], "rt") as fh:
+        assert json.load(fh)["doc_edits"][0]["replacement"] == "text"
+
+    env["JB_DATABASE_URL"] = "postgresql+asyncpg://nobody:x@127.0.0.1:1/none"
+    failed = subprocess.run(["sh", script], env=env, capture_output=True, text=True, check=False)
+    assert failed.returncode == 1 and "curation export failed" in failed.stdout
+    assert sorted(target.iterdir(), key=lambda p: p.stat().st_mtime) == files
