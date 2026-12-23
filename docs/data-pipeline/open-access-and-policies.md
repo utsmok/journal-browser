@@ -38,7 +38,7 @@ The browser shows one fee per journal and keeps list prices, declared maximums, 
 
 Scimago Journal Rank supplies the SJR score, the subject quartiles (`Q1` to `Q4`), and the h-index of each matched journal. The journal page shows these numbers, together with OpenAlex two-year mean citedness, as context under DORA's principle that research is judged on its own merits rather than on the journal it appears in; they never filter, sort, or rank search results.
 
-When a Scimago export shows a hyphen instead of a quartile, the browser treats the quartile as missing and shows the most recent valid quartile, or none. Scimago counts citations over several years, so its values usually run one to two years behind.
+When a Scimago export shows a hyphen instead of a quartile, the browser treats the quartile as missing and shows the most recent valid quartile, or none. Scimago counts citations over several years, so its values usually run one to two years behind. The numbers are used here under CC BY-NC 4.0, so you can reuse them for non-commercial purposes only, with SCImago named as the source.
 
 ## Green open access and Jisc Open Policy Finder
 

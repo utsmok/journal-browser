@@ -98,7 +98,7 @@ don't need it.
 
 ```
 backend/          FastAPI app, harvest jobs, alembic migrations, scripts
-backend/data/     Scimago seed CSVs (backend/data/scimagojr)
+backend/data/     Seeds: SCImago exports (CC BY-NC 4.0), org unit edges, read agreements
 backend/landing/  Raw harvest files, wave state/locks, curation reports (gitignored)
 backend/state/    Admin settings.yaml overlay (gitignored; seeded on boot)
 backups/          Nightly zstd pg_dump archives (gitignored)
@@ -154,8 +154,9 @@ translations land later as `messages/<locale>/` files.
 
 The app records anonymous usage events (page paths, searches with result
 counts, dwell time, client-side errors, user agent, timezone, and locale).
-There are no cookies and no accounts, only a `localStorage` session id that
-rotates after 30 idle minutes. Raw client IP collection
+There are no accounts and no tracking cookies: the session id lives in
+`localStorage` and rotates after 30 idle minutes, and one cookie remembers the
+publication years that a visitor selected. Raw client IP collection
 (`JB_ENABLE_USAGE_IP_TRACKING`) defaults to `false`, so raw IPs are not
 stored unless you explicitly enable it.
 
@@ -171,4 +172,8 @@ visible to admins at `/admin/usage` in the admin panel.
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE).
+The code is Apache-2.0. See [LICENSE](LICENSE).
+
+The SCImago exports in `backend/data/scimagojr/` are CC BY-NC 4.0:
+non-commercial use only, with SCImago cited as the source. See
+[their README](backend/data/scimagojr/README.md).
