@@ -15,10 +15,7 @@ Revises: 0015_drop_semantic_search
 
 from collections.abc import Sequence
 
-import sqlalchemy as sa
 from alembic import op
-
-from journal_browser.queries import work_type_not_excluded
 
 revision: str = "0016_pure_canon_split"
 down_revision: str | None = "0015_drop_semantic_search"
@@ -27,12 +24,36 @@ depends_on: str | Sequence[str] | None = None
 
 STATUSES = ("gold", "hybrid", "green", "bronze", "diamond", "closed")
 
+# The work types that are not journal output, as they were at this revision.
+EXCLUDED_WORK_TYPES = (
+    "book",
+    "bookreview",
+    "dataset",
+    "erratum",
+    "libguides",
+    "monograph",
+    "other",
+    "paratext",
+    "peerreview",
+    "postedcontent",
+    "preprint",
+    "referenceentry",
+    "retraction",
+    "software",
+    "standard",
+    "supplementarymaterials",
+    "workingpaper",
+)
+
 
 def upgrade() -> None:
     # Same population as write_pure_canon_stats, minus the data window:
     # the rows to fill already sit inside it and carry the year.
-    not_excluded = work_type_not_excluded(sa.text("w.work_type"))
-    type_not_excluded = str(not_excluded.compile(compile_kwargs={"literal_binds": True}))
+    excluded = ", ".join(f"'{t}'" for t in EXCLUDED_WORK_TYPES)
+    type_not_excluded = (
+        "lower(replace(replace(coalesce(w.work_type, ''), 'info:eu-repo/semantics/', ''), "
+        f"'-', '')) NOT IN ({excluded})"
+    )
     counted = ",\n                ".join(
         f"count(*) FILTER (WHERE coalesce(w.oa_status, 'closed') = '{s}') AS oa_{s}"
         for s in STATUSES

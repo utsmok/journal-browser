@@ -7,7 +7,8 @@ mean of the newest period with an article paid above zero (that period is
 stored in latest_apc_period), and the publisher list price (OpenAlex
 apc_prices, else the DOAJ maximum APC) gets its own list_price_* columns.
 Both are backfilled here from stored data and kept current by
-harvest.denorm.refresh_apcs.
+harvest.denorm.refresh_apcs. The backfill converts no currencies: a list
+price in another currency gets its euro amount from the next refresh.
 
 journal_apc_aggregates gains paid_count and zero_count, and its euro_*
 figures come to cover paid articles only (amount above zero). The stored
@@ -25,12 +26,65 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy import text
 
-from journal_browser.harvest.denorm import PAID_APC_SQL, refresh_list_prices
-
 revision: str = "0005_apc_list_price_vs_paid"
 down_revision: Union[str, None] = "0004_journal_listed_in"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
+
+# Written out instead of imported: the application's own statements follow the
+# current schema and read columns that later revisions add.
+PAID_APC_SQL = text(
+    """
+    UPDATE journals j
+    SET latest_apc_euro = a.euro_mean, latest_apc_period = a.period
+    FROM (
+        SELECT DISTINCT ON (issn_l) issn_l, period, euro_mean
+        FROM journal_apc_aggregates
+        WHERE euro_max > 0
+        ORDER BY issn_l, period DESC
+    ) a
+    RIGHT JOIN journals jj ON jj.issn_l = a.issn_l
+    WHERE j.issn_l = jj.issn_l
+      AND (j.latest_apc_euro IS DISTINCT FROM a.euro_mean
+           OR j.latest_apc_period IS DISTINCT FROM a.period)
+    """
+)
+
+# OpenAlex apc_prices first (the EUR entry, then USD, then the first one),
+# else the DOAJ maximum.
+LIST_PRICE_SQL = text(
+    """
+    UPDATE journals j
+    SET list_price_source = p.source,
+        list_price_currency = p.currency,
+        list_price_amount = round(p.amount, 2),
+        list_price_year = p.year,
+        list_price_euro = CASE WHEN p.currency = 'EUR' THEN round(p.amount, 2) END
+    FROM (
+        SELECT DISTINCT ON (issn_l) issn_l, source, currency, amount, year
+        FROM (
+            SELECT k.issn_l, 'openalex' AS source,
+                   upper(btrim(e.value ->> 'currency')) AS currency,
+                   (e.value ->> 'price')::numeric AS amount,
+                   extract(year FROM k.harvested_at)::int AS year,
+                   e.ordinality AS position
+            FROM journals k
+            CROSS JOIN LATERAL jsonb_array_elements(
+                CASE WHEN jsonb_typeof(k.apc_prices) = 'array' THEN k.apc_prices ELSE '[]' END
+            ) WITH ORDINALITY e
+            WHERE jsonb_typeof(e.value -> 'price') = 'number'
+            UNION ALL
+            SELECT issn_l, 'doaj', upper(btrim(doaj_apc_currency)), doaj_apc_max,
+                   extract(year FROM doaj_harvested_at)::int, 0
+            FROM journals
+        ) c
+        WHERE amount > 0 AND currency ~ '^[A-Z]{3}$'
+        ORDER BY issn_l, source = 'openalex' DESC, currency = 'EUR' DESC,
+                 currency = 'USD' DESC, position
+    ) p
+    WHERE j.issn_l = p.issn_l
+    """
+)
 
 
 def upgrade() -> None:
@@ -89,7 +143,7 @@ def upgrade() -> None:
     op.add_column("journals", sa.Column("list_price_year", sa.Integer(), nullable=True))
     op.add_column("journals", sa.Column("list_price_euro", sa.Numeric(12, 2), nullable=True))
     conn.execute(PAID_APC_SQL)
-    refresh_list_prices(conn)
+    conn.execute(LIST_PRICE_SQL)
 
 
 def downgrade() -> None:
