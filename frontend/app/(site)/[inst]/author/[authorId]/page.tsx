@@ -11,6 +11,7 @@ import { CardPager } from "@/components/card-pager";
 import { orgTypeCssVar } from "@/components/collaborations/labels";
 import { CollapsibleCard } from "@/components/collapsible-card";
 import { OrcidEvidence } from "@/components/author/orcid-evidence";
+import { publicationsCount } from "@/components/author/publications-count";
 import { ACCESS_TEXT, DataIcon, DealGlyph, LockIcon, WorksGlyph } from "@/components/data-icons";
 import { DetailSummaryPanel } from "@/components/detail-summary";
 import { doiHref, GapEntryTableRows, WorkLinks, WorkTypeCell } from "@/components/gap-entries";
@@ -577,7 +578,7 @@ export default function AuthorPage() {
             <CollapsibleCard
               id="publications"
               title={t("sections.publications")}
-              count={works.length}
+              count={publicationsCount(data)}
               defaultOpen={false}
               compact
               contentClassName="space-y-3 text-sm [&_td]:py-1.5 [&_th]:h-8"

@@ -11,6 +11,7 @@ import { useTranslations } from "next-intl";
 import { useQuery } from "@tanstack/react-query";
 
 import { priceKey } from "@/components/mapper/inputs/use-inputs";
+import { StartError } from "@/components/mapper/start-error";
 import { useProject } from "@/components/mapper/workspace/project-context";
 import { Button } from "@/components/ui/button";
 import { mapperPost } from "@/lib/mapper/api";
@@ -67,6 +68,7 @@ export function InputsFooter() {
           {jobStage(job.job) ? `: ${jobStage(job.job)}` : "…"}
         </p>
       )}
+      <StartError error={run.error} />
       {runOut?.status === "failed" && (
         <p role="alert" className="mt-1.5 text-xs text-[var(--destructive)]">
           {t("run.failed")}

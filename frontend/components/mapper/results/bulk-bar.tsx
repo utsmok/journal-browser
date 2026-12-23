@@ -8,6 +8,7 @@
 import { useTranslations } from "next-intl";
 
 import { downloadResultsCsv, downloadResultsRis } from "@/components/mapper/results/exports";
+import { StartError } from "@/components/mapper/start-error";
 import { useProject } from "@/components/mapper/workspace/project-context";
 import { Button } from "@/components/ui/button";
 import { reasonText } from "@/lib/mapper/reasons";
@@ -98,6 +99,7 @@ export default function BulkBar() {
           …
         </span>
       ) : null}
+      <StartError error={expand.error} />
     </div>
   );
 }

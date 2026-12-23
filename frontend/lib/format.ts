@@ -26,17 +26,33 @@ export function countryName(code: string | null | undefined): string {
   }
 }
 
-/** Admin/list datetimes: "2 Nov 2026, 18:34". Naive timestamps (no zone)
- * parse as local — same semantics every existing caller relied on. */
+/** Datetimes as "2 Nov 2026, 18:34 UTC": the server renders in UTC, and a
+ * visitor's browser must show the same text when it takes over the page. */
 export function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return "—";
-  return new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+  const text = new Date(iso).toLocaleString("en-GB", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "UTC",
+  });
+  return `${text} UTC`;
 }
 
-/** Date only: "2 Nov 2026". */
+/** Date only: "2 Nov 2026", in UTC. */
 export function formatDate(iso: string | null | undefined): string {
   if (!iso) return "—";
-  return new Date(iso).toLocaleDateString("en-GB", { dateStyle: "medium" });
+  return new Date(iso).toLocaleDateString("en-GB", { dateStyle: "medium", timeZone: "UTC" });
+}
+
+/** Date only with the month spelled out: "6 July 2017", in UTC. */
+export function formatDateLong(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  return new Date(iso).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
 }
 
 /** Round a displayed APC sensibly: nearest 10 euros at realistic prices. */

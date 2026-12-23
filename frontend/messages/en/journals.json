@@ -102,6 +102,7 @@
     "jctLink": "JCT data"
   },
   "dealCapUsage": {
+    "title": "Cap use reported by the publisher",
     "line": "{year}{pool}: {used}/{total} used",
     "through": "(through {date})",
     "left": " · {count, plural, one {# APC left} other {# APCs left}}"
@@ -370,7 +371,7 @@
   },
   "aiPolicy": {
     "title": "AI and text-mining policy",
-    "description": "What the publisher's website says about AI training and text and data mining, read from its policy files at most four weeks ago.",
+    "description": "What the publisher's website says about AI training and text and data mining, read from its policy files. The browser checks each website about every four weeks.",
     "crawlers": "AI crawlers",
     "blocks": "blocks {bots}",
     "allows": "allows {bots}",

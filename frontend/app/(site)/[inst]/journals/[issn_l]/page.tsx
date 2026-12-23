@@ -62,7 +62,7 @@ import { useSiteMeta } from "@/hooks/use-site-meta";
 import { useYearRange } from "@/hooks/use-year-filter";
 import { encodeNamePath, errorMessage, type OpenalexTopic } from "@/lib/api";
 import { displayPublisherName } from "@/lib/deal-links";
-import { apcRowGap, apcSummary, countryName } from "@/lib/format";
+import { apcRowGap, apcSummary, countryName, formatDateLong } from "@/lib/format";
 import { useFunderPrefs } from "@/lib/funder-prefs";
 import { SITE_URL } from "@/lib/site-url";
 
@@ -331,12 +331,7 @@ function JournalPageInner() {
     typeof data.doaj_principles?.record_url === "string" ? data.doaj_principles.record_url : null;
   const sourceName = (source: string) =>
     t.has(`source.${source}`) ? t(`source.${source}`) : source;
-  const today = new Date().toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  });
+  const today = formatDateLong(new Date().toISOString());
   const citation = t("citation.template", {
     title: journal.title ?? journal.issn_l,
     publisher: fusedPublisher?.name ?? journal.publisher_name ?? t("header.unknownPublisher"),

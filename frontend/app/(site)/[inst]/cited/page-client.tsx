@@ -194,7 +194,7 @@ function CitedPageInner() {
   // calendar year; when the summary answers with a pin that differs, the
   // state change recomputes the window and the queries run again.
   const [completeMax, setCompleteMax] = React.useState(currentYear - 1);
-  const defaultCy = defaultCitingWindow(params.tab, completeMax, undefined, params.filters.partial);
+  const defaultCy = defaultCitingWindow(completeMax, undefined, params.filters.partial);
   const fetchFilters = React.useMemo(
     () => ({
       ...params.filters,
@@ -244,13 +244,11 @@ function CitedPageInner() {
       ? `${summary.data.year_range.min}–${displayMaxYear}`
       : "—";
   const windowLabel = windowIsDefault
-    ? defaultCy
-      ? t("citingWindow.recent", { range: defaultCy })
-      : t("citingWindow.all", { range: allYears })
+    ? t("citingWindow.recent", { range: defaultCy })
     : t("citingWindow.set", { range: fetchFilters.cy ?? allYears });
   // The active range names a year above the last complete one only when
   // `partial` lifted the cap (a capped range never does).
-  const activeEnd = rangeEnd(params.filters.cy ?? lensCy ?? defaultCy ?? "");
+  const activeEnd = rangeEnd(params.filters.cy ?? lensCy ?? defaultCy);
   const includesIncomplete =
     params.filters.partial === true && activeEnd !== undefined && activeEnd > completeMax;
   // year_range.max is the latest citing year with references, filters
@@ -278,7 +276,7 @@ function CitedPageInner() {
       update({ filters: { ...f, cy, partial: true } });
     } else {
       if (cy && rangeEnd(cy) === currentYear) cy = withEnd(cy, completeMax);
-      const completeDefault = defaultCitingWindow(params.tab, completeMax);
+      const completeDefault = defaultCitingWindow(completeMax);
       if (cy && cy === completeDefault && !lensCy) cy = undefined;
       update({ filters: { ...f, cy, partial: undefined } });
     }

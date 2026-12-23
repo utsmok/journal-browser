@@ -121,7 +121,9 @@
     "budgetLeft": "Budget left {amount}",
     "button": "Update results",
     "running": "Running",
-    "failed": "The last run failed. Check the inputs and run again."
+    "failed": "The last run failed. Check the inputs and run again.",
+    "busy": "Too many searches are running for this site. Try again in a minute.",
+    "notStarted": "The search did not start. Try again."
   },
   "details": {
     "title": "Paper details",

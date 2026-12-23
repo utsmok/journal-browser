@@ -118,18 +118,15 @@ export function citedView(p: { tab: CitedTab; view?: CitedView }): CitedView | u
 }
 
 /** The citing years a view reads when the URL has no `cy` and the year
- * lens is silent: overview, gaps and agreements judge current deals, so
- * they default to the last three years ending at `completeMax`, or at
- * the current calendar year with `partial`. Units and explore keep all
- * harvested years. Before the summary has answered, `completeMax` is
- * undefined and the window ends at the previous calendar year. */
+ * lens is silent: the last three years ending at `completeMax`, or at the
+ * current calendar year with `partial`. Every tab starts from this window.
+ * Before the summary has answered, `completeMax` is undefined and the
+ * window ends at the previous calendar year. */
 export function defaultCitingWindow(
-  tab: CitedTab,
   completeMax?: number,
   today: Date = new Date(),
   partial = false,
-): string | undefined {
-  if (tab !== "overview" && tab !== "gaps" && tab !== "agreements") return undefined;
+): string {
   const end = partial ? today.getFullYear() : (completeMax ?? today.getFullYear() - 1);
   return `${end - 2}-${end}`;
 }

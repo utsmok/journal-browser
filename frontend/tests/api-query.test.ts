@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { apiGet, authorsRequest, fetchCollaborationMap, getRequest } from "@/lib/api";
+import {
+  apiGet,
+  authorsRequest,
+  facetFilters,
+  facetsRequest,
+  fetchCollaborationMap,
+  getRequest,
+} from "@/lib/api";
 
 describe("authorsRequest query building", () => {
   afterEach(() => {
@@ -60,6 +67,27 @@ describe("authorsRequest query building", () => {
     await expect(apiGet("/ut/journals", undefined, controller.signal)).rejects.toThrow();
     expect(errorSpy).not.toHaveBeenCalled();
     errorSpy.mockRestore();
+  });
+});
+
+describe("journal facet request", () => {
+  it("counts over the search text and its scope, without paging or sort", () => {
+    const request = facetsRequest(
+      "ut",
+      facetFilters({
+        q: "water",
+        search_in: "title",
+        deal: "covered",
+        sort: "title",
+        limit: 40,
+        cursor: "abc=",
+        include_facets: false,
+      }),
+    );
+    expect(request).toEqual({
+      path: "/ut/journals",
+      query: { q: "water", search_in: "title", deal: "covered", include_facets: true, limit: 1 },
+    });
   });
 });
 

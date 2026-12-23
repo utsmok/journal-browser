@@ -221,6 +221,7 @@ function AuthorsView() {
     "2025-2026": t("filters.lastPub2025to2026"),
     "2022-2024": t("filters.lastPub2022to2024"),
     "2020-2021": t("filters.lastPub2020to2021"),
+    "before-2020": t("filters.lastPubBefore2020"),
     none: t("filters.lastPubNone"),
   };
 
@@ -258,7 +259,7 @@ function AuthorsView() {
       key: "last_pub",
       label: t("filters.lastPublication"),
       defaultOpen: true,
-      values: (["2025-2026", "2022-2024", "2020-2021", "none"] as const).map((value) => ({
+      values: ["2025-2026", "2022-2024", "2020-2021", "before-2020", "none"].map((value) => ({
         value,
         count: facets?.last_pub?.find((b) => b.value === value)?.count,
         label: lastPubLabels[value],

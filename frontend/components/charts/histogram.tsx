@@ -207,31 +207,33 @@ export function Histogram({ bars, xName, formatValue, marker, ariaLabel }: Histo
           })}
         </div>
       </div>
-      <table className="sr-only">
-        <caption>{ariaLabel}</caption>
-        <thead>
-          <tr>
-            <th scope="col">{xName}</th>
-            {partIds.map((id) => (
-              <th key={id} scope="col">
-                {bars.flatMap((bar) => bar.parts).find((p) => p.id === id)?.label ?? id}
-              </th>
-            ))}
-            <th scope="col">{t("total")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {bars.map((bar) => (
-            <tr key={bar.label}>
-              <th scope="row">{bar.label}</th>
+      <div className="sr-only">
+        <table>
+          <caption>{ariaLabel}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{xName}</th>
               {partIds.map((id) => (
-                <td key={id}>{formatValue(bar.parts.find((p) => p.id === id)?.value ?? 0)}</td>
+                <th key={id} scope="col">
+                  {bars.flatMap((bar) => bar.parts).find((p) => p.id === id)?.label ?? id}
+                </th>
               ))}
-              <td>{formatValue(total(bar))}</td>
+              <th scope="col">{t("total")}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {bars.map((bar) => (
+              <tr key={bar.label}>
+                <th scope="row">{bar.label}</th>
+                {partIds.map((id) => (
+                  <td key={id}>{formatValue(bar.parts.find((p) => p.id === id)?.value ?? 0)}</td>
+                ))}
+                <td>{formatValue(total(bar))}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

@@ -780,6 +780,8 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
                   semanticMode ? t("search.placeholderSemantic") : t("search.placeholder")
                 }
                 aria-label={t("search.inputLabel")}
+                // The API answers 422 for a search text above 200 characters.
+                maxLength={200}
                 className="pr-8"
               />
               {input === "" && (

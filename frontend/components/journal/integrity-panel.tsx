@@ -8,6 +8,7 @@ import { Hint } from "@/components/ui/hint";
 import { SourceNote } from "@/components/source-note";
 import { External } from "@/components/journal/shared";
 import type { Attribution, JournalIntegrity } from "@/lib/api";
+import { formatDateLong } from "@/lib/format";
 
 type DoajPrinciples = {
   waiver_policy?: string | null;
@@ -88,9 +89,6 @@ export function IntegrityPanel({
     coverageRows.length === 0 &&
     !retracted;
   if (empty) return null;
-
-  const fmtDate = (iso: string) =>
-    new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 
   return (
     <CollapsibleCard
@@ -230,7 +228,7 @@ export function IntegrityPanel({
         <div className="space-y-2">
           <p className="font-semibold">{t("integrity.withdrawalTitle")}</p>
           <p>
-            {t("integrity.withdrawnOn", { date: fmtDate(withdrawal.withdrawn_on) })}
+            {t("integrity.withdrawnOn", { date: formatDateLong(withdrawal.withdrawn_on) })}
             {withdrawal.reason ? `: ${withdrawal.reason}` : ""}
           </p>
           <div className="flex flex-wrap gap-x-4 gap-y-1">
@@ -296,7 +294,7 @@ export function IntegrityPanel({
 
       {integrity?.built_at && (
         <p className="text-[11px] text-[var(--muted-foreground)]">
-          {t("integrity.builtAt", { date: fmtDate(integrity.built_at) })}
+          {t("integrity.builtAt", { date: formatDateLong(integrity.built_at) })}
         </p>
       )}
     </CollapsibleCard>

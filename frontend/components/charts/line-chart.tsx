@@ -392,33 +392,35 @@ export function LineChart({
           })}
         </div>
       </div>
-      <table className="sr-only">
-        <caption>
-          {ariaLabel} ({yLabel})
-        </caption>
-        <thead>
-          <tr>
-            <th scope="col" />
-            {visibleSeries.map((s) => (
-              <th key={s.id} scope="col">
-                {s.label}
-              </th>
-            ))}
-            {stacked && <th scope="col">{t("total")}</th>}
-          </tr>
-        </thead>
-        <tbody>
-          {xs.map((x, i) => (
-            <tr key={x}>
-              <th scope="row">{x}</th>
-              {seriesValues.map((vals, si) => (
-                <td key={visibleSeries[si].id}>{fmt(vals[i])}</td>
+      <div className="sr-only">
+        <table>
+          <caption>
+            {ariaLabel} ({yLabel})
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col" />
+              {visibleSeries.map((s) => (
+                <th key={s.id} scope="col">
+                  {s.label}
+                </th>
               ))}
-              {stacked && <td>{formatValue(totals[i])}</td>}
+              {stacked && <th scope="col">{t("total")}</th>}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {xs.map((x, i) => (
+              <tr key={x}>
+                <th scope="row">{x}</th>
+                {seriesValues.map((vals, si) => (
+                  <td key={visibleSeries[si].id}>{fmt(vals[i])}</td>
+                ))}
+                {stacked && <td>{formatValue(totals[i])}</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

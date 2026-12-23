@@ -69,20 +69,14 @@ describe("cited URL params", () => {
     expect(hasActiveCitedFilters(viewOnly)).toBe(false);
   });
 
-  it("defaults the citing window to the last three complete years on the reading views", () => {
+  it("defaults the citing window to the last three complete years on every tab", () => {
     const today = new Date(2026, 11, 4);
-    expect(defaultCitingWindow("overview", 2025, today)).toBe("2023-2025");
-    expect(defaultCitingWindow("gaps", 2025, today)).toBe("2023-2025");
-    expect(defaultCitingWindow("agreements", 2025, today)).toBe("2023-2025");
-    expect(defaultCitingWindow("units", 2025, today)).toBeUndefined();
-    expect(defaultCitingWindow("explore", 2025, today)).toBeUndefined();
-    expect(defaultCitingWindow("overview", undefined, new Date(2027, 0, 1))).toBe("2024-2026");
+    expect(defaultCitingWindow(2025, today)).toBe("2023-2025");
+    expect(defaultCitingWindow(undefined, new Date(2027, 0, 1))).toBe("2024-2026");
   });
 
   it("runs the default window through the current year when the partial year is included", () => {
-    const today = new Date(2026, 11, 4);
-    expect(defaultCitingWindow("overview", 2025, today, true)).toBe("2024-2026");
-    expect(defaultCitingWindow("units", 2025, today, true)).toBeUndefined();
+    expect(defaultCitingWindow(2025, new Date(2026, 11, 4), true)).toBe("2024-2026");
   });
 
   it("caps the request range at the last complete year unless partial", () => {

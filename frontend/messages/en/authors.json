@@ -42,7 +42,8 @@
     "lastPub2025to2026": "2025 to 2026",
     "lastPub2022to2024": "2022 to 2024",
     "lastPub2020to2021": "2020 to 2021",
-    "lastPubNone": "No publication since 2020"
+    "lastPubBefore2020": "Before 2020",
+    "lastPubNone": "No publication year recorded"
   },
   "results": {
     "count": "{count, plural, one {# author} other {# authors}}",

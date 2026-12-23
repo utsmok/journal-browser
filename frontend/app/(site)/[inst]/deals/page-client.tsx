@@ -19,7 +19,7 @@ import { SourceNote } from "@/components/source-note";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Hint } from "@/components/ui/hint";
+import { Hint, InfoTip } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
 import { useDeals, useContractTextIndex, useReadDeals } from "@/hooks/use-api";
 import { useInstitution } from "@/hooks/use-institution";
@@ -213,7 +213,10 @@ function DealCard({ deal, archived }: { deal: DealOut; archived?: boolean }) {
       {capUsage.length > 0 && <DealCapUsage entries={capUsage} />}
       {oaPerYear.length > 0 && (
         <div>
-          <p className="mb-1 text-xs text-[var(--muted-foreground)]">{t("card.oaPerYear")}</p>
+          <p className="mb-1 flex items-center gap-1 text-xs text-[var(--muted-foreground)]">
+            {t("card.oaPerYear")}
+            <InfoTip label={t("card.oaPerYear")} content={t("card.oaPerYearHint")} />
+          </p>
           <ul className="flex flex-wrap gap-1.5">
             {oaPerYear.map(([year, count]) => (
               <li

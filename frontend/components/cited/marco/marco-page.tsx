@@ -392,7 +392,7 @@ export default function MarcoPage({ inst }: { inst: string }) {
   const [partial, setPartial] = React.useState(false);
   const currentYear = new Date().getFullYear();
   const completeMax = currentYear - 1;
-  const cy = defaultCitingWindow("overview", completeMax, undefined, partial) ?? "2023-2025";
+  const cy = defaultCitingWindow(completeMax, undefined, partial);
   const baseAll: CitedSearchParams = partial ? { cy, partial: true } : { cy };
   const utJournalFilters: CitedSearchParams = { ...baseAll, stype: ["journal"] };
   const itcAllFilters: CitedSearchParams = { ...baseAll, level: "faculty", units: [ITC] };

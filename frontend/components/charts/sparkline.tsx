@@ -53,16 +53,18 @@ export function Sparkline({
           />
         ))}
       </svg>
-      <table className="sr-only">
-        <caption>{ariaLabel}</caption>
-        <tbody>
-          <tr>
-            {values.map((v, i) => (
-              <td key={i}>{v === null ? "—" : v.toLocaleString("en")}</td>
-            ))}
-          </tr>
-        </tbody>
-      </table>
+      <span className="sr-only">
+        <table>
+          <caption>{ariaLabel}</caption>
+          <tbody>
+            <tr>
+              {values.map((v, i) => (
+                <td key={i}>{v === null ? "—" : v.toLocaleString("en")}</td>
+              ))}
+            </tr>
+          </tbody>
+        </table>
+      </span>
     </span>
   );
 }

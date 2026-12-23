@@ -174,15 +174,16 @@ export function useJournals(params: JournalSearchParams, semantic?: boolean) {
 }
 
 /**
- * Facets depend on the filter set only — never on cursor, page, or sort — so
- * they live in their own query and page turns reuse the cached aggregate.
+ * Facets depend on the search text and the filter set, never on cursor,
+ * page, or sort, so they live in their own query and page turns reuse the
+ * cached aggregate.
  */
 export function useFacets(
   params: JournalSearchParams,
   { enabled = true }: { enabled?: boolean } = {},
 ) {
-  // Facet counts ignore the free-text query (and scope): a zero-hit query
-  // must still show which filter values exist to pivot to, Scopus-style.
+  // The text travels with the facets, so each count is the number of journals
+  // the search lists with that filter.
   const inst = useInstitution();
   const filters = facetFilters(params);
   return useQuery({

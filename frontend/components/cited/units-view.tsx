@@ -143,25 +143,27 @@ function MiniYearChart({
         <span>{formatValue(lo)}</span>
         <span>{formatValue(hi)}</span>
       </p>
-      <table className="sr-only">
-        <caption>{ariaLabel}</caption>
-        <thead>
-          <tr>
-            <th scope="col">{t("table.year")}</th>
-            <th scope="col">{name}</th>
-            <th scope="col">{t("table.citingWorks")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {years.map((year, i) => (
-            <tr key={year}>
-              <td>{year}</td>
-              <td>{values[i] === null ? "—" : formatValue(values[i] as number)}</td>
-              <td>{works[i]}</td>
+      <div className="sr-only">
+        <table>
+          <caption>{ariaLabel}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{t("table.year")}</th>
+              <th scope="col">{name}</th>
+              <th scope="col">{t("table.citingWorks")}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {years.map((year, i) => (
+              <tr key={year}>
+                <td>{year}</td>
+                <td>{values[i] === null ? "—" : formatValue(values[i] as number)}</td>
+                <td>{works[i]}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

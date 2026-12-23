@@ -137,7 +137,6 @@ export const SIMILAR_LIMIT = 10;
 
 export type GreenOaPolicy = NonNullable<JournalDetailResponse["green_oa"]>;
 export type UtAuthorship = JournalDetailResponse["ut_authorship"];
-export type OpenalexOnly = JournalDetailResponse["openalex_only"];
 export function doiHref(doi: string | null): string | null {
   if (!doi) return null;
   return /^https?:\/\//.test(doi) ? doi : `https://doi.org/${doi}`;

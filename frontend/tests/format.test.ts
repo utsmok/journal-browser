@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
   apcAmount,
@@ -6,6 +6,9 @@ import {
   apcStatsText,
   apcSummary,
   countryName,
+  formatDate,
+  formatDateLong,
+  formatDateTime,
   formatApc,
   formatEur,
 } from "@/lib/format";
@@ -19,6 +22,26 @@ describe("formatEur / formatApc", () => {
   it("rounds displayed APCs to the nearest 10 at realistic prices", () => {
     expect(formatApc(2223)).toBe("2,220");
     expect(formatApc(45)).toBe("45");
+  });
+});
+
+describe("formatDate, formatDateTime and formatDateLong", () => {
+  const originalTz = process.env.TZ;
+
+  afterEach(() => {
+    if (originalTz === undefined) delete process.env.TZ;
+    else process.env.TZ = originalTz;
+  });
+
+  // Denver is 7 hours behind UTC and Kiritimati is 14 hours ahead, so a date
+  // printed in the visitor's zone differs from the server's text in one of them.
+  it.each(["America/Denver", "Pacific/Kiritimati"])("prints the UTC date under TZ=%s", (tz) => {
+    process.env.TZ = tz;
+    // A plain date is midnight UTC; the timestamps carry microseconds, as the API sends them.
+    expect(formatDate("2017-07-06")).toBe("6 Jul 2017");
+    expect(formatDateLong("2017-07-06")).toBe("6 July 2017");
+    expect(formatDate("2026-12-23T05:08:14.113582Z")).toBe("23 Dec 2026");
+    expect(formatDateTime("2026-12-23T05:08:14.113582Z")).toBe("23 Dec 2026, 05:08 UTC");
   });
 });
 

@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { mapperGet, type MapperWork } from "@/lib/mapper/api";
 import { reasonText } from "@/lib/mapper/reasons";
+import { StartError } from "@/components/mapper/start-error";
 import { useResultActions } from "@/lib/mapper/result-actions";
 import { useResultsView, type ResultRow, type ResultSignals } from "@/lib/mapper/results";
 
@@ -294,6 +295,7 @@ function FocusedDetails({ workId }: { workId: number }) {
               {t("details.expandReferences")}
             </Button>
           </div>
+          <StartError error={expand.error} />
         </div>
       )}
     </aside>

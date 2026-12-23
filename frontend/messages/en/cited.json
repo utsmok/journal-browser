@@ -683,7 +683,6 @@
   "citingWindow": {
     "set": "Citing years: {range}",
     "recent": "Citing years: {range} (default: last three complete years)",
-    "all": "Citing years: {range} (default: all complete years)",
     "includePartial": "Include {years} (incomplete)",
     "partialSuffix": "includes {years}, incomplete"
   },

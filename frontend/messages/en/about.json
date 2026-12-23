@@ -100,7 +100,8 @@
   "licences": {
     "heading": "Licences",
     "code": "The code is open source under the Apache-2.0 licence and available on <link>GitHub</link>.",
-    "policyFinder": "<link>Jisc Open Policy Finder</link> policy text is shown word for word. It is Jisc content under CC BY-NC-ND 4.0."
+    "policyFinder": "<link>Jisc Open Policy Finder</link> policy text is shown word for word. It is Jisc content under CC BY-NC-ND 4.0.",
+    "scimago": "The SJR scores, quartiles, and h-indexes come from <link>SCImago Journal & Country Rank</link> and are shared under CC BY-NC 4.0, for non-commercial use only."
   },
   "limitations": {
     "heading": "Data limitations",

@@ -25,7 +25,8 @@ export function Providers({
         defaultOptions: {
           queries: {
             staleTime: 5 * 60_000,
-            gcTime: 15 * 60_000,
+            // A server-side timer keeps each finished request's data in memory.
+            gcTime: typeof window === "undefined" ? Infinity : 15 * 60_000,
             // Data changes nightly and during a first boot; a tab opened before
             // a harvest finished must pick up the new lists when the user returns.
             refetchOnWindowFocus: true,

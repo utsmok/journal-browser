@@ -188,31 +188,33 @@ export function Heatmap({
           <span>{t("legendDarker")}</span>
         </div>
       )}
-      <table className="sr-only">
-        <caption>
-          {yName} by {xName}
-        </caption>
-        <thead>
-          <tr>
-            <th scope="col">{yName}</th>
-            {xLabels.map((x) => (
-              <th key={x} scope="col">
-                {x}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {yLabels.map((y, r) => (
-            <tr key={y}>
-              <th scope="row">{y}</th>
-              {xLabels.map((x, c) => (
-                <td key={x}>{fmt(values[r]?.[c] ?? null)}</td>
+      <div className="sr-only">
+        <table>
+          <caption>
+            {yName} by {xName}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">{yName}</th>
+              {xLabels.map((x) => (
+                <th key={x} scope="col">
+                  {x}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {yLabels.map((y, r) => (
+              <tr key={y}>
+                <th scope="row">{y}</th>
+                {xLabels.map((x, c) => (
+                  <td key={x}>{fmt(values[r]?.[c] ?? null)}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

@@ -346,7 +346,7 @@ export type AuthorSearchFilters = {
   has_orcid?: "yes" | "no";
   /** Publication-count strata: "1-4" | "5-19" | "20-49" | "50+". */
   works?: string[];
-  /** Recency buckets: "2025-2026" | "2022-2024" | "2020-2021" | "none". */
+  /** Recency buckets: "2025-2026" | "2022-2024" | "2020-2021" | "before-2020" | "none". */
   last_pub?: string[];
   topic?: string[];
 };
@@ -548,10 +548,10 @@ export function journalsRequest(
   };
 }
 
-/** The filter part of a journal search: facets ignore paging, sort, and the
- * free text, so a zero-hit query still shows which values exist. */
+/** The filters a facet count is computed over: the search text and its
+ * scope, the filters and the toggles, never paging or sort. */
 export function facetFilters(params: JournalSearchParams): JournalSearchParams {
-  const { cursor: _c, sort: _s, limit: _l, q: _q, search_in: _si, ...filters } = params;
+  const { cursor: _c, sort: _s, limit: _l, ...filters } = params;
   return filters;
 }
 

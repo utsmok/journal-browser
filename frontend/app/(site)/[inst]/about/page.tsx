@@ -12,7 +12,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { useFreshness, useLimitations } from "@/hooks/use-api";
 import { useSiteMeta } from "@/hooks/use-site-meta";
 import { errorMessage } from "@/lib/api";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatDateTime } from "@/lib/format";
 import { harvestUrl } from "@/lib/freshness";
 
 function ExternalIcon() {
@@ -108,10 +108,7 @@ export default function AboutPage() {
                 <strong>{d.source}</strong>:{" "}
                 {t("degraded.item", {
                   detail: d.detail,
-                  time: new Date(d.since).toLocaleString("en", {
-                    dateStyle: "medium",
-                    timeStyle: "short",
-                  }),
+                  time: formatDateTime(d.since),
                 })}
               </li>
             ))}
@@ -302,6 +299,20 @@ export default function AboutPage() {
               link: (chunk) => (
                 <a
                   href="https://openpolicyfinder.jisc.ac.uk"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-0.5 text-[var(--primary-text)] underline-offset-2 hover:underline"
+                >
+                  {chunk} <ExternalIcon />
+                </a>
+              ),
+            })}
+          </li>
+          <li>
+            {t.rich("licences.scimago", {
+              link: (chunk) => (
+                <a
+                  href="https://www.scimagojr.com"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-0.5 text-[var(--primary-text)] underline-offset-2 hover:underline"

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 
 import MarcoPage from "@/components/cited/marco/marco-page";
 
@@ -14,5 +15,7 @@ type MarcoRoute = {
 
 export default async function CitedMarcoPage({ params }: MarcoRoute) {
   const { inst } = await params;
+  // The page is written for UT publications, so any other institution gets the not-found page.
+  if (inst !== "ut") notFound();
   return <MarcoPage inst={inst} />;
 }

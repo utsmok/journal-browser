@@ -472,7 +472,7 @@
     "waveStageCounts": "{stages, plural, one {# stage} other {# stages}}, {failed} failed",
     "waveNone": "No harvest runs recorded yet.",
     "waveAllRuns": "View all runs",
-    "schedules": "Schedules (UTC)",
+    "schedules": "Schedules",
     "scheduleRefreshWave": "Nightly refresh wave",
     "scheduleSourceWave": "Weekly source wave",
     "scheduleBackup": "Nightly backup",
