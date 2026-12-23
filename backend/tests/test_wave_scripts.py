@@ -353,7 +353,7 @@ def test_backup_dumps_with_zstd_checks_the_archive_and_pings(sandbox):
 
     assert r.returncode == 0, r.stderr
     log = (sandbox.root / "backup.log").read_text().splitlines()
-    assert "--format=custom" in log[0] and "--compress=zstd:9" in log[0]
+    assert "--format=custom" in log[0] and "--compress=zstd:level=15,long" in log[0]
     assert "--exclude-table-data=public.cache_store" in log[0]
     assert "--list" in log[1]
     archives = list((sandbox.root / "backups").glob("journalbrowser-*.dump"))

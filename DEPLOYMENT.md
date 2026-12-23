@@ -1227,7 +1227,7 @@ past 04:00 UTC on Monday because it carries the author sweep, so without
 that wait the Monday backup can dump on top of it.
 
 Once the lock clears, `backup.sh` runs
-`pg_dump --format=custom --compress=zstd:9` into
+`pg_dump --format=custom --compress=zstd:level=15,long` into
 `./backups/journalbrowser-<UTC timestamp>.dump`. On the ~36 GB live
 database, nightly compressed dumps are 3.5 to 4 GB and take about
 2 h 10 min (compared to roughly 10 GB with default gzip). The script runs
@@ -1244,7 +1244,7 @@ Run a backup on demand:
 docker compose run --rm --entrypoint /bin/sh scheduler /app/scripts/backup.sh
 ```
 
-Why zstd:9. A 1.16 GB sample of the live `source_records` JSONB (63,099
+Why zstd. A 1.16 GB sample of the live `source_records` JSONB (63,099
 rows), dumped into the test Postgres with the scheduler image's `pg_dump`
 17.12, three runs per setting, gave:
 
@@ -1265,6 +1265,19 @@ extrapolation from that 1.16 GB `source_records` sample estimated about
 2 h 10 min. Decompression is 4.5 times faster than gzip, though a real
 restore spends most of its time rebuilding tables and indexes. Archives
 written before the switch (gzip) still restore with the same commands.
+
+Why level 15 with the long window. On 2026-12-23, `zstd` compressed a
+300 MB sample of the same JSONB on one core:
+
+| Compression | Archive | Time |
+|---|---|---|
+| level 9 | 20.9 MB | 3.5 s |
+| level 9, long | 19.7 MB | 3.9 s |
+| level 12, long | 18.9 MB | 6.3 s |
+| level 15, long | 18.2 MB | 16.9 s |
+
+On a 200 MB sample, level 19 took 96 s where level 15 took 15 s, and its
+archive was 12% smaller.
 
 The restore drill proves an archive reads back without touching the live
 database. The scratch database lives on the running db service, and
@@ -1326,7 +1339,9 @@ docker compose exec -T db pg_restore -U journal -d journalbrowser --no-owner \
 docker compose up -d
 ```
 
-The nightly dump stays on the same disk as the database. Copy `.env`,
+The dump stays on the same disk as the database unless you mount another
+disk at `/backups` in `compose.override.yml` for the `bootstrap`,
+`backend` and `scheduler` services. Copy `.env`,
 `backend/state/settings.yaml`, `backend/landing/scimagojr/`, and the
 database dumps off-host.
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Nightly database backup: pg_dump -Fc with zstd compression into
+# Database backup: pg_dump -Fc with zstd compression into
 # $JB_BACKUP_DIR, keeping the newest $JB_BACKUP_KEEP archives. Scheduled by
 # scripts/crontab in the scheduler service; safe to run by hand. Alerts on
 # failure and pings JB_HEARTBEAT_URL after success (scripts/lib.sh). Restore
@@ -45,12 +45,12 @@ stamp="$(date -u +%Y%m%d-%H%M%S)"
 out="$JB_BACKUP_DIR/journalbrowser-$stamp.dump"
 echo "backup: dumping to $out"
 # --no-password: fail instead of prompting if the DSN lacks credentials.
-# zstd in place of pg_dump's default gzip: measured on a sample of the
-# live data, a third smaller archive and decompression 4.5 times faster,
-# with no extra dump time (DEPLOYMENT.md, "Backups and restore"). Reading
+# zstd 15 with a long window: 13% smaller than zstd 9 on a sample of the
+# live data. Level 19 needs about six times the CPU (DEPLOYMENT.md,
+# "Backups and restore"). Reading
 # the archive back needs pg_restore 17 built with zstd, as the scheduler
 # image has; the file name and pg_restore commands stay the same.
-pg_dump --no-password --format=custom --compress=zstd:9 \
+pg_dump --no-password --format=custom --compress=zstd:level=15,long \
     --exclude-table-data=public.cache_store --file="$out.tmp" "$pgdsn" ||
     fail "pg_dump exited $?"
 exec 8>&- 2> /dev/null || :
