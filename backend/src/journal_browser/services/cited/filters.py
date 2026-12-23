@@ -440,6 +440,15 @@ def rollup_oa_split_counts() -> list[Any]:
     ]
 
 
+def unit_key(unit: str) -> Any:
+    """The column that tells two units of `cited` or `citing` apart on a
+    fact row: the cited work behind its resolved id (a merged work keeps
+    that id), or the citing work."""
+    if unit == "cited":
+        return func.coalesce(CitedReferenceFact.resolved_w_id, CitedReferenceFact.cited_w_id)
+    return CitedReferenceFact.pure_uuid
+
+
 def unit_count(unit: str, cond: Any | None = None, *, author_joined: bool = False) -> Any:
     """Aggregate counting the selected unit, optionally restricted with a
     FILTER condition. The author join no longer multiplies rows (the
@@ -448,13 +457,8 @@ def unit_count(unit: str, cond: Any | None = None, *, author_joined: bool = Fals
     for the authors unit's call sites."""
     if unit == "references":
         base = func.count()
-    elif unit == "cited":
-        # A merged work keeps its resolved id; count the merge target.
-        base = func.count(
-            distinct(func.coalesce(CitedReferenceFact.resolved_w_id, CitedReferenceFact.cited_w_id))
-        )
-    elif unit == "citing":
-        base = func.count(distinct(CitedReferenceFact.pure_uuid))
+    elif unit in ("cited", "citing"):
+        base = func.count(distinct(unit_key(unit)))
     elif unit == "authors":
         if not author_joined:
             raise ValueError("unit=authors requires the author join")
@@ -464,16 +468,14 @@ def unit_count(unit: str, cond: Any | None = None, *, author_joined: bool = Fals
     return base.filter(cond) if cond is not None else base
 
 
+def oa_conditions() -> list[Any]:
+    """One OA group condition per group, in OA_GROUPS order."""
+    return [_oa_condition(CitedReferenceFact.oa_status, (group,)) for group in OA_GROUPS]
+
+
 def oa_split_counts(unit: str, *, author_joined: bool = False) -> list[Any]:
     """One FILTER count per OA group, in OA_GROUPS order."""
-    return [
-        unit_count(
-            unit,
-            _oa_condition(CitedReferenceFact.oa_status, (group,)),
-            author_joined=author_joined,
-        )
-        for group in OA_GROUPS
-    ]
+    return [unit_count(unit, cond, author_joined=author_joined) for cond in oa_conditions()]
 
 
 def oa_case_expr(column: Any) -> Any:

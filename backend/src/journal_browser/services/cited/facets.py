@@ -18,7 +18,7 @@ from ...models import (
 )
 from ...queries import work_type_normalized
 from ...schemas import FacetCount
-from .common import _cw_name_sq, _journal_title_sq
+from .common import _author_pairs_sq, _cw_name_sq, _journal_title_sq
 from .filters import (
     author_joins,
     can_use_rollup,
@@ -265,19 +265,12 @@ def facet_select(
             .offset(0)
             .subquery()
         )
-        _, author_cond = author_joins(institution)
-        au_sq = (
-            select(AuthorWork.work_pure_uuid, Author.pure_uuid.label("target"))
-            .join(Author, author_cond)
-            .where(AuthorWork.institution_id == institution.id)
-            .group_by(AuthorWork.work_pure_uuid, Author.pure_uuid)
-            .subquery()
-        )
+        au_sq = _author_pairs_sq(institution)
         sq = (
-            select(wp_sq.c.value, wp_sq.c.label, au_sq.c.target)
+            select(wp_sq.c.value, wp_sq.c.label, au_sq.c.author)
             .select_from(wp_sq)
-            .join(au_sq, au_sq.c.work_pure_uuid == wp_sq.c.pure_uuid)
-            .group_by(wp_sq.c.value, wp_sq.c.label, au_sq.c.target)
+            .join(au_sq, au_sq.c.work == wp_sq.c.pure_uuid)
+            .group_by(wp_sq.c.value, wp_sq.c.label, au_sq.c.author)
             .subquery()
         )
     else:

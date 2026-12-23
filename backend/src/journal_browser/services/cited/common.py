@@ -44,6 +44,7 @@ from .filters import (
     conditions,
     covered_need_condition,
     need_condition,
+    oa_conditions,
     oa_split_counts,
     rollup_conditions,
     rollup_count,
@@ -53,6 +54,7 @@ from .filters import (
     rollup_uncovered_need_condition,
     uncovered_need_condition,
     unit_count,
+    unit_key,
 )
 
 
@@ -215,26 +217,90 @@ def _csv_of(rows: list[Any], model: Any, institution: Institution, name: str) ->
 # --- shared aggregates ------------------------------------------------------
 
 
+def _author_pairs_sq(institution: Institution) -> Any:
+    """One row per (citing work, author) of the institution: `work` and
+    `author`."""
+    _, author_cond = author_joins(institution)
+    return (
+        select(AuthorWork.work_pure_uuid.label("work"), Author.pure_uuid.label("author"))
+        .join(Author, author_cond)
+        .where(AuthorWork.institution_id == institution.id)
+        .subquery()
+    )
+
+
+def _unit_rows_sq(
+    where: list[Any], unit: str, flag_conds: list[Any | None], *group_cols: Any
+) -> Any:
+    """The filtered facts grouped by `unit_key(unit)` and `group_cols`,
+    with one bool_or flag per condition (`f{i}` for `flag_conds[i]`; a
+    None condition gets no column). A row then stands for one `citing`
+    or `cited` unit, with a flag set when any of its facts passes, so
+    the counts above it are FILTER counts over few rows instead of one
+    count(DISTINCT ...) per condition over every fact row. `authors`
+    joins its authors above it, one row per (work, author) instead of
+    one per fact."""
+    key = unit_key(unit)
+    flags = [
+        func.bool_or(cond).label(f"f{i}") for i, cond in enumerate(flag_conds) if cond is not None
+    ]
+    return (
+        select(key.label("key"), *group_cols, *flags)
+        .where(*where)
+        .group_by(key, *group_cols)
+        .subquery()
+    )
+
+
+def _unit_counts_stmt(
+    sq: Any, flag_conds: list[Any | None], unit: str, institution: Institution, *group_cols: Any
+) -> Any:
+    """One row per `group_cols` of `_unit_rows_sq` (one row in all without
+    them), with per condition the number of units whose flag is set.
+    `authors` joins the author pairs under the counts and counts those
+    distinctly; every other unit is one row of `sq` already."""
+    if unit == "authors":
+        pairs = _author_pairs_sq(institution)
+        counted = func.count(distinct(pairs.c.author))
+        stmt = select(*group_cols).select_from(sq).join(pairs, pairs.c.work == sq.c.key)
+    else:
+        counted = func.count()
+        stmt = select(*group_cols).select_from(sq)
+    stmt = stmt.add_columns(
+        *(
+            counted if cond is None else counted.filter(sq.c[f"f{i}"])
+            for i, cond in enumerate(flag_conds)
+        )
+    )
+    return stmt.group_by(*group_cols) if group_cols else stmt
+
+
 def _totals_stmt(
     institution: Institution, filters: CitedFilters, unit: str, *, drop: str | None = None
 ) -> Any:
     """count, needs_access, in_deal, OA split, needs_covered, needs_uncovered,
     in_read in one pass over the filtered facts.
     Column order: 0 count, 1 needs, 2 in_deal, 3..9 OA, 10 covered,
-    11 uncovered, 12 in_read."""
-    join_authors = unit == "authors"
-    stmt = select(
-        unit_count(unit, author_joined=join_authors),
-        unit_count(unit, need_condition(filters), author_joined=join_authors),
-        unit_count(unit, _F.deal_id.is_not(None), author_joined=join_authors),
-        *oa_split_counts(unit, author_joined=join_authors),
-        unit_count(unit, covered_need_condition(filters), author_joined=join_authors),
-        unit_count(unit, uncovered_need_condition(filters), author_joined=join_authors),
-        unit_count(unit, _F.read_deal_id.is_not(None), author_joined=join_authors),
-    ).where(*conditions(institution, filters, drop=drop))
-    if join_authors:
-        stmt = _join_authors(stmt, institution, filters)
-    return stmt
+    11 uncovered, 12 in_read.
+
+    The units with a distinct target count rows of `_unit_rows_sq`: 13
+    count(DISTINCT author) aggregates over the joined facts took about
+    50 s for UT, the grouped form about one second."""
+    # The condition behind each column; None is the unrestricted count.
+    flag_conds = [
+        None,
+        need_condition(filters),
+        _F.deal_id.is_not(None),
+        *oa_conditions(),
+        covered_need_condition(filters),
+        uncovered_need_condition(filters),
+        _F.read_deal_id.is_not(None),
+    ]
+    where = conditions(institution, filters, drop=drop)
+    if unit != "references":
+        sq = _unit_rows_sq(where, unit, flag_conds)
+        return _unit_counts_stmt(sq, flag_conds, unit, institution)
+    return select(*(unit_count(unit, cond) for cond in flag_conds)).where(*where)
 
 
 def _rollup_totals_stmt(

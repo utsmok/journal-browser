@@ -38,7 +38,16 @@ from ...schemas import (
 from ..cache import FACET_CACHE, SNAPSHOT_CACHE, SNAPSHOT_TTL, cache_build, cache_build_stale
 from ..concurrency import together
 from . import facets as cited_facets
-from .common import _F, _join_authors, _oa_split, _ratio, _rollup_totals_stmt, _totals_stmt
+from .common import (
+    _F,
+    _author_pairs_sq,
+    _oa_split,
+    _ratio,
+    _rollup_totals_stmt,
+    _totals_stmt,
+    _unit_counts_stmt,
+    _unit_rows_sq,
+)
 from .filters import (
     CitedFilters,
     can_use_rollup,
@@ -173,26 +182,12 @@ async def _coverage(session: AsyncSession, institution: Institution) -> CitedCov
 async def _citing_authors(
     session: AsyncSession, institution: Institution, filters: CitedFilters
 ) -> int:
-    """Count distinct citing authors across filtered facts."""
-    ac = and_(
-        Author.institution_id == AuthorWork.institution_id,
-        Author.pure_uuid == AuthorWork.author_pure_uuid,
-        *([Author.confirmed.is_(True)] if institution.require_confirmed_affiliation else []),
-    )
-    works = (
-        select(_F.pure_uuid)
-        .where(*conditions(institution, filters))
-        .distinct()
-        .offset(0)
-        .subquery()
-    )
-    stmt = (
-        select(func.count(distinct(Author.pure_uuid)))
-        .select_from(works)
-        .join(AuthorWork, AuthorWork.work_pure_uuid == works.c.pure_uuid)
-        .join(Author, ac)
-        .where(AuthorWork.institution_id == institution.id)
-    )
+    """Count distinct citing authors across filtered facts: one row per
+    filtered citing work, joined to the institution's (work, author) pairs."""
+    sq = _unit_rows_sq(conditions(institution, filters), "authors", [])
+    pairs = _author_pairs_sq(institution)
+    stmt = select(func.count(distinct(pairs.c.author))).select_from(sq)
+    stmt = stmt.join(pairs, pairs.c.work == sq.c.key)
     return int(await session.scalar(stmt) or 0)
 
 
@@ -678,23 +673,23 @@ def _access_stmt(institution: Institution, filters: CitedFilters, unit: str):
             .group_by(group)
             .order_by(group)
         )
+    if unit != "references":
+        flag_conds = [None, need_condition(filters), covered_need_condition(filters)]
+        sq = _unit_rows_sq(conditions(institution, filters), unit, flag_conds, _F.kind)
+        return _unit_counts_stmt(sq, flag_conds, unit, institution, sq.c.kind).order_by(sq.c.kind)
     group = _F.kind
     fact_covered = covered_need_condition(filters)
-    join_authors = unit == "authors"
-    stmt = (
+    return (
         select(
             group,
-            unit_count(unit, author_joined=join_authors),
-            unit_count(unit, need_condition(filters), author_joined=join_authors),
-            unit_count(unit, fact_covered, author_joined=join_authors),
+            unit_count(unit),
+            unit_count(unit, need_condition(filters)),
+            unit_count(unit, fact_covered),
         )
         .where(*conditions(institution, filters))
         .group_by(group)
         .order_by(group)
     )
-    if join_authors:
-        stmt = _join_authors(stmt, institution, filters)
-    return stmt
 
 
 async def _access_rows(
@@ -736,38 +731,43 @@ async def _summary_rest(
 
     async def _q_counts(own: AsyncSession) -> tuple[int, int, int]:
         conds = [*conditions(institution, filters)]
-        cited_key = func.coalesce(_F.resolved_w_id, _F.cited_w_id)
-        by_work = select(cited_key).where(*conds).group_by(cited_key).subquery()
-        by_citing = select(_F.pure_uuid).where(*conds).group_by(_F.pure_uuid).subquery()
-        if can_use_rollup(filters, unit):
+        # One pass over the facts, one hash table per count. As separate
+        # scalar subqueries each count read the facts again: 26 to 92 s
+        # for UT when the pages were not in shared buffers, 1.4 to 2.7 s
+        # here.
+        use_rollup = can_use_rollup(filters, unit)
+        keys = {
+            "cited": func.coalesce(_F.resolved_w_id, _F.cited_w_id),
+            "citing": _F.pure_uuid,
+        }
+        if not use_rollup:
+            keys["publisher"] = _F.top_publisher_id
+        grouped = (
+            select(*(key.label(name) for name, key in keys.items()))
+            .where(*conds)
+            .group_by(func.grouping_sets(*keys.values()))
+            .subquery()
+        )
+        if use_rollup:
+            rollup_pub = CitedReferenceRollup.top_publisher_id
             by_pub = (
-                select(CitedReferenceRollup.top_publisher_id)
+                select(rollup_pub)
                 .where(
                     *rollup_conditions(institution, filters),
-                    CitedReferenceRollup.top_publisher_id.is_not(None),
-                    CitedReferenceRollup.top_publisher_id != NO_PUBLISHER_ID,
+                    rollup_pub.is_not(None),
+                    rollup_pub != NO_PUBLISHER_ID,
                 )
-                .group_by(CitedReferenceRollup.top_publisher_id)
+                .group_by(rollup_pub)
                 .subquery()
             )
+            publishers = select(func.count()).select_from(by_pub).scalar_subquery()
         else:
-            by_pub = (
-                select(_F.top_publisher_id)
-                .where(
-                    *conds,
-                    _F.top_publisher_id.is_not(None),
-                    _F.top_publisher_id != NO_PUBLISHER_ID,
-                )
-                .group_by(_F.top_publisher_id)
-                .subquery()
+            publishers = func.count(grouped.c.publisher).filter(
+                grouped.c.publisher != NO_PUBLISHER_ID
             )
         row = (
             await own.execute(
-                select(
-                    select(func.count()).select_from(by_work).scalar_subquery(),
-                    select(func.count()).select_from(by_pub).scalar_subquery(),
-                    select(func.count()).select_from(by_citing).scalar_subquery(),
-                )
+                select(func.count(grouped.c.cited), publishers, func.count(grouped.c.citing))
             )
         ).one()
         return int(row[0] or 0), int(row[1] or 0), int(row[2] or 0)

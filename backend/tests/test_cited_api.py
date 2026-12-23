@@ -1229,6 +1229,47 @@ async def test_unit_authors_excludes_unconfirmed(cited_api, client, db):
 
 
 @requires_db
+@pytest.mark.parametrize("unit", ["references", "cited", "citing", "authors"])
+@pytest.mark.parametrize("query", ["", "&cy=2021", "&oa=gold|closed", f"&pub={P1}"])
+async def test_totals_equal_a_count_over_the_raw_facts(cited_api, client, db, unit, query):
+    """Every unit counts distinct targets per condition, also for an author
+    with several citing works in different access states."""
+    db.add(AuthorWork(institution_id=cited_api.id, author_pure_uuid="a1", work_pure_uuid="w2"))
+    await db.commit()
+    authors: dict[str, set[str]] = {}
+    for row in await db.scalars(select(AuthorWork)):
+        authors.setdefault(row.work_pure_uuid, set()).add(row.author_pure_uuid)
+    facts = [
+        f
+        for f in await db.scalars(select(CitedReferenceFact))
+        if (query != "&cy=2021" or f.citing_year == 2021)
+        and (not query.startswith("&oa") or f.oa_status in ("gold", "closed"))
+        and (not query.startswith("&pub") or f.top_publisher_id == P1)
+    ]
+
+    def count(rows) -> int:
+        targets: dict[str, set] = {
+            "references": {(f.pure_uuid, f.cited_w_id) for f in rows},
+            "cited": {f.resolved_w_id or f.cited_w_id for f in rows},
+            "citing": {f.pure_uuid for f in rows},
+            "authors": {a for f in rows for a in authors.get(f.pure_uuid, ())},
+        }
+        return len(targets[unit])
+
+    totals = (await client.get(f"/api/v1/ut/cited?unit={unit}{query}")).json()["totals"]
+    assert totals["count"] == count(facts) > 0
+    assert totals["needs_access"] == count([f for f in facts if f.oa_status == "closed"])
+    assert totals["in_deal"] == count([f for f in facts if f.deal_id is not None])
+    for status in ("gold", "green", "closed"):
+        assert totals["oa"][status] == count([f for f in facts if f.oa_status == status])
+    assert totals["cited_works"] == len({f.resolved_w_id or f.cited_w_id for f in facts})
+    assert totals["citing_works"] == len({f.pure_uuid for f in facts})
+    assert totals["publishers"] == len(
+        {f.top_publisher_id for f in facts} - {None, NO_PUBLISHER_ID}
+    )
+
+
+@requires_db
 async def test_overhaul_uncovered_and_scenario(cited_api, client):
     """Verify needs_access_covered, needs_access_uncovered, citing_works, and /scenario."""
     summary = (await client.get("/api/v1/ut/cited")).json()
