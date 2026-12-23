@@ -333,3 +333,58 @@ async def test_csv_error_paths_and_year_filter(exports_api):
         "/api/v1/ut/journals/1234-5678/openalex-only.csv", params={"year_from": 2024}
     )
     assert _titles(from2024.text) == ['Gap, "One"']
+
+
+@requires_db
+async def test_gap_csvs_count_the_rows_that_name_the_institution_ror(
+    client, db, institution_factory
+):
+    """Both gap CSVs follow the on-screen card: a works_stats row without
+    the institution's ROR stays out, an author-sweep row that names it
+    counts."""
+    ut = await institution_factory(code="ut", ror="https://ror.org/006hf6230")
+    db.add(journal_factory("1234-5678", publisher_name=PUB))
+    # Above the browsable cutoff so the publisher group resolves.
+    db.add(
+        JournalFlags(institution_id=ut.id, issn_l="1234-5678", works_count=1, works_window_plus=5)
+    )
+    rows = [
+        _oa_work(
+            ut.id,
+            (
+                "W-LOST",
+                "Lost Label",
+                2024,
+                "1234-5678",
+                "10.9.0/lost",
+                "article",
+                "works_stats",
+                [],
+            ),
+        ),
+        _oa_work(
+            ut.id, ("W-OWN", "Own", 2024, "1234-5678", "10.9.0/own", "article", "works_stats", [])
+        ),
+        _oa_work(
+            ut.id,
+            (
+                "W-SWEEP",
+                "Swept Own",
+                2024,
+                "1234-5678",
+                "10.9.0/swept",
+                "article",
+                "author-sweep",
+                [],
+            ),
+        ),
+    ]
+    rows[1].institution_rors = "https://ror.org/006hf6230"
+    rows[2].institution_rors = "https://ror.org/006hf6230;https://ror.org/02c2kyt77"
+    db.add_all(rows)
+    await db.commit()
+
+    journal = await client.get("/api/v1/ut/journals/1234-5678/openalex-only.csv")
+    publisher = await client.get(f"/api/v1/ut/publishers/{PUB}/openalex-only.csv")
+    assert journal.status_code == publisher.status_code == 200
+    assert _titles(journal.text) == _titles(publisher.text) == ["Own", "Swept Own"]

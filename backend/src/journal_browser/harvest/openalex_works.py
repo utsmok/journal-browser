@@ -18,13 +18,13 @@ import logging
 from datetime import UTC, datetime
 from typing import Any, cast
 
-from sqlalchemy import Table, case, delete, func, select, text, update
+from sqlalchemy import Table, case, delete, func, literal, select, text, update
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import AUTHOR_SWEEP_PREFIX, work_type_excluded
-from ..identifiers import normalize_doi
+from ..identifiers import normalize_doi, normalize_ror
 from ..models import (
     HarvestRun,
     HarvestState,
@@ -213,30 +213,34 @@ async def rebuild_openalex_works(session: AsyncSession, institution: Institution
         delete(OpenalexWorkAuthor).where(OpenalexWorkAuthor.institution_id == institution.id)
     )
 
-    # filter_set rides HarvestState (keyed by last_run_id), not the run row.
     # DISTINCT ON keeps only each source_pk's newest payload server-side so
     # historical versions never cross the wire; streaming in partitions and
     # flushing INSERT_CHUNK batches bounds Python memory to one batch plus
     # the lightweight W-id dedupe set.
+    #
+    # source follows the payload, not the harvest label: harvest_state keeps
+    # one row per filter_set, so payloads of older author-sweep runs lost
+    # theirs and read as works_stats. A payload that names the institution's
+    # ROR is the institution's own. Without a ROR no payload can, so there
+    # the label decides and rides along from HarvestState (keyed by
+    # last_run_id, not the run row).
+    own_ror = normalize_ror(institution.ror)
+    label = func.coalesce(HarvestState.filter_set, "") if own_ror is None else literal("")
     stmt = (
-        select(
-            SourceRecord.source_pk,
-            SourceRecord.payload,
-            func.coalesce(HarvestState.filter_set, ""),
-        )
+        select(SourceRecord.source_pk, SourceRecord.payload, label)
         .ext(distinct_on(SourceRecord.source_pk))
         .join(HarvestRun, HarvestRun.id == SourceRecord.harvest_run_id)
-        .outerjoin(HarvestState, HarvestState.last_run_id == HarvestRun.id)
-        .where(
-            SourceRecord.source == SOURCE,
-            SourceRecord.entity_type == ENTITY_TYPE,
-            HarvestRun.institution_id == institution.id,
-        )
-        .order_by(
-            SourceRecord.source_pk,
-            SourceRecord.harvested_at.desc(),
-            SourceRecord.id.desc(),
-        )
+    )
+    if own_ror is None:
+        stmt = stmt.outerjoin(HarvestState, HarvestState.last_run_id == HarvestRun.id)
+    stmt = stmt.where(
+        SourceRecord.source == SOURCE,
+        SourceRecord.entity_type == ENTITY_TYPE,
+        HarvestRun.institution_id == institution.id,
+    ).order_by(
+        SourceRecord.source_pk,
+        SourceRecord.harvested_at.desc(),
+        SourceRecord.id.desc(),
     )
 
     seen_w_ids: set[str] = set()
@@ -274,7 +278,13 @@ async def rebuild_openalex_works(session: AsyncSession, institution: Institution
             if w_id in seen_w_ids:
                 continue
             seen_w_ids.add(w_id)
-            if (filter_set or "").startswith(AUTHOR_SWEEP_PREFIX):
+            # Same rule as authorship.own_institution_gates: the bare id
+            # inside the ';'-joined ROR urls.
+            if own_ror is None:
+                from_sweep = (filter_set or "").startswith(AUTHOR_SWEEP_PREFIX)
+            else:
+                from_sweep = own_ror not in (row["institution_rors"] or "")
+            if from_sweep:
                 row["source"] = AUTHOR_SWEEP_PREFIX
                 author_sweep_rows += 1
             has_parts_field = "parent_works" in payload and payload.get("parent_works") is not None

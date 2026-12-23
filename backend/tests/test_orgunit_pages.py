@@ -340,6 +340,24 @@ async def test_unit_totals_count_a_shared_work_once(org_api, db):
 
 
 @requires_db
+async def test_works_by_year_count_a_shared_work_once(org_api, db):
+    """The works-by-year chart counts distinct works: a work authored by
+    two members is one work in its year, and the years add up to the
+    unit's work count."""
+    client, ids = org_api
+    db.add(AuthorWork(institution_id=ids["ut"], author_pure_uuid="bob-uuid", work_pure_uuid="w-2"))
+    await db.commit()
+    body = (await client.get(f"/api/v1/ut/orgunits/faculty/{quote(TNW)}")).json()
+    assert body["works_by_year"] == [
+        _year(2024, 1, hybrid=1),
+        _year(2023, 1, gold=1),
+        _year(2022, 1, closed=1),
+        _year(2021, 1, green=1),
+    ]
+    assert sum(y["works_count"] for y in body["works_by_year"]) == body["unit"]["n_works"] == 4
+
+
+@requires_db
 async def test_orgunit_detail_bundles(org_api):
     client, _ids = org_api
     r = await client.get(f"/api/v1/ut/orgunits/faculty/{quote(TNW)}")
@@ -641,3 +659,52 @@ async def test_stats_skipped_at_zero_budget(db, institution_factory, monkeypatch
     stats = await harvest_institution_stats(db, inst)
     assert stats["skipped"] is not None
     json.dumps(stats)  # the job layer prints this verbatim
+
+
+@requires_db
+async def test_orgunit_gaps_count_the_rows_that_name_the_institution_ror(
+    client, db, institution_factory
+):
+    """A member's work is a gap of the unit only when OpenAlex also
+    attributes it to the institution."""
+    from journal_browser.services import authorship
+
+    ut = await institution_factory(code="ut", ror="https://ror.org/006hf6230")
+    db.add(
+        Author(
+            institution_id=ut.id,
+            pure_uuid="alice",
+            name="Alice",
+            faculty="Big Faculty",
+            confirmed=True,
+            openalex_ids=["a-alice"],
+        )
+    )
+
+    def _row(w_id, rors):
+        return OpenalexWork(
+            institution_id=ut.id,
+            w_id=w_id,
+            title=w_id,
+            doi_normalized=f"10.9.0/{w_id}",
+            year=2023,
+            work_type="article",
+            venue_issn_l="9999-8888",
+            authorships=[{"a": "A-ALICE", "n": "Alice"}],
+            source="works_stats",
+            institution_rors=rors,
+        )
+
+    rows = [_row("W-OWN", "https://ror.org/006hf6230"), _row("W-OUT", "https://ror.org/02c2kyt77")]
+    db.add_all(rows)
+    await db.flush()
+    db.add_all(
+        OpenalexWorkAuthor(institution_id=ut.id, author_id="a-alice", w_id=r.w_id) for r in rows
+    )
+    await db.commit()
+
+    body = (await client.get("/api/v1/ut/orgunits/faculty/Big%20Faculty")).json()
+    assert body["openalex_only"]["total"] == 1
+    assert body["openalex_only"]["items"][0]["openalex_id"] == "W-OWN"
+    # The parts-filtered path shares the predicate.
+    assert (await authorship.author_ids_openalex_only(db, ut, ["a-alice"]))["total"] == 1

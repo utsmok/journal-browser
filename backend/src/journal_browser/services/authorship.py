@@ -9,10 +9,12 @@ Two views over the same two stores:
   joined through work_pure_authors → authors for faculty and research
   group attribution — the reverse view of the author and org-unit pages.
 - OpenAlex-only ("not registered in Pure"): openalex_works store rows
-  attributed to the venue (issn) or to the unit's member authors whose
-  DOI matches no Pure work, gated like the author page's openalex-only
-  merge: publication-year window, never-journal-output types dropped,
-  NULL types kept (the store's vocabulary is sparser than Pure's).
+  attributed to the venue (issn) or to the unit's member authors that
+  OpenAlex also attributes to the institution (own_institution_gates)
+  and whose DOI matches no Pure work, gated like the author page's
+  openalex-only merge: publication-year window, never-journal-output
+  types dropped, NULL types kept (the store's vocabulary is sparser
+  than Pure's).
 
 Store-backed queries return available=False when the local
 openalex_works projection has never run for the institution (the same
@@ -43,7 +45,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.types import Text
 
 from ..config import AUTHOR_SWEEP_PREFIX
-from ..identifiers import norm_title, normalize_doi
+from ..identifiers import norm_title, normalize_doi, normalize_ror
 from ..models import (
     Author,
     Institution,
@@ -154,6 +156,25 @@ def not_in_pure() -> Any:
             Work.doi_normalized == OpenalexWork.doi_normalized,
         )
     )
+
+
+def own_institution_gates(institution: Institution) -> list[Any]:
+    """Rows OpenAlex attributes to the institution itself: the work's
+    institution list (openalex_works.institution_rors, ';'-joined ROR
+    urls) names the institution's ROR.
+
+    source cannot say this: harvest_state keeps one row per filter_set,
+    so payloads of older author-sweep runs lost their label and read as
+    works_stats. The bare id is matched as a substring; a ROR id is
+    nine alphanumerics with non-alphanumerics on both sides, so it
+    cannot span two ids. Without a ROR no payload can name the
+    institution, so the label stands in (rows not from the sweep)."""
+    ror = normalize_ror(institution.ror)
+    if ror is None:
+        return [OpenalexWork.source != AUTHOR_SWEEP_PREFIX]
+    return [
+        OpenalexWork.institution_rors.like(bindparam("gap_own_ror", value=f"%{ror}%", type_=Text))
+    ]
 
 
 def parent_doi(doi: str | None) -> str | None:
@@ -742,12 +763,12 @@ def venue_gap_predicate(
     institution: Institution, venue_issns: list[str], year_range: tuple[int, int] | None = None
 ) -> list[Any]:
     """One venue-attributed gap predicate: the venue(s)' issn set, the
-    institution-filter corpus cutoff (source != author-sweep), the store
-    gates and the Pure DOI anti-join — the exact population
-    venue_openalex_only serves, shared with the chapter rollup."""
+    rows OpenAlex attributes to the institution, the store gates and the
+    Pure DOI anti-join — the exact population venue_openalex_only serves,
+    shared with the chapter rollup."""
     return [
         OpenalexWork.venue_issn_l.in_(sorted(set(venue_issns))),
-        OpenalexWork.source != AUTHOR_SWEEP_PREFIX,
+        *own_institution_gates(institution),
         *store_gates(institution, year_range),
         not_in_pure(),
     ]
@@ -768,11 +789,13 @@ def aids_gap_predicate(
     year_range: tuple[int, int] | None = None,
 ) -> list[Any]:
     """One attribution-keyed gap predicate: any of the given OpenAlex
-    author ids, the store gates and the Pure DOI anti-join — the exact
-    population author_ids_openalex_only serves, shared with the chapter
-    rollup."""
+    author ids, the rows OpenAlex attributes to the institution, the
+    store gates and the Pure DOI anti-join — the exact population the
+    org-unit gap card serves (author_ids_openalex_only), shared with the
+    chapter rollup."""
     return [
         attributed_to_any(_flat_aids(aids)),
+        *own_institution_gates(institution),
         *store_gates(institution, year_range),
         not_in_pure(),
     ]
@@ -871,12 +894,11 @@ async def venue_openalex_only(
     standalone|chapter|part) filters the served rows and totals; the
     survivors group under their main works.
 
-    Restricted to the institution-filter corpus (source != author-sweep):
-    those rows were harvested under OpenAlex's institutions.id filter, so
-    OpenAlex itself attributes them to this institution. Author-sweep rows
-    carry an author's full profile — works OpenAlex attributes elsewhere
-    or to no institution — and counting those here would report the
-    venue's global output as a CRIS gap."""
+    Restricted to rows OpenAlex attributes to the institution itself
+    (own_institution_gates: the work names the institution's ROR). The
+    author sweep also stores a confirmed author's works that OpenAlex
+    attributes elsewhere or to no institution; counting those here would
+    report other institutions' output as this institution's CRIS gap."""
     venue_issns = [issn_l] if issn_l is not None else sorted(set(issns or []))
     if not venue_issns:
         return {"total": 0, "entries_total": 0, "items": [], "available": True, "parts_counts": {}}
@@ -895,8 +917,9 @@ async def author_ids_openalex_only(
     year_range: tuple[int, int] | None = None,
     parts: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Store works attributed to any of the given OpenAlex author ids the
-    Pure population does not hold (org-unit gap card).
+    """Store works attributed to any of the given OpenAlex author ids and
+    to the institution itself (own_institution_gates) that the Pure
+    population does not hold (org-unit gap card).
 
     Attribution unnests the authorships array and compares bare A-ids
     case-insensitively: authors.openalex_ids stores lowercase ids while

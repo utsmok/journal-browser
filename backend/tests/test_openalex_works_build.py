@@ -164,6 +164,81 @@ async def test_rebuild_newest_payload_wins_dedupes_wid_and_chunks(
 
 
 @requires_db
+async def test_rebuild_labels_source_from_the_payload(db, institution_factory):
+    """source follows the payload: a sweep payload whose harvest label was
+    lost (a newer run took over the filter_set's harvest_state row) is
+    still author-sweep, and a swept payload that names the institution's
+    ROR is works_stats."""
+    ut = await institution_factory(code="ut", ror="https://ror.org/006hf6230")
+    t0 = datetime(2026, 11, 1, 12, 0, tzinfo=UTC)
+    foreign = [
+        {
+            "author": {"id": "https://openalex.org/A9"},
+            "institutions": [{"ror": "https://ror.org/02c2kyt77"}],
+        }
+    ]
+    own = [
+        {
+            "author": {"id": "https://openalex.org/A9"},
+            "institutions": [{"ror": "https://ror.org/006hf6230"}],
+        }
+    ]
+    await _seed_records(
+        db,
+        ut,
+        [
+            ("W-EXT", _payload("W-EXT", authorships=foreign), t0),
+            ("W-OWN", _payload("W-OWN", authorships=own), t0),
+        ],
+        filter_set="author-sweep:0",
+    )
+    newer = HarvestRun(
+        source="openalex",
+        entity_type="works_stats",
+        institution_id=ut.id,
+        status="completed",
+        config_fingerprint="test",
+    )
+    db.add(newer)
+    await db.flush()
+    # The next batch-0 run took the state row over, as ingest.start_run does.
+    state = await db.scalar(select(HarvestState).where(HarvestState.institution_id == ut.id))
+    state.last_run_id = newer.id
+    await db.commit()
+
+    stats = await rebuild_openalex_works(db, ut)
+
+    assert stats["author_sweep_rows"] == 1
+    rows = {
+        r.w_id: r.source
+        for r in (
+            await db.execute(select(OpenalexWork).where(OpenalexWork.institution_id == ut.id))
+        ).scalars()
+    }
+    assert rows == {"W-EXT": "author-sweep", "W-OWN": "works_stats"}
+
+
+@requires_db
+async def test_rebuild_without_ror_follows_the_harvest_label(db, institution_factory):
+    """Without a ROR no payload can name the institution, so the harvest
+    label decides as before."""
+    rug = await institution_factory(code="rug", ror=None)
+    await _seed_records(
+        db,
+        rug,
+        [("W-EXT", _payload("W-EXT"), datetime(2026, 11, 1, 12, 0, tzinfo=UTC))],
+        filter_set="author-sweep:0",
+    )
+    await db.commit()
+
+    stats = await rebuild_openalex_works(db, rug)
+
+    assert stats["author_sweep_rows"] == 1
+    stored = await db.scalar(select(OpenalexWork.source).where(OpenalexWork.w_id == "W-EXT"))
+    assert stored == "author-sweep"
+
+
+@requires_db
 async def test_rebuild_preserves_prior_parts(db, institution_factory):
     """Prior part-of facts and checked timestamps survive silent rebuilds,
     while new payload-carried parent_works win and stamp parts_checked_at."""

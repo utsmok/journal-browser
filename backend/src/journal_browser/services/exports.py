@@ -1,11 +1,11 @@
 """CSV exports for the CRIS-gap lists and author works.
 
 Uncapped downloads mirroring the on-screen lists' gates: the journal and
-publisher gap cards (venue-attributed OpenAlex store works whose DOI
-matches no Pure work, author-sweep rows excluded) and the author page's
-missed/canon works split. Store rows carry their payload-derived CSV
-fields as openalex_works columns (0068), so the row query touches no
-source_records payloads; the roster attribution plus journal/publisher
+publisher gap cards (venue-attributed OpenAlex store works that OpenAlex
+attributes to the institution and whose DOI matches no Pure work) and the
+author page's missed/canon works split. Store rows carry their
+payload-derived CSV fields as openalex_works columns (0068), so the row
+query touches no source_records payloads; the roster attribution plus journal/publisher
 joins batch over the whole result before streaming. Every export here is
 kept as a file after its first download (export_cache.py).
 """
@@ -20,7 +20,6 @@ from sqlalchemy import column, func, select, true
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..config import AUTHOR_SWEEP_PREFIX
 from ..models import (
     Author,
     AuthorWork,
@@ -38,11 +37,10 @@ from .authors import author_gap_works
 from .authorship import (
     OPENALEX_URL,
     journal_publisher_map,
-    not_in_pure,
     parts_predicate,
-    store_gates,
     ut_authors_for_authorships,
     ut_roster_by_aids,
+    venue_gap_predicate,
     work_authors_of,
 )
 from .csv_export import FLUSH_EVERY, csv_response, csv_safe, safe_filename
@@ -439,12 +437,7 @@ async def journal_openalex_only_csv(
     key = await export_key(session, "journal_openalex_only", institution.id, issn, year_range)
     if (hit := await export_hit(key, filename)) is not None:
         return hit
-    predicate = [
-        OpenalexWork.venue_issn_l.in_([issn]),
-        OpenalexWork.source != AUTHOR_SWEEP_PREFIX,
-        *store_gates(institution, year_range),
-        not_in_pure(),
-    ]
+    predicate = venue_gap_predicate(institution, [issn], year_range)
     return export_keep(
         key,
         await _store_csv_response(
@@ -473,12 +466,7 @@ async def publisher_openalex_only_csv(
     )
     if (hit := await export_hit(key, filename)) is not None:
         return hit
-    predicate = [
-        OpenalexWork.venue_issn_l.in_(sorted(set(issns))),
-        OpenalexWork.source != AUTHOR_SWEEP_PREFIX,
-        *store_gates(institution, year_range),
-        not_in_pure(),
-    ]
+    predicate = venue_gap_predicate(institution, issns, year_range)
     if (parts_sql := parts_predicate(parts)) is not None:
         predicate.append(parts_sql)
     return export_keep(

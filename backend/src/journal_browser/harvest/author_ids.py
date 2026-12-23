@@ -51,6 +51,7 @@ from ..config import get_settings
 from ..identifiers import normalize_ror
 from ..ingest import IngestSession, bump_cache_epoch
 from ..models import (
+    Author,
     AuthorIdentity,
     AuthorOrcidEmployment,
     AuthorOrcidWork,
@@ -341,7 +342,8 @@ async def sweep_author_works(
     sweep_budget: int | None = None,
 ) -> dict[str, Any]:
     """Budget-capped per-author works enrichment: OpenAlex works of the
-    resolved authors, 50 pipe-OR ids per keyed call (the ut-metadata
+    given authors (confirmed identities of authors with a confirmed
+    affiliation), 50 pipe-OR ids per keyed call (the ut-metadata
     gap-fetch pattern). Lands in the works_stats store (filter_set
     author-sweep) so the openalex_works projection folds them in — this
     covers authors whose OpenAlex profile lacks the institution. The
@@ -1435,15 +1437,23 @@ async def resolve_author_ids(
             sweep_stats["gather"] = await gather_openalex_authors(
                 client, session, institution, limit=listing_limit
             )
+            # An identity match is not an affiliation: the roster also holds
+            # external co-authors, whose works filled most of the store.
             confirmed_ids = [
                 row.external_id
                 for row in (
                     await session.execute(
                         select(AuthorIdentity.external_id)
+                        .join(
+                            Author,
+                            (Author.institution_id == AuthorIdentity.institution_id)
+                            & (Author.pure_uuid == AuthorIdentity.author_pure_uuid),
+                        )
                         .where(
                             AuthorIdentity.institution_id == institution.id,
                             AuthorIdentity.source == SOURCE,
                             AuthorIdentity.status == "confirmed",
+                            Author.confirmed.is_(True),
                         )
                         .distinct()
                     )

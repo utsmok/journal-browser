@@ -21,9 +21,11 @@ from journal_browser.harvest.author_ids import (
 from journal_browser.harvest.authors import SourceData
 from journal_browser.ingest import content_hash
 from journal_browser.models import (
+    Author,
     AuthorIdentity,
     CacheEpoch,
     HarvestRun,
+    PurePerson,
     SourceRecord,
     StatusChangeLog,
     Work,
@@ -309,6 +311,17 @@ async def test_resolve_completes_keyless(db, institution_factory):
     from test_identity import _identity_fixture
 
     inst = await _identity_fixture(db, institution_factory)
+    # The sweep pool is the roster's confirmed authors; the fixture builds
+    # no authors rows itself.
+    persons = (
+        (await db.execute(select(PurePerson.uuid).where(PurePerson.institution_id == inst.id)))
+        .scalars()
+        .all()
+    )
+    db.add_all(
+        Author(institution_id=inst.id, pure_uuid=uuid, name=uuid, confirmed=True)
+        for uuid in persons
+    )
     await db.commit()
 
     stats = await resolve_author_ids(db, inst, run_sweeps=True)
@@ -320,6 +333,42 @@ async def test_resolve_completes_keyless(db, institution_factory):
     assert isinstance(stats["sweeps"]["projection"], dict)  # rebuild ran
     rows = (await db.execute(select(AuthorIdentity))).scalars().all()
     assert rows, "identity rows must be committed despite the keyless sweep skip"
+
+
+@requires_db
+async def test_sweep_pool_requires_a_confirmed_affiliation(db, institution_factory, monkeypatch):
+    """The sweep takes the OpenAlex ids of authors with a confirmed
+    affiliation. An identity match alone also covers external co-authors
+    on the roster, and those stay out."""
+    from journal_browser.harvest import author_ids as mod
+    from journal_browser.harvest import openalex_works as oa_works_mod
+
+    inst = await institution_factory(code="ut")
+    for uuid, confirmed in (("p-in", True), ("p-out", False)):
+        db.add(Author(institution_id=inst.id, pure_uuid=uuid, name=uuid, confirmed=confirmed))
+    db.add_all(
+        AuthorIdentity(
+            institution_id=inst.id, author_pure_uuid=uuid, external_id=ext, status="confirmed"
+        )
+        for uuid, ext in (("p-in", "A-in"), ("p-out", "A-out"), ("p-gone", "A-gone"))
+    )
+    await db.commit()
+    seen: dict[str, list[str]] = {}
+
+    async def _sweep(_client, _session, _inst, a_ids, _budget):
+        seen["ids"] = sorted(a_ids)
+        return {}
+
+    async def _nothing(*_args, **_kwargs):
+        return {}
+
+    monkeypatch.setattr(mod, "sweep_author_works", _sweep)
+    monkeypatch.setattr(mod, "gather_openalex_authors", _nothing)
+    monkeypatch.setattr(oa_works_mod, "rebuild_openalex_works", _nothing)
+
+    await resolve_author_ids(db, inst, run_sweeps=True)
+
+    assert seen["ids"] == ["A-in"]
 
 
 @requires_db

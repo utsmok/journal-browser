@@ -4,12 +4,13 @@ and the in-place removal of dropped payload keys."""
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import pytest
 from sqlalchemy import select
 
 from conftest import requires_db
 from journal_browser.harvest.pure.entities import latest_publication_records
 from journal_browser.ingest import content_hash, store_versions
-from journal_browser.models import ApcEvidence, HarvestRun, SourceRecord
+from journal_browser.models import ApcEvidence, Author, HarvestRun, SourceRecord, Work
 from journal_browser.retention import (
     delete_versions,
     prune_superseded,
@@ -277,3 +278,117 @@ async def test_store_versions_writes_more_rows_than_one_statement_can_bind(db):
 
     assert stored == 5000
     assert len(await _stored_ids(db)) == 5000
+
+
+# ── Useless author-sweep payloads (jobs/oneoff/prune_sweep_payloads.py) ────
+
+UT_ROR = "https://ror.org/006hf6230"
+
+
+def _sweep_payload(doi, *authorships):
+    return {"id": "W", "doi": f"https://doi.org/{doi}", "authorships": list(authorships)}
+
+
+def _author(aid, *institutions):
+    return {
+        "author": {"id": f"https://openalex.org/{aid}"},
+        "institutions": list(institutions),
+    }
+
+
+@requires_db
+async def test_prune_sweep_payloads_keeps_own_confirmed_and_pure_payloads(db, institution_factory):
+    """Only a payload that names no institution ROR, no author with a
+    confirmed affiliation and no DOI of the works table is deleted, and
+    only for its own institution. The dry run deletes nothing."""
+    from jobs.oneoff.prune_sweep_payloads import prune_sweep_payloads
+
+    ut = await institution_factory(code="ut", ror=UT_ROR)
+    rug = await institution_factory(code="rug", ror="https://ror.org/012p63287")
+    run = HarvestRun(source="pure", entity_type="works", status="completed", config_fingerprint="t")
+    db.add(run)
+    await db.flush()
+    db.add_all(
+        [
+            Author(
+                institution_id=ut.id,
+                pure_uuid="p-in",
+                name="In",
+                confirmed=True,
+                openalex_ids=["a-in"],
+            ),
+            Author(
+                institution_id=ut.id,
+                pure_uuid="p-out",
+                name="Out",
+                confirmed=False,
+                openalex_ids=["a-out"],
+            ),
+            Work(
+                institution_id=ut.id,
+                pure_uuid="w1",
+                title="Pure",
+                norm_title="pure",
+                year=2023,
+                doi_normalized="10.1/pure",
+                first_seen_run=run.id,
+                last_seen_run=run.id,
+            ),
+        ]
+    )
+    await db.flush()
+    useless = await _version(
+        db,
+        "openalex",
+        "works_stats",
+        "W-EXT",
+        _sweep_payload("10.1/ext", _author("A-OUT", {"ror": "https://ror.org/02c2kyt77"})),
+        age_days=30,
+        institution_id=ut.id,
+    )
+    kept = [
+        await _version(
+            db,
+            "openalex",
+            "works_stats",
+            pk,
+            _sweep_payload(doi, *_authorships),
+            age_days=30,
+            institution_id=iid,
+        )
+        for pk, doi, _authorships, iid in (
+            ("W-OWN", "10.1/own", [_author("A9", {"ror": UT_ROR})], ut.id),
+            ("W-CONF", "10.1/conf", [_author("A-IN")], ut.id),
+            ("W-PURE", "10.1/Pure", [_author("A9")], ut.id),
+            ("W-RUG", "10.1/rug", [_author("A9")], rug.id),
+        )
+    ]
+    await db.commit()
+    # The passes roll the session back, which expires these instances.
+    useless_id, kept_ids = useless.id, sorted(row.id for row in kept)
+
+    report = await prune_sweep_payloads(db, ut)
+
+    assert report["mode"] == "dry-run"
+    assert report["rows"] == 1 and report["deleted"] == 0 and report["payload_bytes"] > 0
+    assert useless_id in await _stored_ids(db)
+
+    # One id per committed range: every range is scanned whatever its size.
+    await db.refresh(ut)  # the dry run's rollback expired the row
+    report = await prune_sweep_payloads(db, ut, apply=True, batch=1)
+
+    assert await _stored_ids(db) == kept_ids
+    assert report["deleted"] == 1
+    await db.refresh(ut)
+    assert (await prune_sweep_payloads(db, ut, apply=True))["rows"] == 0
+
+
+@requires_db
+async def test_prune_sweep_payloads_refuses_an_institution_without_ror(db, institution_factory):
+    """Without a ROR no payload can be told from the institution's own
+    works, so the job stops before it selects anything."""
+    from jobs.oneoff.prune_sweep_payloads import prune_sweep_payloads
+
+    inst = await institution_factory(code="xx", ror=None)
+    with pytest.raises(SystemExit, match="no ROR"):
+        await prune_sweep_payloads(db, inst)

@@ -47,14 +47,11 @@ from .authorship import (
     _gap_entry_stubs,
     _unavailable,
     aids_gap_predicate,
-    attributed_to_any,
     author_ids_openalex_only,
     chapter_rollup,
     group_gap_entries,
     journal_publisher_map,
     local_store_ready,
-    not_in_pure,
-    store_gates,
     tag_pure_matches,
     ut_authors_for_authorships,
     ut_roster_by_aids,
@@ -761,15 +758,13 @@ def _unit_bundle_factory(iid, level, name, year_range, sort, include_gaps):
 def _gap_predicates(
     institution: Institution, aids: list[str], year_range: tuple[int, int] | None
 ) -> list[Any]:
-    """Store-gap population for one unit's member OpenAlex ids: the
-    attribution EXISTS, the store gates (window, work type, source kind)
-    and the Pure DOI anti-join — authorship.aids_gap_predicate's exact
-    population, minus the parts filter (parts=None only)."""
+    """Store-gap population for one unit's member OpenAlex ids:
+    authorship.aids_gap_predicate's exact population (member attribution,
+    rows OpenAlex attributes to the institution, store gates, Pure DOI
+    anti-join) plus the institution scope; parts=None only."""
     return [
         OpenalexWork.institution_id == institution.id,
-        attributed_to_any(_flat_aids(aids)),
-        *store_gates(institution, year_range),
-        not_in_pure(),
+        *aids_gap_predicate(institution, aids, year_range),
     ]
 
 
@@ -1227,8 +1222,9 @@ async def _build_unit_bundle(
         )
     author_stmt = author_stmt.order_by(*author_order).limit(AUTHOR_CAP)
 
+    # Distinct works: a work written by two members is one bar segment, not two.
     year_stmt = (
-        select(Work.year, Work.oa_status, func.count().label("n"))
+        select(Work.year, Work.oa_status, func.count(func.distinct(Work.pure_uuid)).label("n"))
         .select_from(Author)
         .join(
             AuthorWork,
