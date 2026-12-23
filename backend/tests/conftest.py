@@ -195,10 +195,7 @@ async def db_engine(_test_db):
     await asyncio.gather(*cache._rebuild_tasks, return_exceptions=True)
     from journal_browser import db
 
-    if db._engine is not None:
-        await db._engine.dispose()
-    db._engine = None
-    db._sessionmaker = None
+    await db.dispose_engines()
     # Admin-write tests spawn background tasks (flags_refresh) whose pools
     # die with the test's event loop; terminate their connections here so
     # they cannot accumulate into a slow final database drop.

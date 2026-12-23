@@ -1,7 +1,9 @@
 """Bounded concurrent query execution across read-only AsyncSessions.
 
 When `session.bind` is an AsyncEngine (production), runs callables
-concurrently with up to QUERY_CONCURRENCY pooled sessions. Inside test
+concurrently with up to QUERY_CONCURRENCY sessions of the inner pool
+(db.get_inner_engine), because the caller's session keeps its own
+connection while it waits. Inside test
 savepoint/single-connection fixtures (`AsyncConnection` bind), runs
 sequentially on the shared session so uncommitted fixture rows stay
 visible and transactions never contend.
@@ -13,6 +15,8 @@ from typing import Any
 from weakref import WeakKeyDictionary
 
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+
+from .. import db
 
 QUERY_CONCURRENCY = 4
 
@@ -35,7 +39,9 @@ async def together(
     if not isinstance(session.bind, AsyncEngine):
         return [await query(session) for query in queries]
     slots = _slots()
-    maker = async_sessionmaker(session.bind, expire_on_commit=False)
+    # A job's session brings its own engine and keeps it.
+    engine = db.get_inner_engine() if session.bind is db._engine else session.bind
+    maker = async_sessionmaker(engine, expire_on_commit=False)
 
     async def one(query: Callable[[AsyncSession], Awaitable[Any]]) -> Any:
         async with slots, maker() as own:

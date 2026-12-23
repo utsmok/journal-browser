@@ -15,7 +15,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from . import __version__, warm
 from .config import get_settings
-from .db import get_engine, get_session
+from .db import get_engine, get_inner_engine, get_session
 from .logging_setup import REQUEST_ID_HEADER, configure_logging, new_request_id, request_id_ctx
 from .queries import cache_epoch
 from .ratelimit import RateLimitMiddleware
@@ -339,7 +339,7 @@ async def _usage_ip_retention_loop(days: int) -> None:
 async def _lifespan(app: FastAPI):
     days = get_settings().usage_retention_days
     # Before the warmers: their builds land in the persistent cache too.
-    enable_store(get_engine())
+    enable_store(get_inner_engine())
     if get_settings().enable_mapper:
         from .services.mapper import clients as mapper_clients
         from .services.mapper import jobs as mapper_jobs
