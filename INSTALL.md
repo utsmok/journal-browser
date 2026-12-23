@@ -23,7 +23,7 @@ written.
 | Item | Requirement |
 |---|---|
 | Server | Ubuntu 22.04 or 24.04, x86-64, no GPU needed. 4 vCPU and 16 GB RAM; the trial ran on 4 CPUs, where the database container peaked at 5.5 GB and the first-boot harvest at 1.7 GB |
-| Disk | A 150 GB data disk next to the OS disk. A Twente-only database with the data window 2025 to 2025 is 5.1 GB after its first boot and 5.7 GB after its first weekly source wave; the live instance with Twente from 2010 is 36 GB. Each nightly backup is 3 to 4 GB, the images about 4 GB |
+| Disk | A 150 GB data disk next to the OS disk for a data window of one or two years, 250 GB for a window from 2010. A Twente-only database with the data window 2025 to 2025 is 5.1 GB after its first boot and 5.7 GB after its first weekly source wave; the live instance with Twente from 2010 is 83 GB (December 2026). Its backup is 5.7 GB, the images about 4 GB |
 | Software | Docker Engine with the Compose plugin, version 2.24 or later, and git |
 | Network in | A DNS name for the site (for example `journalbrowser.utwente.nl`) pointing at the server, and ports 80 and 443 open |
 | Network out | HTTPS to the build, harvest, and runtime hosts listed below |
@@ -42,7 +42,9 @@ At runtime, the harvest jobs and API call these hosts:
 
 - OpenAlex, Crossref, DataCite, DOAJ, and DOI resolution: `api.openalex.org`, `api.crossref.org`, `data.crossref.org`, `api.datacite.org`, `data.datacite.org`, `doi.org`, `citation.doi.org` (called inside the `backend` API container on visitor citation requests), and `doaj.org`
 - OpenAIRE, ROR, ORCID, Jisc, ISSN, Wikidata, Europe PMC, OpenCitations, preprints, and Zenodo: `api.openaire.eu`, `services.openaire.eu`, `api.scholexplorer.openaire.eu`, `api.ror.org`, `pub.orcid.org`, `api.openpolicyfinder.jisc.ac.uk`, `portal.issn.org`, `query.wikidata.org`, `www.ebi.ac.uk`, `api.opencitations.net`, `export.arxiv.org`, `api.biorxiv.org`, and `zenodo.org`
-- Deal sheets, OpenAPC, and GeoIP: `www.openaccess.nl`, `docs.google.com` and `doc-*.googleusercontent.com` (the JCT and OA Forward sheets), `raw.githubusercontent.com` (OpenAPC), and `download.dbip.com`
+- Deal sheets, exchange rates, and GeoIP: `www.openaccess.nl`, `docs.google.com` and `doc-*.googleusercontent.com` (the JCT and OA Forward sheets), `oaforward.org`, `journalcheckertool.org`, `www.ecb.europa.eu`, and `download.db-ip.com`. OpenAPC comes from `zenodo.org`
+- Preservation, journal levels, and repositories: `api.portico.org`, `jufo-rest.csc.fi`, `kanalregister.hkdir.no`, and `www.re3data.org`
+- The websites of publishers and journals: two weekly stages (`ai-policies` and `homepage-checks`) request them directly, so an allowlist can't cover these stages. Blocked sites count as unknown
 - Institution websites (for Twente): `ris.utwente.nl`, `research.utwente.nl`, `people.utwente.nl`, and `www.utwente.nl`
 
 Visitors' browsers also require outbound HTTPS to `tiles.openfreemap.org`

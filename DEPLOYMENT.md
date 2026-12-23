@@ -34,15 +34,16 @@ repository root unless noted.
   `effective_cache_size=4GB`, `scheduler` 3g, `bootstrap` 3g, `backend` 3g,
   `frontend` 512m). The `db` cap came from two out-of-memory kills on the
   live instance in November 2026; do not lower it.
-- Disk, measured on 2026-12-01. The live instance (Twente from 2010 plus
-  Groningen for 2025) has an ~36 GB database, of which `source_records` is
-  25 GB, and nightly `pg_dump -Fc` zstd archives of 3.5 to 4 GB each (the
-  default retention keeps 7). A fresh Twente-only instance with the data
+- Disk, measured on 2026-12-23. The live instance (Twente from 2010 plus
+  Groningen for 2025) has an 83 GB database, of which `source_records` is
+  39 GB and `openalex_works` 14 GB, and its newest `pg_dump -Fc` zstd archive
+  is 5.7 GB (the default retention keeps 7). A fresh Twente-only instance with the data
   window 2025 to 2025 has a 5.1 GB database after its first boot, nearly
   all of it the shared journal layer (`source_records` 2.9 GB, `journals`
   1.8 GB); a wider window adds the institution's works on top. Allow
-  150 GB on the data disk for one institution, including dumps, images
-  (about 4 GB) and growth.
+  250 GB on the data disk for a window that starts in 2010, including dumps,
+  images (about 4 GB) and growth; 150 GB is enough for a window of one or two
+  years.
 - A free [OpenAlex API key](https://openalex.org) for the journals sweep.
 
 ## Configuration
@@ -77,10 +78,11 @@ The backend serves these from `GET /api/v1/meta/freshness`, and the frontend
 server seeds its first render from the same variables, so a change needs
 `docker compose up -d` (recreating the containers), not an image rebuild.
 
-One display value is baked at build time instead. `NEXT_PUBLIC_SITE_URL`
-(default `https://journalbrowser.samuelmok.cc`) is the public hostname used
-in citation links on journal pages. Set it in `.env` before the first
-`docker compose up -d --build` of a new instance.
+One display value is built into the frontend image instead.
+`NEXT_PUBLIC_SITE_URL` is the public address of the site, used in the sitemap,
+canonical links, share images, and the citation text on journal pages. It has
+no default: compose stops with an error when `.env` does not set it. After a
+change, rebuild the frontend with `./deploy.sh`.
 
 ### Harvesting sources
 
@@ -552,8 +554,12 @@ the loader handles all three. A run whose per-year row counts fall more than
 30 percent below the last full run fails the drop guard; rerun it with
 `--allow-drop` to accept.
 
-Licence: read the notice at https://www.scimagojr.com/legal-notice.php once
-in your browser. Two search results describe the data as CC BY-NC-SA.
+Licence: the exports in `backend/data/scimagojr/` are shared under
+[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), not under the
+Apache-2.0 licence of the code. SCImago allows non-commercial use of its data
+when it is cited ([SCImago help page](https://www.scimagojr.com/help.php)). See
+`backend/data/scimagojr/README.md`. A commercial operator must leave these files
+out.
 
 ### The deal register
 
@@ -1228,9 +1234,8 @@ that wait the Monday backup can dump on top of it.
 
 Once the lock clears, `backup.sh` runs
 `pg_dump --format=custom --compress=zstd:level=15,long` into
-`./backups/journalbrowser-<UTC timestamp>.dump`. On the ~36 GB live
-database, nightly compressed dumps are 3.5 to 4 GB and take about
-2 h 10 min (compared to roughly 10 GB with default gzip). The script runs
+`./backups/journalbrowser-<UTC timestamp>.dump`. On December 23, 2026,
+the archive of the 83 GB live database was 5.7 GB. The script runs
 `pg_restore --list` as a sanity check and prunes older files to keep the
 newest `JB_BACKUP_KEEP` (default 7) archives. The backend image installs
 `postgresql-client-17` from the PGDG apt repo, so `pg_dump` and

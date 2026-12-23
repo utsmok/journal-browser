@@ -27,8 +27,14 @@ The browser has five main parts:
 | Scimago Journal Rank | SJR scores, subject quartiles, and h-index values |
 | Portico | The journals Portico preserves |
 | JUFO and HK-dir | The Finnish and Norwegian journal levels |
+| Jisc Open Policy Finder | Publishers' self-archiving rules, and the policies of funders |
+| re3data | Certificates, identifier systems, and data licences of repositories |
 | Publisher websites | The AI-training and text-mining permissions that publishers state on their sites |
 | ROR and OpenFreeMap | Organisation names, types, locations, and parents, and the map tiles |
+
+## When sources disagree
+
+Sources sometimes give different values for the same journal, such as another website or another fee. The browser keeps one value and shows it on the journal page. When sources give different websites, the browser checks which of them load and prefers one that does.
 
 ## Guides in this section
 
