@@ -3,7 +3,7 @@
 Usage: uv run python jobs/export_dumps.py [--out DIR] [--date YYYY-MM-DD]
 
 Writes one dated directory per run (`<landing>/dumps/<YYYY-MM-DD>/`,
-default) with a Parquet file per public table (journals, works, deals,
+default) with a Parquet file per public table (journals, the home institution's works, deals,
 discrepancy stats and records), a manifest.json (row counts, sha256,
 schemas, source snapshot dates), a deletions.json diff against the
 previous dump, a CC-BY-SA-4.0 LICENSE, and a KBART title list (NISO RP-9-2026
@@ -37,6 +37,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from journal_browser.config import get_settings
+from journal_browser.harvest.common import get_home_institution
 from journal_browser.models import Deal, DealJournal, Journal, Publisher, Work
 from journal_browser.services.discrepancy_verification import load_verification
 from journal_browser.services.mapper import works as mapper_works_service
@@ -438,6 +439,10 @@ async def _discrepancy_parquets(session: AsyncSession, out: Path) -> tuple[int, 
     return len(rows), len(records), verified_at
 
 
+#: A DOI that only the tests use. One such record reached the live store.
+TEST_DOI = "10.1234/mapper-test"
+
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as fh:
@@ -492,6 +497,12 @@ async def _dump(
     today: str,
     generated_at: str,
 ) -> dict[str, Any]:
+    # The published text calls these the home institution's works, and one
+    # database can hold several institutions.
+    home = await get_home_institution(session)
+    if home is None:
+        raise SystemExit("no home institution in the database")
+    own_works = (Work.institution_id == home.id, Work.retired_at.is_(None))
     journals: list[dict[str, Any]] = []
     counts: dict[str, int] = {}
     counts["journals"] = await _write_parquet(
@@ -507,7 +518,7 @@ async def _dump(
         session,
         select(*[getattr(Work, c).label(c) for c in WORK_COLUMNS])
         # Works Pure no longer lists are gone from the site too.
-        .where(Work.retired_at.is_(None))
+        .where(*own_works)
         .order_by(Work.year, Work.doi_normalized),
         WORK_COLUMNS,
         stage / "works.parquet",
@@ -555,7 +566,7 @@ async def _dump(
 
     stamps = {
         "journals": await session.scalar(select(func.max(Journal.harvested_at))),
-        "works": await session.scalar(select(func.max(Work.updated_at))),
+        "works": await session.scalar(select(func.max(Work.updated_at)).where(*own_works)),
         "deals": await session.scalar(select(func.max(Deal.updated_at))),
         "discrepancy_stats": await session.scalar(select(func.max(Journal.fused_at))),
     }
@@ -581,6 +592,13 @@ async def _dump(
     skg_if_doc: dict[str, Any] | None = None
     if mapper_works_service.canon_file_exists():
         skg_if_doc = mapper_works_service.export_skg_if_document()
+        skg_if_doc["@graph"] = [
+            e for e in skg_if_doc["@graph"] if TEST_DOI not in str(e["local_identifier"])
+        ]
+        for entity in skg_if_doc["@graph"]:
+            # Abstracts belong to their publishers, and LICENSE_TEXT says that
+            # the dump carries no third-party texts.
+            entity.pop("abstracts", None)
         skg_if_path = stage / "mapper_works.skg-if.json"
         skg_if_path.write_text(
             json.dumps(skg_if_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"

@@ -14,13 +14,15 @@ from sqlalchemy import delete
 from tests.mapper.helpers import oa_work
 
 from conftest import journal_factory, requires_db
-from journal_browser.config import reset_settings_cache
-from journal_browser.models import Deal, HarvestRun, Journal, Work
+from journal_browser.config import get_settings, reset_settings_cache
+from journal_browser.models import Deal, HarvestRun, Institution, Journal, Work
 from journal_browser.services.mapper import works as mapper_works
 
 
 async def _seed(db, institution_factory):
-    inst = await institution_factory()
+    inst = await institution_factory(ror=get_settings().institution_ror)
+    other = Institution(name="Other University", code="other", ror="https://ror.org/other")
+    db.add(other)
     run = HarvestRun(
         source="pure",
         entity_type="works",
@@ -46,6 +48,10 @@ async def _seed(db, institution_factory):
         )
 
     db.add_all([work("a", "10.1234/a"), work("b", "10.1234/b"), work("c", None)])
+    # A second hosted institution: the dump describes the home institution only.
+    foreign = work("d", "10.1234/other-institution")
+    foreign.institution_id = other.id
+    db.add(foreign)
     db.add(journal_factory("1111-1111", title="Journal One"))
     db.add(journal_factory("2222-2222", title="Journal Two", is_oa=True))
     db.add(Deal(esac_id="esac-1", status="current", summary="deal summary"))
@@ -66,6 +72,7 @@ async def test_dump_manifest_and_deletion_log(db, institution_factory, tmp_path)
     deals = pq.read_table(day1 / "deals.parquet")
     assert rows["journals"] == journals.num_rows == 2
     assert rows["works"] == works.num_rows == 3
+    assert "10.1234/other-institution" not in works.column("doi_normalized").to_pylist()
     assert rows["deals"] == deals.num_rows == 1
     # Public fields only: no institution or Pure ids, no harvest stamps.
     assert "in_scimago" not in journals.column_names
@@ -161,7 +168,11 @@ async def test_dump_skg_if_absent_and_present(db, institution_factory, tmp_path,
         canon_file = landing / "mapper" / "canon.sqlite"
         canon_file.parent.mkdir(parents=True, exist_ok=True)
         store = Store(canon_file)
-        store.add_records([openalex_to_record(oa_work(), fetched_at=datetime.now(UTC))])
+        # oa_work() has the test DOI, which must not leave the site.
+        real = oa_work(id="W2", doi="10.5555/real", title="A real work")
+        store.add_records(
+            [openalex_to_record(w, fetched_at=datetime.now(UTC)) for w in (oa_work(), real)]
+        )
         store.commit()
         monkeypatch.setattr(mapper_works, "_store", None)
 
@@ -173,6 +184,8 @@ async def test_dump_skg_if_absent_and_present(db, institution_factory, tmp_path,
         assert doc["@context"] == SKG_IF_CONTEXT
         assert len(doc["@graph"]) == 1
         assert doc["@graph"][0]["entity_type"] == "product"
+        assert "10.5555/real" in doc["@graph"][0]["local_identifier"]
+        assert "abstracts" not in doc["@graph"][0]
         manifest4 = json.loads((day4 / "manifest.json").read_text())
         assert manifest4["discrepancy_records_verified_at"] == "2026-01-03T12:00:00+00:00"
         records = pq.read_table(day4 / "discrepancy_records.parquet").to_pylist()

@@ -43,6 +43,14 @@ REPO = "https://github.com/utsmok/journal-browser"
 def metadata(date: str, manifest: dict[str, Any]) -> dict[str, Any]:
     """The Zenodo metadata block of the version for one dump date."""
     rows = {t["table"]: t["rows"] for t in manifest["tables"]}
+    skg_if = manifest.get("skg_if")
+    mapper_file = (
+        f"<li><code>{skg_if['file']}</code>: {skg_if['entities']:,} publications that "
+        "users collected with the literature mapper of the site, with identifiers, "
+        "titles, authors, and topics, without abstracts, in the RDA SKG-IF format.</li>"
+        if skg_if
+        else ""
+    )
     description = (
         "<p>Monthly data dump of the Open Journal Browser NL, a service of the "
         "University of Twente that shows Dutch researchers where to publish "
@@ -63,6 +71,7 @@ def metadata(date: str, manifest: dict[str, Any]) -> dict[str, Any]:
         "stored source records.</li>"
         f"<li><code>{manifest['kbart']['file']}</code>: the journal list as a KBART "
         "title list (NISO RP-9-2026).</li>"
+        f"{mapper_file}"
         "<li><code>manifest.json</code>: row counts, SHA-256 checksums, column types, "
         "and the date each table's sources were last updated.</li>"
         "<li><code>deletions.json</code>: the keys removed since the previous "

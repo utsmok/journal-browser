@@ -7,7 +7,7 @@ from typing import cast
 
 import pytest
 from bibliofabric.zenodo import ZenodoClient
-from jobs.publish_dumps_zenodo import publish
+from jobs.publish_dumps_zenodo import metadata, publish
 
 
 def client(deps: "FakeDepositions") -> ZenodoClient:
@@ -83,6 +83,14 @@ async def test_new_version_replaces_the_carried_files(dump):
         ("update", "2026-02-01", "cc-by-sa-4.0"),
         ("publish",),
     ]
+
+
+def test_description_lists_the_mapper_file_only_when_the_dump_has_it(dump):
+    manifest = json.loads((dump / "manifest.json").read_text())
+    assert "literature mapper" not in metadata(dump.name, manifest)["description"]
+    manifest["skg_if"] = {"file": "mapper_works.skg-if.json", "entities": 1234}
+    description = metadata(dump.name, manifest)["description"]
+    assert "<code>mapper_works.skg-if.json</code>: 1,234 publications" in description
 
 
 async def test_draft_only_stops_before_publishing(dump):
