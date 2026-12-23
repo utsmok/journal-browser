@@ -335,6 +335,8 @@ async def test_orgunit_walk_slices_clamp_and_empty(db, yearly_api, institution_f
 @requires_db
 async def test_author_snapshot_matches_sql_across_ranges(db, yearly_api):
     ut = yearly_api
+    (await db.get(Author, (ut.id, "a-dee"))).last_pub_year = 2018
+    await db.commit()
     ranges = [None, (2021, 2022), (2023, 2026), (2020, 2020), (2018, 2027)]
     cases: list[dict] = [
         {},
@@ -345,6 +347,7 @@ async def test_author_snapshot_matches_sql_across_ranges(db, yearly_api):
         {"works": ["50+"]},
         {"last_pub": ["none"]},
         {"last_pub": ["2022-2024"]},
+        {"last_pub": ["before-2020"]},
         {"faculty": [TNW]},
         {"org": ["Quantum Matter"]},
         {"topic": ["Physics"]},
@@ -365,6 +368,10 @@ async def test_author_snapshot_matches_sql_across_ranges(db, yearly_api):
                 db, ut.id, None, limit, True, year_range=year_range, **filters
             )
             assert served == sql, (year_range, case)
+
+    old = await authors_service.search_authors(db, ut.id, None, 25, True, last_pub=["before-2020"])
+    assert [a["pure_uuid"] for a in old["items"]] == ["a-dee"]
+    assert {"value": "before-2020", "count": 1} in old["facets"]["last_pub"]
 
     # Spot-check the slicing itself (50+ is the denormalized snapshot only).
     scoped = await authors_service.search_authors(

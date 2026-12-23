@@ -166,6 +166,24 @@ async def test_login_success_does_not_count(admin_api):
     ).status_code == 429
 
 
+@requires_db
+async def test_login_compares_passwords_as_bytes(admin_api, monkeypatch):
+    """compare_digest raises on a str with a character outside ASCII, so
+    such an attempt used to answer 500 and skip the throttle."""
+    for _ in range(MAX_FAILURES_PER_KEY):
+        r = await admin_api.post("/api/v1/admin/login", json={"password": "wröng"})
+        assert r.status_code == 403
+    # The attempts counted: the right password is locked out too.
+    r = await admin_api.post("/api/v1/admin/login", json={"password": PASSWORD})
+    assert r.status_code == 429
+    # A real password with such a character still logs in.
+    monkeypatch.setenv("JB_ADMIN_PASSWORD", "geheim-ß")
+    reset_settings_cache()
+    reset_login_limiter()
+    r = await admin_api.post("/api/v1/admin/login", json={"password": "geheim-ß"})
+    assert r.status_code == 200
+
+
 def test_login_rate_limiter_windows():
     t = 0.0
     lim = LoginRateLimiter(clock=lambda: t)

@@ -127,7 +127,8 @@ async def login(body: LoginIn, request: Request) -> dict[str, Any]:
             headers={"Retry-After": str(retry_after)},
         )
     password = get_settings().admin_password
-    if not password or not hmac.compare_digest(body.password, password):
+    # Encoded: compare_digest raises on a str with a non-ASCII character.
+    if not password or not hmac.compare_digest(body.password.encode(), password.encode()):
         _limiter.record_failure(key)
         raise HTTPException(403, "wrong password or admin disabled")
     return {"token": _issue_token(), "expires_in": TOKEN_TTL}

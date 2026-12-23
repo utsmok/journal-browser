@@ -6366,7 +6366,7 @@
           "journals"
         ],
         "summary": "Journal Compliance",
-        "description": "Additive 4-route JCT-mirror compliance verdict for one journal and funder.\n\nReads the cached ``funder_compliance_answers`` row when present, falling\nback to the local engine live for funders outside the precomputed set.\n``jct`` carries the Journal Checker Tool's own answer when it covers the\nfunder: stored by the monthly prefill, fetched once live on a miss.",
+        "description": "Additive 4-route JCT-mirror compliance verdict for one journal and funder.\n\nReads the cached ``funder_compliance_answers`` row when present, falling\nback to the local engine live for funders outside the precomputed set.\n``jct`` carries the Journal Checker Tool's own answer when it covers the\nfunder: stored by the monthly prefill, or fetched live on a miss when no\nother fetch is running.",
         "operationId": "journal_compliance_api_v1__institution_code__journals__issn_l__compliance_get",
         "parameters": [
           {

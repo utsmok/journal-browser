@@ -25,10 +25,12 @@ from journal_browser.models import (
     AuthorIdentity,
     CacheEpoch,
     HarvestRun,
+    PartnerInstitution,
     PurePerson,
     SourceRecord,
     StatusChangeLog,
     Work,
+    WorkPartner,
     WorkPureAuthor,
 )
 
@@ -604,3 +606,60 @@ async def test_rescore_dry_run_matches_write(db, institution_factory):
                 row["method"],
                 row["confidence"],
             ), key
+
+
+@requires_db
+async def test_author_profile_serves_top_partners(client, db, institution_factory):
+    """The profile carries the author's top partners; the router used to
+    drop them and every page showed none."""
+    from test_identity import _profile_fixture
+
+    ut = await _profile_fixture(db, institution_factory)
+    db.add(PartnerInstitution(ror="038v7xb98", name="Delft University", country_code="NL"))
+    db.add_all(
+        [
+            WorkPartner(
+                institution_id=ut.id,
+                work_pure_uuid="w-2024",
+                partner_ror="038v7xb98",
+                source="openalex",
+            ),
+            WorkPartner(
+                institution_id=ut.id,
+                work_pure_uuid="w-2023a",
+                partner_ror="038v7xb98",
+                source="openalex",
+            ),
+            WorkPartner(
+                institution_id=ut.id,
+                work_pure_uuid="w-2023b",
+                partner_ror="01h2x0t09",
+                source="openaire",
+            ),
+        ]
+    )
+    await db.commit()
+
+    body = (await client.get("/api/v1/ut/authors/alice-uuid")).json()
+    # Two shared works, both open access; a partner without a canon row
+    # is named by its ROR id.
+    assert body["top_partners"] == [
+        {
+            "ror": "038v7xb98",
+            "name": "Delft University",
+            "org_type": None,
+            "country_code": "NL",
+            "city": None,
+            "works": 2,
+            "oa_share": 1.0,
+        },
+        {
+            "ror": "01h2x0t09",
+            "name": "01h2x0t09",
+            "org_type": None,
+            "country_code": None,
+            "city": None,
+            "works": 1,
+            "oa_share": 0.0,
+        },
+    ]

@@ -20,6 +20,7 @@ import asyncio
 import contextlib
 import json
 import logging
+from functools import partial
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -169,7 +170,20 @@ def _listener(source: str, credential: str) -> Any:
     return _on_response
 
 
+#: Any visitor can send a distinct X-Mapper-Keys value per request and
+#: each one builds a client of about 1 MB, so the pool is capped: a
+#: credential beyond the cap evicts the least recently used client that
+#: carries a browser key. One still in use closes when the request or job
+#: that took it ends. The server's own clients (fixed ids) are never evicted.
+POOL_CAP = 64
+_SERVER_CREDENTIALS = frozenset(("server", "anonymous", "registered"))
+
+#: (source, credential id) -> client, least recently used first.
 _pool: dict[tuple[str, str], Any] = {}
+#: Evicted clients a request or job still uses; closed when that ends.
+_retired: dict[tuple[str, str], Any] = {}
+#: Pool key -> the tasks that took the client and still run.
+_users: dict[tuple[str, str], set[asyncio.Task[Any]]] = {}
 _pool_lock = asyncio.Lock()
 
 
@@ -182,10 +196,13 @@ async def _get(source: str, credential: str, api_key: str | None) -> Any:
     client_cls, settings_cls = _client_classes()[source]
     # Browser keys pool under their hash but log as 'user'
     # (ck_mapper_requests_credential); the hash never reaches the table.
-    logged = credential if credential in ("server", "anonymous", "registered") else "user"
+    logged = credential if credential in _SERVER_CREDENTIALS else "user"
+    task = asyncio.current_task()
+    closing = None
     async with _pool_lock:
         key = (source, credential)
-        client = _pool.get(key)
+        # Taken out and put back, so the end of the dict is the most recently used.
+        client = _pool.pop(key, None)
         if client is None:
             kwargs = _cache_kwargs()
             if api_key:
@@ -207,8 +224,43 @@ async def _get(source: str, credential: str, api_key: str | None) -> Any:
                     body=None,
                 )
             )
-            _pool[key] = client
-        return client
+        _pool[key] = client
+        # The task counts as a user until it ends: callers use the client
+        # in the task that took it, or in subtasks that task waits for.
+        if task is not None and task not in _users.get(key, ()):
+            _users.setdefault(key, set()).add(task)
+            task.add_done_callback(partial(_release, key))
+        if len(_pool) > POOL_CAP:
+            oldest = next((k for k in _pool if k[1] not in _SERVER_CREDENTIALS), None)
+            if oldest is not None:
+                closing = _pool.pop(oldest)
+                if _users.get(oldest):
+                    _retired[oldest] = closing
+                    closing = None
+    # Closed outside the lock: the client is out of the pool, so nobody takes it again.
+    if closing is not None:
+        await _close(closing)
+    return client
+
+
+def _release(key: tuple[str, str], task: asyncio.Task[Any]) -> None:
+    """The task that took the client ended; a retired client closes with
+    its last user."""
+    users = _users.get(key)
+    if users is None:
+        return
+    users.discard(task)
+    if users:
+        return
+    del _users[key]
+    client = _retired.pop(key, None)
+    if client is not None:
+        asyncio.get_running_loop().create_task(_close(client))
+
+
+async def _close(client: Any) -> None:
+    with contextlib.suppress(Exception):
+        await client.aclose()
 
 
 async def _spent_today() -> float:
@@ -320,14 +372,15 @@ async def ols() -> Any:
 
 
 async def close_all() -> None:
-    """Aclose every pooled client and the request log (lifespan shutdown)."""
-    global _pool
+    """Close every pooled client and the request log (lifespan shutdown)."""
     await requestlog.stop()
     async with _pool_lock:
-        clients, _pool = list(_pool.values()), {}
+        clients = [*_pool.values(), *_retired.values()]
+        _pool.clear()
+        _retired.clear()
+        _users.clear()
     for client in clients:
-        with contextlib.suppress(Exception):
-            await client.aclose()
+        await _close(client)
 
 
 def pool_keys() -> list[tuple[str, str]]:
@@ -338,3 +391,5 @@ def pool_keys() -> list[tuple[str, str]]:
 def reset_pool() -> None:
     """Drop the pool without closing (test isolation only)."""
     _pool.clear()
+    _retired.clear()
+    _users.clear()

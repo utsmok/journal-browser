@@ -140,6 +140,7 @@ async def author_profile(
             for alt in profile["alternatives"]
         ],
         works=profile["works"],
+        top_partners=profile["top_partners"],
         openalex_only=AuthorOpenalexOnly(**profile["openalex_only"]),
         openalex_only_count=profile["openalex_only_count"],
         research_outputs=[AuthorResearchOutput(**row) for row in profile["research_outputs"]],

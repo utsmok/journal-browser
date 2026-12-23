@@ -757,7 +757,8 @@ async def journal_compliance(
     Reads the cached ``funder_compliance_answers`` row when present, falling
     back to the local engine live for funders outside the precomputed set.
     ``jct`` carries the Journal Checker Tool's own answer when it covers the
-    funder: stored by the monthly prefill, fetched once live on a miss.
+    funder: stored by the monthly prefill, or fetched live on a miss when no
+    other fetch is running.
     """
     journal = await session.get(Journal, issn_l)
     if journal is None:
@@ -874,7 +875,8 @@ async def journal_detail(
         year_range,
         include_gaps,
         digest(sorted(settings.ignored_issns)),
-        settings.research_portal_url,
+        institution.research_portal_url,
+        institution.name,
     )
     epoch = await cache_epoch(session)
     fresh, bundle = await swr_fetch(SWR_CACHE, swr_key, epoch)
@@ -1456,12 +1458,10 @@ async def _build_journal_detail(
         attribution={
             **ATTRIBUTION,
             "stats": ATTRIBUTION["stats"].model_copy(
-                update={"url": get_settings().research_portal_url}
+                update={"url": institution.research_portal_url}
             ),
             "works": ATTRIBUTION["works"].model_copy(
-                update={
-                    "source": (f"openalex works of {get_settings().institution_name} publications")
-                }
+                update={"source": f"openalex works of {institution.name} publications"}
             ),
         },
     )

@@ -1,8 +1,12 @@
 """JB-15 part 2: the JCT /calculate second opinion.
 
 Mapping of JCT verdicts to our three states, the jct_calculations cache,
-the compliance endpoint's `jct` field (stored rows and cache-on-miss),
-and the prefill sweep's due selection, limiting and fail-fast."""
+the compliance endpoint's `jct` field (stored rows and cache-on-miss:
+one live call at a time, none queued, no connection held during the
+call, no retry within an hour of a failure), and the prefill sweep's due
+selection, limiting and fail-fast."""
+
+import asyncio
 
 import pytest
 from bibliofabric.jct import JctCalculation, JctRouteResult
@@ -67,6 +71,13 @@ class FakeClient:
         if self.fail:
             raise RuntimeError("jct down")
         return jct_answer()
+
+
+@pytest.fixture(autouse=True)
+def _no_remembered_failures():
+    jct_calculate._failed.clear()
+    yield
+    jct_calculate._failed.clear()
 
 
 def test_verdict_mapping():
@@ -150,25 +161,101 @@ async def test_endpoint_jct_field(client, db, institution_factory):
     assert NWO in body["jct"]["url"]
 
 
-async def test_endpoint_cache_on_miss(client, db, monkeypatch, institution_factory):
-    inst = await institution_factory(code="ut")
+async def _journal_and_funder(db, inst) -> str:
+    """One journal and one mapped funder; the compliance endpoint's url
+    for that pair."""
     db.add(Journal(issn_l="1111-1111", title="J", search_text="J"))
     db.add(JiscFunder(id=459, name="NWO", publications_policy=IMMEDIATE_CC_BY_POLICY))
     await db.commit()
-    fake = FakeClient()
+    return f"/api/v1/{inst.code}/journals/1111-1111/compliance?funder_id=459"
+
+
+async def test_endpoint_concurrent_miss_answers_null_without_a_second_call(
+    client, db, monkeypatch, institution_factory
+):
+    """While one request's live call runs, a second request for the same
+    pair answers null at once: waiting would hold its connection."""
+    url = await _journal_and_funder(db, await institution_factory(code="ut"))
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    class BlockingClient(FakeClient):
+        async def calculate(self, **query):
+            answer = await super().calculate(**query)
+            entered.set()
+            await release.wait()
+            return answer
+
+    fake = BlockingClient()
     monkeypatch.setattr(jct_calculate, "JctClient", lambda **kw: fake)
-    res = await client.get(f"/api/v1/{inst.code}/journals/1111-1111/compliance?funder_id=459")
+    first = asyncio.create_task(client.get(url))
+    try:
+        await entered.wait()
+        second = await client.get(url)
+        assert second.status_code == 200
+        assert second.json()["jct"] is None
+        assert len(fake.calls) == 1
+    finally:
+        release.set()
+    done = await first
+    assert done.json()["jct"]["verdict"] == "compliant"
+
+
+async def test_endpoint_live_fetch_holds_no_connection_and_keeps_loaded_rows(
+    client, db, db_engine, monkeypatch, institution_factory
+):
+    """The live call runs with no connection checked out: the request's
+    session commits first, and the rows it loaded before stay usable."""
+    url = await _journal_and_funder(db, await institution_factory(code="ut"))
+
+    class PoolSpyClient(FakeClient):
+        def __init__(self) -> None:
+            super().__init__()
+            self.checked_out: list[int] = []
+
+        async def calculate(self, **query):
+            self.checked_out.append(db_engine.pool.checkedout())
+            return await super().calculate(**query)
+
+    fake = PoolSpyClient()
+    monkeypatch.setattr(jct_calculate, "JctClient", lambda **kw: fake)
+    res = await client.get(url)
     assert res.status_code == 200
-    assert res.json()["jct"]["verdict"] == "compliant"
+    body = res.json()
+    assert body["jct"]["verdict"] == "compliant"
+    # The funder was loaded before the commit that released the connection.
+    assert body["funder_name"] == "NWO"
+    assert fake.checked_out == [0]
+    stored = (await db.execute(select(JctCalculationRow))).scalars().all()
+    assert [row.verdict for row in stored] == ["compliant"]
+
+
+async def test_endpoint_failed_fetch_answers_null_and_waits_an_hour(
+    client, db, monkeypatch, institution_factory
+):
+    """A live call that times out answers null, frees the lock, and is not
+    repeated for the same pair within the hour."""
+    url = await _journal_and_funder(db, await institution_factory(code="ut"))
+    monkeypatch.setattr(jct_calculate, "FETCH_TIMEOUT_S", 0.05)
+
+    class HangingClient(FakeClient):
+        async def calculate(self, **query):
+            await super().calculate(**query)
+            await asyncio.sleep(60)
+
+    fake = HangingClient()
+    monkeypatch.setattr(jct_calculate, "JctClient", lambda **kw: fake)
+    for _ in range(2):
+        res = await client.get(url)
+        assert res.status_code == 200
+        assert res.json()["jct"] is None
     assert len(fake.calls) == 1
-    stored = (
-        await db.execute(select(JctCalculationRow).where(JctCalculationRow.issn_l == "1111-1111"))
-    ).scalar_one_or_none()
-    assert stored is not None and stored.verdict == "compliant"
-    # The second view reads the stored row: no second live call.
-    res = await client.get(f"/api/v1/{inst.code}/journals/1111-1111/compliance?funder_id=459")
-    assert res.status_code == 200
-    assert len(fake.calls) == 1
+    # An hour later the pair is tried again.
+    (pair,) = jct_calculate._failed
+    jct_calculate._failed[pair] -= jct_calculate.FAILED_RETRY_AFTER_S
+    res = await client.get(url)
+    assert res.json()["jct"] is None
+    assert len(fake.calls) == 2
 
 
 async def _seed_universe(db, institution, issns: list[str]) -> None:

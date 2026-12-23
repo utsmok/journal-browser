@@ -2114,7 +2114,8 @@ export interface paths {
          *     Reads the cached ``funder_compliance_answers`` row when present, falling
          *     back to the local engine live for funders outside the precomputed set.
          *     ``jct`` carries the Journal Checker Tool's own answer when it covers the
-         *     funder: stored by the monthly prefill, fetched once live on a miss.
+         *     funder: stored by the monthly prefill, or fetched live on a miss when no
+         *     other fetch is running.
          */
         get: operations["journal_compliance_api_v1__institution_code__journals__issn_l__compliance_get"];
         put?: never;

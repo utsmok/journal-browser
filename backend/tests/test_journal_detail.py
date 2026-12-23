@@ -469,6 +469,29 @@ async def test_detail_serves_when_enrichment_missing(detail_api):
     assert works.json()["total"] == 0
 
 
+@requires_db
+async def test_attribution_comes_from_each_institution_row(client, db, institution_factory):
+    """Every institution's journal page names that institution and links
+    to its own portal, on the first read and on the cached one."""
+    ut = await institution_factory(
+        code="ut", name="University of Twente", research_portal_url="https://research.utwente.nl"
+    )
+    rug = await institution_factory(
+        code="rug", name="University of Groningen", research_portal_url="https://research.rug.nl"
+    )
+    db.add(journal_factory("1234-5678"))
+    await db.commit()
+    own = {
+        inst.code: (f"openalex works of {inst.name} publications", inst.research_portal_url)
+        for inst in (ut, rug)
+    }
+    for _ in range(2):  # the second pass reads the cached bundles
+        for code, expected in own.items():
+            body = (await client.get(f"/api/v1/{code}/journals/1234-5678")).json()
+            attribution = body["attribution"]
+            assert (attribution["works"]["source"], attribution["stats"]["url"]) == expected
+
+
 # ── Per-DOI enricher: failure isolation ───────────────────────────────────
 
 
@@ -969,3 +992,57 @@ async def test_detail_trust_checks_answers_from_stored_sources(client, db, insti
     assert checks["hijacked"]["state"] == "yes"
     assert checks["hijacked"]["detail"] == "Clone of the other journal"
     assert checks["issn_portal"]["state"] == "unknown"
+
+
+# ── Gap card: the rows OpenAlex attributes to the institution ─────────────
+
+
+def _gap_rows(inst_id):
+    """One venue's store rows where the harvest label and the work's
+    institution list disagree."""
+
+    def _row(w_id, rors, source):
+        return OpenalexWork(
+            institution_id=inst_id,
+            w_id=w_id,
+            doi_normalized=f"10.9.0/{w_id}",
+            title=w_id,
+            year=2024,
+            work_type="article",
+            venue_issn_l="1234-5678",
+            authorships=[],
+            source=source,
+            institution_rors=rors,
+        )
+
+    return [
+        _row("W-OWN", "https://ror.org/006hf6230", "works_stats"),
+        # An older sweep run's payload: harvest_state moved on, so the
+        # label reads works_stats for a work of another institution.
+        _row("W-LOST", "https://ror.org/02c2kyt77", "works_stats"),
+        _row("W-EMPTY", "", "works_stats"),
+        # The newest payload came from a sweep, but the work names the ROR.
+        _row("W-SWEEP", "https://ror.org/006hf6230;https://ror.org/02c2kyt77", "author-sweep"),
+    ]
+
+
+@requires_db
+async def test_gap_card_counts_the_rows_that_name_the_institution_ror(db, institution_factory):
+    """The gap card follows the work's institution list, not the harvest
+    label: a works_stats row without the institution's ROR stays out and an
+    author-sweep row that names it counts. Without a ROR the label decides."""
+    from journal_browser.services import authorship
+
+    ut = await institution_factory(code="ut", ror="https://ror.org/006hf6230")
+    rug = await institution_factory(code="rug", ror=None)
+    for inst in (ut, rug):
+        db.add_all(_gap_rows(inst.id))
+    await db.commit()
+
+    for inst, expected in (
+        (ut, ["W-OWN", "W-SWEEP"]),
+        (rug, ["W-EMPTY", "W-LOST", "W-OWN"]),
+    ):
+        card = await authorship.venue_openalex_only(db, inst, issn_l="1234-5678")
+        assert card["total"] == len(expected)
+        assert [item["openalex_id"] for item in card["items"]] == expected

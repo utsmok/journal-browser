@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
@@ -86,10 +87,20 @@ PREFILL_FUNDER_IDS: tuple[int, ...] = (459, 763)
 #: openaire links.
 RUN_LOCK_KEY = 7_340_005
 
-#: One process-wide on-demand fetch at a time: the client paces itself
-#: at one request per second, so concurrent page-view misses must not
-#: stack into parallel request streams against JCT's undocumented limit.
+#: One live on-demand call at a time: the client paces itself at one
+#: request per second, so page-view misses must not stack into parallel
+#: request streams against JCT's undocumented limit. A miss that finds the
+#: lock taken answers null at once instead of waiting, because every
+#: waiting request would hold its database connection.
 _FETCH_LOCK = asyncio.Lock()
+#: A live call that takes longer counts as failed.
+FETCH_TIMEOUT_S = 5.0
+#: A failed call is not repeated for the same pair for this long, so an
+#: outage at JCT does not turn every page view into a timeout.
+FAILED_RETRY_AFTER_S = 3600
+#: Most pairs remembered as failed; the oldest entry goes first.
+_FAILED_CAP = 10_000
+_failed: dict[tuple[str, str, str], float] = {}
 
 _JCT_SITE = "https://journalcheckertool.org/"
 _ROR_PREFIX = "https://ror.org/"
@@ -193,25 +204,34 @@ async def get_second_opinion(
     funder_id: int,
 ) -> JctSecondOpinionOut | None:
     """The JCT answer for this journal and funder, for the compliance
-    endpoint. None when JCT does not cover the funder, or when the
-    cache-on-miss fetch fails (the endpoint's own verdict is unaffected).
-    """
+    endpoint. A stored row answers at once. A miss is fetched live for
+    the funders the monthly prefill does not cover, and answers None
+    when another live call runs, when this pair failed within the last
+    hour, or when the fetch fails (the endpoint's own verdict is
+    unaffected)."""
     jct_funder = JCT_FUNDER_IDS.get(funder_id)
     if jct_funder is None:
         return None
-    ror = ror_id(institution.ror)
-    row = await session.get(JctCalculation, (issn_l, jct_funder, ror))
+    key = (issn_l, jct_funder, ror_id(institution.ror))
+    row = await session.get(JctCalculation, key)
     if row is not None:
         return second_opinion(row)
-    # Cache-on-miss: one live call per (journal, funder) per deployment,
-    # for the funders the monthly prefill does not cover.
-    async with _FETCH_LOCK:
-        row = await session.get(JctCalculation, (issn_l, jct_funder, ror))
-        if row is not None:
-            return second_opinion(row)
+    # Nothing awaits between the check and acquire, so the lock is taken
+    # without ever waiting for it.
+    if _FETCH_LOCK.locked() or _failed_recently(key):
+        return None
+    await _FETCH_LOCK.acquire()
+    try:
+        # The connection goes back to the pool for the network wait. The
+        # rows the session loaded stay usable: the app's sessions do not
+        # expire on commit.
+        await session.commit()
         try:
             async with JctClient(mailto=get_settings().contact_email) as client:
-                answer = await client.calculate(issn=issn_l, funder=jct_funder, ror=ror or None)
+                answer = await asyncio.wait_for(
+                    client.calculate(issn=issn_l, funder=jct_funder, ror=key[2] or None),
+                    FETCH_TIMEOUT_S,
+                )
         except Exception as exc:
             logger.warning(
                 "jct_calculate: live fetch failed for %s / %s: %s: %s",
@@ -220,11 +240,28 @@ async def get_second_opinion(
                 type(exc).__name__,
                 exc,
             )
+            _remember_failure(key)
             return None
-        await store_calculation(session, issn_l, jct_funder, ror, answer)
+        await store_calculation(session, issn_l, jct_funder, key[2], answer)
         await session.commit()
-        row = await session.get(JctCalculation, (issn_l, jct_funder, ror))
+        row = await session.get(JctCalculation, key)
         return second_opinion(row) if row is not None else None
+    finally:
+        _FETCH_LOCK.release()
+
+
+def _failed_recently(key: tuple[str, str, str]) -> bool:
+    until = _failed.get(key)
+    return until is not None and until > time.monotonic()
+
+
+def _remember_failure(key: tuple[str, str, str]) -> None:
+    now = time.monotonic()
+    for stale in [pair for pair, until in _failed.items() if until <= now]:
+        del _failed[stale]
+    while len(_failed) >= _FAILED_CAP:
+        del _failed[next(iter(_failed))]
+    _failed[key] = now + FAILED_RETRY_AFTER_S
 
 
 async def compare_with_local(

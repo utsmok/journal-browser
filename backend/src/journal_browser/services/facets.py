@@ -65,6 +65,7 @@ def last_pub_expr(column: Any | None = None) -> Any:
         (year >= 2025, "2025-2026"),
         (year >= 2022, "2022-2024"),
         (year >= 2020, "2020-2021"),
+        else_="before-2020",
     )
 
 

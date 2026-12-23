@@ -136,9 +136,14 @@ def _q_cond(column: Any, qstr: str) -> Any:
 #: Response buckets of works.oa_status are shared (works_query.YEAR_BUCKETS);
 #: the contract's year split historically had no diamond column but now does.
 
-LAST_PUB_BUCKETS = ("2025-2026", "2022-2024", "2020-2021", "none")
+LAST_PUB_BUCKETS = ("2025-2026", "2022-2024", "2020-2021", "before-2020", "none")
 
-_LAST_PUB_BOUNDS = {"2025-2026": (2025, 2026), "2022-2024": (2022, 2024), "2020-2021": (2020, 2021)}
+_LAST_PUB_BOUNDS = {
+    "2025-2026": (2025, 2026),
+    "2022-2024": (2022, 2024),
+    "2020-2021": (2020, 2021),
+    "before-2020": (0, 2019),
+}
 
 
 def _last_pub_cond(column: Any, values: list[str]) -> Any:
@@ -398,9 +403,8 @@ def _last_pub_match(last: int | None, values: list[str]) -> bool:
     return False
 
 
-def _last_pub_bucket(last: int | None) -> str | None:
-    """last_pub_expr twin: years past 2026 fold into "2025-2026", years
-    before 2020 fall out of the facet (None)."""
+def _last_pub_bucket(last: int | None) -> str:
+    """last_pub_expr twin: years past 2026 fold into "2025-2026"."""
     if last is None:
         return "none"
     if last >= 2025:
@@ -409,7 +413,7 @@ def _last_pub_bucket(last: int | None) -> str | None:
         return "2022-2024"
     if last >= 2020:
         return "2020-2021"
-    return None
+    return "before-2020"
 
 
 def _search_authors_from_snapshot(
