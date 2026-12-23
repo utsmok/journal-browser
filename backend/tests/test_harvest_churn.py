@@ -627,3 +627,37 @@ async def test_portal_reuses_stored_answers_without_requests(db, monkeypatch):
     assert stats["resolved"] == 1
     row = (await db.execute(select(DealJournal).where(DealJournal.issn == NOJOURNAL))).scalar_one()
     assert (row.issn_l, row.needs_curation) == ("1000-9002", False)
+
+
+@requires_db
+async def test_portal_corpus_pass_maps_only_a_journal_the_corpus_has(db, monkeypatch):
+    """The corpus backfill writes an issn_map row only for an ISSN-L that
+    is a journal in the corpus: the journal's own key, or another stored
+    journal. The ISSN-L the Portal gives for a journal the corpus lacks
+    gets no row (3,918 rows pointed at nothing, 2026-12-22)."""
+    db.add_all(
+        [
+            journal_factory("1000-2006"),  # the Portal answers its own key
+            journal_factory("1000-2014"),  # the Portal answers 1000-2022, a corpus journal
+            journal_factory("1000-2022"),
+            journal_factory("1000-2979"),  # the Portal answers 1000-999X, no such journal
+        ]
+    )
+    await db.commit()
+    monkeypatch.setattr(
+        issn_portal,
+        "IssnClient",
+        lambda **kwargs: _CountingIssnClient(
+            {
+                "1000-2006": _record("1000-2006"),
+                "1000-2014": _record("1000-2022"),
+                "1000-2979": _record("1000-999X"),
+            }
+        ),
+    )
+
+    stats = await issn_portal.harvest_issn_portal_corpus(db, only_unseen=True)
+
+    assert (stats["resolved"], stats["not_in_corpus"]) == (2, 1)
+    maps = dict((await db.execute(select(IssnMap.issn, IssnMap.issn_l))).all())
+    assert maps == {"1000-2006": "1000-2006", "1000-2014": "1000-2022"}

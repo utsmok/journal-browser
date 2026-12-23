@@ -328,6 +328,7 @@ async def harvest_issn_portal_corpus(
         "selected": 0,
         "skipped_recent": 0,
         "resolved": 0,
+        "not_in_corpus": 0,
         "unregistered": 0,
         "invalid_issn": 0,
         "no_link": 0,
@@ -399,7 +400,11 @@ async def harvest_issn_portal_corpus(
                             continue
                         if raw:
                             await ingest.ingest_record(issn, raw)
-                        if issn_l:
+                        if not issn_l:
+                            stats["no_link"] += 1
+                        elif issn_l == issn or await session.scalar(
+                            select(Journal.issn_l).where(Journal.issn_l == issn_l)
+                        ):
                             existing = await session.scalar(
                                 select(IssnMap.issn_l).where(IssnMap.issn == issn)
                             )
@@ -407,7 +412,9 @@ async def harvest_issn_portal_corpus(
                                 session.add(IssnMap(issn=issn, issn_l=issn_l, source=SOURCE))
                             stats["resolved"] += 1
                         else:
-                            stats["no_link"] += 1
+                            # A row to a journal the corpus lacks makes ISSN lookups
+                            # miss the journal whose own key is this ISSN.
+                            stats["not_in_corpus"] += 1
                     await ingest.commit()
                     # Stamp the fusion input per chunk so the incremental
                     # venue-fusion pass re-fuses these journals (the

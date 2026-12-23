@@ -5,6 +5,7 @@ against fixture files. Nothing here touches the network.
 """
 
 import asyncio
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -359,6 +360,31 @@ def test_probe_host_records_transport_error_and_survives():
     assert probe.http_statuses["ai_txt"] is None
     assert probe.error and "ai_txt" in probe.error
     assert probe.robots_bots["*"] == "allow"
+
+
+@pytest.mark.parametrize(
+    ("status", "error"),
+    [
+        (200, None),
+        (404, None),
+        (403, "robots_txt: HTTP 403"),
+        (429, "robots_txt: HTTP 429"),
+        (503, "robots_txt: HTTP 503"),
+    ],
+)
+def test_probe_host_fails_unless_robots_txt_answers_200_or_404(status, error):
+    """Only 200 and 404 say something about the policy. A refusal leaves
+    the verdicts unknown, so the probe carries an error and the job keeps
+    the verdicts it stored before."""
+    fetcher = _FixtureFetcher({"/robots.txt": "User-agent: GPTBot\nDisallow: /\n"})
+
+    async def fetch(ref):
+        payload = await fetcher(ref)
+        return replace(payload, status=status) if ref.url.endswith("/robots.txt") else payload
+
+    probe = _run("walled.com", fetch)
+    assert probe.error == error
+    assert probe.robots_bots["gptbot"] == ("disallow" if status == 200 else None)
 
 
 def test_probe_host_nothing_answered_is_not_a_fact():

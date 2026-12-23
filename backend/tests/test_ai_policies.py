@@ -125,6 +125,89 @@ async def test_probe_ai_policies_is_weekly_idempotent(db, monkeypatch):
     assert stats["hosts_due"] == 0
 
 
+def _failed_probe(host, error, robots_status=None):
+    """A probe whose robots.txt could not be read, as probe_host returns it."""
+    probe = _probe(host, error=error)
+    probe.http_statuses["robots_txt"] = robots_status
+    return probe
+
+
+@requires_db
+async def test_failed_probe_keeps_stored_verdicts_and_stays_due(db, monkeypatch):
+    """A probe that could not read the host leaves the stored verdicts and
+    their stamp alone and records its error, so the next run asks again
+    instead of waiting 28 days (367 rows read "no policy", 2026-12-21)."""
+    from datetime import UTC, datetime, timedelta
+
+    from journal_browser.harvest import ai_policies as module
+
+    first_run = datetime(2026, 12, 27, tzinfo=UTC)
+    verdict_read_at = first_run - timedelta(days=30)
+
+    class Clock(datetime):
+        now_at = first_run
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.now_at
+
+    monkeypatch.setattr(module, "datetime", Clock)
+    db.add(journal_factory("1111-1111", homepage_url="https://blocked.example"))
+    db.add(journal_factory("2222-2222", homepage_url="https://timedout.example"))
+    db.add(AiPolicy(host="blocked.example", gptbot="disallow", fetched_at=verdict_read_at))
+    await db.commit()
+    calls: list[str] = []
+
+    def answer(results):
+        async def fake_probe(host, fetch):
+            calls.append(host)
+            return results[host]
+
+        monkeypatch.setattr(module, "probe_host", fake_probe)
+
+    answer(
+        {
+            "blocked.example": _failed_probe("blocked.example", "robots_txt: HTTP 403", 403),
+            "timedout.example": _failed_probe("timedout.example", "robots_txt: ConnectTimeout: "),
+        }
+    )
+    stats = await probe_ai_policies(db, host_delay=0)
+    assert (stats["probe_errors"], stats["rows_written"], stats["rows_cleared"]) == (2, 0, 0)
+
+    kept = await db.get(AiPolicy, "blocked.example")
+    assert kept.gptbot == "disallow"  # the verdict read before the refusal
+    assert (kept.error, kept.fetched_at) == ("robots_txt: HTTP 403", verdict_read_at)
+    fresh = await db.get(AiPolicy, "timedout.example")  # no verdict stored before
+    assert fresh.gptbot is None and fresh.tdm_reservation is None
+    assert fresh.error == "robots_txt: ConnectTimeout: "
+    assert fresh.fetched_at == first_run - timedelta(days=28)  # the cutoff: due at once
+
+    # Both are due at the next run, which the weekly wave starts about a week later.
+    Clock.now_at += timedelta(days=7)
+    calls.clear()
+    answer(
+        {
+            "blocked.example": _probe("blocked.example", robots={"gptbot": "allow"}),
+            "timedout.example": _probe(
+                "timedout.example", tdm=("open", "https://t.example/p", "json")
+            ),
+        }
+    )
+    assert (await probe_ai_policies(db, host_delay=0))["hosts_due"] == 2
+    assert sorted(calls) == ["blocked.example", "timedout.example"]
+    await db.refresh(kept)
+    await db.refresh(fresh)
+    # A probe that answers overwrites the row wholesale again.
+    assert (kept.gptbot, kept.error, kept.fetched_at) == ("allow", None, Clock.now_at)
+    assert (fresh.error, fresh.tdm_reservation, fresh.fetched_at) == (None, "open", Clock.now_at)
+
+    # An answered host then waits the rest of the 28-day cycle.
+    Clock.now_at += timedelta(days=7)
+    calls.clear()
+    assert (await probe_ai_policies(db, host_delay=0))["hosts_due"] == 0
+    assert calls == []
+
+
 @requires_db
 async def test_ai_policy_for_journal_falls_back_to_publisher_host(db):
     from journal_browser.models import Journal

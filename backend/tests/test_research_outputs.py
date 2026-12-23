@@ -196,6 +196,23 @@ async def test_enrich_datacite_splits_agencies_and_is_idempotent(
     assert stats2["works"] == 0
 
 
+@requires_db
+async def test_enrich_datacite_closes_a_run_when_nothing_needs_asking(db, institution_factory):
+    """A pass that has no DOI left to ask still closes a completed run:
+    the freshness table dates the source by its last completed run (the
+    `work` part of `datacite` read as overdue, 2026-12-23)."""
+    ut = await institution_factory(code="ut")
+
+    stats = await enrich_datacite(db, ut.id)
+    await db.commit()
+
+    assert stats["works"] == 0
+    runs = (await db.execute(select(HarvestRun).where(HarvestRun.source == "datacite"))).scalars()
+    assert [(run.entity_type, run.institution_id, run.status) for run in runs] == [
+        ("work", ut.id, "completed")
+    ]
+
+
 def _near_titles():
     return (
         # A true match: arXiv re-typesets the stored title.

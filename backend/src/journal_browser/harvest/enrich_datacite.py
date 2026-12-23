@@ -121,7 +121,10 @@ async def enrich_datacite(
     session: AsyncSession, institution_id: int, limit: int | None = None
 ) -> dict[str, int]:
     """Ask doi.org which agency registers each unresolved DOI, fetch the
-    DataCite ones, and stamp every answered DOI so reruns stay bounded."""
+    DataCite ones, and stamp every answered DOI so reruns stay bounded.
+
+    A pass with nothing left to ask still opens and closes a run, because
+    the freshness table dates this source by its last completed run."""
     from bibliofabric.datacite import DataCiteClient
     from bibliofabric.doi import DoiClient
 
@@ -136,7 +139,13 @@ async def enrich_datacite(
         "other_agency": 0,
         "unknown_doi": 0,
     }
+    ingest = IngestSession(session)
+    await ingest.start_run(
+        SOURCE, ENTITY_TYPE, FILTER_SET, {"via": "doi_agencies"}, institution_id=institution_id
+    )
     if not works:
+        await ingest.finish_run("completed", dict(stats))
+        await session.commit()
         return stats
 
     by_doi = {w.doi_normalized: w for w in works}
@@ -153,11 +162,6 @@ async def enrich_datacite(
                 note="malformed DOI",
             )
             del by_doi[doi]
-
-    ingest = IngestSession(session)
-    await ingest.start_run(
-        SOURCE, ENTITY_TYPE, FILTER_SET, {"via": "doi_agencies"}, institution_id=institution_id
-    )
 
     mailto = _contact_email()
     async with DoiClient(mailto=mailto) as doi_client:

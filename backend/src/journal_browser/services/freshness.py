@@ -152,12 +152,12 @@ SOURCES: tuple[Source, ...] = (
         entities=("person",),
         scoped=True,
     ),
-    # refresh_wave.sh runs resolve_author_ids --no-sweeps nightly for every
-    # hosted institution; the rotating per-author works sweep moved to
-    # source_wave.sh (author-sweep:<code>, weekly budget).
+    # source_wave.sh runs resolve_author_ids --sweep-budget as
+    # author-sweep:<code>, once a week per hosted institution; the
+    # nightly --no-sweeps pass records no run.
     Source(
         "openalex-authors",
-        FreshnessSchedule.NIGHTLY,
+        FreshnessSchedule.WEEKLY,
         harvest="openalex",
         entities=("authors",),
         scoped=True,

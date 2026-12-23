@@ -25,6 +25,7 @@ and the error, and every file is a re-fetchable few-KB text.
 import asyncio
 import logging
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
@@ -47,6 +48,9 @@ SOURCE = "aipolicy"
 ENTITY_TYPE = "probe"
 FILTER_SET = "weekly"
 PROBE_COMMIT_CHUNK = 200
+#: What a probe that could not read the host changes on a stored row. The
+#: verdicts and their stamp stay, so the host is still due at the next run.
+_FAILURE_COLS = ("error", "http_statuses")
 
 _TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 
@@ -233,6 +237,20 @@ def _probe_values(probe) -> dict[str, Any]:
     }
 
 
+async def _upsert(
+    session: AsyncSession, rows: list[dict[str, Any]], *, keep: Sequence[str] = ()
+) -> None:
+    """Insert one row per host; a host that is already stored updates every
+    column the new row carries, except those in ``keep``."""
+    stmt = pg_insert(AiPolicy).values(rows)
+    await session.execute(
+        stmt.on_conflict_do_update(
+            index_elements=[AiPolicy.host],
+            set_={k: getattr(stmt.excluded, k) for k in rows[0] if k != "host" and k not in keep},
+        )
+    )
+
+
 async def probe_ai_policies(
     session: AsyncSession,
     *,
@@ -249,7 +267,10 @@ async def probe_ai_policies(
 
     Idempotent: a host probed within ``max_age_days`` is skipped, and a
     reprobe overwrites the row wholesale, so an answer that disappeared
-    clears the columns instead of lingering.
+    clears the columns instead of lingering. A probe that could not read
+    the host changes only its error and statuses: the stored verdicts
+    stay, and so does the stamp that makes the host due, so the next run
+    asks again.
     """
 
     async def body(ingest) -> dict[str, int]:
@@ -285,20 +306,26 @@ async def probe_ai_policies(
                 concurrency=concurrency,
                 host_delay=host_delay,
             )
-            errors += sum(1 for p in probes if p.error)
-            batch: list[dict[str, Any]] = []
+            answered: list[dict[str, Any]] = []
+            failed: list[dict[str, Any]] = []
             for probe in sorted(probes, key=lambda p: p.host):
-                batch.append(_probe_values(probe))
-                if probe.has_facts or probe.error:
-                    written += 1
+                values = _probe_values(probe)
+                if probe.error:
+                    # A stored row keeps its stamp and stays due; a new row
+                    # starts with the cutoff as its stamp and is due at once.
+                    values["fetched_at"] = cutoff
+                    failed.append({k: values[k] for k in ("host", "fetched_at", *_FAILURE_COLS)})
+                    errors += 1
                 else:
-                    cleared += 1
-            if batch:
-                stmt = pg_insert(AiPolicy).values(batch)
-                update_cols = {k: getattr(stmt.excluded, k) for k in batch[0] if k != "host"}
-                await session.execute(
-                    stmt.on_conflict_do_update(index_elements=[AiPolicy.host], set_=update_cols)
-                )
+                    answered.append(values)
+                    if probe.has_facts:
+                        written += 1
+                    else:
+                        cleared += 1
+            if answered:
+                await _upsert(session, answered)
+            if failed:
+                await _upsert(session, failed, keep=("fetched_at",))
             await ingest.commit()
         return {
             "hosts_total": len(hosts),

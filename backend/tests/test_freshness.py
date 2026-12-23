@@ -237,6 +237,30 @@ def test_stats_refresh_is_expected_weekly_at_every_institution():
     ]
 
 
+def test_author_works_sweep_is_expected_weekly_at_every_institution():
+    """resolve_author_ids --sweep-budget runs once a week in the source
+    wave (author-sweep:<code>) and records the openalex/authors runs, so
+    a run three days old is on time everywhere and nine days is overdue."""
+    institutions = [
+        Institution(id=1, code="home", name="Home", ror=HOME_ROR),
+        Institution(id=2, code="rug", name="RUG", ror="https://ror.org/rug"),
+    ]
+    for age, expected in [(3 * DAY, OK), (9 * DAY, OVERDUE)]:
+        runs: dict[tuple[str, str, int | None], NewestRun] = {
+            ("openalex", "authors", 1): _done(NOW - age),
+            ("openalex", "authors", 2): _done(NOW - age),
+        }
+        rows = [
+            row
+            for row in rows_for(institutions, runs, {}, now=NOW)
+            if row.source == "openalex-authors"
+        ]
+        assert [(row.institution_code, row.schedule, row.status) for row in rows] == [
+            ("home", FreshnessSchedule.WEEKLY, expected),
+            ("rug", FreshnessSchedule.WEEKLY, expected),
+        ]
+
+
 def test_shared_sources_follow_the_institution_rows_without_an_institution():
     runs = _runs("crossref", work=_done(NOW - DAY)) | _runs("jct", deal=_done(NOW - DAY))
     rows = _rows(runs)

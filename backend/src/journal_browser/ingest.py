@@ -176,14 +176,16 @@ class IngestSession:
         self.records_seen = 0
         self.parse_failures = 0
         self._seen_keys.clear()
-        # Close stale 'running' rows for this key first. Only the
+        # Close 'running' rows for this key whose process is gone. Only the
         # in-process exception path can mark a run 'failed', so a crashed
         # or killed process leaves its row running forever; a new start of
-        # the same job is the one moment that state is provably dead.
-        # Superseding also makes an accidental overlap visible: the older
-        # row reads 'superseded' instead of pretending it failed or
-        # completed, so the admin dashboard does not show red after a
-        # normal overlapping re-run.
+        # the same job is the one moment that state is provably dead. The
+        # row's lock tells the two apart (runlocks): a held or unreadable
+        # lock may belong to a process that still works, and that run keeps
+        # its row and closes it itself (issn_portal run 1943 lost its
+        # counts to a later run of the same key, 2026-12-21). A dead row
+        # reads 'superseded' instead of 'failed', so the admin dashboard
+        # shows no red after an overlapping re-run.
         #
         # The runs table carries no filter_set, so the key here is
         # (source, entity_type, institution). Every current job finishes
@@ -191,30 +193,35 @@ class IngestSession:
         # last-writer-wins across filter_sets anyway), so this cannot
         # close a sibling filter_set's row except in a same-instant
         # overlap that already corrupts the state table.
-        stale = await self.session.execute(
-            update(HarvestRun)
-            .where(
-                HarvestRun.source == source,
-                HarvestRun.entity_type == entity_type,
-                (
-                    HarvestRun.institution_id.is_(None)
-                    if institution_id is None
-                    else HarvestRun.institution_id == institution_id
-                ),
-                HarvestRun.status == "running",
+        stale = (
+            await self.session.scalars(
+                select(HarvestRun.id).where(
+                    HarvestRun.source == source,
+                    HarvestRun.entity_type == entity_type,
+                    (
+                        HarvestRun.institution_id.is_(None)
+                        if institution_id is None
+                        else HarvestRun.institution_id == institution_id
+                    ),
+                    HarvestRun.status == "running",
+                )
             )
-            .values(
-                status="superseded",
-                finished_at=datetime.now(UTC),
-                stats={"error": "stale: superseded by a newer run of the same job"},
-            )
-            .returning(HarvestRun.id)
-        )
-        superseded = list(stale.scalars().all())
+        ).all()
+        superseded = [run_id for run_id in stale if run_lock_state(run_id) is LockState.FREE]
         if superseded:
+            closed = await self.session.execute(
+                update(HarvestRun)
+                .where(HarvestRun.id.in_(superseded), HarvestRun.status == "running")
+                .values(
+                    status="superseded",
+                    finished_at=datetime.now(UTC),
+                    stats={"error": "stale: superseded by a newer run of the same job"},
+                )
+                .returning(HarvestRun.id)
+            )
             logger.warning(
                 "Superseded stale running harvest run(s) %s for %s/%s",
-                superseded,
+                closed.scalars().all(),
                 source,
                 entity_type,
             )
@@ -352,10 +359,11 @@ class IngestSession:
             .where(SourceRecord.harvest_run_id == self.run_id)
         )
         # Close only a run still marked running: a newer start_run of the
-        # same job key may have superseded this one while this
-        # process was still working (production rows 47/50, 2026-10-26).
-        # A zombie finish must not flip that row back to completed nor
-        # rewrite harvest_state under a dead run id.
+        # same job key may have superseded this one while this process was
+        # still working without a liveness lock (production rows 47/50,
+        # 2026-10-26, before run locks existed). A zombie finish must not
+        # flip that row back to completed nor rewrite harvest_state under a
+        # dead run id.
         closed = await self.session.scalar(
             update(HarvestRun)
             .where(HarvestRun.id == self.run_id, HarvestRun.status == "running")

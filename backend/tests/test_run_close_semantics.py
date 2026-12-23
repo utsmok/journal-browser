@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy import select
 
+from journal_browser import ingest
 from journal_browser.ingest import IngestSession
 from journal_browser.models import CacheEpoch, HarvestRun, HarvestState
 
@@ -35,8 +36,11 @@ async def _state_row(db, filter_set: str):
     ).scalar_one_or_none()
 
 
-async def test_superseded_run_cannot_close_itself(db):
+async def test_superseded_run_cannot_close_itself(db, monkeypatch):
     await _seed_epoch(db)
+    # The zombie took no liveness lock (the landing dir was unwritable), so
+    # a newer run of the same job supersedes its row while it still works.
+    monkeypatch.setattr(ingest, "acquire_run_lock", lambda run_id: None)
     zombie = IngestSession(db)
     await zombie.start_run("openalex", "work", "sweep-a", {})
     await db.commit()

@@ -84,14 +84,14 @@ The Keepers Registry (keepers.issn.org) records who preserves each serial worldw
 
 ## AI training and text-mining policy
 
-Every week the browser checks the website that hosts a journal and records what it says about AI training and text and data mining (TDM). A publisher's host is the most common domain among the homepages of its journals. A journal with a domain of its own is checked on that domain. A host that was checked less than 28 days ago is skipped. The requests identify themselves as Open Journal Browser and fetch these files:
+Every week the browser checks the website that hosts a journal and records what it says about AI training and text and data mining (TDM). A publisher's host is the most common domain among the homepages of its journals. A journal with a domain of its own is checked on that domain. A host that answered less than 28 days ago is skipped. When a host doesn't answer, the browser keeps its earlier result and tries again the next week. The requests identify themselves as Open Journal Browser and fetch these files:
 
 - `robots.txt`. The browser reads the rules for GPTBot, CCBot, Google-Extended, and ClaudeBot, and the general `*` rules. For each crawler it decides whether the crawler may fetch the home page, following the Robots Exclusion Protocol: rules for the crawler by name beat the general rules, the longest matching path wins, and `allow` wins a tie.
 - The same `robots.txt`, read for `Content-Usage` lines, such as `train-ai=n`, from the IETF drafts on AI preferences, and for `License:` lines, which link to a licence file under the RSL standard.
 - `/.well-known/tdmrep.json`, the reservation file of the W3C TDMRep standard. If the file is missing, the browser reads the `tdm-reservation` and `tdm-policy` headers of the home page, then the HTML meta tags with those names. "Rights reserved" means the publisher reserves its text and data mining rights, which is the opt-out in article 4 of EU Directive 2019/790. A policy link can explain how to get a licence.
 - `/ai.txt`, a free-text statement in the format that Spawning proposed. When the file exists, the page shows its first lines.
 
-The journal page shows the result next to the licence information, as short statements that link each source file, such as "robots.txt blocks GPTBot, CCBot" or "rights reserved (TDMRep), policy". The publisher page shows the same statements for the publisher's website. A host where none of the files answered shows nothing. Because of the 28-day interval, a result can be up to four weeks old. The table of data sources on the about page shows when the check last ran.
+The journal page shows the result next to the licence information, as short statements that link each source file, such as "robots.txt blocks GPTBot, CCBot" or "rights reserved (TDMRep), policy". The publisher page shows the same statements for the publisher's website. A host where none of the files answered shows nothing. Because of the 28-day interval, a result is usually up to four weeks old, and older when the website stopped answering. The table of data sources on the about page shows when the check last ran.
 
 ## Integrity signals
 

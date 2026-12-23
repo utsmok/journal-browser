@@ -201,22 +201,48 @@ async def test_overrides_survive_reingestion(db):
 
 
 @requires_db
-async def test_start_run_supersedes_stale_running_rows_scoped(db, institution_factory):
-    stale_id = await IngestSession(db).start_run("src", "ent", "f1", {})
+async def test_start_run_supersedes_only_running_rows_whose_process_is_gone(
+    db, institution_factory
+):
+    """A 'running' row whose lock is free belongs to a dead process and is
+    superseded. A row whose lock is held belongs to a process that still
+    works: it keeps its row, and each run closes its own (issn_portal run
+    1943 lost its counts to a later run of the same key, 2026-12-21)."""
+    dead = IngestSession(db)
+    dead_id = await dead.start_run("src", "ent", "f1", {})
+    del dead  # the session's end releases its lock, as a dead process does
     await db.commit()
-    fresh_id = await IngestSession(db).start_run("src", "ent", "f1", {})
+    live = IngestSession(db)
+    live_id = await live.start_run("src", "ent", "f1", {})
     await db.commit()
-    old = await db.get(HarvestRun, stale_id)
+    old = await db.get(HarvestRun, dead_id)
     assert old.status == "superseded" and old.finished_at is not None
     assert old.stats == {"error": "stale: superseded by a newer run of the same job"}
-    assert (await db.get(HarvestRun, fresh_id)).status == "running"
+    assert (await db.get(HarvestRun, live_id)).status == "running"
+
+    second = IngestSession(db)
+    second_id = await second.start_run("src", "ent", "f1", {})
+    await db.commit()
+    assert second_id != live_id
+    live_row = await db.get(HarvestRun, live_id)
+    assert live_row.status == "running"  # its process still holds the lock
+
+    # Both runs close their own row with their own status and counts.
+    await live.finish_run("completed", {"works": 1})
+    await second.finish_run("failed", {"error": "boom"})
+    await db.commit()
+    await db.refresh(live_row)
+    assert (live_row.status, live_row.stats["works"]) == ("completed", 1)
+    assert (await db.get(HarvestRun, second_id)).status == "failed"
 
     inst = await institution_factory(code="ut")
-    scoped_id = await IngestSession(db).start_run("src", "ent", "f1", {}, institution_id=inst.id)
+    scoped = IngestSession(db)
+    scoped_id = await scoped.start_run("src", "ent", "f1", {}, institution_id=inst.id)
     await db.commit()
     await IngestSession(db).start_run("src", "ent", "f1", {})  # global run: different key
     await db.commit()
     assert (await db.get(HarvestRun, scoped_id)).status == "running"
+    del scoped
     await IngestSession(db).start_run("src", "ent", "f1", {}, institution_id=inst.id)
     await db.commit()
     assert (await db.get(HarvestRun, scoped_id)).status == "superseded"

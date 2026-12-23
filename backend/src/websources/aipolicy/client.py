@@ -10,7 +10,9 @@ One host costs four GETs, sequential with a small delay between them
 (robots.txt, /.well-known/tdmrep.json, /ai.txt, and the homepage for
 the TDMRep headers and meta tags). Every failure is recorded on the
 probe (status or error field), never raised: a host with no policy
-files is a valid answer, not an error.
+files is a valid answer, not an error. A robots.txt status other than
+200 or 404 goes into the error field, because it leaves the verdicts
+unknown.
 """
 
 import asyncio
@@ -60,6 +62,9 @@ async def probe_host(host: str, fetch: Fetcher) -> HostProbe:
         return payload
 
     robots = await get("robots_txt", "/robots.txt")
+    if robots is not None and robots.status not in (200, 404):
+        # 404 is an answer (no robots.txt); a 403, a 429 or a 5xx is not.
+        probe.error = f"robots_txt: HTTP {robots.status}"
     if robots is not None and robots.status == 200 and robots.body.strip():
         parsed = parse_robots(_decode(robots))
         probe.robots_bots = parsed["verdicts"]
