@@ -152,6 +152,7 @@ def _test_db():
 
 @pytest.fixture
 async def db_engine(_test_db):
+    from journal_browser import db
     from journal_browser.services import cache, export_cache, publishers, repo_links, source_health
     from journal_browser.services.search import semantic_index
 
@@ -172,6 +173,10 @@ async def db_engine(_test_db):
     source_health.clear_all()
     # Journals of an earlier test would still be ranked here.
     await semantic_index.reset()
+    # A background task that woke during the last teardown can have opened a
+    # new app engine on that test's closed loop. Drop it unclosed: closing
+    # needs the dead loop, and the terminate below ends its connections.
+    db._engine = db._sessionmaker = db._inner_engine = None
     # Fresh database per test at truncate cost instead of drop/create +
     # create_all: the schema is identical every run, only the rows differ.
     # A failed request can leak an app session that stays idle in
@@ -193,8 +198,6 @@ async def db_engine(_test_db):
     # on the next test's loop, so let the rebuilds finish and drop that
     # engine with the loop.
     await asyncio.gather(*cache._rebuild_tasks, return_exceptions=True)
-    from journal_browser import db
-
     await db.dispose_engines()
     # Admin-write tests spawn background tasks (flags_refresh) whose pools
     # die with the test's event loop; terminate their connections here so
