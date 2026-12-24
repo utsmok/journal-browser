@@ -7,12 +7,14 @@
 The weekly author sweep used to harvest every author with a confirmed
 OpenAlex identity, external co-authors included, and their works filled most
 of source_records. A works_stats payload of one institution is useless when
-all three hold:
+all four hold:
 
 - it does not name the institution's ROR (no authorship institution
   carries it),
 - none of its authors has a confirmed affiliation (authors.confirmed),
-- its DOI is not a work of the institution.
+- its DOI is not a work of the institution,
+- it lists fewer than 100 authors. OpenAlex listings cut the author list at
+  100, so a longer one can hide the institution's own author.
 
 The default is a dry run that prints the rows --apply would delete and the
 stored size of their payloads. --apply deletes one id range at a time and
@@ -50,7 +52,7 @@ from journal_browser.retention import BATCH_IDS, LOCK_TIMEOUT, delete_versions
 
 logger = logging.getLogger("journal_browser.jobs.oneoff.prune_sweep_payloads")
 
-#: The institution's works_stats payloads that fail all three keep rules.
+#: The institution's works_stats payloads that fail all four keep rules.
 #: The bare ROR id is matched like authorship.own_institution_gates; a DOI
 #: is compared in the form normalize_doi stores.
 _USELESS_SQL = text(
@@ -61,6 +63,7 @@ _USELESS_SQL = text(
     WHERE sr.source = 'openalex' AND sr.entity_type = 'works_stats'
       AND sr.id > :after_id AND sr.id <= :after_id + :batch
       AND r.institution_id = :iid
+      AND coalesce(jsonb_array_length(sr.payload -> 'authorships'), 0) < 100
       AND NOT EXISTS (
           SELECT 1
           FROM jsonb_array_elements(sr.payload -> 'authorships') AS a

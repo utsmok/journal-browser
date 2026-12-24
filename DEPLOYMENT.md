@@ -34,10 +34,10 @@ repository root unless noted.
   `effective_cache_size=4GB`, `scheduler` 3g, `bootstrap` 3g, `backend` 3g,
   `frontend` 512m). The `db` cap came from two out-of-memory kills on the
   live instance in November 2026; do not lower it.
-- Disk, measured on 2026-12-23. The live instance (Twente from 2010 plus
-  Groningen for 2025) has an 83 GB database, of which `source_records` is
-  39 GB and `openalex_works` 14 GB, and its newest `pg_dump -Fc` zstd archive
-  is 5.7 GB (the default retention keeps 7). A fresh Twente-only instance with the data
+- Disk, measured on 2026-12-24. The live instance (Twente from 2010 plus
+  Groningen for 2025) has a 68 GB database, of which `source_records` is
+  39 GB (about 11 GB of it free for reuse) and `openalex_works` 3.5 GB. Its `pg_dump -Fc`
+  zstd archive of 2026-12-23, before that space was freed, is 5.7 GB (the default retention keeps 7). A fresh Twente-only instance with the data
   window 2025 to 2025 has a 5.1 GB database after its first boot, nearly
   all of it the shared journal layer (`source_records` 2.9 GB, `journals`
   1.8 GB); a wider window adds the institution's works on top. Allow
@@ -496,7 +496,7 @@ These jobs are not in bootstrap or the daily wave. All run from `backend/` as
 | `jobs/oneoff/import_utmetadata_raw.py` | Twente only: copies the verbatim OpenAlex/OpenAIRE/Pure/Crossref records behind that corpus into `source_records` and rebuilds the OA stats window |
 | `jobs/oneoff/verify_utmetadata.py` | Dev-only gate comparing the local works table against ut-metadata (needs a reachable DSN) |
 | `jobs/oneoff/bulk_work_identity.py` | Deploy-time curation: bulk-confirm/bulk-miss work identities from a decisions file |
-| `jobs/oneoff/prune_sweep_payloads.py` | Deletes the `source_records` that the author sweep stored for external co-authors before December 24, 2026: payloads without the institution's ROR, without a confirmed author, and without a DOI in `works`. Dry run by default, `--apply` deletes. Rebuild with `jobs/build_openalex_works.py` afterwards |
+| `jobs/oneoff/prune_sweep_payloads.py` | Deletes the `source_records` that the author sweep stored for external co-authors before December 24, 2026: payloads without the institution's ROR, without a confirmed author, without a DOI in `works`, and with fewer than 100 authors (OpenAlex cuts longer lists). Dry run by default, `--apply` deletes. Rebuild with `jobs/build_openalex_works.py` afterwards |
 | `jobs/oneoff/ingest_emerald_contract.py <contract.xlsx>` | Repair while JCT serves the wrong UKB sheet upstream: rebuilds the Emerald deal journal list from the signed contract's title list (pass the xlsx path as the argument) |
 | `jobs/funder_link_matrix.py` | Prints the funder-to-institution link matrix (report) |
 | `jobs/enrich_usage_geo.py` | Backfills `usage_events.country` from the local DB-IP Country Lite database (downloads the monthly file into `landing/dbip/` on first use; requires `JB_ENABLE_USAGE_IP_TRACKING=true` to store IPs). Country data by DB-IP.com, CC BY 4.0 (https://db-ip.com) |

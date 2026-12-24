@@ -300,7 +300,8 @@ def _author(aid, *institutions):
 async def test_prune_sweep_payloads_keeps_own_confirmed_and_pure_payloads(db, institution_factory):
     """Only a payload that names no institution ROR, no author with a
     confirmed affiliation and no DOI of the works table is deleted, and
-    only for its own institution. The dry run deletes nothing."""
+    only for its own institution. One with 100 authors stays, because
+    OpenAlex cuts the list there. The dry run deletes nothing."""
     from jobs.oneoff.prune_sweep_payloads import prune_sweep_payloads
 
     ut = await institution_factory(code="ut", ror=UT_ROR)
@@ -360,6 +361,7 @@ async def test_prune_sweep_payloads_keeps_own_confirmed_and_pure_payloads(db, in
             ("W-OWN", "10.1/own", [_author("A9", {"ror": UT_ROR})], ut.id),
             ("W-CONF", "10.1/conf", [_author("A-IN")], ut.id),
             ("W-PURE", "10.1/Pure", [_author("A9")], ut.id),
+            ("W-CUT", "10.1/cut", [_author("A9")] * 100, ut.id),
             ("W-RUG", "10.1/rug", [_author("A9")], rug.id),
         )
     ]
