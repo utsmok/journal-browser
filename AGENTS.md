@@ -182,6 +182,15 @@ fails if the committed file drifted.
   (`/home/root/Caddyfile`), reverse-proxying `journalbrowser.samuelmok.cc`
   to `192.168.2.153:3001`. The local containers here are the live
   deployment; there is no separate workstation copy.
+- Protect the live stack, which shares 12 GB of memory with about 30 other
+  containers. Never load-test the live site, and never bulk-copy the live
+  database or its volumes on this host. Start or update live services only
+  through `./deploy.sh`, never with a manual `docker compose up`. Run
+  `free -h` and `df -h` before a job that needs more than 1 GB.
+- Run the full test suites, load tests, and separate image builds on the
+  workstation `whitetop`: push a branch, then `ssh sam@100.90.147.124` and
+  use a git worktree of `~/dev/journal-browser`. Single test files are fine
+  here. If whitetop doesn't answer, ask before you run the job on this host.
 - Tests use their own throwaway databases; test stacks go on free ports
   (`compose.test.yml`: db 5533, backend 8201, frontend 3201; QA: 3100/8100).
 - `JB_SKIP_EMBEDDING_WARMUP=1` skips the ~130 MB ONNX model preload on app
