@@ -4,6 +4,7 @@ import logging
 import math
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from conftest import journal_factory, requires_db
@@ -434,7 +435,7 @@ async def test_recommend_budget_none_prefers_diamond_and_deals(recommend_fixture
 
     # Only Diamond + active uncapped/capped deals pass €0 budget (3 matches -> not relaxed)
     issns = [r["issn_l"] for r in body["recommendations"]]
-    assert set(issns) == {"1000-0001", "1000-0002", "1000-0003"}
+    assert set(issns) == {"1000-0002", "1000-0003"}
     assert "1000-0009" not in issns  # unrelated vector discarded
     assert "1000-0008" not in issns  # non-journal excluded by default
     assert body["relaxed"] is False
@@ -442,9 +443,10 @@ async def test_recommend_budget_none_prefers_diamond_and_deals(recommend_fixture
     assert body["strict_match_count"] == 3
 
     # Diamond (+0.12) beats uncapped deal (+0.10) beats capped deal (+0.075)
-    assert issns == ["1000-0001", "1000-0002", "1000-0003"]
+    assert issns == ["1000-0002", "1000-0003"]
+    assert [r["issn_l"] for r in body["diamond_alternatives"]] == ["1000-0001"]
 
-    first = body["recommendations"][0]
+    first = body["diamond_alternatives"][0]
     assert first["rank"] == 1
     assert first["estimated_cost_eur"] == 0.0
     assert "Diamond" in first["estimated_cost_label"]
@@ -453,13 +455,13 @@ async def test_recommend_budget_none_prefers_diamond_and_deals(recommend_fixture
     assert len(first["reasons"]) >= 2
 
     # Deal summary on second item
-    second = body["recommendations"][1]
+    second = body["recommendations"][0]
     assert second["deal_covered"] is True
     assert second["deal_summary"]["publisher_name"] == "Elsevier"
     assert second["deal_summary"]["is_capped"] is False
 
     # Capped deal carries a warning reason
-    third = body["recommendations"][2]
+    third = body["recommendations"][1]
     assert third["deal_summary"]["is_capped"] is True
     assert any(r["tone"] == "warning" for r in third["reasons"])
 
@@ -550,7 +552,8 @@ async def test_recommend_relaxation_returns_alternatives_with_notes(recommend_fi
     body = res.json()
     assert body["strict_match_count"] == 1
     assert body["relaxed"] is True
-    assert [r["issn_l"] for r in body["recommendations"]] == ["1000-0001"]
+    assert body["recommendations"] == []
+    assert [r["issn_l"] for r in body["diamond_alternatives"]] == ["1000-0001"]
     assert len(body["alternatives"]) >= 2
     for alt in body["alternatives"]:
         assert alt["relaxed_note"]
@@ -573,7 +576,7 @@ async def test_recommend_metrics_are_not_ranking_signals(recommend_fixture):
     assert res.status_code == 200
     body = res.json()
     # include_non_journals still admits the book series.
-    assert "1000-0008" in [r["issn_l"] for r in body["recommendations"]]
+    assert "1000-0008" in [r["issn_l"] for r in body["diamond_alternatives"]]
     assert body["recommendations"] or body["alternatives"]
     for journal in body["recommendations"] + body["alternatives"]:
         assert "quartile" not in journal
@@ -618,3 +621,97 @@ async def test_recommend_never_logs_manuscript_text(recommend_fixture, caplog):
         )
     assert res.status_code == 200
     assert secret_phrase not in caplog.text
+
+
+@requires_db
+async def test_recommend_diamond_section_order_and_language(recommend_fixture, db_engine):
+    """The section drops journals without English and ranks small or non-DOAJ ones lower."""
+    diamond = {"is_oa": True, "fused_oa_model": "diamond"}
+    in_doaj = {"doaj_in_doaj": True, "doaj_has_apc": False}
+    maker = async_sessionmaker(db_engine, expire_on_commit=False)
+    async with maker() as session:
+        journals = [
+            # Nearest vectors, but the texts are Japanese only.
+            journal_factory("2000-0001", language="ja", embedding=_unit_vec(1.0), **diamond),
+            journal_factory(
+                "2000-0002",
+                language="en",
+                doaj_languages=["Spanish"],
+                embedding=_unit_vec(1.0),
+                **diamond,
+                **in_doaj,
+            ),
+            # Nearer than 2000-0004, but small and not in DOAJ.
+            journal_factory("2000-0003", language="en", embedding=_unit_vec(5.0), **diamond),
+            # Mostly Spanish works, but DOAJ says that it accepts English.
+            journal_factory(
+                "2000-0004",
+                language="es",
+                doaj_languages=["English", "Spanish"],
+                works_2020_plus=400,
+                embedding=_unit_vec(14.0),
+                **diamond,
+                **in_doaj,
+            ),
+        ]
+        session.add_all(journals)
+        await session.flush()
+        session.add_all(
+            JournalFlags(institution_id=1, issn_l=j.issn_l, works_window_plus=50) for j in journals
+        )
+        await session.commit()
+
+    res = await recommend_fixture.post(
+        "/api/v1/ut/journals/recommend",
+        json={
+            "title": "Microfluidic droplet breakup",
+            "budget_mode": "any",
+            "prefer_institution_history": False,
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    shown = [r["issn_l"] for r in body["diamond_alternatives"]]
+    assert shown[0] == "2000-0004"
+    assert set(shown) == {"2000-0004", "2000-0003", "1000-0001"}
+    assert all(r["oa_type"] != "diamond" for r in body["recommendations"])
+
+
+@requires_db
+async def test_recommend_deal_with_discount_for_fully_oa_titles(recommend_fixture, db_engine):
+    """The SAGE deal pays for hybrid titles and only discounts fully open access ones."""
+    maker = async_sessionmaker(db_engine, expire_on_commit=False)
+    async with maker() as session:
+        deal_id = (
+            await session.execute(
+                select(DealJournal.deal_id).where(DealJournal.issn == "1000-0002")
+            )
+        ).scalar_one()
+        deal = await session.get(Deal, deal_id)
+        assert deal is not None
+        deal.summary = (
+            "Publish without any costs open access in 900+ hybrid journals"
+            " and with a 20% discount in the full open access journals."
+        )
+        deal.conditions_text = None
+        session.add(
+            DealJournal(deal_id=deal_id, issn="1000-0004", issn_l="1000-0004", source="jct")
+        )
+        flag = await session.get(JournalFlags, (1, "1000-0004"))
+        assert flag is not None
+        flag.deal_covered = True
+        await session.commit()
+
+    async def run(mode: str) -> dict:
+        res = await recommend_fixture.post(
+            "/api/v1/ut/journals/recommend",
+            json={"title": "Microfluidic droplet breakup", "budget_mode": mode},
+        )
+        return {r["issn_l"]: r for r in res.json()["recommendations"]}
+
+    free = await run("none")
+    assert free["1000-0002"]["estimated_cost_eur"] == 0
+    assert "1000-0004" not in free
+    gold = (await run("any"))["1000-0004"]
+    assert gold["estimated_cost_label"] == "Discounted APC (list price €1,500)"
+    assert gold["estimated_cost_eur"] == 1500

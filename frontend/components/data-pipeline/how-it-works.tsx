@@ -177,7 +177,7 @@ const TOPICS: TopicGuide[] = [
       "Each journal is embedded from its cleaned title, its top five OpenAlex topics, and the titles of its three most cited works.",
       "Search queries and paper abstracts are encoded locally on CPU with an embedding model and are never logged or stored.",
       "PostgreSQL pgvector retrieves the closest journals by cosine similarity.",
-      "The journal finder ranks matching journals with fixed bonuses for diamond open access, active deals, gold open access within budget, and funder compliance.",
+      "The journal finder ranks matching journals with fixed bonuses for active deals, gold open access within budget, and funder compliance. Diamond journals that accept English have their own section.",
       "Recommendations skip journals without OpenAlex works in the current or previous year, and journals that no curated source lists: Scimago, DOAJ, an institutional deal, CWTS core, or a national journal list such as JUFO or the Norwegian register.",
     ],
     details: [

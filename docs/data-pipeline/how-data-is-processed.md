@@ -69,7 +69,9 @@ Journal similarity compares 384-dimension vectors. Each vector encodes the journ
 
 The browser encodes your search query or abstract on its own server. It doesn't store or log the text, and it doesn't send it to an outside AI service.
 
-The journal finder ranks its candidates by vector similarity plus fixed bonuses. Bonuses go to diamond open access, an active deal (a smaller bonus when the deal has a cap), gold open access within your budget, a funder policy the journal meets, and earlier publications by the institution. The same input always gives the same ranking. When a strict budget or funder filter leaves fewer than three journals, the finder also lists close alternatives and names the rule it relaxed for each.
+The journal finder ranks its candidates by vector similarity plus fixed bonuses. Bonuses go to an active deal (a smaller bonus when the deal has a cap), gold open access within your budget, a funder policy the journal meets, and earlier publications by the institution. The same input always gives the same ranking. When a strict budget or funder filter leaves fewer than three journals, the finder also lists close alternatives and names the rule it relaxed for each.
+
+Up to three diamond journals appear in their own section, **Diamond alternatives**, above the other matches. The section leaves out journals that don't accept English, based on the languages the journal declares to DOAJ or otherwise on the language of most of its works. Journals that DOAJ doesn't list and journals with fewer than 100 works since 2020 rank lower.
 
 ## Why a result ranks where it does
 

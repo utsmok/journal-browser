@@ -193,9 +193,12 @@ class RecommendedJournal(BaseModel):
 
 
 class RecommendResponse(BaseModel):
-    """Guided Journal Finder response with strict matches and relaxed fallbacks."""
+    """Guided Journal Finder response with strict matches and relaxed fallbacks.
+
+    Diamond matches are in ``diamond_alternatives`` and not in ``recommendations``."""
 
     recommendations: list[RecommendedJournal]
+    diamond_alternatives: list[RecommendedJournal]
     alternatives: list[RecommendedJournal]
     candidate_pool_size: int
     strict_match_count: int

@@ -85,6 +85,11 @@ _FREE_RE = re.compile(
     r"|at no cost|cost free|free publishing)\b",
     re.IGNORECASE,
 )
+#: A deal that pays hybrid titles in full and discounts the fully open access
+#: ones (SAGE: "with a 20% discount in the full open access journals").
+_FULLY_OA_DISCOUNT_RE = re.compile(
+    r"\bdiscount (?:in|on|for) (?:the |all )?full(?:y)? (?:open access|oa)\b", re.IGNORECASE
+)
 #: Rights-retention wording only. "Plan S" is deliberately not matched: a
 #: neutral mention ("Plan S funded authors may ...") is not a rights-retention
 #: demand, and no condition string in the live jisc_policies corpus mentions
@@ -121,14 +126,25 @@ class ComplianceJournalInput:
     jisc_in_opf: bool | None = None
     jisc_oa_prohibited: bool | None = None
     jisc_policy: dict[str, Any] | None = None
+    fully_oa: bool = False
     deals: tuple[DealFact, ...] = field(default_factory=tuple)
 
 
-def is_discount_only_deal(deal: DealFact | Deal) -> bool:
-    """True when a deal describes only a discount (no fee-free OA publishing)."""
+def is_fully_oa(oa_type: str, is_oa: bool | None) -> bool:
+    """True for a fully open access journal, also when a deal labels it hybrid."""
+    return oa_type in ("gold", "diamond") or bool(is_oa)
+
+
+def is_discount_only_deal(deal: DealFact | Deal, *, fully_oa: bool = False) -> bool:
+    """True when a deal gives the journal only a discount (no fee-free OA publishing).
+
+    ``fully_oa`` says whether the journal is fully open access: some deals pay
+    the fee of hybrid titles only."""
     text = " ".join(part for part in (deal.summary, deal.conditions_text) if part)
     if not text or not _DISCOUNT_RE.search(text):
         return False
+    if fully_oa and _FULLY_OA_DISCOUNT_RE.search(text):
+        return True
     return _FREE_RE.search(text) is None
 
 
@@ -233,7 +249,7 @@ def _evaluate_ta(journal: ComplianceJournalInput) -> ComplianceRouteOut:
             reason="No transformative agreement covers this journal for your institution.",
             source="openaccess_nl+jct",
         )
-    eligible = [d for d in active_deals if not is_discount_only_deal(d)]
+    eligible = [d for d in active_deals if not is_discount_only_deal(d, fully_oa=journal.fully_oa)]
     if not eligible:
         seen: list[str] = []
         for d in active_deals:
@@ -937,6 +953,7 @@ async def load_compliance_inputs(
                 jisc_in_opf=row.jisc_in_opf,
                 jisc_oa_prohibited=row.jisc_oa_prohibited,
                 jisc_policy=row.jisc_policy if isinstance(row.jisc_policy, dict) else None,
+                fully_oa=is_fully_oa(oa_type_val, row.is_oa),
                 deals=deal_facts,
             )
         )

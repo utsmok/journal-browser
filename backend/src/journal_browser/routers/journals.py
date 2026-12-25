@@ -821,6 +821,7 @@ async def journal_compliance(
         jisc_in_opf=journal.jisc_in_opf,
         jisc_oa_prohibited=journal.jisc_oa_prohibited,
         jisc_policy=journal.jisc_policy if isinstance(journal.jisc_policy, dict) else None,
+        fully_oa=compliance_service.is_fully_oa(oa_type_val, journal.is_oa),
         deals=deals_for_journal,
     )
     verdict = compliance_service.evaluate_compliance(
@@ -1199,10 +1200,12 @@ async def _build_journal_detail(
             )
             for d in deals
         ]
+        fully_oa = compliance_service.is_fully_oa(oa_type_val, journal.is_oa)
         active_non_discount = [
             df
             for df in deal_facts
-            if df.status == "current" and not compliance_service.is_discount_only_deal(df)
+            if df.status == "current"
+            and not compliance_service.is_discount_only_deal(df, fully_oa=fully_oa)
         ]
         accepted_route = routes.get("accepted")
         published_route = routes.get("published")

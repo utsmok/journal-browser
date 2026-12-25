@@ -22,7 +22,7 @@ import type { GuidePrefs } from "@/lib/guide-prefs";
 import type { WizardStep } from "./guide-stepper";
 import { PodiumJournalCard, RunnerUpJournalRow } from "./result-card";
 
-/** Results view: active criteria bar, Top 3 podium, runner-ups, relaxed
+/** Results view: active criteria bar, diamond alternatives, Top 3 podium, runner-ups, relaxed
  * alternatives, transparent methodology card, and semantic-search handoff. */
 export function GuideResults({
   response,
@@ -43,9 +43,10 @@ export function GuideResults({
 }) {
   const t = useTranslations("guide");
 
+  const diamond = response.diamond_alternatives;
   const podium = response.recommendations.slice(0, 3);
   const runnerUps = response.recommendations.slice(3);
-  const hasAnyMatches = podium.length > 0 || response.alternatives.length > 0;
+  const hasAnyMatches = diamond.length > 0 || podium.length > 0 || response.alternatives.length > 0;
 
   const budgetChip =
     prefs.budgetMode === "none"
@@ -164,9 +165,32 @@ export function GuideResults({
         </Card>
       )}
 
+      {/* Compact rows, so that the other matches stay close to the top */}
+      {diamond.length > 0 && (
+        <section className="space-y-3">
+          <div>
+            <h3 className="text-lg font-bold tracking-tight">{t("results.diamondHeading")}</h3>
+            <p className="text-sm text-[var(--muted-foreground)]">{t("results.diamondIntro")}</p>
+          </div>
+          <div className="space-y-2.5">
+            {diamond.map((journal) => (
+              <RunnerUpJournalRow
+                key={journal.issn_l}
+                journal={journal}
+                inst={inst}
+                instLabel={instLabel}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Top 3 podium */}
       {podium.length > 0 && (
         <section aria-label={t("results.heading")} className="space-y-4">
+          {diamond.length > 0 && (
+            <h3 className="text-lg font-bold tracking-tight">{t("results.otherMatchesHeading")}</h3>
+          )}
           {podium.map((journal, idx) => (
             <PodiumJournalCard
               key={journal.issn_l}

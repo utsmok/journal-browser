@@ -41,7 +41,7 @@ from ..schemas import (
 )
 from ..vocab import ApcSource, OaType
 from . import embeddings
-from .compliance import is_discount_only_deal
+from .compliance import is_discount_only_deal, is_fully_oa
 from .deal_coverage import deal_institution_join, dj_scope
 from .funder_fit import FunderFit, JournalFacts, compute_funder_fit, policy_structured
 from .search import semantic_index
@@ -58,6 +58,15 @@ RECOMMEND_MAX_DISTANCE = 0.45
 MIN_STRICT_BEFORE_RELAX = 3
 #: Maximum relaxed fallback alternatives returned alongside sparse strict hits.
 MAX_ALTERNATIVES = 5
+#: Diamond journals listed in their own section above the other matches.
+MAX_DIAMOND = 3
+#: Score deductions within the diamond section: a journal that DOAJ does not
+#: list, and one with fewer than SMALL_JOURNAL_WORKS works since 2020.
+#: On 913 UT papers from 2026, 0.02 cut the non-DOAJ first suggestions from 34%
+#: to 14% and the small ones from 24% to 8% without a loss in topic fit.
+DIAMOND_NOT_IN_DOAJ = 0.02
+DIAMOND_SMALL = 0.02
+SMALL_JOURNAL_WORKS = 100
 
 
 def build_query_text(title: str, abstract: str, max_chars: int = MAX_QUERY_CHARS) -> str:
@@ -79,6 +88,15 @@ def _deal_duration(deal: Deal) -> str | None:
     if deal.start_year:
         return f"From {deal.start_year}"
     return None
+
+
+def _takes_english(doaj_languages: list[str] | None, language: str | None) -> bool:
+    """False when the journal states or shows another language only. DOAJ lists
+    the languages a journal accepts; without it, the language of most works
+    decides. A journal without either is kept."""
+    if doaj_languages:
+        return "English" in doaj_languages
+    return language in (None, "en", "mul")
 
 
 def _fmt_eur(amount: float) -> str:
@@ -107,6 +125,7 @@ async def _fetch_active_deals(
     institution_id: int,
     issns: list[str],
     cap_reached_map: dict[str, bool],
+    fully_oa: set[str],
 ) -> dict[str, RecommendDealSummary]:
     """Batch-load active institutional deal metadata for deal-covered candidates."""
     if not issns:
@@ -136,10 +155,14 @@ async def _fetch_active_deals(
 
     out: dict[str, RecommendDealSummary] = {}
     for issn_l, entries in by_issn.items():
+        in_fully_oa = issn_l in fully_oa
+
         # Prefer a non-discount, uncapped deal when multiple deals cover one journal.
-        def _deal_rank(pair: tuple[Deal, str | None]) -> tuple[int, int, int]:
+        def _deal_rank(
+            pair: tuple[Deal, str | None], in_fully_oa: bool = in_fully_oa
+        ) -> tuple[int, int, int]:
             d, _ = pair
-            disc = 1 if is_discount_only_deal(d) else 0
+            disc = 1 if is_discount_only_deal(d, fully_oa=in_fully_oa) else 0
             capped = 1 if bool(d.cap_text or d.cap_numbers) else 0
             return (disc, capped, d.id)
 
@@ -152,7 +175,7 @@ async def _fetch_active_deals(
             is_capped=is_capped,
             cap_reached=cap_reached,
             cap_text=deal.cap_text.strip() if deal.cap_text else None,
-            is_discount_only=is_discount_only_deal(deal),
+            is_discount_only=is_discount_only_deal(deal, fully_oa=in_fully_oa),
             summary=deal.summary.strip() if deal.summary else None,
             openaccess_nl_url=deal.openaccess_nl_url,
         )
@@ -396,6 +419,8 @@ def _score_candidate(
     estimated_cost_eur: float | None,
     funder_fit: FunderFit | None,
     works: int,
+    in_doaj: bool,
+    works_2020_plus: int,
 ) -> float:
     """Deterministic transparent ranking score built on top of semantic similarity."""
     score = similarity
@@ -408,8 +433,12 @@ def _score_candidate(
     )
 
     if oa_type == OaType.DIAMOND:
-        score += 0.12
-    elif deal_covered:
+        # Diamond journals rank among themselves, so they need no bonus.
+        if not in_doaj:
+            score -= DIAMOND_NOT_IN_DOAJ
+        if works_2020_plus < SMALL_JOURNAL_WORKS:
+            score -= DIAMOND_SMALL
+    elif deal_covered and not (deal_summary and deal_summary.is_discount_only):
         if cap_reached:
             score += 0.03
         elif deal_capped:
@@ -686,8 +715,11 @@ def _build_ranking_factors(
 ) -> list[str]:
     factors = [
         "Local bge-small-en-v1.5 topic similarity between your text and journal profiles.",
-        "Open access bonuses: diamond open access (+0.12), active institutional deal (+0.10), "
-        "capped deal (+0.075), gold open access (+0.04).",
+        "Open access bonuses: active institutional deal (+0.10), capped deal (+0.075), "
+        "gold open access (+0.04).",
+        "Diamond journals have their own section. It leaves out journals that don't accept "
+        f"English, and ranks lower those not listed in DOAJ (-{DIAMOND_NOT_IN_DOAJ}) or with "
+        f"fewer than {SMALL_JOURNAL_WORKS} works since 2020 (-{DIAMOND_SMALL}).",
     ]
     if req.budget_mode == "none":
         factors.append(
@@ -779,6 +811,9 @@ async def recommend_journals(
             Journal.jisc_allows_sa_accepted.label("jisc_allows_sa_accepted"),
             Journal.jisc_allows_sa_published.label("jisc_allows_sa_published"),
             Journal.jisc_embargo_accepted_months.label("jisc_embargo_accepted_months"),
+            Journal.doaj_in_doaj.label("doaj_in_doaj"),
+            Journal.doaj_languages.label("doaj_languages"),
+            Journal.works_2020_plus.label("works_2020_plus"),
         )
         .where(
             Journal.embedding.is_not(None),
@@ -800,6 +835,10 @@ async def recommend_journals(
     for row in rows:
         data = dict(row._mapping)
         data.pop("rank", None)
+        if data["oa_type"] == OaType.DIAMOND and not _takes_english(
+            data["doaj_languages"], data["language"]
+        ):
+            continue
         items.append(data)
 
     if items:
@@ -807,7 +846,10 @@ async def recommend_journals(
 
     covered_issns = [i["issn_l"] for i in items if i.get("deal_covered")]
     cap_reached_map = {i["issn_l"]: bool(i.get("deal_cap_reached")) for i in items}
-    deals_map = await _fetch_active_deals(session, institution.id, covered_issns, cap_reached_map)
+    fully_oa = {i["issn_l"] for i in items if is_fully_oa(i["oa_type"], i["is_oa"])}
+    deals_map = await _fetch_active_deals(
+        session, institution.id, covered_issns, cap_reached_map, fully_oa
+    )
 
     evaluated: list[_EvaluatedCandidate] = []
     for item in items:
@@ -834,6 +876,7 @@ async def recommend_journals(
                     sa_accepted=item.get("jisc_allows_sa_accepted"),
                     sa_published=item.get("jisc_allows_sa_published"),
                     deal_covered=deal_covered,
+                    deal_discount_only=bool(deal_summary and deal_summary.is_discount_only),
                     publisher_name=item.get("publisher_name"),
                 ),
             )
@@ -859,6 +902,8 @@ async def recommend_journals(
             estimated_cost_eur=est_eur,
             funder_fit=funder_fit,
             works=works,
+            in_doaj=bool(item["is_in_doaj"] or item["doaj_in_doaj"]),
+            works_2020_plus=item["works_2020_plus"],
         )
 
         raw_topics = item.get("raw_topics") or []
@@ -934,11 +979,14 @@ async def recommend_journals(
             relaxed_note=cand.relaxed_note,
         )
 
-    recommendations = [_to_schema(i + 1, c) for i, c in enumerate(strict_pool[: req.limit])]
+    diamond = [c for c in strict_pool if c.oa_type == OaType.DIAMOND][:MAX_DIAMOND]
+    others = [c for c in strict_pool if c.oa_type != OaType.DIAMOND][: req.limit]
+    recommendations = [_to_schema(i + 1, c) for i, c in enumerate(others)]
     alternatives = [_to_schema(i + 1, c) for i, c in enumerate(alt_pool)]
 
     return RecommendResponse(
         recommendations=recommendations,
+        diamond_alternatives=[_to_schema(i + 1, c) for i, c in enumerate(diamond)],
         alternatives=alternatives,
         candidate_pool_size=len(evaluated),
         strict_match_count=len(strict_pool),

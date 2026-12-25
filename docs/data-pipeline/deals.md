@@ -31,6 +31,8 @@ The yearly article caps and the conditions, such as who must be the correspondin
 
 When a deal reaches its yearly cap, search results and the journal finder show that the cap is reached. Authors can then see that the institution may no longer pay for publishing in that journal.
 
+Some deals pay the full fee in hybrid journals but give only a discount in the publisher's fully open access journals, as the SAGE deal does. The journal finder shows "Discounted APC" for those fully open access journals and leaves them out when you choose a budget of €0.
+
 ## Publishers, imprints, and mismatches
 
 Journals often move between publishers or appear under an imprint, such as LWW, which belongs to Wolters Kluwer. The browser uses the OpenAlex publisher hierarchy to group imprints under their parent publisher.

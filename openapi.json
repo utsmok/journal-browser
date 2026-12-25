@@ -45041,6 +45041,13 @@
             "type": "array",
             "title": "Recommendations"
           },
+          "diamond_alternatives": {
+            "items": {
+              "$ref": "#/components/schemas/RecommendedJournal"
+            },
+            "type": "array",
+            "title": "Diamond Alternatives"
+          },
           "alternatives": {
             "items": {
               "$ref": "#/components/schemas/RecommendedJournal"
@@ -45087,6 +45094,7 @@
         "type": "object",
         "required": [
           "recommendations",
+          "diamond_alternatives",
           "alternatives",
           "candidate_pool_size",
           "strict_match_count",
@@ -45094,7 +45102,7 @@
           "ranking_factors"
         ],
         "title": "RecommendResponse",
-        "description": "Guided Journal Finder response with strict matches and relaxed fallbacks."
+        "description": "Guided Journal Finder response with strict matches and relaxed fallbacks.\n\nDiamond matches are in ``diamond_alternatives`` and not in ``recommendations``."
       },
       "RecommendedJournal": {
         "properties": {

@@ -192,6 +192,8 @@ def test_deal_classification_helpers():
     capped = DealFact(id=4, summary="Publish free of charge.", cap_text="100 articles per year")
     assert is_discount_only_deal(discount_only) is True
     assert is_discount_only_deal(mixed) is False
+    assert is_discount_only_deal(mixed, fully_oa=True) is True
+    assert is_discount_only_deal(uncapped, fully_oa=True) is False
     assert is_discount_only_deal(uncapped) is False
     assert is_capped_deal(uncapped) is False
     assert is_capped_deal(capped) is True

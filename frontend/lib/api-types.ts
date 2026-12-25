@@ -10044,10 +10044,14 @@ export interface components {
         /**
          * RecommendResponse
          * @description Guided Journal Finder response with strict matches and relaxed fallbacks.
+         *
+         *     Diamond matches are in ``diamond_alternatives`` and not in ``recommendations``.
          */
         RecommendResponse: {
             /** Recommendations */
             recommendations: components["schemas"]["RecommendedJournal"][];
+            /** Diamond Alternatives */
+            diamond_alternatives: components["schemas"]["RecommendedJournal"][];
             /** Alternatives */
             alternatives: components["schemas"]["RecommendedJournal"][];
             /** Candidate Pool Size */

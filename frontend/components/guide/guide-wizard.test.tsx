@@ -31,6 +31,38 @@ function mockRecommendResponse(overrides: Partial<RecommendResponse> = {}): Reco
     recommendations: [
       {
         rank: 1,
+        issn_l: "1000-0002",
+        title: "Journal of Fluid Membranes",
+        publisher: "Elsevier",
+        oa_type: "hybrid",
+        deal_covered: true,
+        deal_summary: {
+          publisher_name: "Elsevier",
+          duration_text: "2024–2026",
+          is_capped: false,
+          cap_reached: false,
+          cap_text: null,
+          is_discount_only: false,
+          summary: "100% OA covered.",
+          openaccess_nl_url: "https://openaccess.nl/deals/elsevier",
+        },
+        similarity: 0.85,
+        match_score: 0.96,
+        estimated_cost_label: "€0 (Covered by UT deal)",
+        estimated_cost_eur: 0,
+        apc_display: null,
+        funder_fit: null,
+        green_oa: null,
+        works: 18,
+        topics: ["Membrane Technology"],
+        summary: "Strong topical fit (85% similarity) with €0 open access covered by a UT deal.",
+        reasons: [],
+        relaxed_note: null,
+      },
+    ],
+    diamond_alternatives: [
+      {
+        rank: 1,
         issn_l: "1000-0001",
         title: "Open Microfluidics",
         publisher: "Diamond Press",
@@ -61,36 +93,6 @@ function mockRecommendResponse(overrides: Partial<RecommendResponse> = {}): Reco
             detail: "Free to read and free to publish — no APC charged to authors.",
           },
         ],
-        relaxed_note: null,
-      },
-      {
-        rank: 2,
-        issn_l: "1000-0002",
-        title: "Journal of Fluid Membranes",
-        publisher: "Elsevier",
-        oa_type: "hybrid",
-        deal_covered: true,
-        deal_summary: {
-          publisher_name: "Elsevier",
-          duration_text: "2024–2026",
-          is_capped: false,
-          cap_reached: false,
-          cap_text: null,
-          is_discount_only: false,
-          summary: "100% OA covered.",
-          openaccess_nl_url: "https://openaccess.nl/deals/elsevier",
-        },
-        similarity: 0.85,
-        match_score: 0.96,
-        estimated_cost_label: "€0 (Covered by UT deal)",
-        estimated_cost_eur: 0,
-        apc_display: null,
-        funder_fit: null,
-        green_oa: null,
-        works: 18,
-        topics: ["Membrane Technology"],
-        summary: "Strong topical fit (85% similarity) with €0 open access covered by a UT deal.",
-        reasons: [],
         relaxed_note: null,
       },
     ],
@@ -208,8 +210,10 @@ describe("<GuideWizard>", () => {
       }),
     );
 
-    // Podium #1 + #2 + relaxed alternative + transparency card + semantic handoff
+    // Diamond section above the other matches + relaxed alternative + transparency card + semantic handoff
     expect(screen.getByText("Best match")).toBeInTheDocument();
+    const headings = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+    expect(headings.slice(0, 2)).toEqual(["Diamond alternatives", "Other recommended journals"]);
     expect(screen.getByText("Journal of Fluid Membranes")).toBeInTheDocument();
     expect(screen.getByText("Green Route Fluids")).toBeInTheDocument();
     expect(screen.getByText(/Green OA \/ Taverne self-archiving route only/)).toBeInTheDocument();
