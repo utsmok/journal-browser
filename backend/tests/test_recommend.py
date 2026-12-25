@@ -20,7 +20,7 @@ from journal_browser.models import (
     Publisher,
     ScimagojrMetric,
 )
-from journal_browser.services.recommend import build_query_text
+from journal_browser.services.recommend import _profile_matches, build_query_text
 
 DIM = 384
 
@@ -715,3 +715,27 @@ async def test_recommend_deal_with_discount_for_fully_oa_titles(recommend_fixtur
     gold = (await run("any"))["1000-0004"]
     assert gold["estimated_cost_label"] == "Discounted APC (list price €1,500)"
     assert gold["estimated_cost_eur"] == 1500
+
+
+def test_profile_match_ranks_the_odd_journal_low():
+    """A near journal from another field scores below one that shares the topics."""
+
+    def item(dist, *topics):
+        return {
+            "dist": dist,
+            "raw_topics": [{"id": t, "subfield": sf, "count": n} for t, sf, n in topics],
+        }
+
+    urology, pelvic = ("T1", "Urology", 90), ("T2", "Urology", 40)
+    items = [
+        item(0.20, ("T9", "Cardiology", 100)),
+        item(0.21, urology, pelvic),
+        item(0.22, urology),
+        item(0.23, pelvic),
+        item(0.30, ("T3", "Urology", 50)),
+        {"dist": 0.31, "raw_topics": None},
+    ]
+    odd, same, _, _, same_subfield, unknown = _profile_matches(items)
+    assert same > same_subfield > unknown == 0
+    assert same > odd
+    assert _profile_matches([]) == []

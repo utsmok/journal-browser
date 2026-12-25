@@ -62,11 +62,19 @@ MAX_ALTERNATIVES = 5
 MAX_DIAMOND = 3
 #: Score deductions within the diamond section: a journal that DOAJ does not
 #: list, and one with fewer than SMALL_JOURNAL_WORKS works since 2020.
-#: On 913 UT papers from 2026, 0.02 cut the non-DOAJ first suggestions from 34%
-#: to 14% and the small ones from 24% to 8% without a loss in topic fit.
-DIAMOND_NOT_IN_DOAJ = 0.02
-DIAMOND_SMALL = 0.02
+#: Tuned on 700 UT papers from 2025 together with PROFILE_WEIGHT_DIAMOND: about
+#: 10% of first suggestions are not in DOAJ and 10% are small, against 34% each
+#: without deductions, at the same topic fit.
+DIAMOND_NOT_IN_DOAJ = 0.06
+DIAMOND_SMALL = 0.06
 SMALL_JOURNAL_WORKS = 100
+#: The topic profile of a paper comes from this many nearest journals.
+PROFILE_JOURNALS = 30
+#: Weight of the match between a journal's topics and that profile. A higher
+#: weight in the main list pushes out the covered journals authors do choose
+#: (54% to 44% in the top 8 at 0.4); 0.05 keeps them.
+PROFILE_WEIGHT_DIAMOND = 0.4
+PROFILE_WEIGHT = 0.05
 
 
 def build_query_text(title: str, abstract: str, max_chars: int = MAX_QUERY_CHARS) -> str:
@@ -101,6 +109,46 @@ def _takes_english(doaj_languages: list[str] | None, language: str | None) -> bo
 
 def _fmt_eur(amount: float) -> str:
     return f"€{round(amount):,}"
+
+
+def _topic_shares(raw_topics: Any) -> tuple[dict[str, float], dict[str, float]]:
+    """A journal's share of works per topic and per subfield."""
+    topics: dict[str, float] = {}
+    subfields: dict[str, float] = {}
+    entries = [t for t in raw_topics or [] if isinstance(t, dict) and t.get("count")]
+    total = sum(t["count"] for t in entries)
+    for t in entries:
+        share = t["count"] / total
+        for shares, key in ((topics, t.get("id")), (subfields, t.get("subfield"))):
+            if key:
+                shares[key] = shares.get(key, 0.0) + share
+    return topics, subfields
+
+
+def _cosine(a: dict[str, float], b: dict[str, float]) -> float:
+    norm = math.hypot(*a.values()) * math.hypot(*b.values())
+    return sum(v * b.get(k, 0.0) for k, v in a.items()) / norm if norm else 0.0
+
+
+def _profile_matches(items: list[dict[str, Any]]) -> list[float]:
+    """How well each candidate's topics match the paper's topic profile, 0 to 1.
+
+    ``items`` are nearest first. The profile is the topic mix of the nearest
+    PROFILE_JOURNALS, closer ones counting more, so a single journal that is
+    near by its wording but covers another field scores low."""
+    shares = [_topic_shares(item.get("raw_topics")) for item in items]
+    nearest = items[:PROFILE_JOURNALS]
+    farthest = max((item["dist"] for item in nearest), default=0.0)
+    profile: tuple[dict[str, float], dict[str, float]] = ({}, {})
+    for item, journal in zip(nearest, shares, strict=False):
+        weight = farthest - item["dist"] + 1e-4
+        for level, part in zip(profile, journal, strict=True):
+            for key, share in part.items():
+                level[key] = level.get(key, 0.0) + weight * share
+    return [
+        (_cosine(topics, profile[0]) + _cosine(subfields, profile[1])) / 2
+        for topics, subfields in shares
+    ]
 
 
 @dataclass
@@ -413,6 +461,7 @@ def _score_candidate(
     *,
     req: RecommendRequest,
     similarity: float,
+    profile_match: float,
     oa_type: OaType,
     deal_covered: bool,
     deal_summary: RecommendDealSummary | None,
@@ -423,7 +472,8 @@ def _score_candidate(
     works_2020_plus: int,
 ) -> float:
     """Deterministic transparent ranking score built on top of semantic similarity."""
-    score = similarity
+    weight = PROFILE_WEIGHT_DIAMOND if oa_type == OaType.DIAMOND else PROFILE_WEIGHT
+    score = similarity + weight * profile_match
 
     cap_reached = bool(deal_summary and deal_summary.cap_reached)
     deal_capped = bool(deal_summary and deal_summary.is_capped)
@@ -715,6 +765,9 @@ def _build_ranking_factors(
 ) -> list[str]:
     factors = [
         "Local bge-small-en-v1.5 topic similarity between your text and journal profiles.",
+        f"Shared topics: the {PROFILE_JOURNALS} journals closest to your text show which topics "
+        "it covers. Journals that publish on those topics rank higher (up to "
+        f"+{PROFILE_WEIGHT}, and up to +{PROFILE_WEIGHT_DIAMOND} for diamond journals).",
         "Open access bonuses: active institutional deal (+0.10), capped deal (+0.075), "
         "gold open access (+0.04).",
         "Diamond journals have their own section. It leaves out journals that don't accept "
@@ -835,11 +888,16 @@ async def recommend_journals(
     for row in rows:
         data = dict(row._mapping)
         data.pop("rank", None)
-        if data["oa_type"] == OaType.DIAMOND and not _takes_english(
-            data["doaj_languages"], data["language"]
-        ):
-            continue
         items.append(data)
+    # Before the language filter, which would thin out the nearest journals.
+    for data, match in zip(items, _profile_matches(items), strict=True):
+        data["profile_match"] = match
+    items = [
+        data
+        for data in items
+        if data["oa_type"] != OaType.DIAMOND
+        or _takes_english(data["doaj_languages"], data["language"])
+    ]
 
     if items:
         await attach_apc_display(session, items)
@@ -896,6 +954,7 @@ async def recommend_journals(
         match_score = _score_candidate(
             req=req,
             similarity=similarity,
+            profile_match=item["profile_match"],
             oa_type=oa_type,
             deal_covered=deal_covered,
             deal_summary=deal_summary,
