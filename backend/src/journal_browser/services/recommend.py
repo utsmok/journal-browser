@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import asyncio
 import math
-import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -42,6 +41,7 @@ from ..schemas import (
 )
 from ..vocab import ApcSource, OaType
 from . import embeddings
+from .compliance import is_discount_only_deal
 from .deal_coverage import deal_institution_join, dj_scope
 from .funder_fit import FunderFit, JournalFacts, compute_funder_fit, policy_structured
 from .search import semantic_index
@@ -59,13 +59,6 @@ MIN_STRICT_BEFORE_RELAX = 3
 #: Maximum relaxed fallback alternatives returned alongside sparse strict hits.
 MAX_ALTERNATIVES = 5
 
-#: Heuristic to spot discount-only deals (no 100% / full APC waiver).
-_DISCOUNT_RE = re.compile(r"\b\d{1,2}\s*%\s*discount\b|\bdiscount(?:ed)?\b", re.IGNORECASE)
-_FULL_WAIVER_RE = re.compile(
-    r"\b100\s*%|\bfree\b|\bno\s+(?:extra\s+)?cost\b|\bno\s+apc\b|\bfull\s+waiver\b|\bwaived\b",
-    re.IGNORECASE,
-)
-
 
 def build_query_text(title: str, abstract: str, max_chars: int = MAX_QUERY_CHARS) -> str:
     """Combine manuscript title and abstract within bge-small's token budget."""
@@ -76,13 +69,6 @@ def build_query_text(title: str, abstract: str, max_chars: int = MAX_QUERY_CHARS
     trimmed = combined[:max_chars]
     cut = trimmed.rsplit(" ", 1)[0]
     return cut if len(cut) >= max_chars // 2 else trimmed
-
-
-def _is_discount_only_deal(summary: str | None, conditions_text: str | None) -> bool:
-    blob = " ".join(s for s in (summary, conditions_text) if s).strip()
-    if not blob:
-        return False
-    return bool(_DISCOUNT_RE.search(blob)) and not bool(_FULL_WAIVER_RE.search(blob))
 
 
 def _deal_duration(deal: Deal) -> str | None:
@@ -153,7 +139,7 @@ async def _fetch_active_deals(
         # Prefer a non-discount, uncapped deal when multiple deals cover one journal.
         def _deal_rank(pair: tuple[Deal, str | None]) -> tuple[int, int, int]:
             d, _ = pair
-            disc = 1 if _is_discount_only_deal(d.summary, d.conditions_text) else 0
+            disc = 1 if is_discount_only_deal(d) else 0
             capped = 1 if bool(d.cap_text or d.cap_numbers) else 0
             return (disc, capped, d.id)
 
@@ -166,7 +152,7 @@ async def _fetch_active_deals(
             is_capped=is_capped,
             cap_reached=cap_reached,
             cap_text=deal.cap_text.strip() if deal.cap_text else None,
-            is_discount_only=_is_discount_only_deal(deal.summary, deal.conditions_text),
+            is_discount_only=is_discount_only_deal(deal),
             summary=deal.summary.strip() if deal.summary else None,
             openaccess_nl_url=deal.openaccess_nl_url,
         )

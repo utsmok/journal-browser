@@ -124,7 +124,7 @@ class ComplianceJournalInput:
     deals: tuple[DealFact, ...] = field(default_factory=tuple)
 
 
-def is_discount_only_deal(deal: DealFact) -> bool:
+def is_discount_only_deal(deal: DealFact | Deal) -> bool:
     """True when a deal describes only a discount (no fee-free OA publishing)."""
     text = " ".join(part for part in (deal.summary, deal.conditions_text) if part)
     if not text or not _DISCOUNT_RE.search(text):

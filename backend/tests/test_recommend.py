@@ -84,7 +84,9 @@ async def recommend_fixture(client, db_engine, monkeypatch):
             start_year=2024,
             end_year=2026,
             duration_text="2024–2026",
-            summary="100% open access publishing at no extra cost.",
+            # Live Elsevier wording: "discount" appears, yet publishing is free.
+            summary="No publishing costs for Dutch authors in more than 2200 journals.",
+            conditions_text="The APC discount conditions only apply after date of inclusion.",
             openaccess_nl_url="https://openaccess.nl/deals/elsevier",
         )
         deal_capped = Deal(
