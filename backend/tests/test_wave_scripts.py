@@ -585,6 +585,7 @@ def test_source_wave_runs_the_new_weekly_stages(sandbox):
         "jobs/ingest_scimagojr.py",
         "jobs/normalize_jisc.py",
         "jobs/resolve_author_ids.py --institution ut --sweep-budget 14000",
+        "jobs/audit_landing.py",
     ):
         assert job in jobs
     # Stage order: journals after the deal seeds it reads and before the

@@ -10,14 +10,34 @@ Quotes are verbatim sentences from open full text (Europe PMC
 ``fullTextXML``, CORE through slice E's helper in options.py) that match
 gap cue phrases. Nothing is generated, which removes the fabricated-quote
 failure mode by construction.
+
+``sentences_from_jats`` has three outcomes for a work's full text.
+``None`` means the document does not parse or is not a full article (no
+body, as for a record Europe PMC withholds): the work could not be read.
+``[]`` means the full text was read and holds no gap sentence. A list
+holds the verbatim sentences. ``gap_quotes`` adds nothing to the map for
+the first two, logs any other failure of a work as a failure of that
+work, and lets a rate limit or an exhausted quota propagate, so the
+client's pace holds.
 """
 
 import asyncio
+import logging
 import re
 import xml.etree.ElementTree as ET
 from typing import Any
 
 import numpy as np
+from bibliofabric.exceptions import (
+    NotFoundError,
+    QuotaExhaustedError,
+    RateLimitError,
+    ValidationError,
+    WithheldError,
+)
+from bibliofabric.jats import localname, parse_jats, text
+
+logger = logging.getLogger(__name__)
 
 #: Sentences that name a gap. Matched case-insensitively on the lowercase
 #: sentence text.
@@ -210,17 +230,22 @@ def closest_works(
     ]
 
 
-def sentences_from_jats(xml_text: str, source_url: str) -> list[dict[str, str]]:
-    """Verbatim gap sentences from one JATS full text. Each result names
-    its source URL; nothing here is rewritten or generated."""
+def sentences_from_jats(xml_text: str, source_url: str) -> list[dict[str, str]] | None:
+    """Verbatim gap sentences from one JATS full text, or None when the
+    document does not parse or is not a full article (no body, as for a
+    withheld or abstract-only record). None says the full text could not
+    be read; [] says it was read and holds no gap sentence. Each result
+    names its source URL; nothing here is rewritten or generated."""
+    # expat refuses a str that carries an XML declaration, so both parses read the same bytes.
+    data = xml_text.encode()
     try:
-        root = ET.fromstring(xml_text)
-    except ET.ParseError:
-        return []
+        article = parse_jats(data)
+    except ValidationError:
+        return None
+    if not article.has_body:
+        return None
     paragraphs = [
-        " ".join("".join(p.itertext()).split())
-        for p in root.iter()
-        if p.tag in ("p", "sp", "list-item")
+        text(p) for p in ET.fromstring(data).iter() if localname(p.tag) in ("p", "sp", "list-item")
     ]
     found: list[dict[str, str]] = []
     seen: set[str] = set()
@@ -247,7 +272,12 @@ async def gap_quotes(
 ) -> list[dict[str, Any]]:
     """Verbatim gap sentences from the full text of the candidate works
     (Europe PMC open access, CORE through slice E's options helper when
-    it has landed), ranked by the cross-encoder against the statement."""
+    it has landed), ranked by the cross-encoder against the statement.
+
+    A work without open full text, or whose document is not a full
+    article, adds nothing. Any other error is logged as a failure of that
+    work. A rate limit or an exhausted quota propagates, so the client's
+    pace holds for whatever runs next."""
     quotes: list[dict[str, Any]] = []
     asked = 0
     for work in works:
@@ -259,23 +289,32 @@ async def gap_quotes(
             asked += 1
             try:
                 doc = await europepmc.full_text_xml(pmcid)
-                quotes.extend(
-                    sentences_from_jats(doc.xml, f"https://pmc.ncbi.nlm.nih.gov/articles/{pmcid}/")
+                sentences = sentences_from_jats(
+                    doc.xml, f"https://pmc.ncbi.nlm.nih.gov/articles/{pmcid}/"
                 )
-            except Exception:
+            except (NotFoundError, WithheldError):
                 continue  # no open full text for this work
+            except (RateLimitError, QuotaExhaustedError):
+                raise  # the pace must hold for the next caller
+            except Exception:
+                logger.warning("gap quotes: full text of %s failed", pmcid, exc_info=True)
+                continue
+            quotes.extend(sentences or [])
         elif doi and core_sentences is not None and asked < max_works:
             asked += 1
             try:
-                quotes.extend(
-                    {
-                        "quote": sentence,
-                        "url": f"https://core.ac.uk/search?q=%22{doi}%22",
-                    }
-                    for sentence in await core_sentences(doi)
-                )
-            except Exception:
+                sentences = await core_sentences(doi)
+            except (NotFoundError, WithheldError):
                 continue
+            except (RateLimitError, QuotaExhaustedError):
+                raise
+            except Exception:
+                logger.warning("gap quotes: full text of %s failed", doi, exc_info=True)
+                continue
+            quotes.extend(
+                {"quote": sentence, "url": f"https://core.ac.uk/search?q=%22{doi}%22"}
+                for sentence in sentences
+            )
     if not quotes:
         return []
     scores = await asyncio.to_thread(

@@ -4,6 +4,7 @@ import secrets
 from typing import Any
 
 import pytest
+from bibliofabric.exceptions import NotFoundError, RateLimitError
 from sqlalchemy import select
 
 from journal_browser.models import MapperProject, MapperWork
@@ -393,8 +394,15 @@ def test_author_line_truncates() -> None:
     assert mapbuild._author_line(None) == ""
 
 
+# parse_jats counts a document as a full article only with an article-meta and a body.
+FRONT = (
+    "<front><article-meta>"
+    "<article-id pub-id-type='doi'>10.1000/x</article-id></article-meta></front>"
+)
+
+
 def test_sentences_from_jats_extracts_gap_sentences() -> None:
-    xml = """<article><body>
+    xml = f"""<article>{FRONT}<body>
       <sec>
         <p>Benchtop devices that pair a clinical-scale flow loop with whole blood
         exposure over multi-day experiments remain poorly understood.</p>
@@ -406,21 +414,59 @@ def test_sentences_from_jats_extracts_gap_sentences() -> None:
     </body></article>"""
     url = "https://pmc.ncbi.nlm.nih.gov/articles/PMC123/"
     quotes = gaps.sentences_from_jats(xml, url)
+    assert quotes is not None
     assert [q["url"] for q in quotes] == [url, url]
     assert quotes[0]["quote"].startswith("Benchtop devices")
     assert quotes[1]["quote"].startswith("The thrombogenicity")
-    assert gaps.sentences_from_jats("<article><p>not xml", url) == []
+    # A body without a gap sentence is an empty list; no full text to read is None.
+    prose = "<p>Methods describe the setup of the pump loop in detail for the reader.</p>"
+    doc = f"<article>{FRONT}<body>{prose}</body></article>"
+    assert gaps.sentences_from_jats(doc, url) == []
+    assert gaps.sentences_from_jats(f"<article>{FRONT}</article>", url) is None
+    assert gaps.sentences_from_jats("<article><p>not xml", url) is None
+    assert gaps.sentences_from_jats("<pmc-articleset><article/></pmc-articleset>", url) is None
+
+
+def test_sentences_from_jats_reads_a_default_namespace() -> None:
+    # Europe PMC declares the JATS namespace as the default one, so a bare tag never matches.
+    xml = f"""<?xml version="1.0" encoding="UTF-8"?>
+    <article xmlns="https://jats.nlm.nih.gov/ns/archiving/1.3/">{FRONT}
+      <body><sec>
+        <p>Little is known about how these pumps fail during long-term support.</p>
+      </sec></body>
+    </article>"""
+    quotes = gaps.sentences_from_jats(xml, "u")
+    assert quotes is not None and quotes[0]["quote"].startswith("Little is known")
 
 
 def test_tags_still_split_jats_subtags() -> None:
     # list items and <sp> speech count as paragraphs too.
     xml = (
-        "<article><body><list><list-item>"
+        f"<article>{FRONT}<body><list><list-item>"
         "Few studies compare these pumps directly so far today."
         "</list-item></list></body></article>"
     )
     quotes = gaps.sentences_from_jats(xml, "u")
-    assert len(quotes) == 1 and "Few studies" in quotes[0]["quote"]
+    assert quotes is not None and len(quotes) == 1 and "Few studies" in quotes[0]["quote"]
+
+
+async def test_gap_quotes_skips_closed_full_text_and_stops_on_rate_limit(caplog) -> None:
+    failures = {
+        "PMC1": NotFoundError("no such article"),
+        "PMC2": RuntimeError("boom"),
+        "PMC3": RateLimitError("slow down"),
+    }
+
+    class Client:
+        async def full_text_xml(self, pmcid: str) -> Any:
+            raise failures[pmcid]
+
+    works = [{"pmcid": pmcid, "doi": None} for pmcid in failures]
+    assert await gaps.gap_quotes(works[:2], europepmc=Client()) == []
+    assert "full text of PMC2 failed" in caplog.text
+    assert "PMC1" not in caplog.text
+    with pytest.raises(RateLimitError):
+        await gaps.gap_quotes(works, europepmc=Client())
 
 
 async def test_build_clusters_full_projection(db, project, monkeypatch) -> None:

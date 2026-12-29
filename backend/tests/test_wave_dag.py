@@ -26,6 +26,14 @@ def test_resolve_from_takes_names_and_scripts():
     assert stages[resolve_from(stages, "enrich:ut")].name == "enrich:ut"
 
 
+def test_source_wave_runs_the_landing_audit_as_a_report():
+    """The audit stage runs without --strict, so a bad row never fails the wave."""
+    stages = source_stages(["ut"])
+    audit = stages[resolve_from(stages, "landing-audit")]
+    assert audit.argv == ("jobs/audit_landing.py",)
+    assert set(audit.after) == {st.name for st in stages[: stages.index(audit)]}
+
+
 def _job(log: Path, name: str, code: int = 0, sleep: float = 0.0) -> tuple[str, ...]:
     """A stage command that logs its start and end, sleeps, and exits code."""
     return (

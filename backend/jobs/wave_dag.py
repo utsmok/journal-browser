@@ -307,6 +307,17 @@ def source_stages(codes: list[str]) -> list[Stage]:
             minutes=40,
         )
     )
+    # Report-only check of every landed file against its raw_files row (a
+    # Git LFS pointer stub, a damaged or a missing file shows in the wave
+    # log under [landing-audit]); repair by hand with audit_landing.py --repair.
+    stages.append(
+        _s(
+            "landing-audit",
+            "audit_landing.py",
+            after=",".join(s.name for s in stages),
+            minutes=2,
+        )
+    )
     # Last: drop the payload versions this wave superseded.
     stages.append(
         _s(
