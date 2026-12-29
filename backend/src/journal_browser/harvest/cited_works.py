@@ -266,16 +266,44 @@ _INSERT_CITED_IDS_SQL = text(
 
 _REPLACE_EDGES_SQL = text(
     """
-    INSERT INTO work_references (institution_id, pure_uuid, cited_w_id)
-    SELECT :iid, :pure_uuid, x
+    INSERT INTO work_references (institution_id, pure_uuid, cited_w_id, refs_source)
+    SELECT :iid, :pure_uuid, x, 'openalex'
     FROM unnest(CAST(:ids AS text[])) AS x
-    ON CONFLICT (institution_id, pure_uuid, cited_w_id) DO NOTHING
+    ON CONFLICT (institution_id, pure_uuid, cited_w_id) DO UPDATE
+      SET refs_source = 'both'
+      WHERE work_references.refs_source = 'jats'
     """
 )
 
+# The OpenAlex list replaces only the edges it sourced: an edge the
+# article's own list found stays, and drops to 'jats' when OpenAlex stops
+# listing it.
+_DEMOTE_UNLISTED_EDGES_SQL = text(
+    """
+    UPDATE work_references SET refs_source = 'jats'
+    WHERE institution_id = :iid AND pure_uuid = :pure_uuid
+      AND refs_source = 'both' AND cited_w_id <> ALL(coalesce(CAST(:ids AS text[]), '{}'))
+    """
+)
+
+_DELETE_OPENALEX_EDGES_SQL = text(
+    """
+    DELETE FROM work_references
+    WHERE institution_id = :iid AND pure_uuid = :pure_uuid AND refs_source = 'openalex'
+    """
+)
+
+# refs_source follows the two counts: both when each list has entries,
+# the one that has, or null when neither does.
 _STAMP_REF_OK_SQL = text(
     """
     UPDATE citing_work_refs SET status = :status, refs_count = :refs,
+           refs_source = CASE
+               WHEN COALESCE(:refs, 0) > 0 THEN
+                   CASE WHEN COALESCE(jats_refs_count, 0) > 0 THEN 'both' ELSE 'openalex' END
+               WHEN COALESCE(jats_refs_count, 0) > 0 THEN 'jats'
+               ELSE NULL
+           END,
            fetched_at = :fetched_at, updated_at = now()
     WHERE institution_id = :iid AND pure_uuid = :pure_uuid AND w_id = :w_id
     """
@@ -877,23 +905,17 @@ async def _reference_one_work(
         await session.execute(_STAMP_REF_OK_SQL, ok_stamps)
     if failed_stamps:
         await session.execute(_STAMP_REF_FAILED_SQL, failed_stamps)
-    # At least one live W-id: the merged list replaces the edges. A work
-    # whose every fetch failed keeps its old edges (nothing is deleted).
+    # At least one live W-id: the merged list replaces the OpenAlex edges;
+    # an edge the article's own list (JATS) found stays. A work whose
+    # every fetch failed keeps its old edges (nothing is deleted).
     if any_ok:
-        await session.execute(
-            text(
-                "DELETE FROM work_references WHERE institution_id = :iid AND pure_uuid = :pure_uuid"
-            ),
-            {"iid": institution_id, "pure_uuid": pure_uuid},
-        )
+        edge_params = {"iid": institution_id, "pure_uuid": pure_uuid, "ids": sorted(merged)}
+        await session.execute(_DEMOTE_UNLISTED_EDGES_SQL, edge_params)
+        await session.execute(_DELETE_OPENALEX_EDGES_SQL, edge_params)
         if merged:
-            ids = sorted(merged)
-            inserted = await session.execute(
-                _REPLACE_EDGES_SQL,
-                {"iid": institution_id, "pure_uuid": pure_uuid, "ids": ids},
-            )
+            inserted = await session.execute(_REPLACE_EDGES_SQL, edge_params)
             stats["edges"] += _rowcount(inserted)
-            queued = await session.execute(_INSERT_CITED_IDS_SQL, {"ids": ids})
+            queued = await session.execute(_INSERT_CITED_IDS_SQL, {"ids": sorted(merged)})
             stats["new_cited"] += _rowcount(queued)
 
 

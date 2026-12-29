@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<article xml:lang="en" article-type="research-article" dtd-version="1.4"><front><journal-meta><journal-title-group><journal-title>eLife</journal-title></journal-title-group></journal-meta><article-meta><article-id pub-id-type="doi">10.7554/eLife.113717</article-id><title-group><article-title>VDAC1 and the membrane</article-title></title-group><pub-date date-type="pub" publication-format="electronic"><day>22</day><month>12</month><year>2026</year></pub-date></article-meta></front><body><sec sec-type="intro"><p>Membrane perturbation begins at lower concentrations.</p></sec></body><back><ref-list><ref id="bib1"><element-citation publication-type="journal"><person-group person-group-type="author">
+<name name-style="western"><surname>Baik</surname><given-names>SH</given-names></name>
+<name name-style="western"><surname>Ramanujan</surname><given-names>VK</given-names></name>
+<name name-style="western"><surname>Becker</surname><given-names>C</given-names></name>
+<name name-style="western"><surname>Fett</surname><given-names>S</given-names></name>
+<name name-style="western"><surname>Underhill</surname><given-names>DM</given-names></name>
+<name name-style="western"><surname>Wolf</surname><given-names>AJ</given-names></name>
+</person-group><year iso-8601-date="2023">2023</year><article-title>Hexokinase dissociation from mitochondria promotes oligomerization of VDAC that facilitates NLRP3 inflammasome assembly and activation</article-title><source>Science Immunology</source><volume>8</volume><elocation-id>eade7652</elocation-id><pub-id pub-id-type="doi">10.1126/sciimmunol.ade7652</pub-id><pub-id pub-id-type="pmid">37327321</pub-id><pub-id pub-id-type="pmcid">PMC10360408</pub-id></element-citation></ref><ref id="bib4"><element-citation publication-type="journal"><person-group person-group-type="author">
+<name name-style="western"><surname>Ben-Hail</surname><given-names>D</given-names></name>
+<name name-style="western"><surname>Begas-Shvartz</surname><given-names>R</given-names></name>
+<name name-style="western"><surname>Shalev</surname><given-names>M</given-names></name>
+<name name-style="western"><surname>Shteinfer-Kuzmine</surname><given-names>A</given-names></name>
+<name name-style="western"><surname>Gruzman</surname><given-names>A</given-names></name>
+<name name-style="western"><surname>Reina</surname><given-names>S</given-names></name>
+<name name-style="western"><surname>De Pinto</surname><given-names>V</given-names></name>
+<name name-style="western"><surname>Shoshan-Barmatz</surname><given-names>V</given-names></name>
+</person-group><year iso-8601-date="2016">2016</year><article-title>Novel compounds targeting the mitochondrial protein VDAC1 inhibit apoptosis and protect against mitochondrial dysfunction</article-title><source>The Journal of Biological Chemistry</source><volume>291</volume><fpage>24986</fpage><lpage>25003</lpage><pub-id pub-id-type="doi">10.1074/jbc.M116.744284</pub-id><pub-id pub-id-type="pmid">27738100</pub-id><pub-id pub-id-type="pmcid">PMC5122769</pub-id></element-citation></ref><ref id="bib3"><element-citation publication-type="journal"><person-group person-group-type="author">
+<name name-style="western"><surname>Tariq</surname><given-names>M</given-names></name>
+<name name-style="western"><surname>Sjögren</surname><given-names>M</given-names></name>
+<name name-style="western"><surname>Salehi</surname><given-names>A</given-names></name>
+</person-group><year iso-8601-date="2024">2024</year><article-title>Sulindac prevents increased mitochondrial VDAC1 expression and cell surface mistargeting induced by pathological conditions in retinal cells</article-title><source>Biochemical and Biophysical Research Communications</source><volume>739</volume><elocation-id>150558</elocation-id></element-citation></ref></ref-list></back></article>

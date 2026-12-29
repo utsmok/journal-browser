@@ -62,6 +62,14 @@ class CitingWorkRef(Base):
     citing_work_type: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Length of referenced_works; null until fetched (and for a 404).
     refs_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Which source gave a non-empty list: OpenAlex, the article's own JATS
+    # reference list, or both. Null when neither did.
+    refs_source: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Entries in the article's own reference list (Europe PMC JATS): 0
+    # when the document has a body and lists none, null until asked and
+    # whenever jats_refs_reason says why no list could be read.
+    jats_refs_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    jats_refs_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="pending")
     fetched_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = _tstamp()
@@ -70,6 +78,19 @@ class CitingWorkRef(Base):
         CheckConstraint(
             "status IN ('pending', 'ok', 'not_found', 'failed')",
             name="ck_citing_work_refs_status",
+        ),
+        CheckConstraint(
+            "refs_source IN ('openalex', 'jats', 'both')",
+            name="ck_citing_work_refs_refs_source",
+        ),
+        CheckConstraint(
+            "jats_refs_reason IN ('no_full_text', 'withheld', 'no_body', 'bad_document')",
+            name="ck_citing_work_refs_jats_refs_reason",
+        ),
+        # A count or a reason, never both.
+        CheckConstraint(
+            "NOT (jats_refs_count IS NOT NULL AND jats_refs_reason IS NOT NULL)",
+            name="ck_citing_work_refs_jats_state",
         ),
         ForeignKeyConstraint(
             ["institution_id", "pure_uuid"],
@@ -84,7 +105,8 @@ class WorkReference(Base):
     work, deduplicated across the Pure work's W-ids. The edges of a Pure
     work are replaced in one transaction when its references are fetched
     again. Reference lists are not stored raw: this table is their
-    content."""
+    content. `refs_source` says which list named the reference: OpenAlex,
+    the article's own JATS reference list, or both."""
 
     __tablename__ = "work_references"
 
@@ -93,12 +115,17 @@ class WorkReference(Base):
     )
     pure_uuid: Mapped[str] = mapped_column(Text, primary_key=True)
     cited_w_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    refs_source: Mapped[str] = mapped_column(Text, nullable=False, server_default="openalex")
 
     __table_args__ = (
         ForeignKeyConstraint(
             ["institution_id", "pure_uuid"],
             ["works.institution_id", "works.pure_uuid"],
             ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "refs_source IN ('openalex', 'jats', 'both')",
+            name="ck_work_references_refs_source",
         ),
         Index("ix_work_references_cited_w_id", "cited_w_id"),
     )

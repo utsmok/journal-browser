@@ -195,6 +195,16 @@ Users' own API keys (OpenAlex, Semantic Scholar, PubMed, OpenCitations, CORE) st
 
 Two optional models run on the server. Embeddings for result similarity, result clusters and the map reuse the journal search model. SapBERT synonym suggestions download about 120 MB from Hugging Face the first time a project switches them on (its weights come from UMLS, which has license terms, so each project opts in). GLiNER entity extraction is not available on the server.
 
+The gap map's quotes are verbatim sentences from the candidate works' open
+full text, read through `bibliofabric.jats`. A document that does not
+parse, or that is not a full article because Europe PMC withholds its
+body, adds nothing: the work could not be read. A full text that was read
+and holds no gap cue sentence adds nothing either. The map shows a quote
+only from a work whose full text yielded a sentence. A work whose full
+text fails in any other way is logged as a failure of that work, and a
+rate limit or an exhausted quota fails the build, so the client's pace
+holds.
+
 ## First boot
 
 The first boot runs in two phases. The one-shot `bootstrap` service runs
@@ -339,7 +349,7 @@ wave" below) repeats a subset of these stages.
 | `harvest_funder_awards` | OpenAlex awards. Matching pairs unknown to the table costs one list request per 100 award numbers ($0.0001 each) and gates on `openalex_budget_ok()`; known award ids refresh through $0 singleton GETs. Pairs OpenAlex does not answer keep a row with a NULL award id and leave the sweep for 90 days (`--ttl-days`) | `funder_awards`: one grant row per distinct `work_funders` award line, keyed on the same (funder id, award string); titles, amounts, currencies, dates, and lead investigators behind the funder pages' grants section. Raw payloads land in `source_records` |
 | `harvest_openalex_funders` | OpenAlex ($0 singleton GETs) | `openalex_funders` gap-filled from works-linked funder ids |
 | `harvest_openaire_funders` | OpenAIRE Graph | Curated funder canon pull |
-| `harvest_cited_works` | OpenAlex ($0 singleton GETs, paced at `JB_CITED_WORKS_RPS`; `--bulk` takes list requests of 100 ids at $0.0001 each) | The cited-works chain: the reference lists of the institution's confirmed works (`citing_work_refs`, `work_references`), the cited works and their payloads (`cited_works`, `source_records` entity `cited_work`), and the flat `cited_reference_facts` the cited-literature page reads. One job with five steps (`seed`, `references`, `cited`, `publishers`, `project`); details in [docs/data-pipeline/cited-works.md](docs/data-pipeline/cited-works.md). `bootstrap --phase enrich` runs a 50,000-work seed only when `JB_ENABLE_CITED_WORKS=true`; the job is out of the nightly and weekly waves, so full historical backfills and later refreshes run by hand. The first backfill takes 10 to 13 hours of $0 singleton GETs for the University of Twente's works from 2020 on; `--bulk` does it in about an hour for about $0.80 in list requests, and `--citing-year` phases it across days. A run holds a Postgres advisory lock, so two runs cannot overlap |
+| `harvest_cited_works` | OpenAlex ($0 singleton GETs, paced at `JB_CITED_WORKS_RPS`; `--bulk` takes list requests of 100 ids at $0.0001 each) and Europe PMC (free) | The cited-works chain: the reference lists of the institution's confirmed works (`citing_work_refs`, `work_references`), the cited works and their payloads (`cited_works`, `source_records` entity `cited_work`), and the flat `cited_reference_facts` the cited-literature page reads. One job with six steps (`seed`, `references`, `jats-refs`, `cited`, `publishers`, `project`); details in [docs/data-pipeline/cited-works.md](docs/data-pipeline/cited-works.md). `bootstrap --phase enrich` runs a 50,000-work seed only when `JB_ENABLE_CITED_WORKS=true`; the job is out of the nightly and weekly waves, so full historical backfills and later refreshes run by hand. The first backfill takes 10 to 13 hours of $0 singleton GETs for the University of Twente's works from 2020 on; `--bulk` does it in about an hour for about $0.80 in list requests, and `--citing-year` phases it across days. A run holds a Postgres advisory lock, so two runs cannot overlap |
 | `derive_work_partners` | stored OpenAlex and OpenAIRE work payloads | `work_partners` (one row per work and partner ROR id) and stub `partner_institutions` rows for the Partners page |
 | `derive_funder_aliases` | stored `work_funders` and OpenAIRE projects | `funder_aliases`: OpenAIRE funder names resolved to OpenAlex funders, by display name or by shared grant numbers |
 | `harvest_ror` | ROR API (free, no key) and the monthly Zenodo data dump | `partner_institutions`: name, type, place and coordinates per partner; refreshes records older than 30 days, and bulk-refreshes every partner from the newest dump release (`--dump-latest`, skipped when that release is already stored) |
@@ -812,10 +822,12 @@ in `backend/jobs/wave_dag.py` holds the exact dependencies:
 3. `harvest_cited_works` runs outside the nightly and weekly waves.
    `bootstrap --phase enrich` runs a 50,000-work seed only when
    `JB_ENABLE_CITED_WORKS=true`, and full historical backfills run by hand.
-   The job runs five steps (`seed`, `references`, `cited`, `publishers`,
-   `project`). It seeds the citing works confirmed since the last run,
-   fetches reference lists and cited works past their TTL, caches new
-   publisher ids, and rebuilds `cited_reference_facts`. Every request is a
+   The job runs six steps (`seed`, `references`, `jats-refs`, `cited`,
+   `publishers`, `project`). It seeds the citing works confirmed since the
+   last run, fetches reference lists and cited works past their TTL, reads
+   the reference list of the article's own full text for works OpenAlex
+   holds no references for, caches new publisher ids, and rebuilds
+   `cited_reference_facts`. Every OpenAlex request is a
    $0 singleton GET, and `--bulk` trades them for list requests of 100 ids
    at $0.0001 each. The first backfill fills about 1.2 million reference
    edges for the University of Twente's works from 2020 on and takes 10 to
@@ -830,6 +842,32 @@ in `backend/jobs/wave_dag.py` holds the exact dependencies:
    done, and SIGINT or SIGTERM stops the job after the current batch of
    500. A run holds a Postgres advisory lock for the whole run, so two
    runs cannot overlap.
+
+   The `jats-refs` step covers the citing works whose OpenAlex record
+   lists no references and whose DOI has a PMCID with `in_epmc` in
+   `work_fulltext_links` (the `work-fulltext` stage fills that table). For
+   each it reads `client.articles.full_text(pmcid)` through bibliofabric
+   at Europe PMC's courtesy pace of 3 requests per second, resolves the
+   reference DOIs with OpenAlex list requests of 100 DOIs at $0.0001 each,
+   adds the edges to `work_references` with `refs_source = 'jats'`, and
+   queues the
+   cited ids as pending. Each asked row ends in one of three states:
+   `jats_refs_count` holds the entries of the article's own list (0 when
+   the document has a body and lists none), `jats_refs_reason` says why no
+   list could be read (`no_full_text`, `withheld`, `no_body`,
+   `bad_document`), or both stay NULL, which means that the row was not
+   asked, because it has no PMCID or the step has not reached it. A row
+   is asked
+   once; to ask again, set `jats_refs_reason` and `jats_refs_count` back
+   to NULL for the rows you want. A Europe PMC 429 stops the step and
+   leaves the rows not reached due for the next run. Run the step alone
+   with `uv run python jobs/harvest_cited_works.py --step jats-refs`, then
+   `--step cited` to fetch the metadata of the queued works and
+   `--project-only` to rebuild the facts table. On 2026-12-29 the live
+   database held 44 due rows (43 distinct PMCIDs) out of 52,489 citing
+   rows. The step reads one document at a time, and Europe PMC answered
+   one full-text request in 27 seconds that day, so count on about 20
+   minutes for 43 documents.
 4. The funder backfills. `harvest_work_funders` fetches works by DOI as
    $0 single-entity GETs and commits per chunk, so an interrupted run
    resumes as a rerun. It only re-fetches a work whose last funders fetch
@@ -1033,7 +1071,10 @@ dependencies):
    the same daily OpenAlex credits, the sweep spends them down to the
    reserve, and a stopped sweep resumes next week where a skipped stats
    listing would leave citation counts unchanged for another week.
-4. `prune-source-records` (`prune_source_records.py --apply`) deletes the
+4. `landing-audit` (`audit_landing.py`) rehashes every landed file against
+   its `raw_files` row and lists the bad ones in the wave log; the stage
+   never fails the wave (see "Landing store audit").
+5. `prune-source-records` (`prune_source_records.py --apply`) deletes the
    stored source-record versions that no table points at any more, so
    `source_records` does not grow back (see "source_records retention").
 
@@ -1533,6 +1574,46 @@ of payload) in 16 minutes, the strip took about 30 minutes, and `VACUUM
 FULL` took 11 minutes. `source_records` went from 26 GB to 12 GB on disk
 and the database from 30 GB to 17 GB. API requests kept answering during
 the rewrite.
+
+### Landing store audit
+
+Every file a harvest downloads lands under `landing/<source>/<entity_type>/`
+with a `raw_files` row that names its path, size and sha256.
+`jobs/audit_landing.py` reopens each of those files and judges it:
+
+| Verdict | Meaning |
+|---|---|
+| `ok` | The file is there and its size and sha256 match the row. |
+| `missing` | The path does not exist. |
+| `lfs_pointer` | The file is a Git LFS pointer stub: its first line is `version https://git-lfs.github.com/spec/v1`, so the download saved the pointer and not the file. The row carries the stub's own size and sha256, so only the text tells it apart. |
+| `size_mismatch` | The file's size differs from the row. |
+| `hash_mismatch` | The file's sha256 differs from the row. |
+
+The job reads files and the database only and makes no network request, so
+it can run on the live host at any time. It prints one line per bad row
+and the counts per verdict. The weekly source wave runs the plain report
+as its `landing-audit` stage, after every stage that lands files: a bad
+row shows in the wave log under the `[landing-audit]` prefix and never
+fails the wave. Run it by hand from `backend/`:
+
+    uv run python jobs/audit_landing.py            # report; exit 0 whatever it found
+    uv run python jobs/audit_landing.py --strict   # report; exit 1 when it found a bad row
+    uv run python jobs/audit_landing.py --repair   # delete the bad files and their rows
+
+The exit status is 0 whatever the run found, unless `--strict` is given:
+then it is 1 when the run found a bad row, repaired or not.
+
+`--repair` deletes every bad file and every `raw_files` row that points at
+one. A harvest skips a file that `raw_files` already lists, and
+`store_raw_file` never rewrites a path that exists, so the deletion is what
+makes the next harvest fetch the file again. A pointer stub comes back when
+the source still serves it, so repair the download as well as the store.
+`--limit N` judges the first N rows by id.
+
+The stored paths are relative (`landing/...`) and resolve against the
+working directory: `backend/` on the host, `/app` in the container. When
+the landing dir is not there, the job stops instead of judging every file
+as missing, so run it from `backend/`.
 
 ## Migrations
 

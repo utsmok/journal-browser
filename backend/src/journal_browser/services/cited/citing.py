@@ -141,7 +141,8 @@ def _covered_work_stmt(institution: Institution, filters: CitedFilters, with_uni
     citing years with a confirmed OpenAlex identity — the citable set the
     references harvest seeds (harvest.cited_works._SEED_PREDICATE).
     `openalex_matched` is the subset a citing_work_refs row exists for,
-    `has_refs` the subset whose fetched list produced references.
+    `has_refs` the subset whose fetched list (OpenAlex's, or the
+    article's own in Europe PMC) produced references.
     `with_units` restricts to the unit-qualifying works."""
     lo, hi = filters.year_range
 
@@ -177,7 +178,9 @@ def _covered_work_stmt(institution: Institution, filters: CitedFilters, with_uni
             Work.year,
             Work.doi_normalized.is_not(None).label("has_doi"),
             _ref_row().label("matched"),
-            _ref_row(CitingWorkRef.refs_count > 0).label("has_refs"),
+            _ref_row(or_(CitingWorkRef.refs_count > 0, CitingWorkRef.jats_refs_count > 0)).label(
+                "has_refs"
+            ),
         )
         .where(*conds)
         .subquery()

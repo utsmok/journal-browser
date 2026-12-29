@@ -61,6 +61,16 @@ class CitedCoverage(BaseModel):
     pure_works: int
     matched_works: int
     citing_works_with_refs: int
+    #: Citing works whose list came from OpenAlex, and from the article's
+    #: own reference list in Europe PMC (a work can be in both).
+    lists_from_openalex: int = 0
+    lists_from_jats: int = 0
+    lists_from_both: int = 0
+    #: Citing works without a list, by state: the article's own document
+    #: lists no references, no document could be read, not read yet.
+    refs_empty: int = 0
+    refs_unreadable: int = 0
+    refs_not_asked: int = 0
     refs_pending: int
     refs_failed: int
     cited_total: int

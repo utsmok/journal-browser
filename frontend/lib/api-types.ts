@@ -4797,6 +4797,36 @@ export interface components {
             matched_works: number;
             /** Citing Works With Refs */
             citing_works_with_refs: number;
+            /**
+             * Lists From Openalex
+             * @default 0
+             */
+            lists_from_openalex: number;
+            /**
+             * Lists From Jats
+             * @default 0
+             */
+            lists_from_jats: number;
+            /**
+             * Lists From Both
+             * @default 0
+             */
+            lists_from_both: number;
+            /**
+             * Refs Empty
+             * @default 0
+             */
+            refs_empty: number;
+            /**
+             * Refs Unreadable
+             * @default 0
+             */
+            refs_unreadable: number;
+            /**
+             * Refs Not Asked
+             * @default 0
+             */
+            refs_not_asked: number;
             /** Refs Pending */
             refs_pending: number;
             /** Refs Failed */

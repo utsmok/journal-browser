@@ -78,6 +78,9 @@ export function SummaryHeader({
             pure: formatInt(coverage.pure_works),
             inst: site.short || site.name,
             withRefs: formatInt(coverage.citing_works_with_refs),
+            openalex: formatInt(coverage.lists_from_openalex),
+            jats: formatInt(coverage.lists_from_jats),
+            both: formatInt(coverage.lists_from_both),
             // The harvest window, not the page's year filter.
             from: String(coverage.from_year ?? summary?.year_range.min ?? "—"),
           })}
@@ -87,6 +90,12 @@ export function SummaryHeader({
                 fetched: formatInt(coverage.cited_fetched),
                 total: formatInt(coverage.cited_total),
               })}
+          {" " +
+            t("coverage.states", {
+              empty: formatInt(coverage.refs_empty),
+              unreadable: formatInt(coverage.refs_unreadable),
+              notAsked: formatInt(coverage.refs_not_asked),
+            })}
         </p>
       ) : (
         <div aria-hidden className="mt-1 h-4 max-w-lg animate-pulse rounded bg-[var(--muted)]" />

@@ -5,12 +5,14 @@ Steps, run in this order by default:
   seed        citing_work_refs rows for the institution's citable works
   references  fetch the reference lists of every due citing work
               (--citing-year narrows both this step and the next)
+  jats-refs   read the reference list of the article's own document in
+              Europe PMC for citing works OpenAlex holds no references
+              for, then queue the cited ids
   cited       fetch the metadata of every due cited work ($0 singleton
               GETs; --bulk takes one list request per 100 ids instead, at
               $0.0001 each; raw payloads into source_records)
   publishers  cache the publisher lineage ids of the stored lineages
   project     rebuild cited_reference_facts and bump the cache epoch
-
 Usage: uv run python jobs/harvest_cited_works.py
 Usage: uv run python jobs/harvest_cited_works.py --institution ut
 Usage: uv run python jobs/harvest_cited_works.py --citing-year 2025 --bulk --no-limit
@@ -42,17 +44,18 @@ import signal
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from bibliofabric.europepmc import EuropePmcClient, EuropePmcSettings
 from bibliofabric.openalex import OpenAlexClient, OpenAlexSettings
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from journal_browser.config import get_settings
-from journal_browser.harvest import cited_works
+from journal_browser.harvest import cited_references_jats, cited_works
 from journal_browser.harvest.common import resolve_institution
 from journal_browser.logging_setup import configure_logging
 
 logger = logging.getLogger("journal_browser.jobs.harvest_cited_works")
 
-STEP_NAMES = ("seed", "references", "cited", "publishers", "project")
+STEP_NAMES = ("seed", "references", "jats-refs", "cited", "publishers", "project")
 
 
 def _client() -> OpenAlexClient:
@@ -69,6 +72,18 @@ def _client() -> OpenAlexClient:
             follow_redirects=True,
         ),
         api_key=settings.openalex_api_key or None,
+    )
+
+
+def _europepmc_client() -> EuropePmcClient:
+    """Europe PMC client paced like the mapper's (services/mapper/clients
+    .py: shared pacing, 30 s timeout, the client's 3 requests per second).
+    The job cannot import the mapper's pool: it writes request logs for
+    a project."""
+    settings = get_settings()
+    return EuropePmcClient(
+        settings=EuropePmcSettings(shared_pacing=True, timeout=30.0),
+        mailto=settings.contact_email or None,
     )
 
 
@@ -142,7 +157,7 @@ async def main(
                         lambda: cited_works.seed(session, inst, settings.cited_works_from_year),
                     )
                     await session.commit()
-                if step in (None, "references", "cited", "publishers"):
+                if step in (None, "references", "jats-refs", "cited", "publishers"):
                     async with _client() as client:
                         if step in (None, "references"):
                             stats["references"] = await _named_step(
@@ -151,6 +166,15 @@ async def main(
                                     session, inst, client, stop=stop, citing_year=citing_year
                                 ),
                             )
+                        if step in (None, "jats-refs"):
+                            async with _europepmc_client() as europepmc:
+                                stats["jats-refs"] = await _named_step(
+                                    "jats-refs",
+                                    lambda: cited_references_jats.references(
+                                        session, inst, europepmc, client, stop=stop
+                                    ),
+                                )
+                            await session.commit()
                         if step in (None, "cited"):
                             stats["cited"] = await _named_step(
                                 "cited",
@@ -190,7 +214,7 @@ if __name__ == "__main__":
         "--step",
         choices=STEP_NAMES,
         default=None,
-        help="run one step only (default: all five in order)",
+        help="run one step only (default: all six in order)",
     )
     parser.add_argument(
         "--limit",

@@ -31223,6 +31223,36 @@
             "type": "integer",
             "title": "Citing Works With Refs"
           },
+          "lists_from_openalex": {
+            "type": "integer",
+            "title": "Lists From Openalex",
+            "default": 0
+          },
+          "lists_from_jats": {
+            "type": "integer",
+            "title": "Lists From Jats",
+            "default": 0
+          },
+          "lists_from_both": {
+            "type": "integer",
+            "title": "Lists From Both",
+            "default": 0
+          },
+          "refs_empty": {
+            "type": "integer",
+            "title": "Refs Empty",
+            "default": 0
+          },
+          "refs_unreadable": {
+            "type": "integer",
+            "title": "Refs Unreadable",
+            "default": 0
+          },
+          "refs_not_asked": {
+            "type": "integer",
+            "title": "Refs Not Asked",
+            "default": 0
+          },
           "refs_pending": {
             "type": "integer",
             "title": "Refs Pending"

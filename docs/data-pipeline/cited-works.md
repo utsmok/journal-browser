@@ -8,6 +8,7 @@ The cited literature page shows which publishers, journals, and works the univer
 |---|---|
 | Pure | The citing works: the university's publications, with publication year, work type, and status |
 | OpenAlex, for citing works | The confirmed OpenAlex record of each citing work and its reference list |
+| Europe PMC, for citing works | The reference list in the full text of a citing work, read when OpenAlex holds no references for it |
 | OpenAlex, for cited works | The title, work type, year, language, journal, topics, open access status, and publisher of each cited work |
 | Register of publishing deals | The institution's current agreements from openaccess.nl, JCT and ESAC, OA Forward, and library staff, matched to the cited journals |
 | Register of read agreements | The library's read agreements and subscriptions, taken from the library's budget list and its EZproxy platform list, matched to cited journals, sources, and publishers |
@@ -19,7 +20,7 @@ A citation is one entry in the reference list of a work by the university's rese
 ## How citations are matched and grouped
 
 1. A Pure work in the selected citing years counts when it has a confirmed OpenAlex record. Pure works whose DOI matches no OpenAlex record stay out, and the page reports the share that matched as coverage.
-2. When one Pure work has more than one OpenAlex record, the browser merges their reference lists and counts each citation once.
+2. When one Pure work has more than one OpenAlex record, the browser merges their reference lists and counts each citation once. When OpenAlex holds no references for a work, the browser reads the reference list in the article's own full text in Europe PMC, when Europe PMC has an open copy. Every stored reference records which list named it.
 3. Each cited work gets its journal, its parent publisher, and its current open access status.
 4. A cited work is linked to the current publishing deal that covers its journal. When several active deals cover the journal, the one that ends last applies.
 5. Separately, a cited work is linked to the read agreement that gives access to it. A read agreement can cover a list of journals, single sources such as a conference or a book series, or everything a publisher hosts of certain source types, optionally for certain publication years. A read-and-publish agreement also covers the journals of its publishing deal. When several read agreements match, a rule for a journal or source beats a rule for a publisher.
@@ -82,8 +83,8 @@ One download holds at most 750,000 references as a spreadsheet, which is about f
 ## What the data doesn't cover
 
 - A cited work that OpenAlex doesn't know stays unknown, because the reference list only gives its identifier.
-- OpenAlex reference lists are incomplete, especially for conference papers and older works. The coverage figures only count citing works with at least one stored reference.
+- OpenAlex reference lists are incomplete, especially for conference papers and older works. When OpenAlex holds no references for a work, the browser reads the list in the article's own full text in Europe PMC. The coverage line on the page says how many lists came from OpenAlex and how many from Europe PMC. A work without a list is in one of three states: the article's own document lists no references, Europe PMC has no readable copy (no open full text, withheld by the publisher, or not a full article), or the list was not read yet.
 - Textbooks, reference works, and datasets that researchers read without citing don't show here.
 - The open access status is the status on the day the browser last fetched the cited work, not the status when the citing work was written. For deciding about reading access today, the current status is the one you need.
 - Read access only covers the read agreements in the register. Until the library's holdings in KBART format are loaded, an agreement from the EZproxy platform list counts as covering everything on the platform. Exceptions for single titles and limits on older volumes can therefore be missing.
-- For a sample of the university's articles from 2024 that have open references in Crossref, OpenAlex held about 94% of the references that Crossref lists. Works without a reference list in OpenAlex had none in Crossref either.
+- An earlier estimate said that OpenAlex holds about 94% of the references that Crossref lists, from a one-off sample of the university's articles from 2024 with open references in Crossref. A backfill measures coverage differently: for every citing work it records which source gave its reference list, or why none could be read, and the page counts those outcomes. A reference counts only when OpenAlex knows the cited work, whichever list named it, so a reference that only the article's own list names and OpenAlex lacks stays out of every number.

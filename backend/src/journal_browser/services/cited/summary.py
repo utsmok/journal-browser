@@ -126,6 +126,45 @@ async def _coverage(session: AsyncSession, institution: Institution) -> CitedCov
             or 0
         )
 
+    async def _q_lists(own: AsyncSession) -> tuple[int, int, int, int, int, int]:
+        """Citing works by the source of their reference list (OpenAlex,
+        the article's own JATS list), and the works without one by state:
+        read and empty, unreadable, not asked. Per Pure work: the max
+        over its W-ids, so a null on one row never hides another's list."""
+        per_work = (
+            select(
+                CitingWorkRef.pure_uuid,
+                func.max(CitingWorkRef.refs_count).label("openalex"),
+                func.max(CitingWorkRef.jats_refs_count).label("jats"),
+                func.max(CitingWorkRef.jats_refs_reason).label("reason"),
+            )
+            .where(CitingWorkRef.institution_id == institution.id)
+            .group_by(CitingWorkRef.pure_uuid)
+            .subquery()
+        )
+        openalex, jats, reason = per_work.c.openalex, per_work.c.jats, per_work.c.reason
+        no_list = and_(func.coalesce(openalex, 0) == 0, func.coalesce(jats, 0) == 0)
+        row = (
+            await own.execute(
+                select(
+                    func.count().filter(openalex > 0),
+                    func.count().filter(jats > 0),
+                    func.count().filter(and_(openalex > 0, jats > 0)),
+                    func.count().filter(and_(no_list, jats == 0)),
+                    func.count().filter(and_(no_list, reason.is_not(None))),
+                    func.count().filter(and_(no_list, jats.is_(None), reason.is_(None))),
+                )
+            )
+        ).one()
+        return (
+            int(row[0] or 0),
+            int(row[1] or 0),
+            int(row[2] or 0),
+            int(row[3] or 0),
+            int(row[4] or 0),
+            int(row[5] or 0),
+        )
+
     async def _q_ref_status(own: AsyncSession) -> tuple[int, int]:
         row = (
             await own.execute(
@@ -153,6 +192,7 @@ async def _coverage(session: AsyncSession, institution: Institution) -> CitedCov
         pure,
         matched,
         with_refs,
+        (openalex_lists, jats_lists, both_lists, empty, unreadable, not_asked),
         (pending, failed),
         (cited_total, cited_fetched, fetched_at),
     ) = await together(
@@ -161,6 +201,7 @@ async def _coverage(session: AsyncSession, institution: Institution) -> CitedCov
             lambda own: _q_pure(own),
             lambda own: _q_matched(own),
             lambda own: _q_with_refs(own),
+            lambda own: _q_lists(own),
             lambda own: _q_ref_status(own),
             lambda own: _q_cited_queue(own),
         ],
@@ -170,6 +211,12 @@ async def _coverage(session: AsyncSession, institution: Institution) -> CitedCov
         pure_works=pure,
         matched_works=matched,
         citing_works_with_refs=with_refs,
+        lists_from_openalex=openalex_lists,
+        lists_from_jats=jats_lists,
+        lists_from_both=both_lists,
+        refs_empty=empty,
+        refs_unreadable=unreadable,
+        refs_not_asked=not_asked,
         refs_pending=pending,
         refs_failed=failed,
         cited_total=cited_total,

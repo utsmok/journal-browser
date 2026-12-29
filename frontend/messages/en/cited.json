@@ -3,7 +3,8 @@
   "intro": "What {inst} researchers cite, by publisher, imprint, and journal. The counts and shares are split by open access status, so you can see which cited works are closed.",
   "proxyNote": "A citation shows that a researcher needed a work. It doesn't show how often the work was read.",
   "coverage": {
-    "line": "OpenAlex matched {matched} of {pure} {inst} works published from {from} onward. {withRefs} of them list references.",
+    "line": "OpenAlex matched {matched} of {pure} {inst} works published from {from} onward. {withRefs} of them list references: {openalex} lists come from OpenAlex and {jats} from the article's own reference list in Europe PMC ({both} from both).",
+    "states": "Of the works without a list, {empty} articles have no references, {unreadable} have no readable copy in Europe PMC (no open full text, withheld, or not a full article), and {notAsked} were not read yet.",
     "backfill": "Metadata fetched for {fetched} of {total} cited works.",
     "provisional": "Metadata for cited works is still being fetched, oldest works first. Shares, trends and growth will change until the fetch is done."
   },
