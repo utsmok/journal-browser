@@ -32,6 +32,7 @@ from collections import OrderedDict
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
+from itertools import islice
 from pathlib import Path
 
 import numpy as np
@@ -128,21 +129,13 @@ class Corpus:
         if norm == 0 or len(self.issns) == 0:
             return {name: [] for name in cuts}
         distance = 1.0 - self.rows @ (q / norm)
-        eligible = np.any(self.rows != 0, axis=1)
+        # A zero row sits at distance 1 exactly; only those are worth a look.
+        eligible = np.ones(len(distance), dtype=bool)
+        at_one = np.flatnonzero(distance == 1.0)
+        eligible[at_one] = self.rows[at_one].any(axis=1)
         if max_distance is not None:
             eligible &= distance <= max_distance
-        if exclude_issns:
-            width = self.issns.dtype.itemsize
-            targets: list[bytes] = []
-            for raw in exclude_issns:
-                encoded = raw.encode()
-                if len(encoded) <= width:
-                    targets.append(encoded)
-                    padded = encoded.ljust(width)
-                    if padded != encoded:
-                        targets.append(padded)
-            if targets:
-                eligible &= ~np.isin(self.issns, np.array(targets, dtype=self.issns.dtype))
+        excluded = set(exclude_issns)
         out: dict[str, list[tuple[str, float]]] = {}
         for name, (cut_mask, limit) in cuts.items():
             if limit <= 0:
@@ -150,12 +143,15 @@ class Corpus:
                 continue
             mask = self.mask_for(cut_mask) if isinstance(cut_mask, str) else cut_mask
             idx = np.flatnonzero(eligible & mask) if mask is not None else np.flatnonzero(eligible)
-            if len(idx) == 0:
-                out[name] = []
-                continue
-            order = np.lexsort((self.issns[idx], distance[idx]))[:limit]
-            chosen = idx[order]
-            out[name] = [(self.issns[i].decode().rstrip(), float(distance[i])) for i in chosen]
+            # Sort only the nearest (ties at the boundary included): sorting
+            # the whole corpus costs more than scoring it.
+            keep = limit + len(excluded)
+            if len(idx) > keep:
+                near = distance[idx]
+                idx = idx[near <= np.partition(near, keep - 1)[keep - 1]]
+            order = idx[np.lexsort((self.issns[idx], distance[idx]))]
+            ranked = ((self.issns[i].decode().rstrip(), float(distance[i])) for i in order)
+            out[name] = list(islice((r for r in ranked if r[0] not in excluded), limit))
         return out
 
 
