@@ -176,7 +176,7 @@ wheels = [
 
 [[package]]
 name = "bibliofabric"
-version = "0.26.1"
+version = "0.27.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
@@ -184,9 +184,9 @@ dependencies = [
     { name = "pydantic-settings" },
     { name = "tenacity" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/18/8f/0c1648965e0000606bc58407549b8406a04e69aa552f4a7dec1f001b31c4/bibliofabric-0.26.1.tar.gz", hash = "sha256:2e38ceb027848037c8c9511526dcf51241f0d83a02a10949319b8aec507be4e1", size = 1181914, upload-time = "2026-12-20T12:14:21.176Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a6/89/4ed4df298433d0959df975f79f86ff20fca282092fa9b91c1c863c6695ee/bibliofabric-0.27.0.tar.gz", hash = "sha256:f3e4aaae0784efcf7f7750a3f76f90767180cfe1103e71163debb70dc741e4e4", size = 1327290, upload-time = "2026-12-30T12:44:14.965Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c7/ba/605fdfdb00b017ec12d95ab59457958e50f4025a04d152cb46d4587526a5/bibliofabric-0.26.1-py3-none-any.whl", hash = "sha256:0dceb31de885c44d425368bbdb52c5068b5080ca874c262ace8e61c1c6b2202a", size = 1834182, upload-time = "2026-12-20T12:14:19.444Z" },
+    { url = "https://files.pythonhosted.org/packages/99/a9/40df3b8ea335eb1a017f0ded2e66bfb22913d8e4933dbc3be52dd5397910/bibliofabric-0.27.0-py3-none-any.whl", hash = "sha256:2c6a50db6044ce29fe915d1f52b9219916329c024003ead5fe9d0661917bb952", size = 2046981, upload-time = "2026-12-30T12:44:13.535Z" },
 ]
 
 [[package]]
@@ -1203,7 +1203,7 @@ requires-dist = [
     { name = "asyncpg", specifier = ">=0.30" },
     { name = "beautifulsoup4", specifier = ">=4.15.0" },
     { name = "bibliocanon", specifier = ">=0.8.0,<0.9" },
-    { name = "bibliofabric", specifier = ">=0.26.1,<0.27" },
+    { name = "bibliofabric", specifier = ">=0.27.0,<0.28" },
     { name = "currencyconverter", specifier = ">=0.18.22" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "fastembed", specifier = ">=0.9.0" },
