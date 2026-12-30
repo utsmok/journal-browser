@@ -24,7 +24,16 @@ bot wall onto ``AccessBlockedError``, which fails the run.
 import logging
 from urllib.parse import quote, urlparse
 
-from ..core import AccessBlockedError, Fetcher, RawPayload, ResourceRef, SourceChangedError
+from ..core import (
+    AccessBlockedError,
+    Fetcher,
+    RateLimitedError,
+    RawPayload,
+    ResourceRef,
+    SourceChangedError,
+    TransientFetchError,
+    retry_after_from_headers,
+)
 from .models import AgreementPage
 from .parse import parse_agreement_json
 
@@ -63,6 +72,15 @@ def _require_ok(payload: RawPayload) -> None:
     """Map a non-200 answer onto the module errors (web-sources plan 4.1)."""
     if payload.status == 403 or payload.cf_mitigated or _CHALLENGE_SNIPPET in payload.body[:4096]:
         raise AccessBlockedError(f"oaforward.org blocked the fetch of {payload.ref.url}")
+    if payload.status == 429:
+        raise RateLimitedError(
+            f"oaforward.org rate-limited the fetch of {payload.ref.url}",
+            retry_after=retry_after_from_headers(payload.headers),
+        )
+    if 500 <= payload.status < 600:
+        raise TransientFetchError(
+            f"oaforward.org answered HTTP {payload.status} for {payload.ref.url}"
+        )
     if payload.status != 200:
         raise SourceChangedError(
             f"oaforward.org answered HTTP {payload.status} for {payload.ref.url}"

@@ -13,7 +13,9 @@ Moved from the harvest in stage 4 of docs/plans/web-sources-apis.md.
 
 from ..core import (
     AccessBlockedError,
+    RateLimitedError,
     SourceChangedError,
+    TransientFetchError,
     WebsourceError,
 )
 from .client import MAX_AVATAR_BYTES, RPC_URL, fetch_photo, fetch_profile, rpc_search
@@ -38,7 +40,9 @@ __all__ = [
     "PersonOrg",
     "PersonProfile",
     "PersonTile",
+    "RateLimitedError",
     "SourceChangedError",
+    "TransientFetchError",
     "WebsourceError",
     "fetch_photo",
     "fetch_profile",

@@ -7,7 +7,9 @@ stored field vocabulary).
 
 from ..core import (
     AccessBlockedError,
+    RateLimitedError,
     SourceChangedError,
+    TransientFetchError,
     WebsourceError,
 )
 from .client import (
@@ -32,7 +34,9 @@ __all__ = [
     "AccessBlockedError",
     "AgreementPage",
     "OaForwardClient",
+    "RateLimitedError",
     "SourceChangedError",
+    "TransientFetchError",
     "WebsourceError",
     "parse_agreement_json",
     "parse_agreement_page",

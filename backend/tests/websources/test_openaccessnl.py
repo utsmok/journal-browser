@@ -15,9 +15,11 @@ import pytest
 
 from websources.core import (
     AccessBlockedError,
+    RateLimitedError,
     RawPayload,
     ResourceRef,
     SourceChangedError,
+    TransientFetchError,
 )
 from websources.openaccessnl import (
     BASE_URL,
@@ -342,3 +344,32 @@ async def test_client_overview_cf_mitigated_flag_blocked():
     client = OpenAccessNlClient(fetch=fetch)
     with pytest.raises(AccessBlockedError, match="blocked the fetch"):
         await client.collect(limit=1)
+
+
+async def test_client_overview_rate_limited_raises_rate_limited_error():
+    async def fetch(ref: ResourceRef) -> RawPayload:
+        return RawPayload(
+            ref=ref,
+            body=b"slow down",
+            status=429,
+            content_type="text/plain",
+            etag=None,
+            last_modified=None,
+            fetched_at=datetime.now(UTC),
+            headers={"Retry-After": "12"},
+        )
+
+    client = OpenAccessNlClient(fetch=fetch)
+    with pytest.raises(RateLimitedError) as exc_info:
+        await client.collect(limit=1)
+    assert not isinstance(exc_info.value, SourceChangedError)
+    assert exc_info.value.retry_after == 12.0
+
+
+@pytest.mark.parametrize("status", [500, 502, 503])
+async def test_client_overview_5xx_raises_transient_fetch_error(status):
+    fetch = RecordingFetcher(status_by_key={"overview": status})
+    client = OpenAccessNlClient(fetch=fetch)
+    with pytest.raises(TransientFetchError, match=f"HTTP {status}") as exc_info:
+        await client.collect(limit=1)
+    assert not isinstance(exc_info.value, SourceChangedError)

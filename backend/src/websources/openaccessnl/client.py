@@ -25,7 +25,16 @@ import logging
 from dataclasses import dataclass, field
 from urllib.parse import urljoin
 
-from ..core import AccessBlockedError, Fetcher, RawPayload, ResourceRef, SourceChangedError
+from ..core import (
+    AccessBlockedError,
+    Fetcher,
+    RateLimitedError,
+    RawPayload,
+    ResourceRef,
+    SourceChangedError,
+    TransientFetchError,
+    retry_after_from_headers,
+)
 from .models import Deal, DealListing, Publisher
 from .parse import parse_deal_page, parse_overview, parse_publisher_page
 
@@ -55,6 +64,15 @@ def _require_ok(payload: RawPayload) -> None:
     """Map a non-200 answer onto the module errors (web-sources plan 4.1)."""
     if payload.status == 403 or payload.cf_mitigated or _CHALLENGE_SNIPPET in payload.body[:4096]:
         raise AccessBlockedError(f"openaccess.nl blocked the fetch of {payload.ref.url}")
+    if payload.status == 429:
+        raise RateLimitedError(
+            f"openaccess.nl rate-limited the fetch of {payload.ref.url}",
+            retry_after=retry_after_from_headers(payload.headers),
+        )
+    if 500 <= payload.status < 600:
+        raise TransientFetchError(
+            f"openaccess.nl answered HTTP {payload.status} for {payload.ref.url}"
+        )
     if payload.status != 200:
         raise SourceChangedError(
             f"openaccess.nl answered HTTP {payload.status} for {payload.ref.url}"

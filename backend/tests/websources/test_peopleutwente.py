@@ -26,7 +26,8 @@ import pytest
 
 from journal_browser.config import PEOPLE_BASE_URL as CONFIG_PEOPLE_BASE_URL
 from journal_browser.harvest.people_utwente import tile_clean_name, tile_common_name
-from websources.core import AccessBlockedError, SourceChangedError
+from websources import retry as retry_module
+from websources.core import AccessBlockedError, RateLimitedError, SourceChangedError
 from websources.peopleutwente import (
     PEOPLE_BASE_URL,
     RPC_URL,
@@ -402,3 +403,87 @@ async def test_fetch_photo_rejects_redirect_to_foreign_host():
 async def test_fetch_photo_holdout_sniffs_avif():
     async with _http(lambda request: httpx.Response(200, content=PORTRAIT_HOLDOUT)) as client:
         assert await fetch_photo(client, TILE_H["photo_url"]) == (PORTRAIT_HOLDOUT, "image/avif")
+
+
+def _patch_retry_sleep(monkeypatch) -> list[float]:
+    sleeps: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    monkeypatch.setattr(retry_module.asyncio, "sleep", fake_sleep)
+    return sleeps
+
+
+async def test_rpc_search_retries_429_and_5xx_then_succeeds(monkeypatch):
+    sleeps = _patch_retry_sleep(monkeypatch)
+    responses = [
+        httpx.Response(429, headers={"Retry-After": "3"}),
+        httpx.Response(503),
+        httpx.Response(200, json=_rpc("a")),
+    ]
+    async with _http(lambda request: responses.pop(0)) as client:
+        tiles = await rpc_search(client, "jan de vries")
+    assert len(tiles) == 10
+    assert sleeps == [3.0, 1.0]
+
+
+async def test_rpc_search_exhausted_429_raises_rate_limited(monkeypatch):
+    sleeps = _patch_retry_sleep(monkeypatch)
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(429, headers={"Retry-After": "4"})
+
+    async with _http(handler) as client:
+        with pytest.raises(RateLimitedError) as exc_info:
+            await rpc_search(client, "jan de vries")
+    assert exc_info.value.retry_after == 4.0
+    assert calls == retry_module.DEFAULT_MAX_ATTEMPTS
+    assert sleeps == [4.0, 4.0]
+
+
+async def test_fetch_profile_retries_timeout_and_raises_on_exhausted_429(monkeypatch):
+    sleeps = _patch_retry_sleep(monkeypatch)
+    attempts = 0
+
+    def flaky(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise httpx.ReadTimeout("timeout")
+        return httpx.Response(200, text=_page("profile"))
+
+    async with _http(flaky) as client:
+        profile = await fetch_profile(client, TILE_A)
+    assert profile is not None
+    assert attempts == 2
+    assert sleeps == [0.5]
+
+    sleeps.clear()
+    async with _http(lambda request: httpx.Response(429, headers={"Retry-After": "2"})) as client:
+        with pytest.raises(RateLimitedError) as exc_info:
+            await fetch_profile(client, TILE_A)
+    assert exc_info.value.retry_after == 2.0
+    assert sleeps == [2.0, 2.0]
+
+
+async def test_fetch_photo_retries_429_and_raises_when_exhausted(monkeypatch):
+    sleeps = _patch_retry_sleep(monkeypatch)
+    responses = [
+        httpx.Response(429, headers={"Retry-After": "1"}),
+        httpx.Response(200, content=PORTRAIT),
+    ]
+    async with _http(lambda request: responses.pop(0)) as client:
+        photo = await fetch_photo(client, TILE_A["photo_url"])
+    assert photo == (PORTRAIT, "image/avif")
+    assert sleeps == [1.0]
+
+    sleeps.clear()
+    async with _http(lambda request: httpx.Response(429, headers={"Retry-After": "5"})) as client:
+        with pytest.raises(RateLimitedError) as exc_info:
+            await fetch_photo(client, TILE_A["photo_url"])
+    assert exc_info.value.retry_after == 5.0
+    assert sleeps == [5.0, 5.0]
