@@ -12,3 +12,5 @@ class HijackedEntry:
     issn: str | None
     original_title: str | None
     original_issn: str | None
+    issns: tuple[str, ...] = ()
+    original_issns: tuple[str, ...] = ()

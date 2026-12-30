@@ -620,3 +620,51 @@ async def test_0047_openaire_enriched_null_pk_round_trip(mig_db):
         await conn.close()
 
     await _alembic(command.upgrade, "head")
+
+
+@requires_db
+async def test_0055_hijacked_journal_issns_round_trip(mig_db):
+    """0055 adds issns/original_issns text arrays, backfills from single-ISSN
+    columns on upgrade, and drops both columns cleanly on downgrade."""
+    _name, url = mig_db
+    await _alembic(command.upgrade, "0054_cited_refs_source")
+    conn = await asyncpg.connect(url.replace("+asyncpg", ""))
+    try:
+        await conn.execute(
+            "INSERT INTO hijacked_journal_entries"
+            " (load_seq, title, issn, original_issn) VALUES"
+            " (0, 'With ISSN', '2097-1338', '1517-4492'),"
+            " (1, 'Without ISSN', NULL, NULL)"
+        )
+    finally:
+        await conn.close()
+
+    await _alembic(command.upgrade, "head")
+    conn = await asyncpg.connect(url.replace("+asyncpg", ""))
+    try:
+        rows = await conn.fetch(
+            "SELECT load_seq, issn, issns, original_issn, original_issns"
+            " FROM hijacked_journal_entries ORDER BY load_seq"
+        )
+        assert [(r["issn"], r["issns"], r["original_issn"], r["original_issns"]) for r in rows] == [
+            ("2097-1338", ["2097-1338"], "1517-4492", ["1517-4492"]),
+            (None, [], None, []),
+        ]
+    finally:
+        await conn.close()
+
+    await _alembic(command.downgrade, "0054_cited_refs_source")
+    conn = await asyncpg.connect(url.replace("+asyncpg", ""))
+    try:
+        cols = {
+            r["column_name"]
+            for r in await conn.fetch(
+                "SELECT column_name FROM information_schema.columns"
+                " WHERE table_schema = 'public' AND table_name = 'hijacked_journal_entries'"
+            )
+        }
+        assert not (cols & {"issns", "original_issns"})
+    finally:
+        await conn.close()
+
+    await _alembic(command.upgrade, "head")

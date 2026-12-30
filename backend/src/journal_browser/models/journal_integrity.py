@@ -13,7 +13,7 @@ from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import CheckConstraint, Date, DateTime, Integer, Text, text
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base
@@ -55,10 +55,11 @@ class JournalIntegrity(Base):
 
 class HijackedJournalEntry(Base):
     """One row of the Retraction Watch Hijacked Journal Checker sheet
-    (websources/hijacked): the hijacked clone's title, URL and ISSN plus
+    (websources/hijacked): the hijacked clone's title, URL and ISSNs plus
     the original journal it impersonates. Full-replace load; ``load_seq``
-    orders rows within one load. ``issn`` is checksum-normalized when the
-    sheet value parses, else None (the title match still applies).
+    orders rows within one load. ``issn`` holds the first normalized ISSN
+    (or None), while ``issns`` and ``original_issns`` retain every
+    normalized ISSN extracted from each cell in sheet order.
     """
 
     __tablename__ = "hijacked_journal_entries"
@@ -68,8 +69,14 @@ class HijackedJournalEntry(Base):
     title: Mapped[str] = mapped_column(Text, nullable=False)
     url: Mapped[str | None] = mapped_column(Text, nullable=True)
     issn: Mapped[str | None] = mapped_column(Text, nullable=True)
+    issns: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, default=list, server_default=text("'{}'::text[]")
+    )
     original_title: Mapped[str | None] = mapped_column(Text, nullable=True)
     original_issn: Mapped[str | None] = mapped_column(Text, nullable=True)
+    original_issns: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, default=list, server_default=text("'{}'::text[]")
+    )
 
     __table_args__ = (
         CheckConstraint("issn IS NULL OR issn ~ '^\\d{4}-\\d{3}[\\dX]$'", name="ck_hijacked_issn"),
