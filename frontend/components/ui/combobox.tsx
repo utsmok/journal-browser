@@ -4,11 +4,6 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
-export type ComboboxOptionState = {
-  active: boolean;
-  index: number;
-};
-
 export type ComboboxProps<T> = {
   /** Current text in the search input. */
   value: string;
@@ -27,7 +22,7 @@ export type ComboboxProps<T> = {
   /** Called when the user activates an option via Enter or pointer click. */
   onSelect: (item: T) => void;
   /** Renders the non-interactive visual contents of a single `role="option"` row. */
-  renderOption: (item: T, state: ComboboxOptionState) => React.ReactNode;
+  renderOption: (item: T) => React.ReactNode;
   /** Whether results are currently loading. */
   loading?: boolean;
   /** Polite status announcement shown while `loading` is true. */
@@ -42,8 +37,6 @@ export type ComboboxProps<T> = {
   ariaLabel?: string;
   /** Accessible label for the `role="listbox"` popup. */
   listboxLabel: string;
-  /** Disables the input itself. */
-  disabled?: boolean;
   /** Prevents activating options (e.g. while an async selection is in flight) without disabling the input. */
   selectDisabled?: boolean;
   /** Decorative leading icon rendered inside the input wrapper. */
@@ -56,8 +49,6 @@ export type ComboboxProps<T> = {
   inputClassName?: string;
   /** Class applied to the positioned popup container when visible. */
   popupClassName?: string;
-  /** Class applied to the `<ul role="listbox">`. */
-  listboxClassName?: string;
   /** Class applied to each `<li role="option">`. */
   optionClassName?: string;
   /** Class applied to the active `<li role="option">`. */
@@ -91,14 +82,12 @@ export function Combobox<T>({
   placeholder,
   ariaLabel,
   listboxLabel,
-  disabled = false,
   selectDisabled = false,
   leadingIcon,
   trailingIcon,
   className,
   inputClassName,
   popupClassName,
-  listboxClassName,
   optionClassName,
   activeOptionClassName = "bg-[var(--muted)]",
   statusClassName = "px-2 py-1.5 text-sm text-[var(--muted-foreground)]",
@@ -201,8 +190,10 @@ export function Combobox<T>({
         break;
       }
       case "Escape": {
-        if (!open) return;
+        if (!popupVisible) return;
         event.preventDefault();
+        // Keep a surrounding sheet or dialog open.
+        event.stopPropagation();
         setActiveIndex(-1);
         onOpenChange(false);
         break;
@@ -213,11 +204,18 @@ export function Combobox<T>({
   };
 
   return (
-    <div ref={rootRef} className={cn("relative", className)}>
+    <div
+      ref={rootRef}
+      className={cn("relative", className)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) onOpenChange(false);
+      }}
+    >
       <div className="relative">
         <input
           id={id}
           type="search"
+          autoComplete="off"
           role="combobox"
           aria-expanded={showListbox}
           aria-controls={showListbox ? listboxId : undefined}
@@ -225,7 +223,6 @@ export function Combobox<T>({
           aria-activedescendant={activeOptionId}
           aria-label={ariaLabel}
           value={value}
-          disabled={disabled}
           placeholder={placeholder}
           onChange={(event) => {
             onValueChange(event.target.value);
@@ -239,7 +236,9 @@ export function Combobox<T>({
         {trailingIcon}
       </div>
 
+      {/* Clicks on options, the scrollbar or a status line keep focus in the input. */}
       <div
+        onMouseDown={(event) => event.preventDefault()}
         className={
           popupVisible
             ? cn(
@@ -258,7 +257,7 @@ export function Combobox<T>({
           {statusMessage}
         </div>
         {showListbox && (
-          <ul id={listboxId} role="listbox" aria-label={listboxLabel} className={listboxClassName}>
+          <ul id={listboxId} role="listbox" aria-label={listboxLabel}>
             {items.map((item, index) => {
               const active = index === resolvedActiveIndex;
               return (
@@ -268,7 +267,6 @@ export function Combobox<T>({
                   role="option"
                   aria-selected={active}
                   aria-disabled={selectDisabled || undefined}
-                  onMouseDown={(event) => event.preventDefault()}
                   onMouseEnter={() => setActiveIndex(index)}
                   onClick={() => {
                     if (!selectDisabled) {
@@ -282,7 +280,7 @@ export function Combobox<T>({
                     active && activeOptionClassName,
                   )}
                 >
-                  {renderOption(item, { active, index })}
+                  {renderOption(item)}
                 </li>
               );
             })}

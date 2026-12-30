@@ -65,7 +65,7 @@ function FocusPicker({
         getItemKey={(row) => row.source_id}
         loading={search.isPending}
         loadingMessage={t("tabs.cocitation.searching")}
-        emptyMessage={t("tabs.cocitation.noMatches")}
+        emptyMessage={search.data && t("tabs.cocitation.noMatches")}
         placeholder={t("tabs.cocitation.searchPlaceholder")}
         ariaLabel={t("tabs.cocitation.searchLabel")}
         listboxLabel={t("tabs.cocitation.searchLabel")}

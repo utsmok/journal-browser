@@ -156,6 +156,15 @@ describe("FunderPicker", () => {
     );
     expect(screen.getByRole("status")).toHaveTextContent("No funder matches “zz”");
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+
+    // A failed search has no data and must not claim there is no match.
+    useFundersMock.mockReturnValue({ data: undefined, isPending: false, isFetching: false });
+    rerender(
+      <NextIntlClientProvider locale="en" messages={{ common }}>
+        <FunderPicker />
+      </NextIntlClientProvider>,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("");
   });
 
   it("exposes the funder detail link and clear button on the selected funder chip", () => {

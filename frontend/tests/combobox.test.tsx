@@ -170,6 +170,24 @@ describe("Combobox", () => {
     expect(statusAfter).toHaveTextContent("");
   });
 
+  it("closes when focus leaves, and keeps Escape from reaching an enclosing sheet", () => {
+    const onDocumentEscape = vi.fn();
+    document.addEventListener("keydown", onDocumentEscape);
+    render(<Harness />);
+    const input = screen.getByRole("combobox", { name: "Pick a fruit" });
+
+    fireEvent.focus(input);
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(onDocumentEscape).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(onDocumentEscape).toHaveBeenCalledTimes(1);
+
+    fireEvent.focus(input);
+    fireEvent.blur(input, { relatedTarget: screen.getByRole("button", { name: "Outside" }) });
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    document.removeEventListener("keydown", onDocumentEscape);
+  });
+
   it("ignores Enter and click selection when selectDisabled is true", () => {
     const onSelect = vi.fn();
     render(<Harness onSelect={onSelect} selectDisabled initialOpen />);

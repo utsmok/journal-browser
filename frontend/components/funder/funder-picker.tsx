@@ -43,7 +43,7 @@ export function FunderPicker({ fullWidth = false }: { fullWidth?: boolean } = {}
           <Link
             href={`/${inst}/funders/${funder.id}`}
             aria-label={t("funder.openPageTitle", { name: funder.name })}
-            className="shrink-0 rounded px-1 py-0.5 text-xs font-medium text-[var(--primary-text)] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+            className="inline-flex min-h-11 shrink-0 items-center rounded px-1 py-0.5 text-xs min-[1024px]:min-h-0 font-medium text-[var(--primary-text)] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
           >
             {t("funder.view")}
           </Link>
@@ -73,7 +73,7 @@ export function FunderPicker({ fullWidth = false }: { fullWidth?: boolean } = {}
       getItemKey={(f) => f.id}
       loading={funders.isPending}
       loadingMessage={t("funder.searching")}
-      emptyMessage={t("funder.noMatches", { query: debounced })}
+      emptyMessage={funders.data && t("funder.noMatches", { query: debounced })}
       placeholder={t("funder.placeholder")}
       ariaLabel={t("funder.inputLabel")}
       listboxLabel={t("funder.resultsLabel")}
@@ -114,10 +114,11 @@ export function FunderPicker({ fullWidth = false }: { fullWidth?: boolean } = {}
             </span>
           </span>
           <span
-            aria-label={t("funder.worksTitle", { count: f.n_ut_works })}
+            title={t("funder.worksTitle", { count: f.n_ut_works })}
             className="shrink-0 rounded-full bg-[var(--muted)] px-1.5 py-0.5 text-xs tabular-nums"
           >
-            {f.n_ut_works}
+            <span aria-hidden>{f.n_ut_works}</span>
+            <span className="sr-only">{t("funder.worksTitle", { count: f.n_ut_works })}</span>
           </span>
         </>
       )}
