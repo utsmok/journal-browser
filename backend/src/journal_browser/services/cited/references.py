@@ -7,13 +7,15 @@ slower, 2026-12-04). Either export holds at most EXPORT_MAX_REFERENCES
 rows: Excel has to open the workbook, and a download of a gigabyte
 helps nobody."""
 
+import asyncio
 import contextlib
 import os
 import re
 import tempfile
+import threading
 import zipfile
-from collections.abc import AsyncIterator, Callable
-from typing import Any
+from collections.abc import AsyncIterator, Awaitable, Callable
+from typing import Any, BinaryIO
 
 from fastapi import Response
 from fastapi.responses import StreamingResponse
@@ -288,6 +290,10 @@ class _XlsxWriter:
         n = self._row_no
         cells = [_cell_xml(value, cols[i], n, self._shared) for i, value in enumerate(values)]
         self._write(f'<row r="{n}">' + "".join(cells) + "</row>")
+
+    def rows(self, batch: list[list[Any]]) -> None:
+        for values in batch:
+            self.row(values)
 
     def _finish_sheet(self) -> None:
         if self._file is None:
@@ -746,16 +752,22 @@ async def _stream_reference_rows(
     stmt: Any,
     names: dict[str, tuple[str | None, str | None]],
     journals: dict[str, tuple[str | None, str | None]],
-    sink: Callable[[Any, tuple[str | None, str | None], tuple[str | None, str | None]], Any],
+    sink: Callable[
+        [list[tuple[Any, tuple[str | None, str | None], tuple[str | None, str | None]]]],
+        Awaitable[None],
+    ],
 ) -> None:
-    """Stream the reference rows from a server-side cursor, handing each
-    to `sink(row, faculties, journal)`."""
+    """Stream the reference rows from a server-side cursor in FLUSH_EVERY
+    partitions on the event loop, handing each partition to `await sink(batch)`."""
     result = await session.stream(stmt.execution_options(yield_per=FLUSH_EVERY))
     try:
         async for partition in result.partitions(FLUSH_EVERY):
-            for row in partition:
-                pure = row[1]
-                sink(row, names.get(pure, (None, None)), journals.get(pure, (None, None)))
+            batch = [
+                (row, names.get(row[1], (None, None)), journals.get(row[1], (None, None)))
+                for row in partition
+            ]
+            if batch:
+                await sink(batch)
     finally:
         await result.close()
 
@@ -802,6 +814,31 @@ async def references_csv(
     )
 
 
+def _create_xlsx_temp() -> str:
+    fd, path = tempfile.mkstemp(suffix=".xlsx")
+    os.close(fd)
+    return path
+
+
+def _abort_xlsx(book: _XlsxWriter | None, path: str) -> None:
+    if book is not None:
+        book.abort()
+    with contextlib.suppress(OSError):
+        os.unlink(path)
+
+
+def _open_binary(path: str) -> BinaryIO:
+    return open(path, "rb")
+
+
+def _close_and_unlink(fh: BinaryIO | None, path: str) -> None:
+    if fh is not None:
+        with contextlib.suppress(OSError):
+            fh.close()
+    with contextlib.suppress(OSError):
+        os.unlink(path)
+
+
 async def _build_xlsx(
     session: AsyncSession,
     institution: Institution,
@@ -809,100 +846,109 @@ async def _build_xlsx(
     dois: list[str] | None,
 ) -> str:
     """Build the workbook in a temp file; returns the path."""
-    fd, path = tempfile.mkstemp(suffix=".xlsx")
-    os.close(fd)
     deals, reads = await _name_maps(session, institution)
     names = await _faculty_map(session, institution)
     journals = await _journal_map(session, institution)
-    book = _XlsxWriter(path)
+    path = await asyncio.to_thread(_create_xlsx_temp)
+    lock = threading.Lock()
+
+    async def _on_book(fn: Callable[..., Any], *args: Any) -> Any:
+        def _run() -> Any:
+            with lock:
+                return fn(*args)
+
+        return await asyncio.to_thread(_run)
+
+    book: _XlsxWriter | None = None
     try:
-        book.add_sheet("references")
-        book.row(_REFERENCES_FIELDS)
+        book = await _on_book(_XlsxWriter, path)
+        await _on_book(book.add_sheet, "references")
+        await _on_book(book.rows, [_REFERENCES_FIELDS])
         stmt = _references_stmt(institution, filters, dois)
-        await _stream_reference_rows(
-            session,
-            stmt,
-            names,
-            journals,
-            lambda row, faculties, journal: book.row(
+
+        async def _write_references(
+            partition: list[
+                tuple[Any, tuple[str | None, str | None], tuple[str | None, str | None]]
+            ],
+        ) -> None:
+            batch = [
                 _reference_row(row, faculties, journal, deals, reads)
-            ),
-        )
+                for row, faculties, journal in partition
+            ]
+            await _on_book(book.rows, batch)
+
+        await _stream_reference_rows(session, stmt, names, journals, _write_references)
 
         # Second pass for the per-DOI sheet: groups close when the next
         # citing work starts, and those rows belong on another sheet.
-        book.add_sheet("per_doi")
-        book.row(_PER_DOI_FIELDS)
+        await _on_book(book.add_sheet, "per_doi")
+        await _on_book(book.rows, [_PER_DOI_FIELDS])
         group = _PerDoiGroup()
 
-        def _sink(
-            row: Any,
-            faculties: tuple[str | None, str | None],
-            journal: tuple[str | None, str | None],
+        async def _write_per_doi(
+            partition: list[
+                tuple[Any, tuple[str | None, str | None], tuple[str | None, str | None]]
+            ],
         ) -> None:
             nonlocal group
-            if group.pure is not None and row[1] != group.pure:
-                book.row(group.as_row())
-                group = _PerDoiGroup()
-            group.add(row, faculties, journal)
+            batch: list[list[Any]] = []
+            for row, faculties, journal in partition:
+                if group.pure is not None and row[1] != group.pure:
+                    batch.append(group.as_row())
+                    group = _PerDoiGroup()
+                group.add(row, faculties, journal)
+            if batch:
+                await _on_book(book.rows, batch)
 
-        await _stream_reference_rows(session, stmt, names, journals, _sink)
+        await _stream_reference_rows(session, stmt, names, journals, _write_per_doi)
         if group.pure is not None:
-            book.row(group.as_row())
+            await _on_book(book.rows, [group.as_row()])
 
-        book.add_sheet("citing_journals")
-        book.row(_CITING_JOURNAL_FIELDS)
+        await _on_book(book.add_sheet, "citing_journals")
         summary = await _citing_journal_rows(session, institution, filters, dois)
-        for row in _citing_journal_cells(summary):
-            book.row(row)
+        await _on_book(book.rows, [_CITING_JOURNAL_FIELDS, *_citing_journal_cells(summary)])
 
         if dois is not None:
-            book.add_sheet("unmatched")
+            await _on_book(book.add_sheet, "unmatched")
             matches = await match_dois(session, institution, filters, dois)
-            book.row(_UNMATCHED_FIELDS)
-            for m in matches.rows:
-                if m.status != "ok":
-                    book.row([m.doi, m.status])
+            unmatched_rows = [[m.doi, m.status] for m in matches.rows if m.status != "ok"]
+            await _on_book(book.rows, [_UNMATCHED_FIELDS, *unmatched_rows])
 
-        book.add_sheet("coverage")
-        book.row(_COVERAGE_FIELDS)
+        await _on_book(book.add_sheet, "coverage")
         coverage = await coverage_rows(session, institution, filters)
-        for cov in coverage.rows:
-            book.row(
-                [
-                    cov.year,
-                    cov.faculty,
-                    cov.pure_works,
-                    cov.with_doi,
-                    cov.openalex_matched,
-                    cov.with_references,
-                    cov.references,
-                ]
-            )
+        cov_rows = [
+            [
+                cov.year,
+                cov.faculty,
+                cov.pure_works,
+                cov.with_doi,
+                cov.openalex_matched,
+                cov.with_references,
+                cov.references,
+            ]
+            for cov in coverage.rows
+        ]
+        await _on_book(book.rows, [_COVERAGE_FIELDS, *cov_rows])
 
-        book.add_sheet("about")
-        book.row(_ABOUT_FIELDS)
-        for about in _about_rows(institution, filters, dois):
-            book.row(about)
-        book.close()
+        await _on_book(book.add_sheet, "about")
+        await _on_book(book.rows, [_ABOUT_FIELDS, *_about_rows(institution, filters, dois)])
+        await _on_book(book.close)
     except BaseException:
         # The file is large; a failed build must not leave it behind.
-        book.abort()
-        with contextlib.suppress(OSError):
-            os.unlink(path)
+        await _on_book(_abort_xlsx, book, path)
         raise
     return path
 
 
 def _xlsx_response(filename: str, path: str) -> StreamingResponse:
     async def _chunks() -> AsyncIterator[bytes]:
+        fh: BinaryIO | None = None
         try:
-            with open(path, "rb") as f:
-                while chunk := f.read(1024 * 1024):
-                    yield chunk
+            fh = await asyncio.to_thread(_open_binary, path)
+            while chunk := await asyncio.to_thread(fh.read, 1024 * 1024):
+                yield chunk
         finally:
-            with contextlib.suppress(OSError):
-                os.unlink(path)
+            await asyncio.to_thread(_close_and_unlink, fh, path)
 
     return StreamingResponse(
         _chunks(),

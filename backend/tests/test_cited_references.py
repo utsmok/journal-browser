@@ -3,11 +3,17 @@ statuses, the coverage table and the citing journals — every number
 asserted on the scenario seeded by test_cited_api's cited_api fixture
 (ut 2020+, citing years 2021/2022, 6 facts)."""
 
+import asyncio
 import csv
 import io
+import tempfile
+import time
 import zipfile
+from types import SimpleNamespace
+from typing import Any
 
 import openpyxl
+import pytest
 from sqlalchemy import select
 
 from conftest import journal_factory, requires_db
@@ -476,3 +482,188 @@ async def test_citing_journal_columns(cited_api, client, db):  # noqa: F811
         "w2": ("Journal B", ISSN_B),
         "w3": ("NeurIPS Proceedings", ""),
     }
+
+
+def test_xlsx_rows_batch_matches_row(tmp_path):
+    """_XlsxWriter.rows writes identical sheet XML and shared strings to row."""
+    from journal_browser.services.cited.references import _Unique, _XlsxWriter
+
+    batch = [
+        ["Journal A", "", 2021],
+        ["Journal A", _Unique("W1"), 2021],
+        ["Journal B", _Unique("W2"), 2022],
+    ]
+    p_single = tmp_path / "single.xlsx"
+    b1 = _XlsxWriter(str(p_single))
+    b1.add_sheet("s")
+    for r in batch:
+        b1.row(r)
+    b1.close()
+
+    p_batch = tmp_path / "batch.xlsx"
+    b2 = _XlsxWriter(str(p_batch))
+    b2.add_sheet("s")
+    b2.rows(batch)
+    b2.close()
+
+    with zipfile.ZipFile(p_single) as z1, zipfile.ZipFile(p_batch) as z2:
+        assert z1.namelist() == z2.namelist()
+        for name in z1.namelist():
+            assert z1.read(name) == z2.read(name)
+
+
+async def test_xlsx_build_and_stream_keeps_event_loop_responsive(tmp_path, monkeypatch):
+    """Building a multi-thousand-row workbook via _build_xlsx and streaming it
+    via _xlsx_response offloads blocking work so a 10 ms event-loop probe
+    experiences low lag and no temp file leaks."""
+    from journal_browser.services.cited import references
+    from journal_browser.services.cited.filters import CitedFilters
+
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+
+    total_rows = 10_000
+    partition_size = 500
+    sample_partitions = [
+        [
+            (
+                (
+                    f"10.1000/citing-{i // 10}",
+                    f"w-{i // 10}",
+                    f"Citing work title {i // 10}",
+                    2022,
+                    "article",
+                    f"W{100000 + i}",
+                    f"10.1000/cited-{i}",
+                    f"Cited paper title number {i} with shared words",
+                    2020,
+                    f"Journal {i % 50}",
+                    f"{1000 + (i % 50):04d}-{2000 + (i % 50):04d}",
+                    "journal",
+                    f"Publisher {i % 10}",
+                    "gold",
+                    None,
+                    None,
+                ),
+                ("Faculty A", "Group 1"),
+                ("Citing Journal", "1111-2222"),
+            )
+            for i in range(start, min(start + partition_size, total_rows))
+        ]
+        for start in range(0, total_rows, partition_size)
+    ]
+
+    async def _fake_name_maps(_session, _institution):
+        return {}, {}
+
+    async def _fake_empty_map(_session, _institution):
+        return {}
+
+    async def _fake_stream(_session, _stmt, _names, _journals, sink):
+        for part in sample_partitions:
+            await asyncio.sleep(0)
+            await sink(part)
+
+    async def _fake_citing_journals(_session, _institution, _filters, _dois):
+        return []
+
+    async def _fake_coverage(_session, _institution, _filters):
+        return SimpleNamespace(rows=[])
+
+    monkeypatch.setattr(references, "_name_maps", _fake_name_maps)
+    monkeypatch.setattr(references, "_faculty_map", _fake_empty_map)
+    monkeypatch.setattr(references, "_journal_map", _fake_empty_map)
+    monkeypatch.setattr(references, "_references_stmt", lambda *_args: None)
+    monkeypatch.setattr(references, "_stream_reference_rows", _fake_stream)
+    monkeypatch.setattr(references, "_citing_journal_rows", _fake_citing_journals)
+    monkeypatch.setattr(references, "coverage_rows", _fake_coverage)
+
+    lags_ms: list[float] = []
+    stop = asyncio.Event()
+
+    async def _probe() -> None:
+        interval = 0.01
+        while not stop.is_set():
+            t0 = time.perf_counter()
+            await asyncio.sleep(interval)
+            lag = (time.perf_counter() - t0 - interval) * 1000.0
+            lags_ms.append(max(0.0, lag))
+
+    inst: Any = SimpleNamespace(id=1, code="ut")
+    session: Any = None
+    filters = CitedFilters(year_range=(2021, 2022))
+
+    probe_task = asyncio.create_task(_probe())
+    try:
+        path = await references._build_xlsx(session, inst, filters, None)
+        resp = references._xlsx_response("ut-references.xlsx", path)
+        chunks = [chunk async for chunk in resp.body_iterator]
+    finally:
+        stop.set()
+        await probe_task
+
+    assert list(tmp_path.iterdir()) == []
+    assert lags_ms, "probe should record ticks during build and streaming"
+    ordered = sorted(lags_ms)
+    p95 = ordered[int(0.95 * (len(ordered) - 1))]
+    assert p95 < 50.0, f"p95 event-loop lag too high: {p95:.1f} ms"
+
+    payload = b"".join(c.encode() if isinstance(c, str) else bytes(c) for c in chunks)
+    book = openpyxl.load_workbook(io.BytesIO(payload), read_only=True)
+    try:
+        assert book.sheetnames == ["references", "per_doi", "citing_journals", "coverage", "about"]
+        ref_count = sum(1 for _ in book["references"].iter_rows(values_only=True)) - 1
+        assert ref_count == total_rows
+    finally:
+        book.close()
+
+
+async def test_xlsx_response_cleans_up_on_early_disconnect(tmp_path):
+    """Closing the _xlsx_response body iterator early still closes the handle
+    and unlinks the temp workbook."""
+    from journal_browser.services.cited.references import _xlsx_response
+
+    path = tmp_path / "disconnect.xlsx"
+    path.write_bytes(b"x" * (2 * 1024 * 1024 + 128))
+    resp = _xlsx_response("ut-references.xlsx", str(path))
+    iterator: Any = resp.body_iterator
+    first = await anext(iterator)
+    assert len(first) == 1024 * 1024
+    await iterator.aclose()
+    assert not path.exists()
+
+
+async def test_build_xlsx_cleans_up_on_cancellation(tmp_path, monkeypatch):
+    """Cancelling _build_xlsx mid-build aborts the writer and removes the temp file."""
+    from journal_browser.services.cited import references
+    from journal_browser.services.cited.filters import CitedFilters
+
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+
+    async def _fake_name_maps(_session, _institution):
+        return {}, {}
+
+    async def _fake_empty_map(_session, _institution):
+        return {}
+
+    started = asyncio.Event()
+
+    async def _hanging_stream(_session, _stmt, _names, _journals, _sink):
+        started.set()
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(references, "_name_maps", _fake_name_maps)
+    monkeypatch.setattr(references, "_faculty_map", _fake_empty_map)
+    monkeypatch.setattr(references, "_journal_map", _fake_empty_map)
+    monkeypatch.setattr(references, "_references_stmt", lambda *_args: None)
+    monkeypatch.setattr(references, "_stream_reference_rows", _hanging_stream)
+
+    inst: Any = SimpleNamespace(id=1, code="ut")
+    session: Any = None
+    filters = CitedFilters(year_range=(2021, 2022))
+
+    task = asyncio.create_task(references._build_xlsx(session, inst, filters, None))
+    await started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert list(tmp_path.iterdir()) == []
