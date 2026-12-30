@@ -337,6 +337,7 @@ async def test_filtered_cuts_follow_an_epoch_bump_at_once(db, institution_factor
     await semantic_index.reset()
     await semantic_index.clear_kept()
     before = await similar_journals(db, "1000-0001", inst.id)
+    assert before is not None
     assert "1000-0004" not in [i["issn_l"] for i in before["deals"]]
 
     flags = await db.get(JournalFlags, (inst.id, "1000-0004"))
@@ -345,4 +346,5 @@ async def test_filtered_cuts_follow_an_epoch_bump_at_once(db, institution_factor
     await db.commit()
 
     after = await similar_journals(db, "1000-0001", inst.id)
+    assert after is not None
     assert "1000-0004" in [i["issn_l"] for i in after["deals"]]
