@@ -12,6 +12,7 @@ import pytest
 
 from journal_browser.harvest.ai_policies import derive_hosts
 from journal_browser.identifiers import registrable_host
+from websources.aipolicy import client as aipolicy_client
 from websources.aipolicy import probe_host
 from websources.aipolicy.parse import (
     ai_txt_summary,
@@ -407,3 +408,61 @@ def test_probe_host_nothing_answered_is_not_a_fact():
 )
 def test_registrable_host_case(url, expected):
     assert registrable_host(url) == expected
+
+
+@pytest.mark.parametrize(
+    ("status", "expected_error"),
+    [
+        (200, None),
+        (404, None),
+        (403, None),
+        (429, "homepage: HTTP 429"),
+        (503, "homepage: HTTP 503"),
+    ],
+)
+async def test_probe_host_records_transient_homepage_status(monkeypatch, status, expected_error):
+    async def noop_sleep(_delay: float) -> None:
+        return None
+
+    monkeypatch.setattr(aipolicy_client.asyncio, "sleep", noop_sleep)
+    fetcher = _FixtureFetcher(
+        {"/robots.txt": "User-agent: *\nAllow: /\n", "/": "<html><body>ok</body></html>"}
+    )
+
+    async def fetch(ref: ResourceRef) -> RawPayload:
+        payload = await fetcher(ref)
+        if ref.kind == "homepage":
+            return replace(payload, status=status)
+        return payload
+
+    probe = await probe_host("journals.plos.org", fetch)
+    assert probe.http_statuses["homepage"] == status
+    assert probe.error == expected_error
+
+
+@pytest.mark.parametrize(
+    ("content_type", "body"),
+    [
+        ("text/html; charset=utf-8", b"Not Found"),
+        ("application/xhtml+xml", b"Not Found"),
+        ("text/plain", b"<!DOCTYPE html><html><body>404 Page Not Found</body></html>"),
+        (None, b"  \n<html><head><title>404</title></head></html>"),
+    ],
+)
+async def test_probe_host_rejects_html_soft_404_ai_txt(monkeypatch, content_type, body):
+    async def noop_sleep(_delay: float) -> None:
+        return None
+
+    monkeypatch.setattr(aipolicy_client.asyncio, "sleep", noop_sleep)
+    fetcher = _FixtureFetcher({"/robots.txt": "User-agent: *\nAllow: /\n", "/ai.txt": body})
+
+    async def fetch(ref: ResourceRef) -> RawPayload:
+        payload = await fetcher(ref)
+        if ref.kind == "ai_txt":
+            return replace(payload, content_type=content_type)
+        return payload
+
+    probe = await probe_host("soft404.example.com", fetch)
+    assert probe.http_statuses["ai_txt"] == 200
+    assert probe.ai_txt_present is False
+    assert probe.ai_txt_summary is None

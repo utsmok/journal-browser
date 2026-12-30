@@ -45,6 +45,9 @@ harvest stays unscheduled until the privacy review ends.
 - Transport failures and plain non-200 answers are soft (`[]`/`None`):
   the author lands as a 'missed' row and `--retry-missed` re-attempts
   it. One flaky request must not fail an author.
+- A 429, 5xx or transport error is retried twice. A 429 that persists
+  raises `RateLimitedError`: the author gets no row and the next run asks
+  again.
 - A 403 or a challenge body raises `AccessBlockedError`; a non-JSON or
   reshaped RPC answer and a profile page without its `h1` raise
   `SourceChangedError`. Drift must not look like a directory miss.

@@ -61,3 +61,11 @@ class SourceChangedError(WebsourceError):
 class AccessBlockedError(WebsourceError):
     """A bot wall answered: a challenge page, a captcha, or a 403 with
     ``cf-mitigated: challenge``."""
+
+
+class RateLimitedError(WebsourceError):
+    """The remote host answered HTTP 429 Too Many Requests."""
+
+
+class TransientFetchError(WebsourceError):
+    """A temporary upstream outage (HTTP 5xx)."""

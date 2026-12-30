@@ -16,6 +16,7 @@ unknown.
 """
 
 import asyncio
+import re
 
 from ..core import Fetcher, RawPayload, ResourceRef
 from .models import BOT_AGENTS, HostProbe
@@ -33,6 +34,21 @@ WITHIN_HOST_DELAY = 1.0
 # Bytes of homepage HTML scanned for the TDMRep meta tags; the tags sit
 # in <head>, so this stays cheap.
 HOMEPAGE_SCAN_BYTES = 65536
+
+_HTML_CONTENT_TYPES = frozenset({"text/html", "application/xhtml+xml"})
+_HTML_LEADING_RE = re.compile(
+    rb"^(?:<!doctype\b|<html\b|<head\b|<body\b|<meta\b|<title\b|<script\b|<div\b|<!--)",
+    re.IGNORECASE,
+)
+
+
+def _looks_like_html(payload: RawPayload) -> bool:
+    """Return True when a payload's content type or leading markup indicates HTML."""
+    ct = (payload.content_type or "").split(";", 1)[0].strip().lower()
+    if ct in _HTML_CONTENT_TYPES:
+        return True
+    head = payload.body[:1024].lstrip(b" \t\r\n\xef\xbb\xbf")
+    return bool(_HTML_LEADING_RE.match(head))
 
 
 def _decode(payload: RawPayload) -> str:
@@ -81,6 +97,9 @@ async def probe_host(host: str, fetch: Fetcher) -> HostProbe:
     await asyncio.sleep(WITHIN_HOST_DELAY)
 
     homepage = await get("homepage", "/")
+    # A rate limit or outage hides the TDM headers: do not overwrite stored ones.
+    if homepage is not None and (homepage.status == 429 or homepage.status >= 500):
+        probe.error = probe.error or f"homepage: HTTP {homepage.status}"
     if homepage is not None and homepage.status == 200:
         reservation, policy = parse_tdm_headers(homepage.headers)
         if reservation is not None and probe.tdm_reservation is None:
@@ -104,11 +123,13 @@ async def probe_host(host: str, fetch: Fetcher) -> HostProbe:
 
     ai_txt = await get("ai_txt", "/ai.txt")
     # A NUL byte marks a binary body (an image or an undeclared archive), not an ai.txt.
+    # An HTML content type or leading HTML markup marks a soft-404 page, not an ai.txt.
     if (
         ai_txt is not None
         and ai_txt.status == 200
         and ai_txt.body.strip()
         and b"\x00" not in ai_txt.body
+        and not _looks_like_html(ai_txt)
     ):
         probe.ai_txt_present = True
         probe.ai_txt_summary = ai_txt_summary(_decode(ai_txt))

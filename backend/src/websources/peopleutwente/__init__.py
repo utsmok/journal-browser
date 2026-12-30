@@ -13,6 +13,7 @@ Moved from the harvest in stage 4 of docs/plans/web-sources-apis.md.
 
 from ..core import (
     AccessBlockedError,
+    RateLimitedError,
     SourceChangedError,
     WebsourceError,
 )
@@ -38,6 +39,7 @@ __all__ = [
     "PersonOrg",
     "PersonProfile",
     "PersonTile",
+    "RateLimitedError",
     "SourceChangedError",
     "WebsourceError",
     "fetch_photo",

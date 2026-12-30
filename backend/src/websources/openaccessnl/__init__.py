@@ -7,7 +7,9 @@ and the parse functions (plain dicts with the stored field vocabulary).
 
 from ..core import (
     AccessBlockedError,
+    RateLimitedError,
     SourceChangedError,
+    TransientFetchError,
     WebsourceError,
 )
 from .client import BASE_URL, OVERVIEW_URL, OpenAccessNlClient, Snapshot
@@ -27,8 +29,10 @@ __all__ = [
     "DealListing",
     "OpenAccessNlClient",
     "Publisher",
+    "RateLimitedError",
     "Snapshot",
     "SourceChangedError",
+    "TransientFetchError",
     "WebsourceError",
     "parse_deal_page",
     "parse_duration",

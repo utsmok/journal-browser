@@ -13,7 +13,14 @@ from pathlib import Path
 
 import pytest
 
-from websources.core import AccessBlockedError, RawPayload, ResourceRef, SourceChangedError
+from websources.core import (
+    AccessBlockedError,
+    RateLimitedError,
+    RawPayload,
+    ResourceRef,
+    SourceChangedError,
+    TransientFetchError,
+)
 from websources.oaforward import (
     KIND_HTML,
     KIND_REST,
@@ -276,3 +283,38 @@ def test_slug_of_and_rest_url():
         rest_url("acm2021utwente")
         == "https://oaforward.org/wp-json/wp/v2/pages?slug=acm2021utwente"
     )
+
+
+async def test_client_html_fallback_rate_limited_raises_rate_limited_error():
+    async def fetch(ref: ResourceRef) -> RawPayload:
+        if ref.kind == KIND_REST:
+            return RawPayload(
+                ref=ref,
+                body=b"[]",
+                status=200,
+                content_type="application/json",
+                etag=None,
+                last_modified=None,
+                fetched_at=datetime(2026, 12, 9, tzinfo=UTC),
+            )
+        return RawPayload(
+            ref=ref,
+            body=b"rate limited",
+            status=429,
+            content_type="text/plain",
+            etag=None,
+            last_modified=None,
+            fetched_at=datetime(2026, 12, 9, tzinfo=UTC),
+        )
+
+    async with OaForwardClient(fetch=fetch) as client:
+        with pytest.raises(RateLimitedError):
+            await client.fetch_agreement("acm2021utwente", PAGE_URL)
+
+
+@pytest.mark.parametrize("status", [500, 502, 503])
+async def test_client_html_fallback_5xx_raises_transient_fetch_error(status):
+    fetch = RecordingFetcher(bodies_by_kind={KIND_REST: b"[]"}, status_by_kind={KIND_HTML: status})
+    async with OaForwardClient(fetch=fetch) as client:
+        with pytest.raises(TransientFetchError, match=f"HTTP {status}"):
+            await client.fetch_agreement("acm2021utwente", PAGE_URL)
