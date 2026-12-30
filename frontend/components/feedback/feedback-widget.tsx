@@ -6,7 +6,10 @@ import * as React from "react";
 import { usePathname } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
+import { StatusMessage } from "@/components/ui/status-message";
+import { Textarea } from "@/components/ui/textarea";
 import { useSheetDialog } from "@/hooks/use-sheet-dialog";
 import { useTranslations } from "next-intl";
 
@@ -164,42 +167,58 @@ export function FeedbackWidget() {
             </button>
           </div>
 
-          {phase === "success" ? (
-            <p className="py-6 text-center text-sm">{t("feedback.success")}</p>
-          ) : (
-            <form onSubmit={submit} className="space-y-3">
-              <Input
-                ref={titleRef}
-                placeholder={t("feedback.titlePlaceholder")}
-                value={title}
-                maxLength={255}
-                onChange={(e) => setTitle(e.target.value)}
-                required
-              />
-              <select
-                className={field}
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                aria-label={t("feedback.categoryLabel")}
-              >
-                {CATEGORY_VALUES.map((c) => (
-                  <option key={c} value={c}>
-                    {t(CATEGORY_LABEL_KEYS[c])}
-                  </option>
-                ))}
-              </select>
-              <textarea
-                className={`${field} min-h-24`}
-                placeholder={t("feedback.descriptionPlaceholder")}
-                value={description}
-                maxLength={8000}
-                onChange={(e) => setDescription(e.target.value)}
-                required
-              />
+          <StatusMessage variant="status" className="py-6 text-center text-sm">
+            {phase === "success" ? t("feedback.success") : null}
+          </StatusMessage>
+
+          {phase !== "success" && (
+            <form onSubmit={submit} className="space-y-2.5">
+              <FormField label={t("feedback.titleLabel")} required>
+                {(fieldProps) => (
+                  <Input
+                    ref={titleRef}
+                    {...fieldProps}
+                    placeholder={t("feedback.titlePlaceholder")}
+                    value={title}
+                    maxLength={255}
+                    onChange={(e) => setTitle(e.target.value)}
+                    required
+                  />
+                )}
+              </FormField>
+              <FormField label={t("feedback.categoryLabel")}>
+                {(fieldProps) => (
+                  <select
+                    {...fieldProps}
+                    className={field}
+                    value={category}
+                    onChange={(e) => setCategory(e.target.value)}
+                  >
+                    {CATEGORY_VALUES.map((c) => (
+                      <option key={c} value={c}>
+                        {t(CATEGORY_LABEL_KEYS[c])}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </FormField>
+              <FormField label={t("feedback.descriptionLabel")} required>
+                {(fieldProps) => (
+                  <Textarea
+                    {...fieldProps}
+                    className="min-h-24"
+                    placeholder={t("feedback.descriptionPlaceholder")}
+                    value={description}
+                    maxLength={8000}
+                    onChange={(e) => setDescription(e.target.value)}
+                    required
+                  />
+                )}
+              </FormField>
               <p className="text-xs text-[var(--muted-foreground)]">{t("feedback.privacyNote")}</p>
-              {phase === "error" && (
-                <p className="text-sm text-[var(--destructive)]">{t("feedback.error")}</p>
-              )}
+              <StatusMessage variant="error" className="text-sm">
+                {phase === "error" ? t("feedback.error") : null}
+              </StatusMessage>
               <div className="flex justify-end gap-2">
                 <Button type="button" variant="outline" size="sm" onClick={() => setOpen(false)}>
                   {t("feedback.cancel")}

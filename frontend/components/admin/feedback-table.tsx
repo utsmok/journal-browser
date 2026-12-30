@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 
 import { CopyButton } from "@/components/admin/record";
 import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
 import {
   Table,
   TableBody,
@@ -13,6 +14,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
 import { useAdminResource } from "@/hooks/use-admin-resource";
 import { formatDateTime } from "@/lib/format";
 import { AdminError, adminDelete, adminPatch, type FeedbackAdmin } from "@/lib/admin";
@@ -80,14 +82,19 @@ function FeedbackDetail({
               {t("feedback.pageLine")} <span className="font-mono">{item.page_url}</span>
             </p>
           )}
-          <div className="flex flex-wrap items-center gap-2">
-            <textarea
-              className="min-h-16 flex-1 rounded-[var(--radius)] border border-[var(--input)] bg-[var(--card)] px-3 py-2 text-sm"
-              placeholder={t("feedback.notesPlaceholder")}
-              value={notes}
-              maxLength={8000}
-              onChange={(e) => setNotes(e.target.value)}
-            />
+          <div className="flex flex-wrap items-end gap-2">
+            <FormField label={t("feedback.notesLabel")} className="min-w-60 flex-1">
+              {(fieldProps) => (
+                <Textarea
+                  {...fieldProps}
+                  className="min-h-16 text-sm"
+                  placeholder={t("feedback.notesPlaceholder")}
+                  value={notes}
+                  maxLength={8000}
+                  onChange={(e) => setNotes(e.target.value)}
+                />
+              )}
+            </FormField>
             <Button
               size="sm"
               onClick={() =>

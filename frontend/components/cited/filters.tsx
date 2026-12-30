@@ -22,6 +22,7 @@ import {
   useCitedOaLabels,
 } from "@/components/cited/shared";
 import { workTypeLabel } from "@/lib/work-type";
+import { FacetSearchInput } from "@/components/ui/facet-search-input";
 import { InfoTip } from "@/components/ui/hint";
 
 type CitedFacets = components["schemas"]["CitedFacets"];
@@ -155,12 +156,11 @@ function FacetSection({
         {group.headerExtra}
         {group.searchable && group.values.length > INITIAL_VISIBLE && (
           <div className="space-y-1">
-            <input
-              type="search"
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
+            <FacetSearchInput
+              label={t("filters.search", { label: group.label.toLowerCase() })}
               placeholder={t("filters.search", { label: group.label.toLowerCase() })}
-              className="w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-2 py-1 text-xs text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+              value={filter}
+              onChange={setFilter}
             />
             {group.values.length >= 200 && (
               <p className="text-[11px] text-[var(--muted-foreground)]">
