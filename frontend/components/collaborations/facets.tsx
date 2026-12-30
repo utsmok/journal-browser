@@ -6,6 +6,7 @@ import * as React from "react";
 
 import { orgTypeCssVar, useCollabLabels } from "@/components/collaborations/labels";
 import { type UpdateParams } from "@/components/collaborations/collab-params";
+import { FacetSearchInput } from "@/components/ui/facet-search-input";
 import {
   type CollabMultiKey,
   type CollaborationFacets,
@@ -111,12 +112,11 @@ function FacetSection({
       <div className="mt-1.5 space-y-1.5">
         {group.headerExtra}
         {group.searchable && group.values.length > INITIAL_VISIBLE && (
-          <input
-            type="search"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
+          <FacetSearchInput
+            label={t("facets.filterLabel", { label: group.label.toLowerCase() })}
             placeholder={t("facets.filterPlaceholder", { label: group.label.toLowerCase() })}
-            className="w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-2 py-1 text-xs text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+            value={filter}
+            onChange={setFilter}
           />
         )}
         <div className={chips ? "flex flex-wrap items-center gap-1.5" : "flex flex-col gap-1"}>

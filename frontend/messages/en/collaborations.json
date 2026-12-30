@@ -90,6 +90,7 @@
     "level_faculty": "Faculty",
     "level_group": "Research group",
     "level_institute": "Institute",
+    "filterLabel": "Filter {label}",
     "filterPlaceholder": "Filter {label}…",
     "showMore": "Show {count} more",
     "showLess": "Show fewer"

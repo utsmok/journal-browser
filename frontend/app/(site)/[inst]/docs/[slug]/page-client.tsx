@@ -9,7 +9,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { EditToolbar } from "@/components/docs/edit-toolbar";
 import { BlockContent, TableMarkup } from "@/components/docs/markdown";
 import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
 import { Hint } from "@/components/ui/hint";
+import { StatusMessage } from "@/components/ui/status-message";
+import { Textarea } from "@/components/ui/textarea";
 import { useInstitution } from "@/hooks/use-institution";
 import { AdminError, adminDelete, adminPut, useAdminToken } from "@/lib/admin";
 import { errorMessage } from "@/lib/api";
@@ -286,21 +289,26 @@ function EditableTextBlock({
   if (draft !== null) {
     return (
       <div className="space-y-2">
-        <textarea
-          ref={areaRef}
-          autoFocus
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-              e.preventDefault();
-              void save();
-            } else if (e.key === "Escape") {
-              setDraft(null);
-            }
-          }}
-          className="w-full resize-none overflow-hidden rounded-[var(--radius)] border border-[var(--input)] bg-[var(--card)] p-2 font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-        />
+        <FormField label={t("doc.editorLabel")} srOnlyLabel>
+          {(fieldProps) => (
+            <Textarea
+              ref={areaRef}
+              {...fieldProps}
+              autoFocus
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                  e.preventDefault();
+                  void save();
+                } else if (e.key === "Escape") {
+                  setDraft(null);
+                }
+              }}
+              className="min-h-0 resize-none overflow-hidden p-2 font-mono text-xs min-[1024px]:text-xs"
+            />
+          )}
+        </FormField>
         <div className="flex items-center gap-2">
           <Button size="sm" disabled={busy} onClick={() => void save()}>
             {t("doc.save")}
@@ -309,7 +317,9 @@ function EditableTextBlock({
             {t("doc.cancel")}
           </Button>
           <span className="text-xs text-[var(--muted-foreground)]">{t("doc.keyboardHint")}</span>
-          {error && <p className="text-xs text-destructive">{error}</p>}
+          <StatusMessage variant="error" className="text-xs">
+            {error}
+          </StatusMessage>
         </div>
       </div>
     );

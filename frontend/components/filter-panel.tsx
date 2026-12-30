@@ -13,6 +13,7 @@ import {
   NoDealGlyph,
   WorksGlyph,
 } from "@/components/data-icons";
+import { FacetSearchInput } from "@/components/ui/facet-search-input";
 import { Hint } from "@/components/ui/hint";
 import { useSiteMeta } from "@/hooks/use-site-meta";
 import { PUB_TYPE_LABELS } from "@/lib/search-config";
@@ -323,12 +324,11 @@ function FacetGroup({
           <p className="text-[11px] leading-snug text-[var(--muted-foreground)]">{summaryTitle}</p>
         )}
         {searchable && values.length > initialLimit && (
-          <input
-            type="search"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
+          <FacetSearchInput
+            label={t("facets.filterLabel", { label: label.toLowerCase() })}
             placeholder={t("facets.filterPlaceholder", { label: label.toLowerCase() })}
-            className="w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-2 py-1 text-xs text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+            value={filter}
+            onChange={setFilter}
           />
         )}
         <div className="flex flex-col gap-1">

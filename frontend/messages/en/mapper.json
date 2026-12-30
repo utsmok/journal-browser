@@ -46,6 +46,7 @@
     "reasonTerms": "Matches: {terms}.",
     "reasonCites": "{count, plural, one {Cites 1 core paper} other {Cites # core papers}}",
     "reasonLabel": "Exclusion reason",
+    "reasonNoteLabel": "Other exclusion reason",
     "reasonPlaceholder": "Describe the reason",
     "reasonPopulation": "Wrong population",
     "reasonIntervention": "Wrong intervention or exposure",

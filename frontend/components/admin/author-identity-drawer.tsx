@@ -7,6 +7,7 @@ import { AdminDrawer } from "@/components/admin/drawer";
 import { CopyButton, RecordField, RecordJson, useReviewer } from "@/components/admin/record";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { formatDate } from "@/lib/format";
 import {
@@ -357,11 +358,16 @@ export function AuthorIdentityDrawer({
               className="w-72"
             />
           </div>
-          <Input
-            placeholder={t("authorIdentity.notePlaceholder")}
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-          />
+          <FormField label={t("authorIdentity.noteLabel")}>
+            {(fieldProps) => (
+              <Input
+                {...fieldProps}
+                placeholder={t("authorIdentity.notePlaceholder")}
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+              />
+            )}
+          </FormField>
           <div className="flex flex-wrap items-center gap-2">
             <Button
               size="sm"

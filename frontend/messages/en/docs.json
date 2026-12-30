@@ -46,6 +46,7 @@
     "adminRequestFailed": "Admin request failed ({message})",
     "editedTitle": "Edited on this server",
     "revert": "Revert",
+    "editorLabel": "Markdown content",
     "save": "Save",
     "cancel": "Cancel",
     "keyboardHint": "⌘/Ctrl+Enter saves, Esc cancels",

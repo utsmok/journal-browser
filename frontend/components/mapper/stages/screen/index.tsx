@@ -6,7 +6,9 @@ import * as React from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { FormField } from "@/components/ui/form-field";
 import { InfoTip } from "@/components/ui/hint";
+import { Input } from "@/components/ui/input";
 import { useProject } from "@/components/mapper/workspace/project-context";
 import { ApiError, mapperGet, mapperPost, mapperPut, type MapperPaper } from "@/lib/mapper/api";
 import { ScreeningModel, type ScreenItem } from "@/lib/mapper/screening";
@@ -244,12 +246,21 @@ export default function ScreenStage() {
               ))}
             </select>
             {reasonKey === "reasonOther" ? (
-              <input
-                value={reasonNote}
-                onChange={(event) => setReasonNote(event.target.value)}
-                placeholder={t("screen.reasonPlaceholder")}
-                className="min-w-40 flex-1 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] px-2 py-1.5 text-sm"
-              />
+              <FormField
+                label={t("screen.reasonNoteLabel")}
+                srOnlyLabel
+                className="min-w-40 flex-1"
+              >
+                {(fieldProps) => (
+                  <Input
+                    {...fieldProps}
+                    value={reasonNote}
+                    onChange={(event) => setReasonNote(event.target.value)}
+                    placeholder={t("screen.reasonPlaceholder")}
+                    className="h-auto border-[var(--border)] px-2 py-1.5 text-sm min-[1024px]:h-auto"
+                  />
+                )}
+              </FormField>
             ) : null}
             <Button
               size="sm"
