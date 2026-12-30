@@ -23,12 +23,17 @@ import re
 import uuid
 from collections.abc import Mapping
 from contextvars import ContextVar
+from types import TracebackType
 
 request_id_ctx: ContextVar[str] = ContextVar("request_id", default="-")
 
 #: Header the middleware honors/echoes. Keep in sync with the CORS
 #: expose_headers list in main.py.
 REQUEST_ID_HEADER = "x-request-id"
+
+DEFAULT_TEXT_FORMAT = "%(levelname)s [%(request_id)s] %(message)s"
+
+_ExcInfo = tuple[type[BaseException], BaseException, TracebackType | None] | tuple[None, None, None]
 
 _SECRET_KEY_RE = re.compile(
     r"(?i)((?<![\w-])(?:[a-z0-9_-]*[_-])?"
@@ -39,7 +44,7 @@ _SECRET_JSON_RE = re.compile(
     r'(?i)"((?:[a-z0-9_-]*-)?(?:password|passwd|secret|token|api[_-]?key|authorization|mapper[_-]?keys))"'
     r'\s*:\s*"[^"]*"'
 )
-_BEARER_RE = re.compile(r"(?i)\bbearer\s+[a-z0-9._-]+")
+_BEARER_RE = re.compile(r'(?i)\bbearer\s+[^\s"\']+')
 
 
 def redact(message: str) -> str:
@@ -79,7 +84,49 @@ class RedactionFilter(logging.Filter):
             }
         elif record.args:
             record.args = tuple(redact(a) if isinstance(a, str) else a for a in record.args)
+        if record.exc_text:
+            record.exc_text = redact(record.exc_text)
         return True
+
+
+class RedactingFormatter(logging.Formatter):
+    """Formatter that redacts rendered messages, exception tracebacks, and
+    stack traces. Can format directly or wrap an existing Formatter."""
+
+    def __init__(
+        self,
+        fmt: str | None = None,
+        datefmt: str | None = None,
+        wrapped: logging.Formatter | None = None,
+    ) -> None:
+        super().__init__(fmt=fmt, datefmt=datefmt)
+        self._wrapped = wrapped
+
+    def formatException(self, ei: _ExcInfo) -> str:
+        text = (
+            self._wrapped.formatException(ei)
+            if self._wrapped is not None
+            else super().formatException(ei)
+        )
+        return redact(text)
+
+    def formatStack(self, stack_info: str) -> str:
+        text = (
+            self._wrapped.formatStack(stack_info)
+            if self._wrapped is not None
+            else super().formatStack(stack_info)
+        )
+        return redact(text)
+
+    def format(self, record: logging.LogRecord) -> str:
+        if record.exc_text:
+            record.exc_text = redact(record.exc_text)
+        if self._wrapped is not None:
+            rendered = self._wrapped.format(record)
+            if record.exc_text:
+                record.exc_text = redact(record.exc_text)
+            return redact(rendered)
+        return redact(super().format(record))
 
 
 class JsonFormatter(logging.Formatter):
@@ -94,8 +141,28 @@ class JsonFormatter(logging.Formatter):
             "request_id": getattr(record, "request_id", "-"),
         }
         if record.exc_info:
-            payload["exc"] = self.formatException(record.exc_info)
+            payload["exc"] = redact(self.formatException(record.exc_info))
+        elif record.exc_text:
+            payload["exc"] = redact(record.exc_text)
+        if record.stack_info:
+            payload["stack"] = redact(self.formatStack(record.stack_info))
         return json.dumps(payload, ensure_ascii=False)
+
+
+def _apply_redacting_formatter(handler: logging.Handler, fmt: str) -> None:
+    if fmt == "json":
+        if not isinstance(handler.formatter, JsonFormatter):
+            handler.setFormatter(JsonFormatter())
+        return
+    current = handler.formatter
+    if isinstance(current, RedactingFormatter):
+        return
+    if current is None:
+        handler.setFormatter(RedactingFormatter())
+    elif isinstance(current, JsonFormatter):
+        handler.setFormatter(RedactingFormatter(DEFAULT_TEXT_FORMAT))
+    else:
+        handler.setFormatter(RedactingFormatter(wrapped=current))
 
 
 def configure_logging() -> None:
@@ -104,7 +171,20 @@ def configure_logging() -> None:
     loggers. Idempotent: existing handlers are upgraded in place instead of
     duplicated."""
     fmt = os.environ.get("JB_LOG_FORMAT", "text").strip().lower()
-    for logger_name in ("", "uvicorn", "uvicorn.error", "uvicorn.access"):
+    # uvicorn installs handlers on its own loggers only, so app records would
+    # otherwise die at the root logger's lastResort WARNING handler (root has
+    # no handlers) and app INFO lines would never emit in any mode.
+    app_logger = logging.getLogger("journal_browser")
+    if not app_logger.handlers:
+        handler = logging.StreamHandler()
+        if fmt == "json":
+            handler.setFormatter(JsonFormatter())
+        else:
+            handler.setFormatter(RedactingFormatter(DEFAULT_TEXT_FORMAT))
+        app_logger.addHandler(handler)
+    app_logger.setLevel(logging.INFO)
+
+    for logger_name in ("", "uvicorn", "uvicorn.error", "uvicorn.access", "journal_browser"):
         logger_obj = logging.getLogger(logger_name)
         for filter_cls in (RequestContextFilter, RedactionFilter):
             if not any(isinstance(f, filter_cls) for f in logger_obj.filters):
@@ -114,19 +194,4 @@ def configure_logging() -> None:
                 handler.addFilter(RequestContextFilter())
             if not any(isinstance(f, RedactionFilter) for f in handler.filters):
                 handler.addFilter(RedactionFilter())
-            if fmt == "json" and not isinstance(handler.formatter, JsonFormatter):
-                handler.setFormatter(JsonFormatter())
-    # uvicorn installs handlers on its own loggers only, so app records would
-    # otherwise die at the root logger's lastResort WARNING handler (root has
-    # no handlers) and app INFO lines would never emit in any mode.
-    app_logger = logging.getLogger("journal_browser")
-    if not app_logger.handlers:
-        handler = logging.StreamHandler()
-        handler.addFilter(RequestContextFilter())
-        handler.addFilter(RedactionFilter())
-        if fmt == "json":
-            handler.setFormatter(JsonFormatter())
-        else:
-            handler.setFormatter(logging.Formatter("%(levelname)s [%(request_id)s] %(message)s"))
-        app_logger.addHandler(handler)
-    app_logger.setLevel(logging.INFO)
+            _apply_redacting_formatter(handler, fmt)
