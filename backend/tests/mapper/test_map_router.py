@@ -1,10 +1,12 @@
 """Map-stage routes: validation, view, jobs, overrides, export."""
 
+import csv
+import io
 import secrets
 from typing import Any
 
 from journal_browser.models import MapperProject
-from journal_browser.services.mapper import clients, jobs, mapbuild, works
+from journal_browser.services.mapper import clients, jobs, mapbuild, projects, works
 
 from .helpers import oa_work
 
@@ -194,6 +196,76 @@ async def test_export_csv_and_json(mapper_client, db, monkeypatch) -> None:
 
     bad = await mapper_client.get(f"/api/v1/mapper/projects/{project.id}/map/export?format=xls")
     assert bad.status_code == 400
+
+
+async def test_export_csv_neutralizes_formula_cells(mapper_client, db) -> None:
+    project = await _project(db)
+    formula_spec = {
+        "rows": [
+            {"id": "r1", "label": "=1+1", "abstraction": "in silico", "query": "a"},
+            {"id": "r2", "label": "-SUM(1,1)", "abstraction": "in vitro", "query": "b"},
+            {"id": "r3", "label": "-42", "abstraction": "in vivo", "query": "c"},
+        ],
+        "columns": [
+            {"id": "c1", "label": "+2+2", "kind": "device", "query": "x"},
+            {"id": "c2", "label": "@cmd", "kind": "organ", "query": "y"},
+        ],
+        "probes": [],
+    }
+    patched = await mapper_client.patch(
+        f"/api/v1/mapper/projects/{project.id}",
+        json={"map_spec": formula_spec},
+    )
+    assert patched.status_code == 200
+
+    await projects.put_artifact(
+        db,
+        project.id,
+        "map",
+        "map.json",
+        {
+            "cells": [
+                {
+                    "m": "r1",
+                    "t": "c1",
+                    "total": 10,
+                    "inst": 2,
+                    "expected": 1.5,
+                    "verdict": "=HYPERLINK()",
+                    "gap": True,
+                    "modifier": -1.5,
+                },
+                {
+                    "m": "r3",
+                    "t": "c2",
+                    "total": 5,
+                    "inst": 0,
+                    "expected": 0.5,
+                    "verdict": "ok",
+                    "gap": False,
+                    "modifier": -5,
+                },
+            ]
+        },
+    )
+
+    resp = await mapper_client.get(f"/api/v1/mapper/projects/{project.id}/map/export?format=csv")
+    assert resp.status_code == 200
+    rows = list(csv.reader(io.StringIO(resp.text)))
+    assert len(rows) == 7  # header + 3x2 cells
+    by_pair = {(r[0], r[2]): r for r in rows[1:]}
+
+    # Formula-leading labels and cell fields are prefixed with an apostrophe.
+    assert by_pair[("r1", "c1")][1] == "'=1+1"
+    assert by_pair[("r1", "c1")][3] == "'+2+2"
+    assert by_pair[("r1", "c1")][7] == "'=HYPERLINK()"
+    assert by_pair[("r2", "c2")][1] == "'-SUM(1,1)"
+    assert by_pair[("r2", "c2")][3] == "'@cmd"
+
+    # Plain negative numbers remain unprefixed.
+    assert by_pair[("r1", "c1")][9] == "-1.5"
+    assert by_pair[("r3", "c2")][1] == "-42"
+    assert by_pair[("r3", "c2")][9] == "-5"
 
 
 async def test_job_event_logged(mapper_client, db, monkeypatch) -> None:
