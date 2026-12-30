@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ...models import MapperProject, MapperProjectPaper, MapperTopicLink, MapperWork
 from . import projects
+from .similarity import upper_triangle_pairs
 from .works import embed_texts
 
 logger = logging.getLogger(__name__)
@@ -110,16 +111,13 @@ async def build_embedding_links(
     pairs: list[tuple[tuple[str, str], tuple[str, str], float]] = []
     if len(names) >= 2:
         vectors = await embed_texts([name for _, name in names])
-        for i in range(len(names)):
-            for j in range(i + 1, len(names)):
-                (scheme_a, term_a), (scheme_b, term_b) = names[i], names[j]
-                if scheme_a == scheme_b:
-                    continue
-                if normalize_label(term_a) == normalize_label(term_b):
-                    continue
-                cos = _cosine(vectors[i], vectors[j])
-                if cos is not None and cos >= threshold:
-                    pairs.append((names[i], names[j], cos))
+        normalized = [normalize_label(term) for _, term in names]
+        for i, j, cos in upper_triangle_pairs(vectors, threshold):
+            if names[i][0] == names[j][0]:
+                continue
+            if normalized[i] == normalized[j]:
+                continue
+            pairs.append((names[i], names[j], cos))
     pairs.sort(key=lambda pair: (-pair[2], pair[0], pair[1]))
     await session.execute(
         delete(MapperTopicLink).where(
@@ -326,19 +324,6 @@ async def _crosswalk_map(
         links.setdefault(key_a, set()).add(key_b)
         links.setdefault(key_b, set()).add(key_a)
     return links
-
-
-def _cosine(a: list[float], b: list[float]) -> float | None:
-    dot = 0.0
-    na = 0.0
-    nb = 0.0
-    for x, y in zip(a, b, strict=True):
-        dot += x * y
-        na += x * x
-        nb += y * y
-    if na == 0.0 or nb == 0.0:
-        return None
-    return dot / (na * nb) ** 0.5
 
 
 __all__ = [
