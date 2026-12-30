@@ -14,6 +14,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from ...models import (
     MapperArtifact,
@@ -181,14 +182,29 @@ async def add_candidates(
     return added
 
 
+#: Columns that paper lists leave unloaded: a project holds up to 10,000
+#: papers, and pgvector sends each embedding as text. Reading one of them on
+#: such a row raises MissingGreenlet.
+LIST_DEFERRED = (
+    defer(MapperWork.embedding),
+    defer(MapperWork.embedding_text_hash),
+    defer(MapperWork.per_source),
+)
+
+
 async def papers(
-    session: AsyncSession, project_id: str, states: list[str] | None = None
+    session: AsyncSession,
+    project_id: str,
+    states: list[str] | None = None,
+    *,
+    with_embedding: bool = False,
 ) -> list[tuple[MapperProjectPaper, MapperWork]]:
     """Papers with their work rows, newest state change first."""
     query = (
         select(MapperProjectPaper, MapperWork)
         .join(MapperWork, MapperWork.id == MapperProjectPaper.work_id)
         .where(MapperProjectPaper.project_id == project_id)
+        .options(*LIST_DEFERRED[1 if with_embedding else 0 :])
     )
     if states:
         query = query.where(MapperProjectPaper.state.in_(states))

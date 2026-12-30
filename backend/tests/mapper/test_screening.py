@@ -1,9 +1,11 @@
 """Screening stage: queue items, labels and their state implications."""
 
 import pytest
+from sqlalchemy import inspect
 
 from journal_browser.config import reset_settings_cache
 from journal_browser.models import MapperCitationEdge, MapperProjectPaper, MapperWork
+from journal_browser.services.mapper import projects
 
 
 @pytest.fixture
@@ -122,3 +124,21 @@ async def test_label_unknown_paper_404(mapper_client, db) -> None:
         json={"work_id": work.id, "label": "relevant"},
     )
     assert r.status_code == 404
+
+
+async def test_paper_lists_defer_columns_and_a_later_load_fills_them(mapper_client, db) -> None:
+    pid = await _make_project(mapper_client)
+    work = MapperWork(canonical_id="c-vec", title="t", tier="light", embedding=[0.5] * 384)
+    db.add(work)
+    await db.commit()
+    db.add(MapperProjectPaper(project_id=pid, work_id=work.id, state="core"))
+    await db.commit()
+    db.expunge_all()
+
+    [(_, row)] = await projects.papers(db, pid)
+    assert {"embedding", "embedding_text_hash", "per_source"} <= inspect(row).unloaded
+
+    # The ranking reads the vector after the same session listed the papers.
+    [(_, again)] = await projects.papers(db, pid, with_embedding=True)
+    assert again is row
+    assert list(row.embedding) == [0.5] * 384

@@ -574,7 +574,7 @@ async def _collect(
     """Everything the ranking needs, from stored data: the papers, the
     local edges, the reference sets, per-method membership with the
     inputs that produced it, and the link signals."""
-    pairs = await projects.papers(session, project.id)
+    pairs = await projects.papers(session, project.id, with_embedding=True)
     rows: dict[int, MapperWork] = {}
     papers: dict[int, Any] = {}
     core_ids: list[int] = []

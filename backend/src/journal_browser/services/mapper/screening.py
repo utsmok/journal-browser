@@ -67,6 +67,7 @@ async def items(session: AsyncSession, project_id: str) -> list[dict[str, Any]]:
             select(MapperProjectPaper, MapperWork)
             .join(MapperWork, MapperWork.id == MapperProjectPaper.work_id)
             .where(MapperProjectPaper.project_id == project_id)
+            .options(*projects.LIST_DEFERRED)
         )
     ).all()
     cited = await _cited_core_counts(session, project_id)
