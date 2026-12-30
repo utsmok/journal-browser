@@ -23,7 +23,6 @@ import re
 import uuid
 from collections.abc import Mapping
 from contextvars import ContextVar
-from types import TracebackType
 
 request_id_ctx: ContextVar[str] = ContextVar("request_id", default="-")
 
@@ -32,8 +31,6 @@ request_id_ctx: ContextVar[str] = ContextVar("request_id", default="-")
 REQUEST_ID_HEADER = "x-request-id"
 
 DEFAULT_TEXT_FORMAT = "%(levelname)s [%(request_id)s] %(message)s"
-
-_ExcInfo = tuple[type[BaseException], BaseException, TracebackType | None] | tuple[None, None, None]
 
 _SECRET_KEY_RE = re.compile(
     r"(?i)((?<![\w-])(?:[a-z0-9_-]*[_-])?"
@@ -84,49 +81,19 @@ class RedactionFilter(logging.Filter):
             }
         elif record.args:
             record.args = tuple(redact(a) if isinstance(a, str) else a for a in record.args)
-        if record.exc_text:
-            record.exc_text = redact(record.exc_text)
         return True
 
 
 class RedactingFormatter(logging.Formatter):
-    """Formatter that redacts rendered messages, exception tracebacks, and
-    stack traces. Can format directly or wrap an existing Formatter."""
+    """Redacts the whole line another formatter renders, traceback and stack
+    included. Wrapping keeps that formatter's layout (uvicorn's colors)."""
 
-    def __init__(
-        self,
-        fmt: str | None = None,
-        datefmt: str | None = None,
-        wrapped: logging.Formatter | None = None,
-    ) -> None:
-        super().__init__(fmt=fmt, datefmt=datefmt)
+    def __init__(self, wrapped: logging.Formatter) -> None:
+        super().__init__()
         self._wrapped = wrapped
 
-    def formatException(self, ei: _ExcInfo) -> str:
-        text = (
-            self._wrapped.formatException(ei)
-            if self._wrapped is not None
-            else super().formatException(ei)
-        )
-        return redact(text)
-
-    def formatStack(self, stack_info: str) -> str:
-        text = (
-            self._wrapped.formatStack(stack_info)
-            if self._wrapped is not None
-            else super().formatStack(stack_info)
-        )
-        return redact(text)
-
     def format(self, record: logging.LogRecord) -> str:
-        if record.exc_text:
-            record.exc_text = redact(record.exc_text)
-        if self._wrapped is not None:
-            rendered = self._wrapped.format(record)
-            if record.exc_text:
-                record.exc_text = redact(record.exc_text)
-            return redact(rendered)
-        return redact(super().format(record))
+        return redact(self._wrapped.format(record))
 
 
 class JsonFormatter(logging.Formatter):
@@ -142,8 +109,6 @@ class JsonFormatter(logging.Formatter):
         }
         if record.exc_info:
             payload["exc"] = redact(self.formatException(record.exc_info))
-        elif record.exc_text:
-            payload["exc"] = redact(record.exc_text)
         if record.stack_info:
             payload["stack"] = redact(self.formatStack(record.stack_info))
         return json.dumps(payload, ensure_ascii=False)
@@ -154,15 +119,9 @@ def _apply_redacting_formatter(handler: logging.Handler, fmt: str) -> None:
         if not isinstance(handler.formatter, JsonFormatter):
             handler.setFormatter(JsonFormatter())
         return
-    current = handler.formatter
-    if isinstance(current, RedactingFormatter):
-        return
-    if current is None:
-        handler.setFormatter(RedactingFormatter())
-    elif isinstance(current, JsonFormatter):
-        handler.setFormatter(RedactingFormatter(DEFAULT_TEXT_FORMAT))
-    else:
-        handler.setFormatter(RedactingFormatter(wrapped=current))
+    current = handler.formatter or logging.Formatter()
+    if not isinstance(current, RedactingFormatter):
+        handler.setFormatter(RedactingFormatter(current))
 
 
 def configure_logging() -> None:
@@ -180,7 +139,7 @@ def configure_logging() -> None:
         if fmt == "json":
             handler.setFormatter(JsonFormatter())
         else:
-            handler.setFormatter(RedactingFormatter(DEFAULT_TEXT_FORMAT))
+            handler.setFormatter(RedactingFormatter(logging.Formatter(DEFAULT_TEXT_FORMAT)))
         app_logger.addHandler(handler)
     app_logger.setLevel(logging.INFO)
 

@@ -186,7 +186,6 @@ def test_configure_logging_idempotent_and_wraps_uvicorn_handlers(
 
     assert len(app_logger.handlers) == 1
     assert isinstance(app_logger.handlers[0].formatter, RedactingFormatter)
-    assert app_logger.handlers[0].formatter._wrapped is None
 
     assert len(uv_logger.handlers) == 1
     uv_fmt = uv_logger.handlers[0].formatter
