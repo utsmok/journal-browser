@@ -30,6 +30,8 @@ request_id_ctx: ContextVar[str] = ContextVar("request_id", default="-")
 #: expose_headers list in main.py.
 REQUEST_ID_HEADER = "x-request-id"
 
+DEFAULT_TEXT_FORMAT = "%(levelname)s [%(request_id)s] %(message)s"
+
 _SECRET_KEY_RE = re.compile(
     r"(?i)((?<![\w-])(?:[a-z0-9_-]*[_-])?"
     r"(?:password|passwd|secret|token|api[_-]?key|authorization|mapper[_-]?keys))"
@@ -39,7 +41,7 @@ _SECRET_JSON_RE = re.compile(
     r'(?i)"((?:[a-z0-9_-]*-)?(?:password|passwd|secret|token|api[_-]?key|authorization|mapper[_-]?keys))"'
     r'\s*:\s*"[^"]*"'
 )
-_BEARER_RE = re.compile(r"(?i)\bbearer\s+[a-z0-9._-]+")
+_BEARER_RE = re.compile(r'(?i)\bbearer\s+[^\s"\']+')
 
 
 def redact(message: str) -> str:
@@ -82,6 +84,18 @@ class RedactionFilter(logging.Filter):
         return True
 
 
+class RedactingFormatter(logging.Formatter):
+    """Redacts the whole line another formatter renders, traceback and stack
+    included. Wrapping keeps that formatter's layout (uvicorn's colors)."""
+
+    def __init__(self, wrapped: logging.Formatter) -> None:
+        super().__init__()
+        self._wrapped = wrapped
+
+    def format(self, record: logging.LogRecord) -> str:
+        return redact(self._wrapped.format(record))
+
+
 class JsonFormatter(logging.Formatter):
     """One JSON object per line: ts, level, logger, message, request_id."""
 
@@ -94,8 +108,20 @@ class JsonFormatter(logging.Formatter):
             "request_id": getattr(record, "request_id", "-"),
         }
         if record.exc_info:
-            payload["exc"] = self.formatException(record.exc_info)
+            payload["exc"] = redact(self.formatException(record.exc_info))
+        if record.stack_info:
+            payload["stack"] = redact(self.formatStack(record.stack_info))
         return json.dumps(payload, ensure_ascii=False)
+
+
+def _apply_redacting_formatter(handler: logging.Handler, fmt: str) -> None:
+    if fmt == "json":
+        if not isinstance(handler.formatter, JsonFormatter):
+            handler.setFormatter(JsonFormatter())
+        return
+    current = handler.formatter or logging.Formatter()
+    if not isinstance(current, RedactingFormatter):
+        handler.setFormatter(RedactingFormatter(current))
 
 
 def configure_logging() -> None:
@@ -104,7 +130,20 @@ def configure_logging() -> None:
     loggers. Idempotent: existing handlers are upgraded in place instead of
     duplicated."""
     fmt = os.environ.get("JB_LOG_FORMAT", "text").strip().lower()
-    for logger_name in ("", "uvicorn", "uvicorn.error", "uvicorn.access"):
+    # uvicorn installs handlers on its own loggers only, so app records would
+    # otherwise die at the root logger's lastResort WARNING handler (root has
+    # no handlers) and app INFO lines would never emit in any mode.
+    app_logger = logging.getLogger("journal_browser")
+    if not app_logger.handlers:
+        handler = logging.StreamHandler()
+        if fmt == "json":
+            handler.setFormatter(JsonFormatter())
+        else:
+            handler.setFormatter(RedactingFormatter(logging.Formatter(DEFAULT_TEXT_FORMAT)))
+        app_logger.addHandler(handler)
+    app_logger.setLevel(logging.INFO)
+
+    for logger_name in ("", "uvicorn", "uvicorn.error", "uvicorn.access", "journal_browser"):
         logger_obj = logging.getLogger(logger_name)
         for filter_cls in (RequestContextFilter, RedactionFilter):
             if not any(isinstance(f, filter_cls) for f in logger_obj.filters):
@@ -114,19 +153,4 @@ def configure_logging() -> None:
                 handler.addFilter(RequestContextFilter())
             if not any(isinstance(f, RedactionFilter) for f in handler.filters):
                 handler.addFilter(RedactionFilter())
-            if fmt == "json" and not isinstance(handler.formatter, JsonFormatter):
-                handler.setFormatter(JsonFormatter())
-    # uvicorn installs handlers on its own loggers only, so app records would
-    # otherwise die at the root logger's lastResort WARNING handler (root has
-    # no handlers) and app INFO lines would never emit in any mode.
-    app_logger = logging.getLogger("journal_browser")
-    if not app_logger.handlers:
-        handler = logging.StreamHandler()
-        handler.addFilter(RequestContextFilter())
-        handler.addFilter(RedactionFilter())
-        if fmt == "json":
-            handler.setFormatter(JsonFormatter())
-        else:
-            handler.setFormatter(logging.Formatter("%(levelname)s [%(request_id)s] %(message)s"))
-        app_logger.addHandler(handler)
-    app_logger.setLevel(logging.INFO)
+            _apply_redacting_formatter(handler, fmt)
