@@ -26,6 +26,7 @@ from typing import Any
 import numpy as np
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import defer
 
 from ...db import get_engine
 from ...models import MapperArtifact, MapperProject, MapperWork
@@ -375,7 +376,9 @@ async def run_build(handle: Any, project: MapperProject, spec: dict[str, Any]) -
     handle.progress(stage="Loading works", done=0, total=1)
     async with maker() as session:
         result = await session.execute(
-            select(MapperWork).where(MapperWork.openalex_id.in_(openalex_ids))
+            select(MapperWork)
+            .where(MapperWork.openalex_id.in_(openalex_ids))
+            .options(defer(MapperWork.embedding), defer(MapperWork.embedding_text_hash))
         )
         rows = list(result.scalars())
     by_oaid = {r.openalex_id: r for r in rows if r.openalex_id}

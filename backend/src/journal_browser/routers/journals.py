@@ -9,6 +9,7 @@ from fastapi.responses import Response
 from pydantic import BeforeValidator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer, load_only
 
 from ..config import get_settings
 from ..db import get_session
@@ -511,7 +512,21 @@ async def export_shortlist(
     order. Every requested ISSN-L with a journal row exports, including rows
     below the browse corpus cutoff: the user saved them deliberately."""
     requested = _batch_issn_ls(issn_l)
-    found = await session.scalars(select(Journal).where(Journal.issn_l.in_(requested)))
+    found = await session.scalars(
+        select(Journal)
+        .where(Journal.issn_l.in_(requested))
+        .options(
+            load_only(
+                Journal.issn_l,
+                Journal.title,
+                Journal.issns,
+                Journal.publisher_canonical,
+                Journal.publisher_name,
+                Journal.doaj_homepage_url,
+                Journal.homepage_url,
+            )
+        )
+    )
     by_issn = {journal.issn_l: journal for journal in found}
     venues = [
         ExportVenue(
@@ -999,7 +1014,16 @@ async def _build_journal_detail(
     year_range: tuple[int, int] | None,
     include_gaps: bool,
 ) -> tuple[Any, JournalDetailResponse | None]:
-    journal = await session.scalar(select(Journal).where(Journal.issn_l == issn_key))
+    journal = await session.scalar(
+        select(Journal)
+        .where(Journal.issn_l == issn_key)
+        .options(
+            defer(Journal.embedding),
+            defer(Journal.search_vector),
+            defer(Journal.search_text),
+            defer(Journal.embedding_text_hash),
+        )
+    )
     if journal is None or _is_ignored(journal.issn_l):
         return await cache_epoch(session), None
 

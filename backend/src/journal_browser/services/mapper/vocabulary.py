@@ -66,14 +66,14 @@ def flatten_inverted(inverted: dict[str, list[int]] | None) -> str:
 async def _paper_texts(session: AsyncSession, project_id: str, states: list[str]) -> list[str]:
     """Title plus abstract of the project's papers in the given states."""
     rows = await session.execute(
-        select(MapperWork)
+        select(MapperWork.title, MapperWork.abstract)
         .join(MapperProjectPaper, MapperProjectPaper.work_id == MapperWork.id)
         .where(MapperProjectPaper.project_id == project_id)
         .where(MapperProjectPaper.state.in_(states))
     )
     texts: list[str] = []
-    for work in rows.scalars():
-        parts = [part for part in (work.title, work.abstract) if part]
+    for title, abstract in rows.all():
+        parts = [part for part in (title, abstract) if part]
         if parts:
             texts.append(". ".join(parts))
     return texts

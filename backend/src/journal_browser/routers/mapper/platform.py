@@ -12,6 +12,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 from ...config import get_settings
 from ...db import get_session
@@ -83,7 +84,25 @@ async def list_papers(
     session: SessionDep,
     state: list[str] | None = None,
 ) -> list[schemas.PaperOut]:
-    pairs = await projects.papers(session, project.id, states=state)
+    pairs = await projects.papers(
+        session,
+        project.id,
+        states=state,
+        work_options=(
+            load_only(
+                MapperWork.id,
+                MapperWork.title,
+                MapperWork.year,
+                MapperWork.type,
+                MapperWork.venue,
+                MapperWork.doi,
+                MapperWork.openalex_id,
+                MapperWork.cited_by,
+                MapperWork.sources,
+                MapperWork.is_retracted,
+            ),
+        ),
+    )
     return [
         schemas.PaperOut(
             work_id=paper.work_id,

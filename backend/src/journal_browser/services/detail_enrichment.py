@@ -13,6 +13,7 @@ from typing import Any
 
 from sqlalchemy import Integer, bindparam, case, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 from ..config import normalize_work_type
 from ..identifiers import registrable_host
@@ -91,6 +92,18 @@ async def _store_by_doi(
             .where(
                 OpenalexWork.institution_id == institution_id,
                 OpenalexWork.doi_normalized.in_(dois),
+            )
+            .options(
+                load_only(
+                    OpenalexWork.institution_id,
+                    OpenalexWork.w_id,
+                    OpenalexWork.doi_normalized,
+                    OpenalexWork.cited_by_count,
+                    OpenalexWork.oa_status,
+                    OpenalexWork.fwci,
+                    OpenalexWork.is_retracted,
+                    OpenalexWork.work_type,
+                )
             )
             .order_by(oa_openness_desc(OpenalexWork.oa_status), OpenalexWork.w_id)
         )

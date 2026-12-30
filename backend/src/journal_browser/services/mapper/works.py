@@ -42,6 +42,7 @@ from bibliocanon.work import Work
 from bibliofabric.openalex.models import Work as OpenAlexWork
 from sqlalchemy import delete, exists, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from ...config import get_settings
 from ...models import MapperWork
@@ -364,7 +365,9 @@ async def _rows_for_pids(session: AsyncSession, pids: list[Pid]) -> dict[str, Ma
         if not values:
             continue
         result = await session.execute(
-            select(MapperWork).where(_COLUMN_OF_SCHEME[scheme].in_(values))
+            select(MapperWork)
+            .where(_COLUMN_OF_SCHEME[scheme].in_(values))
+            .options(defer(MapperWork.embedding), defer(MapperWork.embedding_text_hash))
         )
         for row in result.scalars():
             for scheme_name, value in _row_ids(row):
@@ -422,7 +425,11 @@ async def _find_conflicting_rows(session: AsyncSession, ids: dict[str, str]) -> 
             clauses.append(column == value)
     if not clauses:
         return []
-    result = await session.execute(select(MapperWork).where(or_(*clauses)))
+    result = await session.execute(
+        select(MapperWork)
+        .where(or_(*clauses))
+        .options(defer(MapperWork.embedding), defer(MapperWork.embedding_text_hash))
+    )
     return list(result.scalars())
 
 
@@ -796,11 +803,16 @@ async def upsert_openalex(session: AsyncSession, works: list[OpenAlexWork]) -> d
     return out
 
 
-async def get_works(session: AsyncSession, ids: list[int]) -> list[MapperWork]:
+async def get_works(
+    session: AsyncSession, ids: list[int], *, include_embedding: bool = False
+) -> list[MapperWork]:
     """Rows by mapper_works id, in input order."""
     if not ids:
         return []
-    result = await session.execute(select(MapperWork).where(MapperWork.id.in_(ids)))
+    stmt = select(MapperWork).where(MapperWork.id.in_(ids))
+    if not include_embedding:
+        stmt = stmt.options(defer(MapperWork.embedding), defer(MapperWork.embedding_text_hash))
+    result = await session.execute(stmt)
     by_id = {row.id: row for row in result.scalars()}
     return [by_id[i] for i in ids if i in by_id]
 
@@ -832,7 +844,7 @@ async def ensure_embeddings(session: AsyncSession, ids: list[int]) -> None:
     """Embed rows whose text changed or has no vector yet."""
     if not ids:
         return
-    rows = await get_works(session, ids)
+    rows = await get_works(session, ids, include_embedding=True)
     todo = []
     for row in rows:
         passage = _passage_of(row)
