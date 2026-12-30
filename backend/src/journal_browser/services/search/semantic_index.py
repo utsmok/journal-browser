@@ -33,14 +33,13 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ...config import get_settings
-from ...db import get_engine
+from ...db import get_inner_engine
 from ...queries import cache_epoch
 from ..cache import current_build, digest
 from ..embeddings import DIMENSION
@@ -60,8 +59,6 @@ COPY_TRAILER = b"\xff\xff"
 #: The fields of a kept corpus file, in order; a file of another model
 # (its vectors have another dimension) or an older schema is not a hit.
 FILE_FIELDS = ("issn", "journal", "has_works", "deal_covered", "diamond", "vector")
-
-_UNSET: Any = object()
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,13 +169,14 @@ async def get_corpus(
     institution_id: int,
     active: bool,
     vouched: bool,
-    epoch: Any = _UNSET,
+    current: bool = False,
 ) -> Corpus:
     """The corpus for the scope as of the current epoch. Built on first
     use (the caller waits), rebuilt on an epoch bump or an ignore-list
-    edit with the previous corpus answering meanwhile."""
-    if epoch is _UNSET:
-        epoch = await cache_epoch(session)
+    edit with the previous corpus answering meanwhile. ``current`` makes
+    the caller wait for that rebuild too: a filtered list from old flags
+    would otherwise be cached under the new epoch."""
+    epoch = await cache_epoch(session)
     key = (institution_id, active, vouched, epoch, _ignored_key())
     corpus = _corpora.get(key)
     if corpus is not None:
@@ -190,7 +188,7 @@ async def get_corpus(
         _building[key] = task
         task.add_done_callback(partial(_built, key))
     previous = next((c for k, c in reversed(_corpora.items()) if k[:3] == key[:3]), None)
-    if previous is not None:
+    if previous is not None and not current:
         return previous
     # Nothing to serve from yet: shielded, so a visitor hanging up does
     # not cancel the build everybody else is waiting for.
@@ -214,7 +212,7 @@ async def _build(key: tuple) -> Corpus:
     corpus = await asyncio.to_thread(_load_file, path) if path is not None else None
     if corpus is None:
         try:
-            async with async_sessionmaker(get_engine(), expire_on_commit=False)() as session:
+            async with async_sessionmaker(get_inner_engine(), expire_on_commit=False)() as session:
                 payload, flags = await _copy(session, institution_id, active, vouched)
             corpus = await asyncio.to_thread(_parse, payload, flags)
             del payload, flags

@@ -7,6 +7,7 @@ proceedings exclusion and ignore-list apply to every suggestion; the
 oa_type case is shared via search.oa_type_case."""
 
 import asyncio
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -56,7 +57,6 @@ from .cache import (
     swr_put,
     swr_schedule,
 )
-from .concurrency import together
 from .facets import author_facets
 from .search import base_query, escape_like, oa_type_case, semantic_index
 from .work_sources import authorships_by_wid, openalex_only_works_for_author
@@ -922,8 +922,6 @@ async def _similar_sections(
     institution_id: int,
     journal_rows: list[Any],
     embeddings: dict[str, Any],
-    *,
-    epoch: Any = semantic_index._UNSET,
 ) -> tuple[dict[str, list[dict[str, Any]]], list[dict[str, Any]]]:
     """({"all","deals","diamond"}, alternatives) around the author's venues.
 
@@ -945,7 +943,7 @@ async def _similar_sections(
         institution_id=institution_id,
         active=True,
         vouched=True,
-        epoch=epoch,
+        current=True,
     )
     sources = [
         row
@@ -1259,8 +1257,20 @@ def _author_profile_factory(iid: int, pure_uuid: str, year_range: tuple[int, int
     return _factory
 
 
-async def _orcid_works_matched(session: AsyncSession, iid: int, pure_uuid: str) -> int:
-    return (
+async def _orcid_evidence(session: AsyncSession, iid: int, pure_uuid: str) -> dict[str, Any] | None:
+    """ORCID-derived facts for the author page: the stored sync record,
+    the DOI-matched works count, employments, and the OpenAIRE person
+    fetched by the same ORCID. None when no ORCID read is stored, so the
+    frontend hides the block instead of rendering empty sections."""
+    record = await session.scalar(
+        select(AuthorOrcidRecord).where(
+            AuthorOrcidRecord.institution_id == iid,
+            AuthorOrcidRecord.author_pure_uuid == pure_uuid,
+        )
+    )
+    if record is None:
+        return None
+    works_matched = (
         await session.scalar(
             select(func.count())
             .select_from(AuthorOrcidWork)
@@ -1271,43 +1281,27 @@ async def _orcid_works_matched(session: AsyncSession, iid: int, pure_uuid: str) 
         )
         or 0
     )
-
-
-async def _orcid_employments(session: AsyncSession, iid: int, pure_uuid: str) -> list[Any]:
-    return list(
-        (
-            await session.scalars(
-                select(AuthorOrcidEmployment)
-                .where(
-                    AuthorOrcidEmployment.institution_id == iid,
-                    AuthorOrcidEmployment.author_pure_uuid == pure_uuid,
-                )
-                .order_by(
-                    AuthorOrcidEmployment.end_date.is_not(None),
-                    AuthorOrcidEmployment.end_date.desc(),
-                    AuthorOrcidEmployment.start_date.desc(),
-                    AuthorOrcidEmployment.entry_index,
-                )
+    employments = (
+        await session.scalars(
+            select(AuthorOrcidEmployment)
+            .where(
+                AuthorOrcidEmployment.institution_id == iid,
+                AuthorOrcidEmployment.author_pure_uuid == pure_uuid,
             )
-        ).all()
-    )
-
-
-async def _orcid_openaire(session: AsyncSession, iid: int, orcid: str) -> Any:
-    return await session.scalar(
+            .order_by(
+                AuthorOrcidEmployment.end_date.is_not(None),
+                AuthorOrcidEmployment.end_date.desc(),
+                AuthorOrcidEmployment.start_date.desc(),
+                AuthorOrcidEmployment.entry_index,
+            )
+        )
+    ).all()
+    openaire = await session.scalar(
         select(OpenairePerson).where(
             OpenairePerson.institution_id == iid,
-            OpenairePerson.orcid == orcid,
+            OpenairePerson.orcid == record.orcid,
         )
     )
-
-
-def _format_orcid_evidence(
-    record: Any,
-    works_matched: int,
-    employments: list[Any],
-    openaire: Any,
-) -> dict[str, Any]:
     return {
         "orcid": record.orcid,
         "status": record.status,
@@ -1337,37 +1331,23 @@ def _format_orcid_evidence(
     }
 
 
-async def _orcid_evidence(session: AsyncSession, iid: int, pure_uuid: str) -> dict[str, Any] | None:
-    """ORCID-derived facts for the author page: the stored sync record,
-    the DOI-matched works count, employments, and the OpenAIRE person
-    fetched by the same ORCID. None when no ORCID read is stored, so the
-    frontend hides the block instead of rendering empty sections."""
-    record = await session.scalar(
-        select(AuthorOrcidRecord).where(
-            AuthorOrcidRecord.institution_id == iid,
-            AuthorOrcidRecord.author_pure_uuid == pure_uuid,
-        )
-    )
-    if record is None:
-        return None
-    orcid = record.orcid
-    works_matched, employments, openaire = await together(
-        session,
-        [
-            lambda s: _orcid_works_matched(s, iid, pure_uuid),
-            lambda s: _orcid_employments(s, iid, pure_uuid),
-            lambda s: _orcid_openaire(s, iid, orcid),
-        ],
-    )
-    return _format_orcid_evidence(record, works_matched, employments, openaire)
-
-
-async def _author_people_and_portal(
-    session: AsyncSession, institution: Institution, pure_uuid: str
-) -> tuple[dict[str, Any] | None, str | None]:
-    """people.utwente.nl profile (served when uuid-verified or admin-confirmed)
-    plus the resolved research portal URL."""
+async def _build_author_profile(
+    session: AsyncSession,
+    institution: Institution,
+    pure_uuid: str,
+    *,
+    year_range: tuple[int, int] | None = None,
+) -> tuple[Any, dict[str, Any] | None]:
+    """Uncached profile build; returns (epoch, bundle | None)."""
     iid = institution.id
+    author = await session.scalar(
+        select(Author).where(Author.institution_id == iid, Author.pure_uuid == pure_uuid)
+    )
+    if author is None:
+        return await cache_epoch(session), None
+
+    # people.utwente.nl profile: served when uuid-verified, or when the
+    # admin confirmed the (name-only) candidate identity row.
     people_row = await session.scalar(
         select(PeopleUtwentePerson).where(
             PeopleUtwentePerson.institution_id == iid,
@@ -1414,24 +1394,6 @@ async def _author_people_and_portal(
         )
         if has_portal_binding and institution.research_portal_url:
             research_portal_url = f"{institution.research_portal_url}/en/persons/{pure_uuid}"
-    return people_section, research_portal_url
-
-
-async def _build_author_profile(
-    session: AsyncSession,
-    institution: Institution,
-    pure_uuid: str,
-    *,
-    year_range: tuple[int, int] | None = None,
-) -> tuple[Any, dict[str, Any] | None]:
-    """Uncached profile build; returns (epoch, bundle | None)."""
-    iid = institution.id
-    # Wave 1: author existence gate.
-    author = await session.scalar(
-        select(Author).where(Author.institution_id == iid, Author.pure_uuid == pure_uuid)
-    )
-    if author is None:
-        return await cache_epoch(session), None
 
     work_join = author_works_join(iid, pure_uuid)
     in_window = (
@@ -1439,227 +1401,128 @@ async def _build_author_profile(
         Work.retired_at.is_(None),
         *work_year_window(institution, year_range),
     )
-
-    from .collaborations import top_partners_for_author
-    from .research_outputs import author_research_outputs
-
-    async def _q_work_rows(s: AsyncSession) -> list[Any]:
-        return list(
-            (
-                await s.execute(
-                    select(
-                        Work.pure_uuid,
-                        Work.title,
-                        Work.year,
-                        Work.doi_normalized,
-                        Work.oa_status,
-                        Work.work_type,
-                        Work.journal_issn_l,
-                        Journal.title.label("journal_title"),
-                    )
-                    .join(AuthorWork, work_join)
-                    .outerjoin(Journal, Journal.issn_l == Work.journal_issn_l)
-                    .where(*in_window)
-                    .order_by(Work.year.desc(), func.lower(Work.title).collate("C"))
-                    .limit(WORKS_CAP)
-                )
-            ).all()
-        )
-
-    async def _q_book_rows(s: AsyncSession) -> list[Any]:
-        # The author's Pure books ride along in the works list. harvest drops
-        # author_works edges to book types, so the join above never sees them
-        # — but the records exist (linked via work_pure_authors) and belong on
-        # the page. They stay OUT of every count: n_works, oa_by_year and the
-        # journals table aggregate over the AuthorWork edges below, untouched.
-        return list(
-            (
-                await s.execute(
-                    select(
-                        Work.pure_uuid,
-                        Work.title,
-                        Work.year,
-                        Work.doi_normalized,
-                        Work.oa_status,
-                        Work.work_type,
-                        Work.journal_issn_l,
-                        Journal.title.label("journal_title"),
-                    )
-                    .join(
-                        WorkPureAuthor,
-                        (WorkPureAuthor.institution_id == iid)
-                        & (WorkPureAuthor.work_pure_uuid == Work.pure_uuid),
-                    )
-                    .outerjoin(Journal, Journal.issn_l == Work.journal_issn_l)
-                    .where(
-                        Work.institution_id == iid,
-                        Work.retired_at.is_(None),
-                        *work_year_window(institution, year_range),
-                        WorkPureAuthor.person_uuid == pure_uuid,
-                        work_type_normalized(Work.work_type).in_(("book", "monograph")),
-                    )
-                    .order_by(Work.year.desc(), func.lower(Work.title).collate("C"))
-                )
-            ).all()
-        )
-
-    async def _q_year_rows(s: AsyncSession) -> list[Any]:
-        return list(
-            (
-                await s.execute(
-                    select(Work.year, Work.oa_status, func.count().label("n"))
-                    .join(AuthorWork, work_join)
-                    .where(*in_window)
-                    .group_by(Work.year, Work.oa_status)
-                )
-            ).all()
-        )
-
-    async def _q_orcid_record(s: AsyncSession) -> Any:
-        return await s.scalar(
-            select(AuthorOrcidRecord).where(
-                AuthorOrcidRecord.institution_id == iid,
-                AuthorOrcidRecord.author_pure_uuid == author.pure_uuid,
+    work_rows = (
+        await session.execute(
+            select(
+                Work.pure_uuid,
+                Work.title,
+                Work.year,
+                Work.doi_normalized,
+                Work.oa_status,
+                Work.work_type,
+                Work.journal_issn_l,
+                Journal.title.label("journal_title"),
             )
+            .join(AuthorWork, work_join)
+            .outerjoin(Journal, Journal.issn_l == Work.journal_issn_l)
+            .where(*in_window)
+            .order_by(Work.year.desc(), func.lower(Work.title).collate("C"))
+            .limit(WORKS_CAP)
         )
+    ).all()
 
-    # Wave 2: independent primary reads in parallel.
-    (
-        (people_section, research_portal_url),
-        work_rows,
-        book_rows,
-        year_rows,
-        journal_rows,
-        (openalex_section, openalex_only_count),
-        top_partners,
-        research_outputs,
-        orcid_record,
-        epoch,
-    ) = await together(
-        session,
-        [
-            lambda s: _author_people_and_portal(s, institution, pure_uuid),
-            _q_work_rows,
-            _q_book_rows,
-            _q_year_rows,
-            lambda s: _author_journals(s, institution, pure_uuid),
-            lambda s: _openalex_only_section(s, institution, author, year_range),
-            lambda s: top_partners_for_author(s, institution, author.pure_uuid, year_range),
-            lambda s: author_research_outputs(s, institution, author.pure_uuid),
-            _q_orcid_record,
-            cache_epoch,
-        ],
-    )
-
+    # The author's Pure books ride along in the works list. harvest drops
+    # author_works edges to book types, so the join above never sees them
+    # — but the records exist (linked via work_pure_authors) and belong on
+    # the page. They stay OUT of every count: n_works, oa_by_year and the
+    # journals table aggregate over the AuthorWork edges below, untouched.
+    book_rows = (
+        await session.execute(
+            select(
+                Work.pure_uuid,
+                Work.title,
+                Work.year,
+                Work.doi_normalized,
+                Work.oa_status,
+                Work.work_type,
+                Work.journal_issn_l,
+                Journal.title.label("journal_title"),
+            )
+            .join(
+                WorkPureAuthor,
+                (WorkPureAuthor.institution_id == iid)
+                & (WorkPureAuthor.work_pure_uuid == Work.pure_uuid),
+            )
+            .outerjoin(Journal, Journal.issn_l == Work.journal_issn_l)
+            .where(
+                Work.institution_id == iid,
+                Work.retired_at.is_(None),
+                *work_year_window(institution, year_range),
+                WorkPureAuthor.person_uuid == pure_uuid,
+                work_type_normalized(Work.work_type).in_(("book", "monograph")),
+            )
+            .order_by(Work.year.desc(), func.lower(Work.title).collate("C"))
+        )
+    ).all()
     known_uuids = {row.pure_uuid for row in work_rows}
     all_work_rows = sorted(
         [*work_rows, *(r for r in book_rows if r.pure_uuid not in known_uuids)],
         key=lambda r: (-(r.year or 0), (r.title or "").lower()),
     )
 
+    # One batched OpenAlex store lookup for every DOI on the page: lowest
+    # w_id wins deterministically when several store rows share a DOI.
+    oa_ids_by_doi: dict[str, str] = {}
     works_dois = sorted({row.doi_normalized for row in all_work_rows if row.doi_normalized})
-    journal_issns = [row.issn_l for row in journal_rows]
-
-    # Wave 3: dependent enrichments (DOI signals, merged Journal topics +
-    # embedding, and ORCID details) in parallel.
-    wave3_tasks: list[tuple[str, Any]] = []
     if works_dois:
+        oa_rows = (
+            await session.execute(
+                select(OpenalexWork.doi_normalized, func.min(OpenalexWork.w_id).label("w_id"))
+                .where(
+                    OpenalexWork.institution_id == iid,
+                    OpenalexWork.doi_normalized.in_(works_dois),
+                )
+                .group_by(OpenalexWork.doi_normalized)
+            )
+        ).all()
+        oa_ids_by_doi = {row.doi_normalized: row.w_id for row in oa_rows}
 
-        async def _q_oa_ids(s: AsyncSession) -> dict[str, str]:
-            # One batched OpenAlex store lookup for every DOI on the page:
-            # lowest w_id wins deterministically when several store rows share a DOI.
-            oa_rows = (
-                await s.execute(
-                    select(OpenalexWork.doi_normalized, func.min(OpenalexWork.w_id).label("w_id"))
-                    .where(
-                        OpenalexWork.institution_id == iid,
-                        OpenalexWork.doi_normalized.in_(works_dois),
+    # Per-DOI work-signal rows for the works table (Crossref retraction
+    # notice, Europe PMC free copy, OpenCitations count on rows the
+    # store misses): the same lookups the journal works tab serves.
+    notices: dict[str, str | None] = {}
+    pmcids: dict[str, str | None] = {}
+    opencitations: dict[str, int] = {}
+    if works_dois:
+        notices = {
+            row.doi: row.notice_doi
+            for row in (
+                await session.execute(
+                    select(WorkRetraction.doi, WorkRetraction.notice_doi).where(
+                        WorkRetraction.doi.in_(works_dois)
                     )
-                    .group_by(OpenalexWork.doi_normalized)
                 )
             ).all()
-            return {row.doi_normalized: row.w_id for row in oa_rows}
-
-        async def _q_notices(s: AsyncSession) -> dict[str, str | None]:
-            return {
-                row.doi: row.notice_doi
-                for row in (
-                    await s.execute(
-                        select(WorkRetraction.doi, WorkRetraction.notice_doi).where(
-                            WorkRetraction.doi.in_(works_dois)
-                        )
+        }
+        pmcids = {
+            row.doi: row.pmcid
+            for row in (
+                await session.execute(
+                    select(WorkFullText.doi, WorkFullText.pmcid).where(
+                        WorkFullText.doi.in_(works_dois), WorkFullText.in_epmc.is_(True)
                     )
-                ).all()
-            }
-
-        async def _q_pmcids(s: AsyncSession) -> dict[str, str | None]:
-            return {
-                row.doi: row.pmcid
-                for row in (
-                    await s.execute(
-                        select(WorkFullText.doi, WorkFullText.pmcid).where(
-                            WorkFullText.doi.in_(works_dois), WorkFullText.in_epmc.is_(True)
-                        )
+                )
+            ).all()
+        }
+        opencitations = {
+            row.doi: row.citation_count
+            for row in (
+                await session.execute(
+                    select(WorkCitationCount.doi, WorkCitationCount.citation_count).where(
+                        WorkCitationCount.doi.in_(works_dois)
                     )
-                ).all()
-            }
+                )
+            ).all()
+        }
 
-        async def _q_opencitations(s: AsyncSession) -> dict[str, int]:
-            return {
-                row.doi: row.citation_count
-                for row in (
-                    await s.execute(
-                        select(WorkCitationCount.doi, WorkCitationCount.citation_count).where(
-                            WorkCitationCount.doi.in_(works_dois)
-                        )
-                    )
-                ).all()
-            }
-
-        wave3_tasks.extend(
-            [
-                ("oa_ids", _q_oa_ids),
-                ("notices", _q_notices),
-                ("pmcids", _q_pmcids),
-                ("opencitations", _q_opencitations),
-            ]
+    year_rows = (
+        await session.execute(
+            select(Work.year, Work.oa_status, func.count().label("n"))
+            .join(AuthorWork, work_join)
+            .where(*in_window)
+            .group_by(Work.year, Work.oa_status)
         )
-
-    if journal_issns:
-
-        async def _q_journal_meta(s: AsyncSession) -> list[Any]:
-            return list(
-                (
-                    await s.execute(
-                        select(Journal.issn_l, Journal.topics, Journal.embedding).where(
-                            Journal.issn_l.in_(journal_issns)
-                        )
-                    )
-                ).all()
-            )
-
-        wave3_tasks.append(("journal_meta", _q_journal_meta))
-
-    if orcid_record is not None:
-        orcid = orcid_record.orcid
-        wave3_tasks.extend(
-            [
-                ("orcid_works", lambda s: _orcid_works_matched(s, iid, author.pure_uuid)),
-                ("orcid_employments", lambda s: _orcid_employments(s, iid, author.pure_uuid)),
-                ("orcid_openaire", lambda s: _orcid_openaire(s, iid, orcid)),
-            ]
-        )
-
-    wave3: dict[str, Any] = {}
-    if wave3_tasks:
-        wave3_values = await together(session, [fn for _name, fn in wave3_tasks])
-        wave3 = dict(zip((name for name, _fn in wave3_tasks), wave3_values, strict=True))
-
-    oa_ids_by_doi: dict[str, str] = wave3.get("oa_ids", {})
-    notices: dict[str, str | None] = wave3.get("notices", {})
-    pmcids: dict[str, str | None] = wave3.get("pmcids", {})
-    opencitations: dict[str, int] = wave3.get("opencitations", {})
-
+    ).all()
     by_year: dict[int, dict[str, int]] = {}
     for row in year_rows:
         bucket = by_year.setdefault(
@@ -1670,8 +1533,16 @@ async def _build_author_profile(
             bucket[row.oa_status] += row.n
     oa_by_year = [by_year[year] for year in sorted(by_year, reverse=True)]
 
-    journal_meta = wave3.get("journal_meta", [])
+    journal_rows = await _author_journals(session, institution, pure_uuid)
+    journal_meta: Sequence[Any] = []
     if journal_rows:
+        journal_meta = (
+            await session.execute(
+                select(Journal.issn_l, Journal.topics, Journal.embedding).where(
+                    Journal.issn_l.in_([row.issn_l for row in journal_rows])
+                )
+            )
+        ).all()
         topics_by_issn = {row.issn_l: row.topics or [] for row in journal_meta}
         # Same proportional spread as the ingest-time primary_topic (see
         # topics.topic_mass).
@@ -1683,26 +1554,20 @@ async def _build_author_profile(
         for name, n in sorted(mass.items(), key=lambda kv: (-kv[1], kv[0]))[:8]
     ]
 
-    embeddings: dict[str, Any] = {
-        row.issn_l: row.embedding for row in journal_meta if row.embedding is not None
-    }
-    # Wave 4: in-memory similarity scoring + 1 batched hydration query.
-    similar, alternatives = await _similar_sections(
-        session, iid, journal_rows, embeddings, epoch=epoch
-    )
+    embeddings = {row.issn_l: row.embedding for row in journal_meta if row.embedding is not None}
+    similar, alternatives = await _similar_sections(session, iid, journal_rows, embeddings)
 
-    orcid_evidence = (
-        _format_orcid_evidence(
-            orcid_record,
-            wave3["orcid_works"],
-            wave3["orcid_employments"],
-            wave3["orcid_openaire"],
-        )
-        if orcid_record is not None
-        else None
+    openalex_section, openalex_only_count = await _openalex_only_section(
+        session, institution, author, year_range
     )
+    from .collaborations import top_partners_for_author
 
-    return epoch, {
+    top_partners = await top_partners_for_author(session, institution, author.pure_uuid, year_range)
+    from .research_outputs import author_research_outputs
+
+    research_outputs = await author_research_outputs(session, institution, author.pure_uuid)
+
+    return await cache_epoch(session), {
         "author": {
             "pure_uuid": author.pure_uuid,
             "name": author.name,
@@ -1717,7 +1582,7 @@ async def _build_author_profile(
             "n_works": author.n_works,
             "people": people_section,
             "research_portal_url": research_portal_url,
-            "orcid_evidence": orcid_evidence,
+            "orcid_evidence": await _orcid_evidence(session, iid, author.pure_uuid),
         },
         "oa_by_year": oa_by_year,
         "journals": [

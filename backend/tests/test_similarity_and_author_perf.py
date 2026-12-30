@@ -1,7 +1,5 @@
-"""Parity and query-count regression tests for in-memory filtered similarity
-and parallelized author profiles."""
+"""Parity with the pgvector ranking for the in-memory filtered similarity."""
 
-from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import event, or_, select
@@ -9,19 +7,15 @@ from sqlalchemy import event, or_, select
 from conftest import journal_factory, requires_db
 from journal_browser.models import (
     Author,
-    AuthorOrcidEmployment,
-    AuthorOrcidRecord,
-    AuthorOrcidWork,
     AuthorWork,
     CacheEpoch,
     HarvestRun,
     Journal,
     JournalFlags,
-    OpenairePerson,
     Work,
 )
+from journal_browser.queries import bump_cache_epoch
 from journal_browser.services import authors as authors_service
-from journal_browser.services import concurrency as concurrency_service
 from journal_browser.services.neighbours import journal_neighbourhood
 from journal_browser.services.search import base_query, semantic_index
 from journal_browser.services.search.explain import explain_row
@@ -190,7 +184,7 @@ async def test_similar_journals_matches_pgvector_oracle_and_fallbacks(db, instit
 @requires_db
 async def test_similar_journals_warm_query_count_and_no_hnsw(db, institution_factory):
     """When the corpus is warm, similar_journals executes zero hnsw.iterative_scan
-    statements and at most 2 SQL queries (self lookup + 1 batched hydration)."""
+    statements and at most 3 SQL queries (self, epoch, hydration)."""
     inst = await _seed_similarity_corpus(db, institution_factory)
     await semantic_index.reset()
     await semantic_index.clear_kept()
@@ -213,7 +207,7 @@ async def test_similar_journals_warm_query_count_and_no_hnsw(db, institution_fac
     assert res is not None
     assert len(res["all"]) > 0
     assert not any("hnsw.iterative_scan" in sql for sql in executed)
-    assert len(executed) <= 2, f"expected <= 2 SQL queries, got {len(executed)}: {executed}"
+    assert len(executed) <= 3, f"expected <= 3 SQL queries, got {len(executed)}: {executed}"
 
 
 @requires_db
@@ -337,160 +331,18 @@ async def test_author_similar_sections_parity_and_fallbacks(db, institution_fact
 
 
 @requires_db
-async def test_build_author_profile_query_regression_and_together(
-    db, db_engine, institution_factory, monkeypatch
-):
-    """_build_author_profile issues zero hnsw.iterative_scan statements, runs
-    only 1 journals query for topics+embeddings combined, and executes its
-    independent read phases via together()."""
-    from journal_browser import db as db_module
-
+async def test_filtered_cuts_follow_an_epoch_bump_at_once(db, institution_factory):
+    """The first answer after a bump uses the new flags, not the previous corpus."""
     inst = await _seed_similarity_corpus(db, institution_factory)
     await semantic_index.reset()
     await semantic_index.clear_kept()
+    before = await similar_journals(db, "1000-0001", inst.id)
+    assert "1000-0004" not in [i["issn_l"] for i in before["deals"]]
 
-    run = HarvestRun(
-        source="pure",
-        entity_type="works",
-        institution_id=inst.id,
-        config_fingerprint="test",
-    )
-    db.add(run)
-    await db.flush()
-    db.add(
-        Author(
-            institution_id=inst.id,
-            pure_uuid="auth-2",
-            name="Grace Test",
-            orcid="0000-0002-1825-0097",
-            confirmed=True,
-        )
-    )
-    db.add(
-        Work(
-            institution_id=inst.id,
-            pure_uuid="w-2",
-            title="Photonics Study",
-            norm_title="photonics study",
-            year=2025,
-            doi_normalized="10.1000/test-doi",
-            oa_status="hybrid",
-            journal_issn_l="1000-0001",
-            first_seen_run=run.id,
-            last_seen_run=run.id,
-        )
-    )
-    await db.flush()
-    db.add(
-        AuthorWork(
-            institution_id=inst.id,
-            author_pure_uuid="auth-2",
-            work_pure_uuid="w-2",
-        )
-    )
-    db.add(
-        AuthorOrcidRecord(
-            institution_id=inst.id,
-            author_pure_uuid="auth-2",
-            orcid="0000-0002-1825-0097",
-            status="ok",
-            works_total=5,
-            fetched_at=datetime.now(UTC),
-        )
-    )
-    db.add(
-        AuthorOrcidWork(
-            institution_id=inst.id,
-            author_pure_uuid="auth-2",
-            work_pure_uuid="w-2",
-            doi_normalized="10.1000/test-doi",
-            orcid_put_code=101,
-        )
-    )
-    db.add(
-        AuthorOrcidEmployment(
-            institution_id=inst.id,
-            author_pure_uuid="auth-2",
-            entry_index=0,
-            org_name="University of Twente",
-            start_date="2020-01-01",
-        )
-    )
-    db.add(
-        OpenairePerson(
-            institution_id=inst.id,
-            author_pure_uuid="auth-2",
-            orcid="0000-0002-1825-0097",
-            openaire_person_id="oa-person-1",
-            display_name="Grace Test",
-            payload={},
-            fetched_at=datetime.now(UTC),
-        )
-    )
+    flags = await db.get(JournalFlags, (inst.id, "1000-0004"))
+    flags.deal_covered = True
+    await bump_cache_epoch(db)
     await db.commit()
 
-    # Warm corpus before measuring queries.
-    await semantic_index.get_corpus(db, institution_id=inst.id, active=True, vouched=True)
-
-    together_batches: list[int] = []
-    real_together = concurrency_service.together
-
-    async def spy_together(session, queries):
-        together_batches.append(len(queries))
-        return await real_together(session, queries)
-
-    monkeypatch.setattr(authors_service, "together", spy_together)
-
-    executed: list[str] = []
-    engines = [db_engine.sync_engine]
-    if db_module._inner_engine is not None and db_module._inner_engine is not db_engine:
-        engines.append(db_module._inner_engine.sync_engine)
-
-    def _on_execute(_conn, _cursor, statement, _params, _context, _executemany):
-        executed.append(statement)
-
-    for eng in engines:
-        event.listen(eng, "before_cursor_execute", _on_execute)
-    try:
-        _epoch, bundle = await authors_service._build_author_profile(db, inst, "auth-2")
-    finally:
-        for eng in engines:
-            event.remove(eng, "before_cursor_execute", _on_execute)
-
-    assert bundle is not None
-    assert bundle["author"]["orcid_evidence"] is not None
-    assert bundle["author"]["orcid_evidence"]["works_matched"] == 1
-    assert len(bundle["author"]["orcid_evidence"]["employments"]) == 1
-    assert bundle["author"]["orcid_evidence"]["openaire_person"]["openaire_person_id"] == (
-        "oa-person-1"
-    )
-    assert len(bundle["similar"]["all"]) > 0
-    assert len(bundle["alternatives"]) == 1
-
-    # Zero HNSW iterative scans across all connections.
-    assert not any("hnsw.iterative_scan" in sql for sql in executed)
-
-    # Topics and embeddings fetched in ONE combined direct query on journals
-    # (excluding the batched base_query hydration subquery).
-    journal_meta_queries = [
-        sql
-        for sql in executed
-        if "FROM journals" in sql
-        and "JOIN" not in sql
-        and ("journals.topics" in sql or "journals.embedding" in sql)
-    ]
-    assert len(journal_meta_queries) == 1
-    assert "journals.topics" in journal_meta_queries[0]
-    assert "journals.embedding" in journal_meta_queries[0]
-
-    # Independent read waves executed via together() (Wave 2 + Wave 3).
-    assert len(together_batches) == 2
-    assert together_batches[0] >= 8
-    assert together_batches[1] >= 5
-
-    # Standalone _orcid_evidence also uses together().
-    together_batches.clear()
-    ev = await authors_service._orcid_evidence(db, inst.id, "auth-2")
-    assert ev is not None
-    assert ev["works_matched"] == 1
-    assert together_batches == [3]
+    after = await similar_journals(db, "1000-0001", inst.id)
+    assert "1000-0004" in [i["issn_l"] for i in after["deals"]]

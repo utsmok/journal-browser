@@ -5,7 +5,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...models import CacheEpoch, Journal
+from ...models import Journal
 from . import semantic_index
 from .explain import explain_row
 from .query import attach_apc_display, base_query
@@ -63,15 +63,11 @@ async def similar_journals(
     if unknown:
         raise ValueError(f"unknown similar_journals scopes: {unknown!r}")
 
-    epoch_sq = select(CacheEpoch.bumped_at).where(CacheEpoch.id == 1).scalar_subquery()
     self_row = (
         await session.execute(
-            select(
-                Journal.issn_l,
-                Journal.topics,
-                Journal.embedding,
-                epoch_sq.label("epoch"),
-            ).where(Journal.issn_l == issn_l.upper())
+            select(Journal.issn_l, Journal.topics, Journal.embedding).where(
+                Journal.issn_l == issn_l.upper()
+            )
         )
     ).first()
     if self_row is None:
@@ -88,7 +84,7 @@ async def similar_journals(
             institution_id=institution_id,
             active=True,
             vouched=True,
-            epoch=self_row.epoch,
+            current=True,
         )
         cuts = {key: (key, scope_defs[key][1]) for key in requested}
         ranked = await asyncio.to_thread(
