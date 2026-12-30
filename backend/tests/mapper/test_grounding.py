@@ -105,8 +105,32 @@ class _PubmedPage:
         self.meta = meta
 
 
+class FakeOls:
+    """Answers with no ontology hits."""
+
+    async def search(self, q, *, ontology=None, exact=False, rows=None):
+        return _Page([])
+
+
+class FakePubtator:
+    """Answers with no entity matches."""
+
+    @property
+    def entities(self):
+        return self
+
+    async def autocomplete(self, query, *, concept=None, limit=None):
+        return []
+
+
+#: Sources that answer nothing unless a test names them, so no test in this
+#: module waits on a live API.
+_OFFLINE = {"ols": FakeOls, "pubtator": FakePubtator}
+
+
 def _patch(monkeypatch, **sources) -> None:
-    for source, client in sources.items():
+    clients = {source: cls() for source, cls in _OFFLINE.items()} | sources
+    for source, client in clients.items():
 
         async def _get(c=client):
             return c
