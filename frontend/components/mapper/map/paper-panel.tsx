@@ -1,12 +1,15 @@
 "use client";
 
 import { X } from "lucide-react";
+import { useTranslations } from "next-intl";
 import * as React from "react";
 
 import { toBibtex } from "@/components/mapper/map/downloads";
 import type { LitFilter, Method, PanelState, Paper, Target } from "@/components/mapper/map/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useClipboardStatus } from "@/hooks/use-clipboard-status";
+import { useNonModalDialog } from "@/hooks/use-non-modal-dialog";
 import { formatInt } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -151,32 +154,22 @@ export function PaperPanel({
   onFilterMap: (filter: LitFilter) => void;
   onDismissGap?: (cellKey: string, dismissed: boolean) => void;
 }) {
-  const ref = React.useRef<HTMLDialogElement>(null);
+  const t = useTranslations("mapper");
   const closeRef = React.useRef<HTMLButtonElement>(null);
-  const headingId = React.useId();
   const open = state !== null;
-  const [copied, setCopied] = React.useState(false);
+  const { dialogRef, headingId } = useNonModalDialog({
+    open,
+    onClose,
+    initialFocusRef: closeRef,
+  });
+  const { copied, statusMessage, copy, reset } = useClipboardStatus({
+    announcement: t("panel.copiedBibtexStatus"),
+    timeoutMs: 1800,
+  });
 
   React.useEffect(() => {
-    setCopied(false);
-  }, [state]);
-
-  React.useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    if (open && !el.open) {
-      el.show();
-      closeRef.current?.focus();
-    }
-    if (!open && el.open) el.close();
-    if (!open) return;
-    // Non-modal dialogs get no Escape handling from the browser.
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+    reset();
+  }, [state, reset]);
 
   const methodLabels = React.useMemo(
     () => new Map(methods.map((m) => [m.id, m.label] as const)),
@@ -208,29 +201,26 @@ export function PaperPanel({
       });
   }, [state, allPapersById]);
 
-  const copyBibtex = async () => {
+  const copyBibtex = () => {
     if (!state) return;
     const list = state.mode === "paper" ? [state.paper] : state.papers;
-    try {
-      await navigator.clipboard.writeText(toBibtex(list));
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // Clipboard unavailable in insecure contexts.
-    }
+    void copy(toBibtex(list));
   };
 
   const cellKey = state && state.mode === "papers" ? state.cellKey : undefined;
 
   return (
     <dialog
-      ref={ref}
+      ref={dialogRef}
       aria-labelledby={headingId}
       className={cn(
         "fixed z-50 m-0 overscroll-contain border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] shadow-xl inset-x-0 bottom-0 top-auto h-[85dvh] max-h-[85dvh] w-full rounded-t-[var(--radius)] print:hidden min-[1024px]:inset-x-auto min-[1024px]:bottom-0 min-[1024px]:right-0 min-[1024px]:top-0 min-[1024px]:h-full min-[1024px]:max-h-full min-[1024px]:w-[440px] min-[1024px]:rounded-t-none min-[1024px]:rounded-l-[var(--radius)]",
         open ? "flex flex-col" : "hidden",
       )}
     >
+      <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {statusMessage}
+      </span>
       {state && (
         <>
           <div className="flex items-start justify-between gap-3 border-b border-[var(--border)] p-4">
@@ -259,9 +249,9 @@ export function PaperPanel({
                   variant="outline"
                   size="sm"
                   className="h-7 px-2 text-xs"
-                  onClick={() => void copyBibtex()}
+                  onClick={copyBibtex}
                 >
-                  {copied ? "Copied BibTeX" : "Copy BibTeX"}
+                  {copied ? t("panel.copiedBibtex") : t("panel.copyBibtex")}
                 </Button>
               </div>
               {cellKey && onDismissGap && (
@@ -273,7 +263,7 @@ export function PaperPanel({
               variant="ghost"
               size="icon"
               onClick={onClose}
-              aria-label="Close"
+              aria-label={t("close")}
               className="shrink-0"
             >
               <X className="size-4" aria-hidden />

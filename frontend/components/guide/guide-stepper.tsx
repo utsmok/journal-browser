@@ -84,7 +84,13 @@ export function GuideStepper({
                 >
                   {isDone ? <Check aria-hidden className="size-3.5" /> : step}
                 </span>
-                <span className="hidden truncate sm:inline">{t(STEP_KEYS[step])}</span>
+                <span className="sr-only sm:not-sr-only sm:truncate">{t(STEP_KEYS[step])}</span>
+                {isDone && (
+                  <>
+                    {" "}
+                    <span className="sr-only">{t("steps.completedSuffix")}</span>
+                  </>
+                )}
               </button>
             </li>
           );

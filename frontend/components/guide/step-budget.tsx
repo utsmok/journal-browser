@@ -1,9 +1,10 @@
 "use client";
 
-import { Check, Coins, Compass, Receipt, Sparkles } from "lucide-react";
+import { Coins, Compass, Receipt, Sparkles } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import { Input } from "@/components/ui/input";
+import { RadioCardGroup, type RadioCardOption } from "@/components/ui/radio-card-group";
 import type { BudgetMode } from "@/lib/api";
 import { formatEur } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -26,35 +27,30 @@ export function StepBudget({
 }) {
   const t = useTranslations("guide");
 
-  const options: {
-    mode: BudgetMode;
-    Icon: typeof Sparkles;
-    title: string;
-    desc: string;
-  }[] = [
+  const options: RadioCardOption<BudgetMode>[] = [
     {
-      mode: "none",
-      Icon: Sparkles,
+      value: "none",
+      icon: Sparkles,
       title: t("budget.noneTitle"),
-      desc: t("budget.noneDesc", { institution: instLabel }),
+      description: t("budget.noneDesc", { institution: instLabel }),
     },
     {
-      mode: "capped",
-      Icon: Coins,
+      value: "capped",
+      icon: Coins,
       title: t("budget.cappedTitle"),
-      desc: t("budget.cappedDesc"),
+      description: t("budget.cappedDesc"),
     },
     {
-      mode: "funder_pays",
-      Icon: Receipt,
+      value: "funder_pays",
+      icon: Receipt,
       title: t("budget.funderPaysTitle"),
-      desc: t("budget.funderPaysDesc"),
+      description: t("budget.funderPaysDesc"),
     },
     {
-      mode: "any",
-      Icon: Compass,
+      value: "any",
+      icon: Compass,
       title: t("budget.anyTitle"),
-      desc: t("budget.anyDesc"),
+      description: t("budget.anyDesc"),
     },
   ];
 
@@ -67,56 +63,12 @@ export function StepBudget({
         </p>
       </div>
 
-      <div role="radiogroup" aria-label={t("budget.heading")} className="grid gap-3 sm:grid-cols-2">
-        {options.map(({ mode, Icon, title, desc }) => {
-          const selected = budgetMode === mode;
-          return (
-            <button
-              key={mode}
-              type="button"
-              role="radio"
-              aria-checked={selected}
-              onClick={() => onChangeBudgetMode(mode)}
-              className={cn(
-                "flex items-start gap-3 rounded-[var(--radius)] border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2",
-                selected
-                  ? "border-[var(--brand-tint-border)] bg-[var(--brand-tint-bg)]"
-                  : "border-[var(--border)] bg-[var(--card)] hover:bg-[var(--muted)]",
-              )}
-            >
-              <span
-                className={cn(
-                  "mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-[var(--radius)]",
-                  selected
-                    ? "bg-[var(--primary)] text-[var(--primary-foreground)]"
-                    : "bg-[var(--muted)] text-[var(--muted-foreground)]",
-                )}
-              >
-                <Icon aria-hidden className="size-4" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-semibold text-[var(--foreground)]">
-                  {title}
-                </span>
-                <span className="mt-1 block text-xs leading-relaxed text-[var(--muted-foreground)]">
-                  {desc}
-                </span>
-              </span>
-              <span
-                aria-hidden
-                className={cn(
-                  "mt-1 flex size-4 shrink-0 items-center justify-center rounded-full border",
-                  selected
-                    ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)]"
-                    : "border-[var(--border)]",
-                )}
-              >
-                {selected && <Check className="size-3" />}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      <RadioCardGroup
+        label={t("budget.heading")}
+        value={budgetMode}
+        options={options}
+        onChange={onChangeBudgetMode}
+      />
 
       {budgetMode === "capped" && (
         <div className="guide-step-enter rounded-[var(--radius)] border border-[var(--border)] bg-[var(--muted)]/50 p-4">
