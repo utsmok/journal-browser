@@ -159,8 +159,10 @@ async def load_hijacked(session: AsyncSession) -> dict[str, Any]:
                 "title": entry.title,
                 "url": entry.url,
                 "issn": entry.issn,
+                "issns": list(entry.issns),
                 "original_title": entry.original_title,
                 "original_issn": entry.original_issn,
+                "original_issns": list(entry.original_issns),
             }
             for seq, entry in enumerate(entries)
         ]
@@ -255,14 +257,21 @@ async def _build_integrity(session: AsyncSession, only: list[str] | None) -> dic
 
     hijacked_by_issn: dict[str, dict[str, Any]] = {}
     hijacked_by_title: dict[str, dict[str, Any]] = {}
-    for row in (await session.execute(HijackedJournalEntry.__table__.select())).mappings():
+    for row in (
+        await session.execute(
+            HijackedJournalEntry.__table__.select().order_by(HijackedJournalEntry.load_seq)
+        )
+    ).mappings():
         payload = {
             "title": row["title"],
             "url": row["url"],
             "original_title": row["original_title"],
         }
-        if row["issn"]:
-            hijacked_by_issn.setdefault(row["issn"], payload)
+        row_issns = list(row["issns"] or ())
+        if row["issn"] and row["issn"] not in row_issns:
+            row_issns.insert(0, row["issn"])
+        for issn in row_issns:
+            hijacked_by_issn.setdefault(issn, payload)
         title_key = normalize_title(row["title"])
         if title_key:
             hijacked_by_title.setdefault(title_key, payload)

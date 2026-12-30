@@ -28,17 +28,27 @@ _EXPECTED_HEADER = [
     " URL (Original Journal)",
 ]
 
-_ISSN_RE = r"\d{4}-\d{3}[\dXx]"
+_ISSN_RE = re.compile(r"\d{4}-\d{3}[\dX]", re.ASCII)
+_ISSN_TOKEN_RE = re.compile(
+    r"(?<!\d)\d{4}(?:\s*[-\u2013\u2014\u2212]\s*|\s)?\d{3}[\dXx](?![\dA-Za-z])",
+    re.ASCII,
+)
+_DASH_RE = re.compile(r"[\u2013\u2014\u2212]")
 
 
-def _normalize_issn(raw: str | None) -> str | None:
-    """Normalized XXXX-XXXX form; None when not ISSN-shaped (some sheet
-    ISSNs carry stray text). No checksum filter: the sheet is the
-    authority, a typo'd ISSN must not drop a listed clone."""
+def _extract_issns(raw: str | None) -> tuple[str, ...]:
+    """All ISSN-shaped tokens in a cell, normalized to XXXX-XXXX in sheet
+    order and deduplicated. No checksum filter: the sheet is the authority,
+    a typo'd ISSN must not drop a listed clone."""
     if not raw:
-        return None
-    issn = _bf_normalize_issn(raw.strip())
-    return issn if re.fullmatch(_ISSN_RE, issn) else None
+        return ()
+    seen: dict[str, None] = {}
+    for match in _ISSN_TOKEN_RE.finditer(raw):
+        token = _DASH_RE.sub("-", match.group(0))
+        issn = _bf_normalize_issn(token)
+        if _ISSN_RE.fullmatch(issn):
+            seen[issn] = None
+    return tuple(seen)
 
 
 def parse_hijacked_sheet(data: bytes) -> list[HijackedEntry]:
@@ -55,13 +65,17 @@ def parse_hijacked_sheet(data: bytes) -> list[HijackedEntry]:
         title = (row[1] if len(row) > 1 else "").strip()
         if not title:
             continue
+        hijacked_issns = _extract_issns(row[3] if len(row) > 3 else None)
+        original_issns = _extract_issns(row[5] if len(row) > 5 else None)
         entries.append(
             HijackedEntry(
                 title=title,
                 url=(row[2] if len(row) > 2 else "").strip() or None,
-                issn=_normalize_issn(row[3] if len(row) > 3 else None),
+                issn=hijacked_issns[0] if hijacked_issns else None,
                 original_title=(row[4] if len(row) > 4 else "").strip() or None,
-                original_issn=_normalize_issn(row[5] if len(row) > 5 else None),
+                original_issn=original_issns[0] if original_issns else None,
+                issns=hijacked_issns,
+                original_issns=original_issns,
             )
         )
     return entries

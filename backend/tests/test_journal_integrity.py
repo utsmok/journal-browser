@@ -15,7 +15,11 @@ from sqlalchemy import select
 
 from conftest import journal_factory, requires_db
 from journal_browser.harvest.doaj import journal_fields
-from journal_browser.harvest.journal_integrity import build_integrity, normalize_title
+from journal_browser.harvest.journal_integrity import (
+    build_integrity,
+    load_hijacked,
+    normalize_title,
+)
 from journal_browser.models import (
     DoajWithdrawal,
     HarvestRun,
@@ -45,12 +49,117 @@ def test_hijacked_sheet_parses_rows_and_normalizes_issns() -> None:
         "clone with stray issn",  # titles are whitespace-stripped
     ]
     assert entries[0].issn == "2097-1338"
+    assert entries[0].issns == ("2097-1338",)
+    assert entries[0].original_issn is None
+    assert entries[0].original_issns == ()
     assert entries[0].url == "https://www.ajnmu-20971338.com/"
-    assert entries[1].issn == "1234-567X"  # normalized from 1234-5678
+    assert entries[1].issn == "1234-567X"  # normalized from 1234-567X
+    assert entries[1].issns == ("1234-567X",)
     assert entries[1].original_issn == "1234-5678"  # checksum-valid, kept
+    assert entries[1].original_issns == ("1234-5678",)
     assert entries[2].issn is None  # "abcd" is not ISSN-shaped
+    assert entries[2].issns == ()
     # The title-less trailing row is dropped.
     assert all(e.title for e in entries)
+
+
+def _make_hijacked_csv(data_rows: list[list[str]]) -> bytes:
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["Preamble note"])
+    writer.writerow(
+        [
+            "",
+            "Hijacked Journal Title",
+            "URL (Hijacked)",
+            "ISSN (Hijacked)",
+            "Original journal",
+            "ISSN (Original)",
+            " URL (Original Journal)",
+        ]
+    )
+    writer.writerows(data_rows)
+    return buf.getvalue().encode("utf-8")
+
+
+def test_hijacked_sheet_extracts_multiple_issns_and_handles_stray_text() -> None:
+    csv_bytes = _make_hijacked_csv(
+        [
+            [
+                "",
+                "Comma Separated",
+                "https://comma.example.com",
+                "2097-1338, 9059-0317",
+                "Original Comma",
+                "1941-6520,  1941-6067",
+                "",
+            ],
+            [
+                "",
+                "Semicolon And Unspaced",
+                "https://semi.example.com",
+                "1517-4492; 2178-7727",
+                "Original Unspaced",
+                "1988-2955,0211-3589",
+                "",
+            ],
+            [
+                "",
+                "Stray Text And Duplicates",
+                "https://stray.example.com",
+                "0032-423x; 2694-4839 (its own registered ISSN), 0032-423X",
+                "Original Mixed",
+                "0067-270X, 19455534",
+                "",
+            ],
+            [
+                "",
+                "En Dash And Truncated",
+                "https://dash.example.com",
+                "1960\u20131360",
+                "Original Truncated",
+                "2408-007; 2407-9529",
+                "",
+            ],
+            [
+                "",
+                "Non ISSN Values",
+                "https://none.example.com",
+                "NLM ID: 9918334487706676",
+                "Original Empty",
+                "n/a",
+                "",
+            ],
+        ]
+    )
+    entries = parse_hijacked_sheet(csv_bytes)
+    assert len(entries) == 5
+
+    assert entries[0].issn == "2097-1338"
+    assert entries[0].issns == ("2097-1338", "9059-0317")
+    assert entries[0].original_issn == "1941-6520"
+    assert entries[0].original_issns == ("1941-6520", "1941-6067")
+
+    assert entries[1].issn == "1517-4492"
+    assert entries[1].issns == ("1517-4492", "2178-7727")
+    assert entries[1].original_issn == "1988-2955"
+    assert entries[1].original_issns == ("1988-2955", "0211-3589")
+
+    # Lowercase x normalized to X and duplicates removed while preserving sheet order.
+    assert entries[2].issn == "0032-423X"
+    assert entries[2].issns == ("0032-423X", "2694-4839")
+    assert entries[2].original_issn == "0067-270X"
+    assert entries[2].original_issns == ("0067-270X", "1945-5534")
+
+    assert entries[3].issn == "1960-1360"
+    assert entries[3].issns == ("1960-1360",)
+    assert entries[3].original_issn == "2407-9529"
+    assert entries[3].original_issns == ("2407-9529",)
+
+    assert entries[4].issn is None
+    assert entries[4].issns == ()
+    assert entries[4].original_issn is None
+    assert entries[4].original_issns == ()
 
 
 def test_hijacked_sheet_fails_loudly_on_layout_change() -> None:
@@ -259,3 +368,88 @@ async def test_build_integrity_computes_the_signals(db, institution_factory):
     assert (
         await db.execute(select(JournalIntegrity).where(JournalIntegrity.issn_l == "9999-9999"))
     ).first() is None
+
+
+@requires_db
+async def test_load_hijacked_and_build_integrity_match_secondary_issn(db, monkeypatch):
+    """load_hijacked persists all extracted ISSNs per cell, and build_integrity
+    matches a journal against any listed print or electronic ISSN even when
+    its title differs from the sheet."""
+    csv_bytes = _make_hijacked_csv(
+        [
+            [
+                "",
+                "Sheet Clone Name",
+                "https://multi-issn-clone.example.com",
+                "2097-1338, 9059-0317",
+                "Real Multi Journal",
+                "1517-4492; 2178-7727",
+                "",
+            ],
+            [
+                "",
+                "Title Only Clone",
+                "https://title-only.example.com",
+                "n/a",
+                "Title Only Original",
+                "",
+                "",
+            ],
+        ]
+    )
+
+    async def _fake_landing_fetch(_session, _ingest, _file) -> bytes:
+        return csv_bytes
+
+    monkeypatch.setattr(
+        "journal_browser.harvest.journal_integrity._landing_fetch", _fake_landing_fetch
+    )
+
+    load_stats = await load_hijacked(db)
+    assert load_stats["entries"] == 2
+
+    stored = (
+        (await db.execute(select(HijackedJournalEntry).order_by(HijackedJournalEntry.load_seq)))
+        .scalars()
+        .all()
+    )
+    assert len(stored) == 2
+    assert stored[0].issn == "2097-1338"
+    assert stored[0].issns == ["2097-1338", "9059-0317"]
+    assert stored[0].original_issn == "1517-4492"
+    assert stored[0].original_issns == ["1517-4492", "2178-7727"]
+    assert stored[1].issn is None
+    assert stored[1].issns == []
+    assert stored[1].original_issn is None
+    assert stored[1].original_issns == []
+
+    # Journal matched via the SECOND ISSN in the hijacked cell, with a different title.
+    second_issn_journal = journal_factory(
+        "9059-0317", title="Completely Different Catalog Title", issns=["9059-0317"]
+    )
+    # Journal matched via normalized title fallback when hijacked row has no ISSN.
+    title_fallback_journal = journal_factory("3333-4444", title="Title Only Clone!")
+    db.add_all([second_issn_journal, title_fallback_journal])
+    await db.flush()
+
+    build_stats = await build_integrity(db)
+    await db.commit()
+
+    assert build_stats["with_hijacked"] == 2
+    matched_by_second = (
+        await db.execute(select(JournalIntegrity).where(JournalIntegrity.issn_l == "9059-0317"))
+    ).scalar_one()
+    assert matched_by_second.hijacked == {
+        "title": "Sheet Clone Name",
+        "url": "https://multi-issn-clone.example.com",
+        "original_title": "Real Multi Journal",
+    }
+
+    matched_by_title = (
+        await db.execute(select(JournalIntegrity).where(JournalIntegrity.issn_l == "3333-4444"))
+    ).scalar_one()
+    assert matched_by_title.hijacked == {
+        "title": "Title Only Clone",
+        "url": "https://title-only.example.com",
+        "original_title": "Title Only Original",
+    }
