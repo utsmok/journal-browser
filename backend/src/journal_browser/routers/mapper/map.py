@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ...db import get_engine, get_session
 from ...models import MapperProject
+from ...services.csv_export import csv_cells
 from ...services.mapper import context, institution, jobs, mapbuild, mapspec, projects
 from ...services.mapper.mapbuild import harvest_price, load_artifact
 
@@ -234,18 +235,20 @@ async def export_map(
         for col_id, col in spec_cols.items():
             cell = cells.get((row_id, col_id), {})
             writer.writerow(
-                [
-                    row_id,
-                    row.get("label") or row_id,
-                    col_id,
-                    col.get("label") or col_id,
-                    cell.get("total"),
-                    cell.get("inst"),
-                    cell.get("expected"),
-                    cell.get("verdict") or "",
-                    "yes" if cell.get("gap") else "",
-                    cell.get("modifier") if cell.get("modifier") is not None else "",
-                ]
+                csv_cells(
+                    [
+                        row_id,
+                        row.get("label") or row_id,
+                        col_id,
+                        col.get("label") or col_id,
+                        cell.get("total"),
+                        cell.get("inst"),
+                        cell.get("expected"),
+                        cell.get("verdict") or "",
+                        "yes" if cell.get("gap") else "",
+                        cell.get("modifier") if cell.get("modifier") is not None else "",
+                    ]
+                )
             )
     return StreamingResponse(
         iter([buffer.getvalue()]),
