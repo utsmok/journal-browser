@@ -39,6 +39,8 @@
   "copy": {
     "json": "Copy JSON",
     "copied": "Copied",
+    "copiedToClipboard": "Copied to clipboard",
+    "fieldCopied": "{label} copied to clipboard",
     "clickToCopy": "Select to copy"
   },
   "refresh": "Refresh",

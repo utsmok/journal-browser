@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
+import { Hint } from "@/components/ui/hint";
+import { useClipboardStatus } from "@/hooks/use-clipboard-status";
 
 /** Clipboard write with transient "Copied" feedback. */
 export function CopyButton({
@@ -16,21 +18,19 @@ export function CopyButton({
   className?: string;
 }) {
   const t = useTranslations("admin");
-  const [copied, setCopied] = useState(false);
-  const copy = useCallback(() => {
-    void navigator.clipboard.writeText(text).then(() => {
-      setCopied(true);
-    });
-  }, [text]);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 1500);
-    return () => clearTimeout(timer);
-  }, [copied]);
+  const { copied, statusMessage, copy } = useClipboardStatus({
+    announcement: t("copy.copiedToClipboard"),
+    timeoutMs: 1500,
+  });
   return (
-    <Button variant="outline" size="sm" className={className} onClick={copy}>
-      {copied ? t("copy.copied") : (label ?? t("copy.json"))}
-    </Button>
+    <>
+      <Button variant="outline" size="sm" className={className} onClick={() => void copy(text)}>
+        {copied ? t("copy.copied") : (label ?? t("copy.json"))}
+      </Button>
+      <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {statusMessage}
+      </span>
+    </>
   );
 }
 
@@ -48,17 +48,16 @@ export function RecordField({
 }) {
   const t = useTranslations("admin");
   const display = value === null || value === undefined || value === "" ? "—" : String(value);
+  const { statusMessage, copy } = useClipboardStatus({
+    announcement: t("copy.fieldCopied", { label }),
+    timeoutMs: 1500,
+  });
   return (
     <div className="flex items-baseline justify-between gap-3 py-1">
       <dt className="shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">
         {label}
       </dt>
-      <dd
-        className={`min-w-0 break-words text-right text-sm ${mono ? "font-mono text-xs" : ""}`}
-        title={href ? undefined : t("copy.clickToCopy")}
-        onClick={href ? undefined : () => void navigator.clipboard.writeText(display)}
-        role={href ? undefined : "button"}
-      >
+      <dd className={`min-w-0 break-words text-right text-sm ${mono ? "font-mono text-xs" : ""}`}>
         {href ? (
           <a
             href={href}
@@ -69,7 +68,20 @@ export function RecordField({
             {display}
           </a>
         ) : (
-          display
+          <>
+            <Hint content={t("copy.clickToCopy")}>
+              <button
+                type="button"
+                onClick={() => void copy(display)}
+                className="max-w-full cursor-pointer break-words rounded-[var(--radius)] text-right transition-colors hover:text-[var(--primary-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2"
+              >
+                {display}
+              </button>
+            </Hint>
+            <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+              {statusMessage}
+            </span>
+          </>
         )}
       </dd>
     </div>

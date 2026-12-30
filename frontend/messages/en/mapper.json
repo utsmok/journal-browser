@@ -1,6 +1,11 @@
 {
   "title": "Literature mapper",
   "close": "Close",
+  "panel": {
+    "copyBibtex": "Copy BibTeX",
+    "copiedBibtex": "Copied BibTeX",
+    "copiedBibtexStatus": "BibTeX copied to clipboard"
+  },
   "projects": {
     "heading": "Literature mapper",
     "intro": "One project follows one review question from its seeds to the map.",
