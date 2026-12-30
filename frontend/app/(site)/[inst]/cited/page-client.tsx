@@ -358,8 +358,6 @@ function CitedPageInner() {
           <PageTabs
             ariaLabel={t("tabs.aria")}
             className="mt-6"
-            value={params.tab}
-            onChange={(tab) => leaveView({ tab })}
             items={TABS.map((tab) => ({ value: tab, label: t(`tabs.${tab}.title`) }))}
           />
 
@@ -395,8 +393,6 @@ function CitedPageInner() {
                 >
                   <PageTabs
                     ariaLabel={t("tabs.viewsAria")}
-                    value={view ?? "publishers"}
-                    onChange={(nextView) => leaveView({ tab: params.tab, view: nextView })}
                     items={EXPLORE_VIEWS.map((v) => ({
                       value: v,
                       label: t(`tabs.${v}.title`),

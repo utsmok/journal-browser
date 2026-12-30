@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { Tab, TabList, Tabs, useOptionalTabsContext } from "@/components/ui/tabs";
+import { Tab, TabList, useTabsContext } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 
 export type PageTabItem<T extends string = string> = {
@@ -15,27 +15,20 @@ export type PageTabItem<T extends string = string> = {
 /**
  * Shared underline tab bar used across top-level directories
  * (Journals, Organisational units, Deals) instead of boxy segmented controls.
- *
- * When rendered inside a `<Tabs>` provider, it binds to that provider's IDs so
- * callers can wire sibling `<TabPanel>` elements; otherwise it creates its own
- * `<Tabs>` root for standalone use.
+ * Render it inside `<Tabs>`, which holds the selected value.
  */
 export function PageTabs<T extends string>({
   items,
-  value,
-  onChange,
   ariaLabel,
   className,
 }: {
   items: PageTabItem<T>[];
-  value: T;
-  onChange: (value: T) => void;
   ariaLabel: string;
   className?: string;
 }) {
-  const existingTabs = useOptionalTabsContext();
+  const { value } = useTabsContext();
 
-  const list = (
+  return (
     <TabList
       aria-label={ariaLabel}
       className={cn(
@@ -74,15 +67,5 @@ export function PageTabs<T extends string>({
         );
       })}
     </TabList>
-  );
-
-  if (existingTabs) {
-    return list;
-  }
-
-  return (
-    <Tabs value={value} onValueChange={onChange}>
-      {list}
-    </Tabs>
   );
 }

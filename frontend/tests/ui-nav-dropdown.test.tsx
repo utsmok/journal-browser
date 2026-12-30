@@ -125,6 +125,10 @@ describe("NavDropdown primitive", () => {
     fireEvent.blur(trigger, { relatedTarget: linkA });
     expect(trigger).toHaveAttribute("aria-expanded", "true");
 
+    // A click on a link that takes no focus (Safari) blurs without a target
+    fireEvent.blur(trigger, { relatedTarget: null });
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+
     // Blur leaving container (e.g. tabbing past the last link) -> closes
     fireEvent.blur(linkB, { relatedTarget: outside });
     expect(trigger).toHaveAttribute("aria-expanded", "false");

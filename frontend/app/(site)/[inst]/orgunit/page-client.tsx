@@ -318,8 +318,6 @@ function OrgUnitsView() {
           </p>
           <PageTabs
             ariaLabel={t("list.levelLabel")}
-            value={level}
-            onChange={handleLevelChange}
             items={[
               { value: "faculty", label: t("list.levelToggle.faculty") },
               { value: "group", label: t("list.levelToggle.group") },

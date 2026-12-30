@@ -595,8 +595,6 @@ export default function DealsPageClient({ initialTab = "current" }: { initialTab
 
           <PageTabs
             ariaLabel={t("tabs.ariaLabel")}
-            value={tab}
-            onChange={setTab}
             items={[
               {
                 value: "current",

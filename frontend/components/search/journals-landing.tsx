@@ -744,8 +744,6 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
 
           <PageTabs
             ariaLabel={t("hero.modeSwitchLabel")}
-            value={view}
-            onChange={switchView}
             items={[
               {
                 value: "browse",

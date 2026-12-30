@@ -52,7 +52,7 @@ export function NavDropdown({
   React.useEffect(() => {
     if (!open) return;
 
-    const onOutsidePointer = (event: PointerEvent | MouseEvent) => {
+    const onOutsidePointer = (event: PointerEvent) => {
       if (!containerRef.current?.contains(event.target as Node)) {
         setOpen(false);
       }
@@ -67,11 +67,9 @@ export function NavDropdown({
     };
 
     document.addEventListener("pointerdown", onOutsidePointer);
-    document.addEventListener("mousedown", onOutsidePointer);
     document.addEventListener("keydown", onKeyDown);
     return () => {
       document.removeEventListener("pointerdown", onOutsidePointer);
-      document.removeEventListener("mousedown", onOutsidePointer);
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [open]);
@@ -79,7 +77,10 @@ export function NavDropdown({
   const handleBlur = (event: React.FocusEvent<HTMLDivElement>) => {
     if (!open) return;
     const nextFocused = event.relatedTarget as Node | null;
-    if (nextFocused && containerRef.current?.contains(nextFocused)) {
+    // No related target means a click: Safari does not focus clicked links, so
+    // closing here would remove the link before its click. Outside clicks are
+    // handled by the pointerdown listener.
+    if (!nextFocused || containerRef.current?.contains(nextFocused)) {
       return;
     }
     setOpen(false);

@@ -169,8 +169,6 @@ describe("PageTabs", () => {
         <Tabs value={tab} onValueChange={setTab}>
           <PageTabs
             ariaLabel="Deals"
-            value={tab}
-            onChange={setTab}
             items={[
               { value: "current", label: "Current" },
               { value: "archive", label: "Archive" },
@@ -203,30 +201,5 @@ describe("PageTabs", () => {
     expect(currentTab).toHaveAttribute("tabindex", "-1");
     expect(screen.getByRole("tabpanel")).toHaveTextContent("Archived deals");
     expect(screen.getByRole("tabpanel").getAttribute("aria-labelledby")).toBe(archiveTab.id);
-  });
-
-  it("supports keyboard navigation when rendered standalone", () => {
-    function Standalone() {
-      const [tab, setTab] = React.useState<"one" | "two">("one");
-      return (
-        <PageTabs
-          ariaLabel="Standalone tabs"
-          value={tab}
-          onChange={setTab}
-          items={[
-            { value: "one", label: "One" },
-            { value: "two", label: "Two" },
-          ]}
-        />
-      );
-    }
-
-    render(<Standalone />);
-    const one = screen.getByRole("tab", { name: "One" });
-    const two = screen.getByRole("tab", { name: "Two" });
-    one.focus();
-    fireEvent.keyDown(one, { key: "ArrowRight" });
-    expect(document.activeElement).toBe(two);
-    expect(two).toHaveAttribute("aria-selected", "true");
   });
 });

@@ -2,8 +2,6 @@
 
 import * as React from "react";
 
-import { cn } from "@/lib/utils";
-
 type TabsContextValue = {
   baseId: string;
   value: string;
@@ -12,11 +10,7 @@ type TabsContextValue = {
 
 const TabsContext = React.createContext<TabsContextValue | null>(null);
 
-export function useOptionalTabsContext(): TabsContextValue | null {
-  return React.useContext(TabsContext);
-}
-
-function useTabsContext(): TabsContextValue {
+export function useTabsContext(): TabsContextValue {
   const ctx = React.useContext(TabsContext);
   if (!ctx) {
     throw new Error("TabList, Tab, and TabPanel must be rendered inside <Tabs>.");
@@ -55,7 +49,7 @@ function mergeRefs<T>(...refs: Array<React.Ref<T> | undefined>): React.RefCallba
  * Handles ArrowLeft, ArrowRight (reversed in RTL), Home, and End with wrapping,
  * moving focus and activating the target tab.
  */
-export function useRovingTablist<T extends HTMLElement = HTMLDivElement>(
+function useRovingTablist<T extends HTMLElement = HTMLDivElement>(
   onSelect: (value: string) => void,
 ) {
   const tablistRef = React.useRef<T | null>(null);
@@ -192,17 +186,15 @@ export function Tab({
 
 export function TabPanel({
   value,
-  forceMount = false,
   className,
   ...props
 }: Omit<React.ComponentProps<"div">, "role"> & {
   value: string;
-  forceMount?: boolean;
 }) {
   const { baseId, value: activeValue } = useTabsContext();
   const active = activeValue === value;
 
-  if (!active && !forceMount) {
+  if (!active) {
     return null;
   }
 
@@ -211,8 +203,7 @@ export function TabPanel({
       role="tabpanel"
       id={`${baseId}-panel-${value}`}
       aria-labelledby={`${baseId}-tab-${value}`}
-      hidden={!active}
-      className={cn(className)}
+      className={className}
       {...props}
     />
   );
