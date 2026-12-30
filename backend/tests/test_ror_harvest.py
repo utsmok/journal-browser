@@ -10,9 +10,11 @@ from typing import Any
 from sqlalchemy import delete, func, select, update
 
 from conftest import requires_db
+from journal_browser.config import Settings, get_settings, reset_settings_cache
 from journal_browser.harvest import ror
 from journal_browser.harvest.ror import TTL_DAYS, harvest_ror, ror_row
 from journal_browser.models import PartnerInstitution
+from journal_browser.settings_schema import SETTINGS_REGISTRY
 
 
 def test_ror_row_prefers_display_name_and_first_located_place():
@@ -214,3 +216,23 @@ async def test_load_ror_dump_fills_partners_the_dump_holds(db, tmp_path):
     finally:
         await db.execute(delete(PartnerInstitution).where(PartnerInstitution.ror.like("05d%")))
         await db.commit()
+
+
+def test_ror_client_id_setting_and_schema(monkeypatch):
+    monkeypatch.delenv("JB_ROR_CLIENT_ID", raising=False)
+    reset_settings_cache()
+    try:
+        assert Settings().ror_client_id == ""
+        monkeypatch.setenv("JB_ROR_CLIENT_ID", "  my-ror-token  ")
+        reset_settings_cache()
+        assert get_settings().ror_client_id.strip() == "my-ror-token"
+    finally:
+        reset_settings_cache()
+
+    fields = {f.key: f for f in SETTINGS_REGISTRY}
+    assert "ror_client_id" in fields
+    assert fields["ror_client_id"].section == "global"
+    assert fields["ror_client_id"].type == "secret"
+    assert "ROR" not in fields["contact_email"].help
+    assert not hasattr(ror, "ROR_REQUESTS_PER_SECOND")
+    assert not hasattr(ror, "ROR_CONCURRENCY")

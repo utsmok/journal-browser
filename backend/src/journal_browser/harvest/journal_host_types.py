@@ -361,15 +361,19 @@ async def harvest_journal_host_types(
         if hosts and not await openalex_budget_ok("publisher-host-types", stats):
             return stats
         if hosts:
+            settings = get_settings()
             client_kwargs: dict[str, Any] = {}
-            if get_settings().openalex_api_key:
-                client_kwargs["api_key"] = get_settings().openalex_api_key
+            if settings.openalex_api_key:
+                client_kwargs["api_key"] = settings.openalex_api_key
             async with (
                 OpenAlexClient(**client_kwargs) as oa,
-                RorClient(mailto=get_settings().contact_email or None) as ror,
+                RorClient(
+                    client_id=settings.ror_client_id.strip() or None,
+                    mailto=settings.contact_email or None,
+                ) as ror,
                 WikidataClient(
                     WikidataSettings(timeout=SPARQL_TIMEOUT_S),
-                    mailto=get_settings().contact_email,
+                    mailto=settings.contact_email,
                 ) as wd,
             ):
                 resolved = await _resolve(oa, ror, wd, hosts, stats)

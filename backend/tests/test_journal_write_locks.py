@@ -219,7 +219,7 @@ class _FakeRorOrgs:
 
 
 class _FakeRor:
-    def __init__(self, mailto=None):
+    def __init__(self, mailto=None, client_id=None):
         self.organizations = _FakeRorOrgs()
 
     async def __aenter__(self):

@@ -33,6 +33,10 @@
 # 25,000 (keyless) to 100,000. Optional; the ORCID harvest runs without one.
 #orcid_api_token: ""
 
+# ROR API Client-Id header; lifts the rate limit from 50 requests per 5 minutes
+# (anonymous) to 2,000 per 5 minutes. Optional; ROR harvests run without one.
+#ror_client_id: ""
+
 # ut-metadata Postgres DSN (canonical Twente publications, read-only).
 # Empty = feature off; ut-works endpoints degrade to works_stats-only.
 #ut_metadata_dsn: ""

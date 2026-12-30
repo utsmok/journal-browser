@@ -91,11 +91,20 @@ SETTINGS_REGISTRY: list[FieldDef] = [
         "id. Optional; the ORCID harvest runs without one.",
     ),
     _f(
+        "ror_client_id",
+        "global",
+        "secret",
+        "ROR Client ID",
+        "Registered ROR API Client-Id header value. Lifts the rate limit "
+        "from 50 requests per 5 minutes (anonymous) to 2,000 per 5 minutes. "
+        "Optional; ROR harvests run at the anonymous pace without one.",
+    ),
+    _f(
         "contact_email",
         "global",
         "string",
         "Contact email",
-        "Sent to OpenAlex and ROR for polite-pool identification.",
+        "Sent to OpenAlex and DataCite for polite-pool identification.",
     ),
     _f(
         "cors_origins",

@@ -87,6 +87,8 @@ x-backend-env: &backend-env
   # ORCID author harvest (DEPLOYMENT.md, What the harvests build). Empty
   # token means the keyless public pool.
   JB_ORCID_API_TOKEN: ${JB_ORCID_API_TOKEN:-}
+  # ROR API Client-Id header. Empty uses the anonymous tier (50 req / 5 min).
+  JB_ROR_CLIENT_ID: ${JB_ROR_CLIENT_ID:-}
   JB_ORCID_REFRESH_DAYS: ${JB_ORCID_REFRESH_DAYS:-}
   JB_ORCID_MAX_AUTHORS_PER_RUN: ${JB_ORCID_MAX_AUTHORS_PER_RUN:-}
   JB_ORCID_DISCOVERY_MAX_AUTHORS: ${JB_ORCID_DISCOVERY_MAX_AUTHORS:-}
