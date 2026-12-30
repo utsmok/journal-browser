@@ -46,11 +46,11 @@ dialog::backdrop {
   --secondary-foreground: #ffffff;
   --accent: #14274c;
   --accent-foreground: #ffffff;
-  --destructive: #dc3545;
+  --destructive: #c41e2f;
   --destructive-foreground: #ffffff;
   --border: #dee2e6;
-  --input: #dee2e6;
-  --ring: #f06e00;
+  --input: #767e87;
+  --ring: #c25500;
   --radius: 0.5rem;
   /* Brand-tint composites for selected facet rows (filter-panel). */
   --brand-tint: #f06e00;
@@ -66,12 +66,18 @@ dialog::backdrop {
   --oa-generic: #8f7ae5;
   --oa-gold: #f4aa2a;
   --oa-diamond: #4fe4f8;
+  /* Text-safe OA tokens for badges, filters, and detail views on light surfaces;
+     chart fills keep the luminance-ordered --oa-* tokens above. */
+  --oa-hybrid-text: #2b5f9e;
+  --oa-generic-text: #5b44b8;
+  --oa-gold-text: #8a5a00;
+  --oa-diamond-text: #006d7d;
   /* #e11d48 on white is 4.7:1; gold (#f4aa2a) is hue 38, bronze hue ~350. */
   --oa-bronze: #e11d48;
   /* Cited-works groups beyond the journal spectrum: green repository
      copies, and unknown where OpenAlex has no status at all. */
   --oa-green: #059669;
-  --oa-unknown: #cbd5e1;
+  --oa-unknown: #758293;
   /* Organisation types on the partner map. Education, the largest group,
      takes the signal orange; the rest are spread over the hue circle and
      named in the legend and in every popup, so colour is never the only cue. */
@@ -110,7 +116,7 @@ dialog::backdrop {
   --destructive: #f08c96;
   --destructive-foreground: #1c0508;
   --border: #2a313b;
-  --input: #2a313b;
+  --input: #6b7685;
   --ring: #f06e00;
   --brand-tint-border: color-mix(in srgb, var(--brand-tint) 40%, transparent);
   --brand-tint-bg: color-mix(in srgb, var(--brand-tint) 15%, transparent);
@@ -119,6 +125,10 @@ dialog::backdrop {
   --oa-generic: #a99af0;
   --oa-gold: #fbbf24;
   --oa-diamond: #67e8f9;
+  --oa-hybrid-text: var(--oa-hybrid);
+  --oa-generic-text: var(--oa-generic);
+  --oa-gold-text: var(--oa-gold);
+  --oa-diamond-text: var(--oa-diamond);
   /* #fb7185 on the night card is 6.4:1. */
   --oa-bronze: #fb7185;
   /* Same two cited-works groups on the night card. */
@@ -155,6 +165,10 @@ dialog::backdrop {
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-oa-hybrid-text: var(--oa-hybrid-text);
+  --color-oa-generic-text: var(--oa-generic-text);
+  --color-oa-gold-text: var(--oa-gold-text);
+  --color-oa-diamond-text: var(--oa-diamond-text);
   --radius-base: var(--radius);
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-heading: var(--font-montserrat), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
@@ -434,7 +448,7 @@ dialog::backdrop {
     --muted: #f2f4f7;
     --muted-foreground: #515c65;
     --border: #dee2e6;
-    --input: #dee2e6;
+    --input: #767e87;
     --primary-text: #b34f00;
   }
   .docs-page {

@@ -18,10 +18,10 @@ const SHACKLE_POSE: Record<LockState, { rot: string; ty: string; d: string }> = 
 
 /** Icon-only access-type colors, shared across badges, filters, and detail views. */
 export const ACCESS_TEXT = {
-  gold: "text-(--oa-gold)",
-  diamond: "text-(--oa-diamond)",
-  generic: "text-(--oa-generic)",
-  hybrid: "text-(--oa-hybrid)",
+  gold: "text-(--oa-gold-text)",
+  diamond: "text-(--oa-diamond-text)",
+  generic: "text-(--oa-generic-text)",
+  hybrid: "text-(--oa-hybrid-text)",
   closed: "text-(--oa-closed)",
   deal: "text-emerald-700 dark:text-emerald-300",
   doaj: "text-teal-700 dark:text-teal-300",
