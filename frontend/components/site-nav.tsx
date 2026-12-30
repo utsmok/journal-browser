@@ -8,6 +8,7 @@ import { useTranslations } from "next-intl";
 import * as React from "react";
 
 import { NavLink } from "@/components/nav-link";
+import { NavDropdown } from "@/components/ui/nav-dropdown";
 import { useInstitutionsDirectory } from "@/hooks/use-api";
 import { useInstitutionRow } from "@/hooks/use-institution";
 import { useSiteMeta } from "@/hooks/use-site-meta";
@@ -23,8 +24,6 @@ const menuItem =
 function DataExplorerMenu({ prefix }: { prefix: string }) {
   const t = useTranslations("common");
   const pathname = usePathname() ?? "/";
-  const [open, setOpen] = React.useState(false);
-  const containerRef = React.useRef<HTMLDivElement>(null);
 
   const inst = prefix.slice(1);
   const row = useInstitutionRow(inst);
@@ -34,94 +33,75 @@ function DataExplorerMenu({ prefix }: { prefix: string }) {
   const citedHref = `${prefix}/cited`;
   const active = pathname.startsWith(partnersHref) || pathname.startsWith(citedHref);
 
-  React.useEffect(() => {
-    setOpen(false);
-  }, [pathname]);
-
-  React.useEffect(() => {
-    if (!open) return;
-    const onPointer = (event: MouseEvent) => {
-      if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("mousedown", onPointer);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onPointer);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
   return (
-    <div ref={containerRef} className="relative">
+    <>
       <NavLink href={partnersHref} label={t("nav.dataExplorerPartners")} className="lg:hidden" />
       {citedEnabled && (
         <NavLink href={citedHref} label={t("nav.dataExplorerCited")} className="lg:hidden" />
       )}
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-haspopup="menu"
-        onClick={() => setOpen((v) => !v)}
-        className={cn(
-          "relative hidden items-center gap-1 rounded-sm py-2 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 lg:inline-flex",
+      <NavDropdown
+        className="hidden lg:block"
+        trigger={(open) => (
+          <>
+            {t("nav.dataExplorer")}
+            <ChevronDown
+              aria-hidden
+              className={cn("size-3.5 transition-transform", open && "rotate-180")}
+            />
+          </>
+        )}
+        triggerClassName={cn(
+          "relative inline-flex items-center gap-1 rounded-sm py-2 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70",
           active
             ? "font-semibold text-white after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full after:bg-[var(--primary)]"
             : "text-white/80",
         )}
+        panelClassName="absolute left-0 top-full z-50 mt-1.5 w-64 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] p-1.5 text-[var(--card-foreground)] shadow-lg"
       >
-        {t("nav.dataExplorer")}
-        <ChevronDown
-          aria-hidden
-          className={cn("size-3.5 transition-transform", open && "rotate-180")}
-        />
-      </button>
-      {open && (
-        <div
-          role="menu"
-          className="absolute left-0 top-full z-50 mt-1.5 w-64 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] p-1.5 text-[var(--card-foreground)] shadow-lg"
-        >
-          <Link
-            role="menuitem"
-            href={partnersHref}
-            onClick={() => setOpen(false)}
-            className={cn(
-              menuItem,
-              "py-2",
-              pathname.startsWith(partnersHref) && "bg-[var(--muted)]",
+        {({ close }) => (
+          <>
+            <li>
+              <Link
+                href={partnersHref}
+                onClick={close}
+                className={cn(
+                  menuItem,
+                  "py-2",
+                  pathname.startsWith(partnersHref) && "bg-[var(--muted)]",
+                )}
+              >
+                <span className="block text-sm font-medium text-[var(--foreground)]">
+                  {t("nav.dataExplorerPartners")}
+                </span>
+                <span className="block whitespace-normal text-xs text-[var(--muted-foreground)]">
+                  {t("nav.dataExplorerPartnersDesc")}
+                </span>
+              </Link>
+            </li>
+            {citedEnabled && (
+              <li>
+                <Link
+                  href={citedHref}
+                  onClick={close}
+                  className={cn(
+                    menuItem,
+                    "py-2",
+                    pathname.startsWith(citedHref) && "bg-[var(--muted)]",
+                  )}
+                >
+                  <span className="block text-sm font-medium text-[var(--foreground)]">
+                    {t("nav.dataExplorerCited")}
+                  </span>
+                  <span className="block whitespace-normal text-xs text-[var(--muted-foreground)]">
+                    {t("nav.dataExplorerCitedDesc")}
+                  </span>
+                </Link>
+              </li>
             )}
-          >
-            <span className="block text-sm font-medium text-[var(--foreground)]">
-              {t("nav.dataExplorerPartners")}
-            </span>
-            <span className="block whitespace-normal text-xs text-[var(--muted-foreground)]">
-              {t("nav.dataExplorerPartnersDesc")}
-            </span>
-          </Link>
-          {citedEnabled && (
-            <Link
-              role="menuitem"
-              href={citedHref}
-              onClick={() => setOpen(false)}
-              className={cn(
-                menuItem,
-                "py-2",
-                pathname.startsWith(citedHref) && "bg-[var(--muted)]",
-              )}
-            >
-              <span className="block text-sm font-medium text-[var(--foreground)]">
-                {t("nav.dataExplorerCited")}
-              </span>
-              <span className="block whitespace-normal text-xs text-[var(--muted-foreground)]">
-                {t("nav.dataExplorerCitedDesc")}
-              </span>
-            </Link>
-          )}
-        </div>
-      )}
-    </div>
+          </>
+        )}
+      </NavDropdown>
+    </>
   );
 }
 
@@ -181,86 +161,60 @@ function InstitutionSwitcher({ inst }: { inst: string }) {
   const t = useTranslations("common");
   const site = useSiteMeta();
   const directory = useInstitutionsDirectory();
-  const [open, setOpen] = React.useState(false);
-  const containerRef = React.useRef<HTMLDivElement>(null);
-
-  React.useEffect(() => {
-    setOpen(false);
-  }, [inst]);
-
-  React.useEffect(() => {
-    if (!open) return;
-    const onPointer = (event: MouseEvent) => {
-      if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("mousedown", onPointer);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onPointer);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
 
   const label = site.short || inst.toUpperCase();
   const entries = directory.data ?? [];
 
   return (
-    <div ref={containerRef} className="relative">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-haspopup="menu"
-        aria-label={`${t("nav.switchInstitution")} (${label})`}
-        onClick={() => setOpen((v) => !v)}
-        className="inline-flex min-h-11 items-center gap-1 rounded-full border border-white/25 bg-white/10 px-2.5 text-xs font-semibold text-white transition-colors hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 lg:min-h-0 lg:py-0.5"
-      >
-        <span>{label}</span>
-        <ChevronDown
-          aria-hidden
-          className={cn("size-3 transition-transform", open && "rotate-180")}
-        />
-      </button>
-      {open && (
-        <div
-          role="menu"
-          className="absolute right-0 top-full z-50 mt-1.5 w-60 max-w-[calc(100vw-2rem)] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] p-1.5 text-[var(--card-foreground)] shadow-lg sm:left-0 sm:right-auto"
-        >
+    <NavDropdown
+      trigger={(open) => (
+        <>
+          <span>{label}</span>
+          <ChevronDown
+            aria-hidden
+            className={cn("size-3 transition-transform", open && "rotate-180")}
+          />
+        </>
+      )}
+      triggerAriaLabel={`${t("nav.switchInstitution")} (${label})`}
+      triggerClassName="inline-flex min-h-11 items-center gap-1 rounded-full border border-white/25 bg-white/10 px-2.5 text-xs font-semibold text-white transition-colors hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 lg:min-h-0 lg:py-0.5"
+      panelClassName="absolute right-0 top-full z-50 mt-1.5 w-60 max-w-[calc(100vw-2rem)] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] p-1.5 text-[var(--card-foreground)] shadow-lg sm:left-0 sm:right-auto"
+    >
+      {({ close }) => (
+        <>
           {entries.map((entry) => (
+            <li key={entry.code}>
+              <Link
+                href={`/${entry.code}/`}
+                onClick={close}
+                className={cn(
+                  menuItem,
+                  "flex min-h-11 items-center justify-between gap-2 text-xs lg:min-h-0 lg:py-1.5",
+                  entry.code === inst && "bg-[var(--muted)] font-semibold",
+                )}
+              >
+                <span className="truncate text-[var(--foreground)]">{entry.name}</span>
+                <span className="shrink-0 uppercase text-[var(--muted-foreground)]">
+                  {entry.short_name || entry.code}
+                </span>
+              </Link>
+            </li>
+          ))}
+          <li className={cn(entries.length > 0 && "mt-1 border-t border-[var(--border)] pt-1")}>
             <Link
-              key={entry.code}
-              role="menuitem"
-              href={`/${entry.code}/`}
-              onClick={() => setOpen(false)}
+              href="/"
+              onClick={close}
               className={cn(
                 menuItem,
-                "flex min-h-11 items-center justify-between gap-2 text-xs lg:min-h-0 lg:py-1.5",
-                entry.code === inst && "bg-[var(--muted)] font-semibold",
+                "flex min-h-11 items-center text-xs font-medium text-[var(--primary-text)] lg:min-h-0 lg:py-1.5",
               )}
             >
-              <span className="truncate text-[var(--foreground)]">{entry.name}</span>
-              <span className="shrink-0 uppercase text-[var(--muted-foreground)]">
-                {entry.short_name || entry.code}
-              </span>
+              {t("nav.allUniversities")}
             </Link>
-          ))}
-          {entries.length > 0 && <div className="my-1 border-t border-[var(--border)]" />}
-          <Link
-            role="menuitem"
-            href="/"
-            onClick={() => setOpen(false)}
-            className={cn(
-              menuItem,
-              "flex min-h-11 items-center text-xs font-medium text-[var(--primary-text)] lg:min-h-0 lg:py-1.5",
-            )}
-          >
-            {t("nav.allUniversities")}
-          </Link>
-        </div>
+          </li>
+        </>
       )}
-    </div>
+    </NavDropdown>
   );
 }
 
