@@ -23,6 +23,7 @@ from . import clients as mapper_clients
 from . import projects
 from .compile import scope_filters, term_clause
 from .phrases import abbreviations, candidates_from_texts, min_core_papers, mmr, s_stem
+from .similarity import upper_triangle_pairs
 from .termchecks import SEARCH_KEY, normalize_work_id
 from .works import embed_texts
 
@@ -417,13 +418,10 @@ def _embed_groups(
             i = parent[i]
         return i
 
-    for i in range(len(terms)):
-        for j in range(i + 1, len(terms)):
-            cos = _cosine(vectors[i], vectors[j])
-            if cos is not None and cos >= SIMILAR_THRESHOLD:
-                ri, rj = find(i), find(j)
-                if ri != rj:
-                    parent[max(ri, rj)] = min(ri, rj)
+    for i, j, _cos in upper_triangle_pairs(vectors, SIMILAR_THRESHOLD):
+        ri, rj = find(i), find(j)
+        if ri != rj:
+            parent[max(ri, rj)] = min(ri, rj)
     groups: dict[int, list[int]] = {}
     for i in range(len(terms)):
         groups.setdefault(find(i), []).append(i)
@@ -447,16 +445,3 @@ def _covered_map(project: MapperProject) -> dict[str, set[str]]:
             if isinstance(entry, dict) and entry.get("text"):
                 terms.add(" ".join(s_stem(w) for w in str(entry["text"]).split()))
     return covered
-
-
-def _cosine(a: list[float], b: list[float]) -> float | None:
-    dot = 0.0
-    na = 0.0
-    nb = 0.0
-    for x, y in zip(a, b, strict=True):
-        dot += x * y
-        na += x * x
-        nb += y * y
-    if na == 0.0 or nb == 0.0:
-        return None
-    return dot / (na * nb) ** 0.5
