@@ -29,10 +29,11 @@ import asyncio
 import logging
 import os
 from collections import OrderedDict
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from sqlalchemy import select
@@ -57,8 +58,10 @@ COPY_SIGNATURE = b"PGCOPY\n\xff\r\n\x00"
 COPY_TRAILER = b"\xff\xff"
 
 #: The fields of a kept corpus file, in order; a file of another model
-# (its vectors have another dimension) is not a hit.
-FILE_FIELDS = ("issn", "journal", "vector")
+# (its vectors have another dimension) or an older schema is not a hit.
+FILE_FIELDS = ("issn", "journal", "has_works", "deal_covered", "diamond", "vector")
+
+_UNSET: Any = object()
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,11 +69,30 @@ class Corpus:
     """`issns[i]` is the journal of row `rows[i]`, a unit vector (a zero
     embedding stays zero, so it never passes a distance cap below 1).
     `journals[i]` says whether that row is a journal (type "journal") or
-    another kind of publication: the recommender ranks journals only."""
+    another kind of publication: the recommender ranks journals only.
+    `has_works`, `deal_covered`, and `diamond` mirror base_query's per-
+    institution flags so filtered similarity cuts score in memory."""
 
     issns: np.ndarray
     rows: np.ndarray
     journals: np.ndarray
+    has_works: np.ndarray
+    deal_covered: np.ndarray
+    diamond: np.ndarray
+
+    def mask_for(self, cut: str) -> np.ndarray | None:
+        """Boolean row mask for a named similarity cut."""
+        if cut == "all":
+            return None
+        if cut == "institution":
+            return self.has_works
+        if cut == "deals":
+            return self.deal_covered
+        if cut == "diamond":
+            return self.diamond
+        if cut == "diamond_or_deals":
+            return self.diamond | self.deal_covered
+        raise ValueError(f"unknown corpus cut: {cut!r}")
 
     def rank(
         self, query: Sequence[float], max_distance: float, cap: int, *, journals_only: bool = False
@@ -92,18 +114,71 @@ class Corpus:
         chosen = near[order]
         return [s.decode().rstrip() for s in self.issns[chosen]], distance[chosen].tolist()
 
+    def rank_cuts(
+        self,
+        query: Sequence[float],
+        cuts: Mapping[str, tuple[np.ndarray | str | None, int]],
+        *,
+        exclude_issns: Collection[str] = (),
+        max_distance: float | None = None,
+    ) -> dict[str, list[tuple[str, float]]]:
+        """Score one query vector across multiple filtered cuts with a single
+        matrix-vector multiply. Excludes zero-norm embeddings and any
+        `exclude_issns`, with deterministic `(distance ASC, issn_l ASC)`
+        ordering."""
+        q = np.asarray(query, dtype=np.float32)
+        norm = float(np.linalg.norm(q))
+        if norm == 0 or len(self.issns) == 0:
+            return {name: [] for name in cuts}
+        distance = 1.0 - self.rows @ (q / norm)
+        eligible = np.any(self.rows != 0, axis=1)
+        if max_distance is not None:
+            eligible &= distance <= max_distance
+        if exclude_issns:
+            width = self.issns.dtype.itemsize
+            targets: list[bytes] = []
+            for raw in exclude_issns:
+                encoded = raw.encode()
+                if len(encoded) <= width:
+                    targets.append(encoded)
+                    padded = encoded.ljust(width)
+                    if padded != encoded:
+                        targets.append(padded)
+            if targets:
+                eligible &= ~np.isin(self.issns, np.array(targets, dtype=self.issns.dtype))
+        out: dict[str, list[tuple[str, float]]] = {}
+        for name, (cut_mask, limit) in cuts.items():
+            if limit <= 0:
+                out[name] = []
+                continue
+            mask = self.mask_for(cut_mask) if isinstance(cut_mask, str) else cut_mask
+            idx = np.flatnonzero(eligible & mask) if mask is not None else np.flatnonzero(eligible)
+            if len(idx) == 0:
+                out[name] = []
+                continue
+            order = np.lexsort((self.issns[idx], distance[idx]))[:limit]
+            chosen = idx[order]
+            out[name] = [(self.issns[i].decode().rstrip(), float(distance[i])) for i in chosen]
+        return out
+
 
 _corpora: OrderedDict[tuple, Corpus] = OrderedDict()
 _building: dict[tuple, asyncio.Task] = {}
 
 
 async def get_corpus(
-    session: AsyncSession, *, institution_id: int, active: bool, vouched: bool
+    session: AsyncSession,
+    *,
+    institution_id: int,
+    active: bool,
+    vouched: bool,
+    epoch: Any = _UNSET,
 ) -> Corpus:
     """The corpus for the scope as of the current epoch. Built on first
     use (the caller waits), rebuilt on an epoch bump or an ignore-list
     edit with the previous corpus answering meanwhile."""
-    epoch = await cache_epoch(session)
+    if epoch is _UNSET:
+        epoch = await cache_epoch(session)
     key = (institution_id, active, vouched, epoch, _ignored_key())
     corpus = _corpora.get(key)
     if corpus is not None:
@@ -140,9 +215,9 @@ async def _build(key: tuple) -> Corpus:
     if corpus is None:
         try:
             async with async_sessionmaker(get_engine(), expire_on_commit=False)() as session:
-                payload = await _copy(session, institution_id, active, vouched)
-            corpus = await asyncio.to_thread(_parse, payload)
-            del payload
+                payload, flags = await _copy(session, institution_id, active, vouched)
+            corpus = await asyncio.to_thread(_parse, payload, flags)
+            del payload, flags
         except Exception:
             logger.exception("semantic corpus: build failed for %r", key[:3])
             raise
@@ -161,13 +236,30 @@ async def _build(key: tuple) -> Corpus:
     return corpus
 
 
-async def _copy(session, institution_id: int, active: bool, vouched: bool) -> bytes:
+async def _copy(
+    session, institution_id: int, active: bool, vouched: bool
+) -> tuple[bytes, dict[str, tuple[bool, bool, bool]]]:
     """The scope's (issn_l, embedding, is a journal) rows as a COPY BINARY
-    payload, the one form Postgres sends without a text detour per float."""
+    payload plus per-ISSN boolean flags read from base_query, the one form
+    Postgres sends without a text detour per float."""
     scope = base_query(institution_id=institution_id, active=active, vouched=vouched).subquery()
-    issns = (await session.scalars(select(scope.c.issn_l))).all()
-    if not issns:
-        return b""
+    scope_rows = (
+        await session.execute(
+            select(
+                scope.c.issn_l,
+                (scope.c.works > 0).label("has_works"),
+                scope.c.deal_covered.is_(True).label("deal_covered"),
+                (scope.c.oa_type == "diamond").label("diamond"),
+            )
+        )
+    ).all()
+    if not scope_rows:
+        return b"", {}
+    flags = {
+        row.issn_l: (bool(row.has_works), bool(row.deal_covered), bool(row.diamond))
+        for row in scope_rows
+    }
+    issns = list(flags)
     connection = await session.connection()
     raw = await connection.get_raw_connection()
     buf = bytearray()
@@ -182,7 +274,7 @@ async def _copy(session, institution_id: int, active: bool, vouched: bool) -> by
         output=sink,
         format="binary",
     )
-    return bytes(buf)
+    return bytes(buf), flags
 
 
 def _empty_corpus() -> Corpus:
@@ -190,10 +282,16 @@ def _empty_corpus() -> Corpus:
         np.empty(0, dtype="S12"),
         np.empty((0, DIMENSION), dtype=np.float32),
         np.empty(0, dtype=bool),
+        np.empty(0, dtype=bool),
+        np.empty(0, dtype=bool),
+        np.empty(0, dtype=bool),
     )
 
 
-def _parse(payload: bytes) -> Corpus:
+def _parse(
+    payload: bytes,
+    flags: Mapping[str, tuple[bool, bool, bool]] | None = None,
+) -> Corpus:
     """One corpus out of a COPY BINARY payload of (issn_l, embedding,
     is-journal) tuples. A tuple is the field count (int16), then per field
     its length (int32) and bytes, all in network order; a vector's bytes
@@ -232,7 +330,17 @@ def _parse(payload: bytes) -> Corpus:
     rows = np.array(tuples["vector"], dtype=np.float32)
     norms = np.linalg.norm(rows, axis=1)
     np.divide(rows, norms[:, None], out=rows, where=(norms > 0)[:, None])
-    return Corpus(np.array(tuples["issn"]), rows, tuples["journal"].copy())
+    issns = np.array(tuples["issn"])
+    n = len(issns)
+    has_works = np.zeros(n, dtype=bool)
+    deal_covered = np.zeros(n, dtype=bool)
+    diamond = np.zeros(n, dtype=bool)
+    if flags:
+        for i, raw_issn in enumerate(issns):
+            entry = flags.get(raw_issn.decode().rstrip())
+            if entry is not None:
+                has_works[i], deal_covered[i], diamond[i] = entry
+    return Corpus(issns, rows, tuples["journal"].copy(), has_works, deal_covered, diamond)
 
 
 _directory: Path | None = None
@@ -269,7 +377,14 @@ def _load_file(path: Path) -> Corpus | None:
         return None
     if kept.dtype.names != FILE_FIELDS or kept["vector"].shape[1:] != (DIMENSION,):
         return None
-    return Corpus(np.array(kept["issn"]), np.array(kept["vector"]), np.array(kept["journal"]))
+    return Corpus(
+        np.array(kept["issn"]),
+        np.array(kept["vector"]),
+        np.array(kept["journal"]),
+        np.array(kept["has_works"]),
+        np.array(kept["deal_covered"]),
+        np.array(kept["diamond"]),
+    )
 
 
 def _save_file(path: Path, corpus: Corpus) -> None:
@@ -281,11 +396,17 @@ def _save_file(path: Path, corpus: Corpus) -> None:
         dtype=[
             ("issn", corpus.issns.dtype),
             ("journal", "?"),
+            ("has_works", "?"),
+            ("deal_covered", "?"),
+            ("diamond", "?"),
             ("vector", corpus.rows.dtype, corpus.rows.shape[1:]),
         ],
     )
     kept["issn"] = corpus.issns
     kept["journal"] = corpus.journals
+    kept["has_works"] = corpus.has_works
+    kept["deal_covered"] = corpus.deal_covered
+    kept["diamond"] = corpus.diamond
     kept["vector"] = corpus.rows
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     try:

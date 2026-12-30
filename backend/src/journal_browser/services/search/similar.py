@@ -1,10 +1,11 @@
 import asyncio
+from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ...models import Journal
+from ...models import CacheEpoch, Journal
 from . import semantic_index
 from .explain import explain_row
 from .query import attach_apc_display, base_query
@@ -13,6 +14,7 @@ from .query import attach_apc_display, base_query
 #: general list carries the full ten.
 SIMILAR_FILTERED_LIMIT = 5
 SIMILAR_ALL_LIMIT = 10
+SIMILAR_SCOPES: tuple[str, ...] = ("institution", "deals", "all")
 
 #: Semantic search distance cap. bge-small cosine distances have no knee
 #: (they rise smoothly), so a sharp cutoff does not exist; 0.32 keeps
@@ -31,67 +33,92 @@ SEMANTIC_MAX_OFFSET = 10_000
 
 
 async def similar_journals(
-    session: AsyncSession, issn_l: str, institution_id: int, *, inst_label: str | None = None
+    session: AsyncSession,
+    issn_l: str,
+    institution_id: int,
+    *,
+    inst_label: str | None = None,
+    scopes: Sequence[str] = SIMILAR_SCOPES,
 ) -> dict[str, Any] | None:
-    """Three cutoff-passing similar-journal lists, nearest first in embedding
+    """Cutoff-passing similar-journal lists, nearest first in embedding
     space (cosine; jobs/embed_journals.py backfills the vectors):
 
     - "institution": journals with at least one known institution publication
     - "deals": journals covered by a publication deal
     - "all": unfiltered apart from the base cutoffs
 
-    Falls back to shared-topic ranking (same three lists) when the journal
-    has no embedding yet. None when the journal itself is unknown. Shares
-    base_query with both eligibility filters on, so the corpus cutoff,
+    Falls back to shared-topic ranking (same requested lists) when the
+    journal has no embedding yet. None when the journal itself is unknown.
+    Shares base_query with both eligibility filters on, so the corpus cutoff,
     proceedings exclusion and recommendation eligibility (active, vouched
     for) apply.
     """
+    scope_defs = {
+        "institution": (lambda s: s.c.works > 0, SIMILAR_FILTERED_LIMIT),
+        "deals": (lambda s: s.c.deal_covered.is_(True), SIMILAR_FILTERED_LIMIT),
+        "all": (None, SIMILAR_ALL_LIMIT),
+    }
+    requested = tuple(dict.fromkeys(scopes))
+    unknown = [key for key in requested if key not in scope_defs]
+    if unknown:
+        raise ValueError(f"unknown similar_journals scopes: {unknown!r}")
+
+    epoch_sq = select(CacheEpoch.bumped_at).where(CacheEpoch.id == 1).scalar_subquery()
     self_row = (
         await session.execute(
-            select(Journal.issn_l, Journal.topics, Journal.embedding).where(
-                Journal.issn_l == issn_l.upper()
-            )
+            select(
+                Journal.issn_l,
+                Journal.topics,
+                Journal.embedding,
+                epoch_sq.label("epoch"),
+            ).where(Journal.issn_l == issn_l.upper())
         )
     ).first()
     if self_row is None:
         return None
 
-    # Scope filters apply to the flags columns exposed by base_query's
-    # subquery (works_count / deal_covered are per-institution now).
-    scopes = {
-        "institution": (lambda s: s.c.works > 0, SIMILAR_FILTERED_LIMIT),
-        "deals": (lambda s: s.c.deal_covered.is_(True), SIMILAR_FILTERED_LIMIT),
-        "all": (None, SIMILAR_ALL_LIMIT),
-    }
     out: dict[str, list[dict[str, Any]]] = {}
-    # A zero embedding yields NaN cosine distances, which defeat the strict
-    # iterative scan's early termination; fall through to topic ranking.
+    # A zero embedding yields NaN cosine distances; fall through to topic ranking.
     degenerate = self_row.embedding is not None and not any(
         abs(float(x)) > 1e-12 for x in self_row.embedding
     )
     if self_row.embedding is not None and not degenerate:
-        # Same iterative HNSW scan as semantic search: the deal/institution
-        # cuts filter most rows, exactly the case strict_order handles.
-        await session.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))
-        await session.execute(text(f"SET LOCAL hnsw.ef_search = {SIMILAR_ALL_LIMIT * 10}"))
-        distance = Journal.embedding.cosine_distance(self_row.embedding).label("dist")
-        for key, (cond, limit) in scopes.items():
-            subq = (
-                base_query(institution_id=institution_id, active=True, vouched=True)
-                .add_columns(distance)
-                .where(Journal.issn_l != self_row.issn_l, Journal.embedding.is_not(None))
-                .subquery()
-            )
-            outer = select(subq).order_by(subq.c.dist.asc(), subq.c.issn_l.asc())
-            if cond is not None:
-                outer = outer.where(cond(subq))
-            rows = (await session.execute(outer.limit(limit))).all()
-            out[key] = [_similar_item(row, embedding=True, inst_label=inst_label) for row in rows]
+        corpus = await semantic_index.get_corpus(
+            session,
+            institution_id=institution_id,
+            active=True,
+            vouched=True,
+            epoch=self_row.epoch,
+        )
+        cuts = {key: (key, scope_defs[key][1]) for key in requested}
+        ranked = await asyncio.to_thread(
+            corpus.rank_cuts,
+            self_row.embedding,
+            cuts,
+            exclude_issns=(self_row.issn_l,),
+        )
+        all_issns = list(
+            dict.fromkeys(cand_issn for matches in ranked.values() for cand_issn, _dist in matches)
+        )
+        by_issn: dict[str, dict[str, Any]] = {}
+        if all_issns:
+            subq = base_query(institution_id=institution_id, active=True, vouched=True).subquery()
+            rows = (await session.execute(select(subq).where(subq.c.issn_l.in_(all_issns)))).all()
+            by_issn = {row.issn_l: dict(row._mapping) for row in rows}
+        for key in requested:
+            items: list[dict[str, Any]] = []
+            for cand_issn, dist in ranked[key]:
+                row_map = by_issn.get(cand_issn)
+                if row_map is None:
+                    # Left the corpus since it was built (a harvest in flight).
+                    continue
+                items.append(_similar_item_from_mapping(row_map, dist=dist, inst_label=inst_label))
+            out[key] = items
         return out
 
     names = [t["display_name"] for t in (self_row.topics or []) if t.get("display_name")]
     if not names:
-        return {"institution": [], "deals": [], "all": []}
+        return {key: [] for key in requested}
     elems = func.jsonb_array_elements(Journal.topics).table_valued("value")
     shared = (
         select(func.count())
@@ -100,7 +127,8 @@ async def similar_journals(
         .scalar_subquery()
         .label("shared_topics")
     )
-    for key, (cond, limit) in scopes.items():
+    for key in requested:
+        cond, limit = scope_defs[key]
         subq = (
             base_query(institution_id=institution_id, active=True, vouched=True)
             .add_columns(shared)
@@ -116,6 +144,22 @@ async def similar_journals(
         rows = (await session.execute(outer.limit(limit))).all()
         out[key] = [_similar_item(row, embedding=False, inst_label=inst_label) for row in rows]
     return out
+
+
+def _similar_item_from_mapping(
+    row_map: dict[str, Any], *, dist: float, inst_label: str | None = None
+) -> dict[str, Any]:
+    item = dict(row_map)
+    item.pop("rank", None)
+    item["similarity"] = round(1.0 - dist, 4)
+    item["shared_topics"] = 0
+    item["why"] = explain_row(
+        item,
+        similarity=item.get("similarity"),
+        shared_topics=0,
+        inst_label=inst_label,
+    )
+    return item
 
 
 def _similar_item(row: Any, *, embedding: bool, inst_label: str | None = None) -> dict[str, Any]:

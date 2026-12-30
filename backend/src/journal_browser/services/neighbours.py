@@ -111,7 +111,7 @@ async def journal_neighbourhood(
     if co is not None and co.embedding:
         topic_items: list[dict[str, Any]] = [r.model_dump() for r in co.embedding]
     else:
-        similar = await similar_journals(session, issn_l, institution.id)
+        similar = await similar_journals(session, issn_l, institution.id, scopes=("all",))
         topic_items = list((similar or {}).get("all", []))
 
     co_rows = {r.issn_l: r for r in (co.rows if co is not None else []) if r.issn_l}

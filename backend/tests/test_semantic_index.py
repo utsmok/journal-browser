@@ -27,7 +27,17 @@ def _corpus() -> semantic_index.Corpus:
     near = [0.5**0.5 if j in (0, 1) else 0.0 for j in range(DIM)]
     vectors = np.array([_vec(0), _vec(0), near, _vec(2), [0.0] * DIM], dtype=np.float32)
     journals = np.array([False, True, True, False, True])
-    return semantic_index.Corpus(np.array([s.encode() for s in "abcde"]), vectors, journals)
+    has_works = np.array([True, False, True, True, True])
+    deal_covered = np.array([False, True, False, True, True])
+    diamond = np.array([False, False, True, False, True])
+    return semantic_index.Corpus(
+        np.array([s.encode() for s in "abcde"]),
+        vectors,
+        journals,
+        has_works,
+        deal_covered,
+        diamond,
+    )
 
 
 def test_rank_orders_by_distance_then_issn_and_stops_at_the_cap():
@@ -53,6 +63,88 @@ def test_rank_drops_other_publication_types_before_the_cap():
     corpus = _corpus()
     assert corpus.rank(_vec(0), 0.32, 2)[0] == ["a", "b"]
     assert corpus.rank(_vec(0), 0.32, 2, journals_only=True)[0] == ["b", "c"]
+
+
+def test_rank_cuts_filters_excludes_and_breaks_ties():
+    """rank_cuts scores all named cuts from one matvec, excludes zero-norm
+    rows and exclude_issns, and breaks ties by (distance ASC, issn_l ASC)."""
+    corpus = _corpus()
+    ranked = corpus.rank_cuts(
+        _vec(0),
+        {
+            "all": ("all", 10),
+            "institution": ("institution", 10),
+            "deals": ("deals", 10),
+            "diamond": ("diamond", 10),
+            "diamond_or_deals": ("diamond_or_deals", 10),
+        },
+    )
+    # Row 'e' is a zero-norm vector and is excluded from every cut even though
+    # all three boolean masks are True on it.
+    assert [issn for issn, _ in ranked["all"]] == ["a", "b", "c", "d"]
+    assert [issn for issn, _ in ranked["institution"]] == ["a", "c", "d"]
+    assert [issn for issn, _ in ranked["deals"]] == ["b", "d"]
+    assert [issn for issn, _ in ranked["diamond"]] == ["c"]
+    assert [issn for issn, _ in ranked["diamond_or_deals"]] == ["b", "c", "d"]
+    assert [dist for _, dist in ranked["all"]] == pytest.approx([0.0, 0.0, 1 - 0.5**0.5, 1.0])
+
+    # exclude_issns removes specified ISSNs before limits apply.
+    excluded = corpus.rank_cuts(
+        _vec(0),
+        {"all": ("all", 2), "deals": ("deals", 5)},
+        exclude_issns=("a", "b"),
+    )
+    assert [issn for issn, _ in excluded["all"]] == ["c", "d"]
+    assert [issn for issn, _ in excluded["deals"]] == ["d"]
+
+    # Zero query vector returns empty lists for every cut.
+    assert corpus.rank_cuts([0.0] * DIM, {"all": ("all", 5), "deals": ("deals", 5)}) == {
+        "all": [],
+        "deals": [],
+    }
+
+
+def test_rank_cuts_excludes_space_padded_s12_issns():
+    """COPY BINARY pads ISSN-Ls to S12 with trailing spaces; exclude_issns
+    must match them cleanly."""
+    vectors = np.array([_vec(0), _vec(0), _vec(1)], dtype=np.float32)
+    corpus = semantic_index.Corpus(
+        np.array([b"1111-1111   ", b"2222-2222   ", b"3333-3333   "], dtype="S12"),
+        vectors,
+        np.array([True, True, True]),
+        np.array([True, True, False]),
+        np.array([True, False, True]),
+        np.array([False, True, False]),
+    )
+    ranked = corpus.rank_cuts(
+        _vec(0),
+        {"all": ("all", 5), "institution": ("institution", 5)},
+        exclude_issns=("1111-1111",),
+    )
+    assert [issn for issn, _ in ranked["all"]] == ["2222-2222", "3333-3333"]
+    assert [issn for issn, _ in ranked["institution"]] == ["2222-2222"]
+
+
+def test_save_and_load_file_round_trips_boolean_masks_and_rejects_old_schema(tmp_path):
+    """_save_file/_load_file persist has_works, deal_covered, and diamond;
+    an older .npy file lacking those fields misses cleanly."""
+    corpus = _corpus()
+    path = tmp_path / "corpus.npy"
+    semantic_index._save_file(path, corpus)
+    loaded = semantic_index._load_file(path)
+    assert loaded is not None
+    assert loaded.issns.tolist() == corpus.issns.tolist()
+    assert np.array_equal(loaded.rows, corpus.rows)
+    assert np.array_equal(loaded.journals, corpus.journals)
+    assert np.array_equal(loaded.has_works, corpus.has_works)
+    assert np.array_equal(loaded.deal_covered, corpus.deal_covered)
+    assert np.array_equal(loaded.diamond, corpus.diamond)
+
+    # Pre-mask .npy schema with matching vector dimension must be rejected.
+    legacy = np.zeros(2, dtype=[("issn", "S12"), ("journal", "?"), ("vector", "<f4", (DIM,))])
+    legacy_path = tmp_path / "legacy.npy"
+    np.save(legacy_path, legacy)
+    assert semantic_index._load_file(legacy_path) is None
 
 
 @requires_db
@@ -99,6 +191,12 @@ async def test_corpus_is_the_scope_with_embeddings(db, institution_factory):
         zip((s.decode().rstrip() for s in corpus.issns), corpus.journals.tolist(), strict=True)
     )
     assert flags == {"aaaa-0001": True, "aaaa-0002": True, "aaaa-0004": False}
+    has_works = dict(
+        zip((s.decode().rstrip() for s in corpus.issns), corpus.has_works.tolist(), strict=True)
+    )
+    assert has_works == {"aaaa-0001": True, "aaaa-0002": True, "aaaa-0004": True}
+    assert not any(corpus.deal_covered.tolist())
+    assert not any(corpus.diamond.tolist())
 
 
 @requires_db
@@ -174,6 +272,9 @@ async def test_corpus_is_kept_in_a_file_and_loaded_after_a_reset(
     assert second is not first
     assert second.issns.tolist() == first.issns.tolist()
     assert np.array_equal(second.rows, first.rows)
+    assert np.array_equal(second.has_works, first.has_works)
+    assert np.array_equal(second.deal_covered, first.deal_covered)
+    assert np.array_equal(second.diamond, first.diamond)
     assert second.rank(_vec(1), 0.5, 10)[0] == ["aaaa-0002"]
 
 

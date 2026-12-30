@@ -134,7 +134,8 @@ async def test_cocitation_issn_focus_and_embedding_names(cited_api, client, monk
 
     co = importlib.import_module("journal_browser.services.cited.cocitation")
 
-    async def fake_similar(session, issn_l, institution_id):
+    async def fake_similar(session, issn_l, institution_id, *, scopes=None):
+        assert scopes == ("all",)
         return {
             "all": [
                 {"issn_l": "2222-2222", "title": "Journal B", "similarity": 0.9},
@@ -163,7 +164,8 @@ async def test_cocitation_overlap_counts_inclusive_topk(cited_api, client, monke
 
     co = importlib.import_module("journal_browser.services.cited.cocitation")
 
-    async def fake_similar(session, issn_l, institution_id):
+    async def fake_similar(session, issn_l, institution_id, *, scopes=None):
+        assert scopes == ("all",)
         # S2222222222 (issn 2222-2222) is the only co-cited source; put it
         # inside the embedding top-10 with a lowercase, unhyphenated ISSN
         # to pin the normalization on the embedding side.

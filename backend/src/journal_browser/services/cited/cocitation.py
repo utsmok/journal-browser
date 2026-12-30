@@ -250,7 +250,7 @@ async def cocitation(
                 await session.execute(select(Journal.issn_l).where(Journal.issn_l == f_issn))
             ).first()
             if journal_row is not None:
-                similar = await similar_journals(session, f_issn, institution.id)
+                similar = await similar_journals(session, f_issn, institution.id, scopes=("all",))
                 embedding = list((similar or {}).get("all", []))
                 for item in embedding:
                     # similar_journals items carry the journal under "title".
