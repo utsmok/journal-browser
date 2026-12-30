@@ -29,7 +29,8 @@ import { jobStage, useJob } from "@/lib/mapper/use-job";
 import { useNextAction, useProject } from "@/components/mapper/workspace/project-context";
 import { readCuration, type Curation, type GapRules } from "@/lib/mapper/curation";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Tab, TabList, TabPanel, Tabs } from "@/components/ui/tabs";
 import { ApiError, mapperGet, mapperPatch, mapperPost, mapperPut } from "@/lib/mapper/api";
 import { cn } from "@/lib/utils";
 
@@ -319,22 +320,22 @@ export default function Stage() {
       )}
 
       {map && (
-        <>
+        <Tabs value={tab} onValueChange={setTab}>
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
-            <div role="tablist" aria-label="Map views" className="flex flex-wrap gap-1">
+            <TabList aria-label="Map views" className="flex flex-wrap gap-1">
               {TABS.map(([id, label]) => (
-                <Button
+                <Tab
                   key={id}
-                  role="tab"
-                  aria-selected={tab === id}
-                  variant={tab === id ? "default" : "ghost"}
-                  size="sm"
-                  onClick={() => setTab(id)}
+                  value={id}
+                  className={buttonVariants({
+                    variant: tab === id ? "default" : "ghost",
+                    size: "sm",
+                  })}
                 >
                   {label}
-                </Button>
+                </Tab>
               ))}
-            </div>
+            </TabList>
             <div className="flex flex-wrap items-center gap-2">
               <a
                 href={`/api/v1/mapper/projects/${projectId}/map/export?format=csv`}
@@ -374,7 +375,7 @@ export default function Stage() {
             </p>
           )}
 
-          <div role="tabpanel" className={cn("min-w-0")}>
+          <TabPanel value={tab} className={cn("min-w-0")}>
             {tab === "matrix" && (
               <GapMatrix
                 methods={map.methods}
@@ -453,8 +454,8 @@ export default function Stage() {
                 }}
               />
             )}
-          </div>
-        </>
+          </TabPanel>
+        </Tabs>
       )}
 
       <PaperPanel

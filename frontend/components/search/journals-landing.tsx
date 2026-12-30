@@ -28,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Hint, InfoTip } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
+import { TabPanel, Tabs } from "@/components/ui/tabs";
 import {
   Table,
   TableBody,
@@ -716,498 +717,520 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
 
   return (
     <div className="mx-auto max-w-screen-2xl px-4 py-10">
-      <header className="mb-6">
-        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="mb-2 text-3xl font-bold text-balance">
-              {view === "guide" ? tg("header.heading") : t("hero.title")}
-            </h1>
-            <p className="max-w-2xl text-sm text-[var(--muted-foreground)]">
-              {view === "guide"
-                ? t("hero.modeGuideIntro")
-                : t("hero.intro", { institution: site.name })}
-            </p>
-          </div>
-          {view === "browse" && !hasFilters && !semanticMode && onboarding.dismissed && (
-            <button
-              type="button"
-              onClick={onboarding.reopen}
-              className="inline-flex items-center gap-1.5 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-xs font-medium text-[var(--muted-foreground)] transition-colors hover:border-[var(--primary)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-            >
-              <HelpCircle aria-hidden className="size-3.5" />
-              {t("hero.quickStartButton")}
-            </button>
-          )}
-        </div>
-
-        <PageTabs
-          ariaLabel={t("hero.modeSwitchLabel")}
-          value={view}
-          onChange={switchView}
-          items={[
-            {
-              value: "browse",
-              label: t("hero.modeBrowse"),
-              icon: <SlidersHorizontal aria-hidden className="size-3.5" />,
-            },
-            {
-              value: "guide",
-              label: t("hero.modeGuide"),
-              icon: <Compass aria-hidden className="size-3.5" />,
-            },
-          ]}
-          className="mb-5"
-        />
-
-        {view === "browse" && (
-          <form
-            className="flex max-w-5xl flex-wrap gap-2 min-[960px]:flex-nowrap"
-            onSubmit={(event) => {
-              event.preventDefault();
-              lastCommittedQ.current = input;
-              update({ q: input || undefined });
-            }}
-          >
-            <div className="relative w-full min-[560px]:w-auto min-[560px]:flex-1 min-[960px]:min-w-[24rem]">
-              <Input
-                id={SEARCH_INPUT_ID}
-                value={input}
-                onChange={(event) => setInput(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape") event.currentTarget.blur();
-                }}
-                placeholder={
-                  semanticMode ? t("search.placeholderSemantic") : t("search.placeholder")
-                }
-                aria-label={t("search.inputLabel")}
-                // The API answers 422 for a search text above 200 characters.
-                maxLength={200}
-                className="pr-8"
-              />
-              {input === "" && (
-                <kbd
-                  aria-hidden
-                  className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-[var(--border)] bg-[var(--muted)] px-1.5 py-0.5 text-[11px] text-[var(--muted-foreground)] [@media(hover:hover)_and_(pointer:fine)]:block"
-                >
-                  /
-                </kbd>
-              )}
-              {input !== "" && (input !== spQ || isFetching) && (
-                <Loader2
-                  aria-hidden
-                  className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 animate-spin text-[var(--muted-foreground)]"
-                />
-              )}
+      <Tabs value={view} onValueChange={switchView}>
+        <header>
+          <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="mb-2 text-3xl font-bold text-balance">
+                {view === "guide" ? tg("header.heading") : t("hero.title")}
+              </h1>
+              <p className="max-w-2xl text-sm text-[var(--muted-foreground)]">
+                {view === "guide"
+                  ? t("hero.modeGuideIntro")
+                  : t("hero.intro", { institution: site.name })}
+              </p>
             </div>
-            {!semanticMode && (
-              <select
-                aria-label={t("search.scopeLabel")}
-                title={t("search.scopeTitle")}
-                value={searchIn}
-                onChange={(event) => update({ search_in: event.target.value })}
-                className="h-10 rounded-[var(--radius)] border border-[var(--input)] bg-[var(--card)] px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2"
+            {view === "browse" && !hasFilters && !semanticMode && onboarding.dismissed && (
+              <button
+                type="button"
+                onClick={onboarding.reopen}
+                className="inline-flex items-center gap-1.5 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-xs font-medium text-[var(--muted-foreground)] transition-colors hover:border-[var(--primary)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
               >
-                {SEARCH_IN_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {ts(o.labelKey)}
-                  </option>
-                ))}
-              </select>
+                <HelpCircle aria-hidden className="size-3.5" />
+                {t("hero.quickStartButton")}
+              </button>
             )}
-            <span className="inline-flex items-center gap-1.5">
-              <label className="flex min-h-11 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[var(--radius)] border border-[var(--input)] bg-[var(--card)] px-2.5 text-sm select-none min-[1024px]:h-10 min-[1024px]:min-h-0">
-                <input
-                  type="checkbox"
-                  className="size-4 accent-[var(--primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2"
-                  checked={semanticMode}
-                  onChange={(event) =>
-                    update({ mode: event.target.checked ? "semantic" : undefined })
-                  }
-                />
-                {t("search.semanticLabel")}
-              </label>
-              <InfoTip label={t("search.semanticLabel")} content={t("search.semanticTitle")} />
-            </span>
-            <Button type="submit" className="flex-1 min-[560px]:flex-none">
-              <Search aria-hidden className="size-4" /> {t("search.submit")}
-            </Button>
-          </form>
-        )}
-      </header>
+          </div>
 
-      {view === "browse" && !hasFilters && !semanticMode && onboarding.visible && (
-        <div className="mb-6">
-          <OnboardingBanner
-            inst={inst}
-            instShort={instShort}
-            onTryBrowse={() => {
-              onboarding.dismiss();
-              document.getElementById(SEARCH_INPUT_ID)?.focus();
-            }}
-            onTryGuided={() => {
-              onboarding.dismiss();
-              switchView("guide");
-            }}
-            onDismiss={onboarding.dismiss}
+          <PageTabs
+            ariaLabel={t("hero.modeSwitchLabel")}
+            value={view}
+            onChange={switchView}
+            items={[
+              {
+                value: "browse",
+                label: t("hero.modeBrowse"),
+                icon: <SlidersHorizontal aria-hidden className="size-3.5" />,
+              },
+              {
+                value: "guide",
+                label: t("hero.modeGuide"),
+                icon: <Compass aria-hidden className="size-3.5" />,
+              },
+            ]}
+            className="mb-5"
           />
-        </div>
-      )}
+        </header>
 
-      {view === "guide" ? (
-        <GuideWizard embedded />
-      ) : (
-        <>
-          <FilterLayout
-            filters={
-              <>
-                <div className="mb-3 border-b border-[var(--border)] pb-3">
-                  <QualityToggles active={active} vouched={vouched} onToggle={toggleQuality} />
-                </div>
-                <FilterPanel
-                  facets={facets}
-                  selection={filterSelection}
-                  onToggle={handleFacetToggle}
-                  error={facetsError}
-                  onRetry={() => facetsQuery.refetch()}
-                  updating={facetsQuery.isFetching && !facetsQuery.isPending}
-                />
-              </>
-            }
-            activeCount={filterChips.length}
-            onReset={hasFilters ? clearFilters : undefined}
-            resetTitle={t("toolbar.resetTitle")}
-            updating={facetsQuery.isFetching && !facetsQuery.isPending}
-            headerSlot={
-              <div>
-                <p className="mb-1.5 text-xs font-semibold text-[var(--foreground)]">
-                  {tc("facets.groupYourFunder")}
-                </p>
-                <FunderPicker fullWidth />
-              </div>
-            }
-            disabled={semanticMode}
-          >
-            {semanticMode && (
-              <div className="mb-3 max-w-md rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] p-3">
-                <QualityToggles active={active} vouched={vouched} onToggle={toggleQuality} />
-              </div>
-            )}
-            <ActiveFiltersBar
-              chips={filterChips}
-              onClearAll={clearFilters}
-              ariaLabel={tc("activeFilters.label")}
-              clearLabel={tc("activeFilters.clearAll")}
-              removeAriaPrefix={tc("activeFilters.remove")}
-            />
-
-            <Card className="relative overflow-hidden">
-              <LoadingBar active={isFetching} />
-              <CardContent className="pt-5">
-                <Pagination
-                  data={data}
-                  isFetching={isFetching}
-                  stack={stack}
-                  moveTo={moveTo}
-                  toolbarSlot={
-                    semanticMode ? (
-                      <p className="text-xs text-[var(--muted-foreground)]">
-                        {semantic
-                          ? t("toolbar.semanticStatusActive")
-                          : t("toolbar.semanticStatusPending")}
-                      </p>
-                    ) : (
-                      <div className="flex min-w-0 flex-col items-start gap-1 text-sm min-[768px]:flex-row min-[768px]:items-center min-[768px]:gap-2">
-                        <span className="inline-flex items-center gap-1">
-                          <label
-                            htmlFor="sort"
-                            className="whitespace-nowrap text-xs text-[var(--muted-foreground)]"
-                          >
-                            {t("toolbar.sortBy")}
-                          </label>
-                          <InfoTip label={t("toolbar.sortBy")} content={t("toolbar.sortTitle")} />
-                        </span>
-                        <select
-                          id="sort"
-                          value={sort}
-                          onChange={(event) => update({ sort: event.target.value, dir: undefined })}
-                          className="h-9 w-full rounded-[var(--radius)] border border-[var(--input)] bg-[var(--card)] px-2 text-sm min-[768px]:w-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2"
-                        >
-                          {SORTS.map((s) => (
-                            <option key={s.value} value={s.value}>
-                              {s.value === "institution_works"
-                                ? t("toolbar.sortInstitutionWorks", { inst: instShort })
-                                : ts(s.labelKey)}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    )
+        <TabPanel value={view}>
+          {view === "browse" && (
+            <form
+              className="mb-6 flex max-w-5xl flex-wrap gap-2 min-[960px]:flex-nowrap"
+              onSubmit={(event) => {
+                event.preventDefault();
+                lastCommittedQ.current = input;
+                update({ q: input || undefined });
+              }}
+            >
+              <div className="relative w-full min-[560px]:w-auto min-[560px]:flex-1 min-[960px]:min-w-[24rem]">
+                <Input
+                  id={SEARCH_INPUT_ID}
+                  value={input}
+                  onChange={(event) => setInput(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") event.currentTarget.blur();
+                  }}
+                  placeholder={
+                    semanticMode ? t("search.placeholderSemantic") : t("search.placeholder")
                   }
+                  aria-label={t("search.inputLabel")}
+                  // The API answers 422 for a search text above 200 characters.
+                  maxLength={200}
+                  className="pr-8"
+                />
+                {input === "" && (
+                  <kbd
+                    aria-hidden
+                    className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-[var(--border)] bg-[var(--muted)] px-1.5 py-0.5 text-[11px] text-[var(--muted-foreground)] [@media(hover:hover)_and_(pointer:fine)]:block"
+                  >
+                    /
+                  </kbd>
+                )}
+                {input !== "" && (input !== spQ || isFetching) && (
+                  <Loader2
+                    aria-hidden
+                    className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 animate-spin text-[var(--muted-foreground)]"
+                  />
+                )}
+              </div>
+              {!semanticMode && (
+                <select
+                  aria-label={t("search.scopeLabel")}
+                  title={t("search.scopeTitle")}
+                  value={searchIn}
+                  onChange={(event) => update({ search_in: event.target.value })}
+                  className="h-10 rounded-[var(--radius)] border border-[var(--input)] bg-[var(--card)] px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2"
+                >
+                  {SEARCH_IN_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {ts(o.labelKey)}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <span className="inline-flex items-center gap-1.5">
+                <label className="flex min-h-11 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[var(--radius)] border border-[var(--input)] bg-[var(--card)] px-2.5 text-sm select-none min-[1024px]:h-10 min-[1024px]:min-h-0">
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-[var(--primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2"
+                    checked={semanticMode}
+                    onChange={(event) =>
+                      update({ mode: event.target.checked ? "semantic" : undefined })
+                    }
+                  />
+                  {t("search.semanticLabel")}
+                </label>
+                <InfoTip label={t("search.semanticLabel")} content={t("search.semanticTitle")} />
+              </span>
+              <Button type="submit" className="flex-1 min-[560px]:flex-none">
+                <Search aria-hidden className="size-4" /> {t("search.submit")}
+              </Button>
+            </form>
+          )}
+
+          {view === "browse" && !hasFilters && !semanticMode && onboarding.visible && (
+            <div className="mb-6">
+              <OnboardingBanner
+                inst={inst}
+                instShort={instShort}
+                onTryBrowse={() => {
+                  onboarding.dismiss();
+                  document.getElementById(SEARCH_INPUT_ID)?.focus();
+                }}
+                onTryGuided={() => {
+                  onboarding.dismiss();
+                  switchView("guide");
+                }}
+                onDismiss={onboarding.dismiss}
+              />
+            </div>
+          )}
+
+          {view === "guide" ? (
+            <GuideWizard embedded />
+          ) : (
+            <>
+              <FilterLayout
+                filters={
+                  <>
+                    <div className="mb-3 border-b border-[var(--border)] pb-3">
+                      <QualityToggles active={active} vouched={vouched} onToggle={toggleQuality} />
+                    </div>
+                    <FilterPanel
+                      facets={facets}
+                      selection={filterSelection}
+                      onToggle={handleFacetToggle}
+                      error={facetsError}
+                      onRetry={() => facetsQuery.refetch()}
+                      updating={facetsQuery.isFetching && !facetsQuery.isPending}
+                    />
+                  </>
+                }
+                activeCount={filterChips.length}
+                onReset={hasFilters ? clearFilters : undefined}
+                resetTitle={t("toolbar.resetTitle")}
+                updating={facetsQuery.isFetching && !facetsQuery.isPending}
+                headerSlot={
+                  <div>
+                    <p className="mb-1.5 text-xs font-semibold text-[var(--foreground)]">
+                      {tc("facets.groupYourFunder")}
+                    </p>
+                    <FunderPicker fullWidth />
+                  </div>
+                }
+                disabled={semanticMode}
+              >
+                {semanticMode && (
+                  <div className="mb-3 max-w-md rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] p-3">
+                    <QualityToggles active={active} vouched={vouched} onToggle={toggleQuality} />
+                  </div>
+                )}
+                <ActiveFiltersBar
+                  chips={filterChips}
+                  onClearAll={clearFilters}
+                  ariaLabel={tc("activeFilters.label")}
+                  clearLabel={tc("activeFilters.clearAll")}
+                  removeAriaPrefix={tc("activeFilters.remove")}
                 />
 
-                {isError ? (
-                  <div className="py-10 text-center">
-                    <p className="text-[var(--destructive)]">{errorMessage(tc, error)}</p>
-                    <Button variant="outline" size="sm" className="mt-3" onClick={() => refetch()}>
-                      {t("error.retry")}
-                    </Button>
-                    {(cursor || sp.get("p")) && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="mt-3 ml-2"
-                        onClick={() => update({})}
-                      >
-                        {t("error.backToPage1")}
-                      </Button>
-                    )}
-                  </div>
-                ) : isPending ? (
-                  <ListSkeletonRows rows={8} />
-                ) : rows.length === 0 ? (
-                  <div className="py-10 text-center text-[var(--muted-foreground)]">
-                    {spQ && !hasNonQueryFilters ? (
-                      <>{t("empty.query", { query: spQ })}</>
-                    ) : (
-                      <>{hasNonQueryFilters ? t("empty.filters") : t("empty.plain")}</>
-                    )}
-                    {spQ && !semanticMode && (
-                      <div className="mt-3">
+                <Card className="relative overflow-hidden">
+                  <LoadingBar active={isFetching} />
+                  <CardContent className="pt-5">
+                    <Pagination
+                      data={data}
+                      isFetching={isFetching}
+                      stack={stack}
+                      moveTo={moveTo}
+                      toolbarSlot={
+                        semanticMode ? (
+                          <p className="text-xs text-[var(--muted-foreground)]">
+                            {semantic
+                              ? t("toolbar.semanticStatusActive")
+                              : t("toolbar.semanticStatusPending")}
+                          </p>
+                        ) : (
+                          <div className="flex min-w-0 flex-col items-start gap-1 text-sm min-[768px]:flex-row min-[768px]:items-center min-[768px]:gap-2">
+                            <span className="inline-flex items-center gap-1">
+                              <label
+                                htmlFor="sort"
+                                className="whitespace-nowrap text-xs text-[var(--muted-foreground)]"
+                              >
+                                {t("toolbar.sortBy")}
+                              </label>
+                              <InfoTip
+                                label={t("toolbar.sortBy")}
+                                content={t("toolbar.sortTitle")}
+                              />
+                            </span>
+                            <select
+                              id="sort"
+                              value={sort}
+                              onChange={(event) =>
+                                update({ sort: event.target.value, dir: undefined })
+                              }
+                              className="h-9 w-full rounded-[var(--radius)] border border-[var(--input)] bg-[var(--card)] px-2 text-sm min-[768px]:w-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2"
+                            >
+                              {SORTS.map((s) => (
+                                <option key={s.value} value={s.value}>
+                                  {s.value === "institution_works"
+                                    ? t("toolbar.sortInstitutionWorks", { inst: instShort })
+                                    : ts(s.labelKey)}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )
+                      }
+                    />
+
+                    {isError ? (
+                      <div className="py-10 text-center">
+                        <p className="text-[var(--destructive)]">{errorMessage(tc, error)}</p>
                         <Button
                           variant="outline"
                           size="sm"
-                          onClick={() => update({ mode: "semantic" })}
+                          className="mt-3"
+                          onClick={() => refetch()}
                         >
-                          {t("empty.trySemantic")}
+                          {t("error.retry")}
                         </Button>
-                      </div>
-                    )}
-                    {spQ && !hasNonQueryFilters && (
-                      <p className="mt-4 text-sm">
-                        {t("empty.crossHintLead")}{" "}
-                        <Link
-                          href={`/${inst}/author?q=${encodeURIComponent(spQ)}`}
-                          className="underline underline-offset-2 hover:text-[var(--foreground)]"
-                        >
-                          {t("empty.crossAuthors", { query: spQ })}
-                        </Link>
-                        {" · "}
-                        <Link
-                          href={`/${inst}/funders?q=${encodeURIComponent(spQ)}`}
-                          className="underline underline-offset-2 hover:text-[var(--foreground)]"
-                        >
-                          {t("empty.crossFunders", { query: spQ })}
-                        </Link>
-                      </p>
-                    )}
-                    {hasNonQueryFilters && (
-                      <div className="mt-3">
-                        <Button variant="outline" size="sm" onClick={clearFilters}>
-                          {t("empty.clearFilters")}
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <>
-                    {data.fuzzy && spQ && (
-                      <p className="mb-3 text-sm text-[var(--muted-foreground)]" role="status">
-                        {t("table.fuzzy", { query: spQ })}
-                      </p>
-                    )}
-                    <ul
-                      className={
-                        isFetching
-                          ? "opacity-60 transition-opacity duration-150 md:hidden"
-                          : "transition-opacity duration-150 md:hidden"
-                      }
-                      aria-label={t("table.listAria")}
-                    >
-                      {rows.map((row) => {
-                        const pub = row.publisher_canonical ?? row.publisher_name;
-                        const topicVal = row.primary_topic;
-                        return (
-                          <li
-                            key={row.issn_l}
-                            className="relative border-b border-[var(--border)] py-3 first:pt-0 last:border-0 last:pb-0"
+                        {(cursor || sp.get("p")) && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="mt-3 ml-2"
+                            onClick={() => update({})}
                           >
-                            <div className="flex items-start gap-2">
-                              <ShortlistToggle
-                                inst={inst}
-                                issnL={row.issn_l}
-                                title={row.title ?? row.issn_l}
-                                className="z-10 -ml-1"
-                              />
-                              <Link
-                                href={`/${inst}/journals/${row.issn_l}`}
-                                className="font-medium text-[var(--foreground)] underline-offset-2 after:absolute after:inset-0 after:content-[''] hover:text-[var(--primary-text)] hover:underline"
-                              >
-                                {row.title ?? row.issn_l}
-                              </Link>
-                            </div>
-                            <div className="mt-0.5 text-xs text-[var(--muted-foreground)]">
-                              {pub ? (
-                                <Link
-                                  href={`/${inst}/publisher/${encodeNamePath(pub)}`}
-                                  className="relative z-10 underline-offset-2 hover:text-[var(--primary-text)] hover:underline"
-                                >
-                                  {pub}
-                                </Link>
-                              ) : (
-                                t("table.unknownPublisher")
-                              )}
-                              {row.pub_type && row.pub_type !== "journal" && (
-                                <>
-                                  {" · "}
-                                  {pubTypeLabel(row.pub_type)}
-                                </>
-                              )}
-                              {row.license && (
-                                <>
-                                  {" · "}
-                                  {row.license}
-                                </>
-                              )}
-                              {topicVal && (
-                                <>
-                                  {" · "}
-                                  <Hint content={t("table.topicFilterTitle", { topic: topicVal })}>
-                                    <button
-                                      type="button"
-                                      className="relative z-10 text-left underline-offset-2 hover:text-[var(--primary-text)] hover:underline"
-                                      onClick={(event) => {
-                                        event.stopPropagation();
-                                        update({
-                                          topic: (topics.includes(topicVal)
-                                            ? topics
-                                            : [...topics, topicVal]
-                                          ).join("|"),
-                                        });
-                                      }}
-                                    >
-                                      {topicVal}
-                                    </button>
-                                  </Hint>
-                                </>
-                              )}
-                            </div>
-                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                              <DealBadge covered={row.deal_covered} capped={row.deal_cap_reached} />
-                              <FunderFitBadge
-                                status={row.funder_fit?.status ?? null}
-                                reasons={row.funder_fit?.reasons ?? []}
-                              />
-                              <OaTypeBadge oaType={row.oa_type} isOa={row.is_oa} />
-                            </div>
-                            <div className="mt-1 text-xs tabular-nums text-[var(--muted-foreground)]">
-                              {t("table.listWorks", {
-                                count: row.works.toLocaleString("en"),
-                                inst: instShort,
-                              })}
-                              {apcSummary(row).kind !== "none" && (
-                                <>
-                                  {" · "}
-                                  {t("table.apc")}: <ApcText apc={row} />
-                                </>
-                              )}
-                            </div>
-                            {row.why && (
-                              <p className="mt-1 text-xs text-[var(--muted-foreground)]">
-                                {row.why}
-                              </p>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                    <div
-                      className={
-                        isFetching
-                          ? "hidden opacity-60 transition-opacity duration-150 md:block"
-                          : "hidden transition-opacity duration-150 md:block"
-                      }
-                    >
-                      <Table>
-                        <caption className="sr-only">{t("table.resultsCaption")}</caption>
-                        <TableHeader>
-                          {table.getHeaderGroups().map((group) => (
-                            <TableRow key={group.id}>
-                              {group.headers.map((header) => (
-                                <TableHead
-                                  key={header.id}
-                                  aria-sort={ariaSortFor(header.column.columnDef.meta)}
-                                >
-                                  {flexRender(header.column.columnDef.header, header.getContext())}
-                                </TableHead>
-                              ))}
-                            </TableRow>
-                          ))}
-                        </TableHeader>
-                        <TableBody>
-                          {table.getRowModel().rows.map((row) => {
-                            const href = `/${inst}/journals/${row.original.issn_l}`;
+                            {t("error.backToPage1")}
+                          </Button>
+                        )}
+                      </div>
+                    ) : isPending ? (
+                      <ListSkeletonRows rows={8} />
+                    ) : rows.length === 0 ? (
+                      <div className="py-10 text-center text-[var(--muted-foreground)]">
+                        {spQ && !hasNonQueryFilters ? (
+                          <>{t("empty.query", { query: spQ })}</>
+                        ) : (
+                          <>{hasNonQueryFilters ? t("empty.filters") : t("empty.plain")}</>
+                        )}
+                        {spQ && !semanticMode && (
+                          <div className="mt-3">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => update({ mode: "semantic" })}
+                            >
+                              {t("empty.trySemantic")}
+                            </Button>
+                          </div>
+                        )}
+                        {spQ && !hasNonQueryFilters && (
+                          <p className="mt-4 text-sm">
+                            {t("empty.crossHintLead")}{" "}
+                            <Link
+                              href={`/${inst}/author?q=${encodeURIComponent(spQ)}`}
+                              className="underline underline-offset-2 hover:text-[var(--foreground)]"
+                            >
+                              {t("empty.crossAuthors", { query: spQ })}
+                            </Link>
+                            {" · "}
+                            <Link
+                              href={`/${inst}/funders?q=${encodeURIComponent(spQ)}`}
+                              className="underline underline-offset-2 hover:text-[var(--foreground)]"
+                            >
+                              {t("empty.crossFunders", { query: spQ })}
+                            </Link>
+                          </p>
+                        )}
+                        {hasNonQueryFilters && (
+                          <div className="mt-3">
+                            <Button variant="outline" size="sm" onClick={clearFilters}>
+                              {t("empty.clearFilters")}
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <>
+                        {data.fuzzy && spQ && (
+                          <p className="mb-3 text-sm text-[var(--muted-foreground)]" role="status">
+                            {t("table.fuzzy", { query: spQ })}
+                          </p>
+                        )}
+                        <ul
+                          className={
+                            isFetching
+                              ? "opacity-60 transition-opacity duration-150 md:hidden"
+                              : "transition-opacity duration-150 md:hidden"
+                          }
+                          aria-label={t("table.listAria")}
+                        >
+                          {rows.map((row) => {
+                            const pub = row.publisher_canonical ?? row.publisher_name;
+                            const topicVal = row.primary_topic;
                             return (
-                              <TableRow
-                                key={row.id}
-                                className={[
-                                  "cursor-pointer",
-                                  row.original.deal_covered
-                                    ? "bg-emerald-50/80 hover:bg-emerald-100 dark:bg-emerald-400/[0.08] dark:hover:bg-emerald-400/[0.12]"
-                                    : "",
-                                ].join(" ")}
-                                onClick={(event) => {
-                                  if (event.metaKey || event.ctrlKey)
-                                    window.open(href, "_blank", "noopener");
-                                  else {
-                                    startNavigationProgress();
-                                    router.push(href);
-                                  }
-                                }}
+                              <li
+                                key={row.issn_l}
+                                className="relative border-b border-[var(--border)] py-3 first:pt-0 last:border-0 last:pb-0"
                               >
-                                {row.getAllCells().map((cell) => (
-                                  <TableCell key={cell.id}>
-                                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                                  </TableCell>
-                                ))}
-                              </TableRow>
+                                <div className="flex items-start gap-2">
+                                  <ShortlistToggle
+                                    inst={inst}
+                                    issnL={row.issn_l}
+                                    title={row.title ?? row.issn_l}
+                                    className="z-10 -ml-1"
+                                  />
+                                  <Link
+                                    href={`/${inst}/journals/${row.issn_l}`}
+                                    className="font-medium text-[var(--foreground)] underline-offset-2 after:absolute after:inset-0 after:content-[''] hover:text-[var(--primary-text)] hover:underline"
+                                  >
+                                    {row.title ?? row.issn_l}
+                                  </Link>
+                                </div>
+                                <div className="mt-0.5 text-xs text-[var(--muted-foreground)]">
+                                  {pub ? (
+                                    <Link
+                                      href={`/${inst}/publisher/${encodeNamePath(pub)}`}
+                                      className="relative z-10 underline-offset-2 hover:text-[var(--primary-text)] hover:underline"
+                                    >
+                                      {pub}
+                                    </Link>
+                                  ) : (
+                                    t("table.unknownPublisher")
+                                  )}
+                                  {row.pub_type && row.pub_type !== "journal" && (
+                                    <>
+                                      {" · "}
+                                      {pubTypeLabel(row.pub_type)}
+                                    </>
+                                  )}
+                                  {row.license && (
+                                    <>
+                                      {" · "}
+                                      {row.license}
+                                    </>
+                                  )}
+                                  {topicVal && (
+                                    <>
+                                      {" · "}
+                                      <Hint
+                                        content={t("table.topicFilterTitle", { topic: topicVal })}
+                                      >
+                                        <button
+                                          type="button"
+                                          className="relative z-10 text-left underline-offset-2 hover:text-[var(--primary-text)] hover:underline"
+                                          onClick={(event) => {
+                                            event.stopPropagation();
+                                            update({
+                                              topic: (topics.includes(topicVal)
+                                                ? topics
+                                                : [...topics, topicVal]
+                                              ).join("|"),
+                                            });
+                                          }}
+                                        >
+                                          {topicVal}
+                                        </button>
+                                      </Hint>
+                                    </>
+                                  )}
+                                </div>
+                                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                  <DealBadge
+                                    covered={row.deal_covered}
+                                    capped={row.deal_cap_reached}
+                                  />
+                                  <FunderFitBadge
+                                    status={row.funder_fit?.status ?? null}
+                                    reasons={row.funder_fit?.reasons ?? []}
+                                  />
+                                  <OaTypeBadge oaType={row.oa_type} isOa={row.is_oa} />
+                                </div>
+                                <div className="mt-1 text-xs tabular-nums text-[var(--muted-foreground)]">
+                                  {t("table.listWorks", {
+                                    count: row.works.toLocaleString("en"),
+                                    inst: instShort,
+                                  })}
+                                  {apcSummary(row).kind !== "none" && (
+                                    <>
+                                      {" · "}
+                                      {t("table.apc")}: <ApcText apc={row} />
+                                    </>
+                                  )}
+                                </div>
+                                {row.why && (
+                                  <p className="mt-1 text-xs text-[var(--muted-foreground)]">
+                                    {row.why}
+                                  </p>
+                                )}
+                              </li>
                             );
                           })}
-                        </TableBody>
-                      </Table>
-                    </div>
-                  </>
-                )}
+                        </ul>
+                        <div
+                          className={
+                            isFetching
+                              ? "hidden opacity-60 transition-opacity duration-150 md:block"
+                              : "hidden transition-opacity duration-150 md:block"
+                          }
+                        >
+                          <Table>
+                            <caption className="sr-only">{t("table.resultsCaption")}</caption>
+                            <TableHeader>
+                              {table.getHeaderGroups().map((group) => (
+                                <TableRow key={group.id}>
+                                  {group.headers.map((header) => (
+                                    <TableHead
+                                      key={header.id}
+                                      aria-sort={ariaSortFor(header.column.columnDef.meta)}
+                                    >
+                                      {flexRender(
+                                        header.column.columnDef.header,
+                                        header.getContext(),
+                                      )}
+                                    </TableHead>
+                                  ))}
+                                </TableRow>
+                              ))}
+                            </TableHeader>
+                            <TableBody>
+                              {table.getRowModel().rows.map((row) => {
+                                const href = `/${inst}/journals/${row.original.issn_l}`;
+                                return (
+                                  <TableRow
+                                    key={row.id}
+                                    className={[
+                                      "cursor-pointer",
+                                      row.original.deal_covered
+                                        ? "bg-emerald-50/80 hover:bg-emerald-100 dark:bg-emerald-400/[0.08] dark:hover:bg-emerald-400/[0.12]"
+                                        : "",
+                                    ].join(" ")}
+                                    onClick={(event) => {
+                                      if (event.metaKey || event.ctrlKey)
+                                        window.open(href, "_blank", "noopener");
+                                      else {
+                                        startNavigationProgress();
+                                        router.push(href);
+                                      }
+                                    }}
+                                  >
+                                    {row.getAllCells().map((cell) => (
+                                      <TableCell key={cell.id}>
+                                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                                      </TableCell>
+                                    ))}
+                                  </TableRow>
+                                );
+                              })}
+                            </TableBody>
+                          </Table>
+                        </div>
+                      </>
+                    )}
 
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted-foreground)]">
-                  <span>
-                    {data && rows.length > 0
-                      ? t("footer.showing", {
-                          start: String(pageStart),
-                          end: String(pageStart + rows.length - 1),
-                          total: data.total.toLocaleString("en"),
-                        })
-                      : ""}
-                  </span>
-                  <SourceNote
-                    source={t("footer.sources")}
-                    url="https://doaj.org"
-                    howBuilt={tc("sourceNote.explain.journals")}
-                    codes={[
-                      "stats-window",
-                      "openalex-coverage",
-                      "institution-affiliation",
-                      "doaj-canon",
-                      "jct-coverage",
-                      "issn-mapping",
-                      ...(funder ? ["jisc-policy-currency"] : []),
-                    ]}
-                  />
-                </div>
-              </CardContent>
-            </Card>
-          </FilterLayout>
-        </>
-      )}
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted-foreground)]">
+                      <span>
+                        {data && rows.length > 0
+                          ? t("footer.showing", {
+                              start: String(pageStart),
+                              end: String(pageStart + rows.length - 1),
+                              total: data.total.toLocaleString("en"),
+                            })
+                          : ""}
+                      </span>
+                      <SourceNote
+                        source={t("footer.sources")}
+                        url="https://doaj.org"
+                        howBuilt={tc("sourceNote.explain.journals")}
+                        codes={[
+                          "stats-window",
+                          "openalex-coverage",
+                          "institution-affiliation",
+                          "doaj-canon",
+                          "jct-coverage",
+                          "issn-mapping",
+                          ...(funder ? ["jisc-policy-currency"] : []),
+                        ]}
+                      />
+                    </div>
+                  </CardContent>
+                </Card>
+              </FilterLayout>
+            </>
+          )}
+        </TabPanel>
+      </Tabs>
     </div>
   );
 }

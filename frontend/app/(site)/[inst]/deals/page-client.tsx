@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Hint, InfoTip } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
+import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { useDeals, useContractTextIndex, useReadDeals } from "@/hooks/use-api";
 import { useInstitution } from "@/hooks/use-institution";
 import { useSearchShortcut } from "@/hooks/use-search-shortcut";
@@ -585,196 +586,202 @@ export default function DealsPageClient({ initialTab = "current" }: { initialTab
 
   return (
     <div className="mx-auto max-w-screen-2xl px-4 py-10">
-      <header className="mb-6">
-        <h1 className="mb-2 text-3xl font-bold text-balance">{t("page.heading")}</h1>
-        <p className="mb-4 max-w-2xl text-sm text-[var(--muted-foreground)]">
-          {t("page.intro", { institution: site.short })}
-        </p>
-
-        <PageTabs
-          ariaLabel={t("tabs.ariaLabel")}
-          value={tab}
-          onChange={setTab}
-          items={[
-            {
-              value: "current",
-              label: t("tabs.current"),
-              badge: current.data ? formatInt(currentList.length) : undefined,
-            },
-            {
-              value: "archive",
-              label: t("tabs.archive"),
-              badge: archive.data ? formatInt(archiveList.length) : undefined,
-            },
-            {
-              value: "read",
-              label: t("tabs.read"),
-              badge: read.data ? formatInt(read.data.length) : undefined,
-            },
-          ]}
-          className="mb-5"
-        />
-
-        {tab !== "read" && (
-          <form
-            className="flex max-w-2xl gap-2"
-            onSubmit={(event) => {
-              // The list already filters as you type; submitting closes the
-              // on-screen keyboard on phones.
-              event.preventDefault();
-              (document.getElementById("deals-search") as HTMLInputElement | null)?.blur();
-            }}
-          >
-            <div className="relative flex-1">
-              <Input
-                id="deals-search"
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") e.currentTarget.blur();
-                }}
-                placeholder={t("filter.searchPlaceholder")}
-                aria-label={t("filter.searchAria")}
-                className="pr-8"
-              />
-              {query === "" && (
-                <kbd
-                  aria-hidden
-                  className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-[var(--border)] bg-[var(--muted)] px-1.5 py-0.5 text-[11px] text-[var(--muted-foreground)] [@media(hover:hover)_and_(pointer:fine)]:block"
-                >
-                  /
-                </kbd>
-              )}
-            </div>
-            <Button type="submit">{t("filter.searchButton")}</Button>
-          </form>
-        )}
-      </header>
-
-      {tab === "read" ? (
-        <div>
+      <Tabs value={tab} onValueChange={setTab}>
+        <header>
+          <h1 className="mb-2 text-3xl font-bold text-balance">{t("page.heading")}</h1>
           <p className="mb-4 max-w-2xl text-sm text-[var(--muted-foreground)]">
-            {t("read.intro", { institution: site.short })}
+            {t("page.intro", { institution: site.short })}
           </p>
-          <ReadDealsSection
-            onOpenPublishingDeal={(dealId) => {
-              setTab("current");
-              clearAll();
-              window.setTimeout(() => {
-                window.dispatchEvent(
-                  new CustomEvent("jb-open-section", { detail: `deal-${dealId}` }),
-                );
-                document.getElementById(`deal-${dealId}`)?.scrollIntoView({
-                  behavior: "smooth",
-                  block: "start",
-                });
-              }, 50);
-            }}
+
+          <PageTabs
+            ariaLabel={t("tabs.ariaLabel")}
+            value={tab}
+            onChange={setTab}
+            items={[
+              {
+                value: "current",
+                label: t("tabs.current"),
+                badge: current.data ? formatInt(currentList.length) : undefined,
+              },
+              {
+                value: "archive",
+                label: t("tabs.archive"),
+                badge: archive.data ? formatInt(archiveList.length) : undefined,
+              },
+              {
+                value: "read",
+                label: t("tabs.read"),
+                badge: read.data ? formatInt(read.data.length) : undefined,
+              },
+            ]}
+            className="mb-5"
           />
-        </div>
-      ) : (
-        <FilterLayout
-          filters={
-            <FacetGroupList
-              groups={groups}
-              onToggle={toggleFacet}
-              loading={activeQuery.isPending}
-            />
-          }
-          activeCount={chips.length}
-          onReset={clearAll}
-          disabled={!hasVisibleGroups(groups, activeQuery.isPending)}
-        >
-          <ActiveFiltersBar
-            chips={chips}
-            onClearAll={clearAll}
-            ariaLabel={tc("activeFilters.label")}
-            clearLabel={tc("activeFilters.clearAll")}
-            removeAriaPrefix={tc("activeFilters.remove")}
-          />
+        </header>
 
-          <Card className="relative overflow-hidden">
-            <LoadingBar active={activeQuery.isFetching} />
-            <CardContent className="pt-5">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
-                <p className="text-sm text-[var(--muted-foreground)]">
-                  {activeQuery.data
-                    ? t("section.count", { count: filtered.length, institution: site.short })
-                    : activeQuery.isError
-                      ? t("section.loadFailed")
-                      : t("section.loading")}
-                </p>
-                <div className="flex min-w-0 flex-col items-start gap-1 text-sm min-[768px]:flex-row min-[768px]:items-center min-[768px]:gap-2">
-                  <label
-                    htmlFor="deals-sort"
-                    className="whitespace-nowrap text-xs text-[var(--muted-foreground)]"
-                  >
-                    {t("sort.label")}
-                  </label>
-                  <select
-                    id="deals-sort"
-                    title={t("sort.title")}
-                    value={sort}
-                    onChange={(event) => setSort(event.target.value as DealSort)}
-                    className={SELECT_CLASS}
-                  >
-                    <option value="journals_desc">{t("sort.journalsDesc")}</option>
-                    <option value="title_asc">{t("sort.titleAsc")}</option>
-                    <option value="oa_desc">{t("sort.oaDesc")}</option>
-                  </select>
-                </div>
-              </div>
-
-              {isArchivedTab && (
-                <p className="mb-4 text-xs text-[var(--muted-foreground)]">
-                  {t("section.archiveIntro", { institution: site.short })}
-                </p>
-              )}
-
-              {activeQuery.isError ? (
-                <div className="py-10 text-center">
-                  <p className="text-[var(--destructive)]">{errorMessage(tc, activeQuery.error)}</p>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="mt-3"
-                    onClick={() => activeQuery.refetch()}
-                  >
-                    {t("section.retry")}
-                  </Button>
-                </div>
-              ) : !activeQuery.data ? (
-                <ListSkeletonRows rows={6} />
-              ) : filtered.length === 0 ? (
-                <div className="py-10 text-center text-sm text-[var(--muted-foreground)]">
-                  <p>{hasFilter ? t("filter.empty") : t("section.archiveEmpty")}</p>
-                  {hasFilter && (
-                    <Button variant="outline" size="sm" className="mt-3" onClick={clearAll}>
-                      {t("filter.clear")}
-                    </Button>
-                  )}
-                </div>
-              ) : (
-                <div className="grid gap-4 lg:grid-cols-2">
-                  {filtered.map((deal) => (
-                    <DealCard key={deal.id} deal={deal} archived={isArchivedTab} />
-                  ))}
-                </div>
-              )}
-
-              <div className="mt-4">
-                <SourceNote
-                  source="JCT · openaccess.nl"
-                  url="https://journalcheckertool.org/transformative-agreements/"
-                  codes={["jct-coverage", "openaccess-nl-prose", "issn-mapping"]}
-                  howBuilt={tc("sourceNote.explain.deals")}
+        <TabPanel value={tab}>
+          {tab !== "read" && (
+            <form
+              className="mb-6 flex max-w-2xl gap-2"
+              onSubmit={(event) => {
+                // The list already filters as you type; submitting closes the
+                // on-screen keyboard on phones.
+                event.preventDefault();
+                (document.getElementById("deals-search") as HTMLInputElement | null)?.blur();
+              }}
+            >
+              <div className="relative flex-1">
+                <Input
+                  id="deals-search"
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") e.currentTarget.blur();
+                  }}
+                  placeholder={t("filter.searchPlaceholder")}
+                  aria-label={t("filter.searchAria")}
+                  className="pr-8"
                 />
+                {query === "" && (
+                  <kbd
+                    aria-hidden
+                    className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-[var(--border)] bg-[var(--muted)] px-1.5 py-0.5 text-[11px] text-[var(--muted-foreground)] [@media(hover:hover)_and_(pointer:fine)]:block"
+                  >
+                    /
+                  </kbd>
+                )}
               </div>
-            </CardContent>
-          </Card>
-        </FilterLayout>
-      )}
+              <Button type="submit">{t("filter.searchButton")}</Button>
+            </form>
+          )}
+
+          {tab === "read" ? (
+            <div>
+              <p className="mb-4 max-w-2xl text-sm text-[var(--muted-foreground)]">
+                {t("read.intro", { institution: site.short })}
+              </p>
+              <ReadDealsSection
+                onOpenPublishingDeal={(dealId) => {
+                  setTab("current");
+                  clearAll();
+                  window.setTimeout(() => {
+                    window.dispatchEvent(
+                      new CustomEvent("jb-open-section", { detail: `deal-${dealId}` }),
+                    );
+                    document.getElementById(`deal-${dealId}`)?.scrollIntoView({
+                      behavior: "smooth",
+                      block: "start",
+                    });
+                  }, 50);
+                }}
+              />
+            </div>
+          ) : (
+            <FilterLayout
+              filters={
+                <FacetGroupList
+                  groups={groups}
+                  onToggle={toggleFacet}
+                  loading={activeQuery.isPending}
+                />
+              }
+              activeCount={chips.length}
+              onReset={clearAll}
+              disabled={!hasVisibleGroups(groups, activeQuery.isPending)}
+            >
+              <ActiveFiltersBar
+                chips={chips}
+                onClearAll={clearAll}
+                ariaLabel={tc("activeFilters.label")}
+                clearLabel={tc("activeFilters.clearAll")}
+                removeAriaPrefix={tc("activeFilters.remove")}
+              />
+
+              <Card className="relative overflow-hidden">
+                <LoadingBar active={activeQuery.isFetching} />
+                <CardContent className="pt-5">
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
+                    <p className="text-sm text-[var(--muted-foreground)]">
+                      {activeQuery.data
+                        ? t("section.count", { count: filtered.length, institution: site.short })
+                        : activeQuery.isError
+                          ? t("section.loadFailed")
+                          : t("section.loading")}
+                    </p>
+                    <div className="flex min-w-0 flex-col items-start gap-1 text-sm min-[768px]:flex-row min-[768px]:items-center min-[768px]:gap-2">
+                      <label
+                        htmlFor="deals-sort"
+                        className="whitespace-nowrap text-xs text-[var(--muted-foreground)]"
+                      >
+                        {t("sort.label")}
+                      </label>
+                      <select
+                        id="deals-sort"
+                        title={t("sort.title")}
+                        value={sort}
+                        onChange={(event) => setSort(event.target.value as DealSort)}
+                        className={SELECT_CLASS}
+                      >
+                        <option value="journals_desc">{t("sort.journalsDesc")}</option>
+                        <option value="title_asc">{t("sort.titleAsc")}</option>
+                        <option value="oa_desc">{t("sort.oaDesc")}</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {isArchivedTab && (
+                    <p className="mb-4 text-xs text-[var(--muted-foreground)]">
+                      {t("section.archiveIntro", { institution: site.short })}
+                    </p>
+                  )}
+
+                  {activeQuery.isError ? (
+                    <div className="py-10 text-center">
+                      <p className="text-[var(--destructive)]">
+                        {errorMessage(tc, activeQuery.error)}
+                      </p>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="mt-3"
+                        onClick={() => activeQuery.refetch()}
+                      >
+                        {t("section.retry")}
+                      </Button>
+                    </div>
+                  ) : !activeQuery.data ? (
+                    <ListSkeletonRows rows={6} />
+                  ) : filtered.length === 0 ? (
+                    <div className="py-10 text-center text-sm text-[var(--muted-foreground)]">
+                      <p>{hasFilter ? t("filter.empty") : t("section.archiveEmpty")}</p>
+                      {hasFilter && (
+                        <Button variant="outline" size="sm" className="mt-3" onClick={clearAll}>
+                          {t("filter.clear")}
+                        </Button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="grid gap-4 lg:grid-cols-2">
+                      {filtered.map((deal) => (
+                        <DealCard key={deal.id} deal={deal} archived={isArchivedTab} />
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="mt-4">
+                    <SourceNote
+                      source="JCT · openaccess.nl"
+                      url="https://journalcheckertool.org/transformative-agreements/"
+                      codes={["jct-coverage", "openaccess-nl-prose", "issn-mapping"]}
+                      howBuilt={tc("sourceNote.explain.deals")}
+                    />
+                  </div>
+                </CardContent>
+              </Card>
+            </FilterLayout>
+          )}
+        </TabPanel>
+      </Tabs>
     </div>
   );
 }

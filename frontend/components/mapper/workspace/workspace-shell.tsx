@@ -21,6 +21,7 @@ import { openMapperKeysDialog } from "@/lib/mapper/api";
 import { TABS, useProject, type TabId } from "@/components/mapper/workspace/project-context";
 import { ResultsViewProvider, useResultsView } from "@/lib/mapper/results";
 import { Button } from "@/components/ui/button";
+import { Tab, TabList, TabPanel, Tabs } from "@/components/ui/tabs";
 
 const TAB_LABELS: Record<TabId, string> = {
   results: "workspaceTab.results",
@@ -54,31 +55,27 @@ export function WorkspaceShell() {
             </Button>
           </div>
         </header>
-        <div
-          role="tablist"
-          aria-label={t("workspaceTab.label")}
-          className="flex shrink-0 gap-1 border-b border-[var(--border)] bg-[var(--card)] px-3"
-        >
-          {TABS.map((id) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              id={`tab-${id}`}
-              aria-selected={id === tab}
-              aria-controls={`panel-${id}`}
-              onClick={() => setTab(id)}
-              className={`-mb-px border-b-2 px-3 py-2 text-sm ${
-                id === tab
-                  ? "border-[var(--primary-text,#334155)] font-medium text-[var(--foreground)]"
-                  : "border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-              }`}
-            >
-              {t(TAB_LABELS[id])}
-            </button>
-          ))}
-        </div>
-        <TabPanel tab={tab} setTab={setTab} />
+        <Tabs value={tab} onValueChange={setTab}>
+          <TabList
+            aria-label={t("workspaceTab.label")}
+            className="flex shrink-0 gap-1 border-b border-[var(--border)] bg-[var(--card)] px-3"
+          >
+            {TABS.map((id) => (
+              <Tab
+                key={id}
+                value={id}
+                className={`-mb-px border-b-2 px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2 ${
+                  id === tab
+                    ? "border-[var(--primary-text,#334155)] font-medium text-[var(--foreground)]"
+                    : "border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                }`}
+              >
+                {t(TAB_LABELS[id])}
+              </Tab>
+            ))}
+          </TabList>
+          <WorkspaceTabPanel tab={tab} setTab={setTab} />
+        </Tabs>
         <BottomBar projectId={project.id} />
         <ProjectSettingsDialog
           project={project}
@@ -90,35 +87,25 @@ export function WorkspaceShell() {
   );
 }
 
-function TabPanel({ tab, setTab }: { tab: TabId; setTab: (tab: TabId) => void }) {
+function WorkspaceTabPanel({ tab, setTab }: { tab: TabId; setTab: (tab: TabId) => void }) {
   const focused = useResultsView().focused;
 
   if (tab === "results") {
     return (
-      <div
-        role="tabpanel"
-        aria-labelledby={`tab-${tab}`}
-        className="flex min-h-0 min-w-0 flex-1"
-        id={`panel-${tab}`}
-      >
+      <TabPanel value={tab} className="flex min-h-0 min-w-0 flex-1">
         <InputsPanel onEditSearchString={() => setTab("query")} />
         <div className="min-w-0 flex-1 overflow-hidden">
           <ResultsPane />
         </div>
         {focused !== null && <DetailsPanel />}
-      </div>
+      </TabPanel>
     );
   }
   return (
-    <div
-      role="tabpanel"
-      aria-labelledby={`tab-${tab}`}
-      className="min-h-0 flex-1 overflow-y-auto"
-      id={`panel-${tab}`}
-    >
+    <TabPanel value={tab} className="min-h-0 flex-1 overflow-y-auto">
       {tab === "screen" && <ScreenStage />}
       {tab === "query" && <SearchStringTab />}
       {tab === "map" && <MapStage />}
-    </div>
+    </TabPanel>
   );
 }

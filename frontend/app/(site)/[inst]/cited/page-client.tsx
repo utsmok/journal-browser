@@ -35,6 +35,7 @@ import { CitedError, sourceTypeLabel, useCitedOaLabels } from "@/components/cite
 import { FilterLayout } from "@/components/filter-layout";
 import { GapCsvButton } from "@/components/gap-csv-button";
 import { PageTabs } from "@/components/page-tabs";
+import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { useCitedSummary } from "@/hooks/use-api";
 import { useInstitution } from "@/hooks/use-institution";
 import { useSiteMeta } from "@/hooks/use-site-meta";
@@ -353,7 +354,7 @@ function CitedPageInner() {
       {summary.isError ? (
         <CitedError error={summary.error} retry={() => void summary.refetch()} />
       ) : (
-        <>
+        <Tabs value={params.tab} onValueChange={(tab) => leaveView({ tab })}>
           <PageTabs
             ariaLabel={t("tabs.aria")}
             className="mt-6"
@@ -362,130 +363,141 @@ function CitedPageInner() {
             items={TABS.map((tab) => ({ value: tab, label: t(`tabs.${tab}.title`) }))}
           />
 
-          <FilterLayout
-            className="mt-5"
-            filters={
-              <CitedFilters
-                params={params}
-                facets={summary.data?.facets}
-                completeMax={completeMax}
-                onChange={update}
-                loading={summary.isPending}
-                updating={updating}
-              />
-            }
-            aboveFilters={<NeedSwitch params={params} onChange={update} />}
-            activeCount={activeFilterCount(params)}
-            updating={updating}
-            onReset={resetFilters}
-          >
-            <ActiveFiltersBar
-              chips={chips}
-              onClearAll={resetFilters}
-              ariaLabel={tc("activeFilters.label")}
-              clearLabel={tc("activeFilters.clearAll")}
-            />
-
-            {params.tab === "explore" ? (
-              <>
-                <PageTabs
-                  ariaLabel={t("tabs.viewsAria")}
-                  value={view ?? "publishers"}
-                  onChange={(nextView) => leaveView({ tab: params.tab, view: nextView })}
-                  items={EXPLORE_VIEWS.map((v) => ({
-                    value: v,
-                    label: t(`tabs.${v}.title`),
-                  }))}
+          <TabPanel value={params.tab}>
+            <FilterLayout
+              className="mt-5"
+              filters={
+                <CitedFilters
+                  params={params}
+                  facets={summary.data?.facets}
+                  completeMax={completeMax}
+                  onChange={update}
+                  loading={summary.isPending}
+                  updating={updating}
                 />
-                {view === "publishers" ? (
-                  <section aria-labelledby="cited-publishers-title" className="mt-4">
-                    <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <h2 id="cited-publishers-title" className="text-base font-semibold">
-                        {t("publishers.title")}
-                      </h2>
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                        <GapCsvButton
-                          href={citedCsvHref(inst, "publishers.csv", fetchFilters, params.unit)}
-                        />
-                        <p className="text-xs text-[var(--muted-foreground)]">
-                          {t("publishers.csvNote")}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="mt-3">
-                      <PublisherTable
-                        inst={inst}
-                        params={scoped}
-                        update={update}
-                        provisional={summary.data ? !summary.data.coverage.backfill_complete : true}
-                      />
-                      {params.filters.partial === true && (
-                        <p className="mt-2 text-xs text-[var(--muted-foreground)]">
-                          {t("yearsPartial", { inst: site.short || site.name })}
-                        </p>
-                      )}
-                    </div>
-                  </section>
-                ) : view === "trend" ? (
-                  <div className="mt-4">
-                    <TrendTab params={scoped} update={update} completeMax={completeMax} />
-                  </div>
-                ) : view === "age" ? (
-                  <div className="mt-4">
-                    <AgeTab params={scoped} update={update} />
-                  </div>
-                ) : view === "journals" ? (
-                  <div className="mt-4">
-                    <JournalsTab
-                      params={scoped}
-                      update={update}
-                      provisional={summary.data ? !summary.data.coverage.backfill_complete : true}
-                    />
-                  </div>
-                ) : view === "works" ? (
-                  <div className="mt-4">
-                    <WorksTab params={scoped} update={update} />
-                  </div>
-                ) : view === "citing" ? (
-                  <div className="mt-4">
-                    <CitingTab params={scoped} update={update} />
-                  </div>
-                ) : (
-                  <div className="mt-4">
-                    <CocitationTab params={scoped} update={update} />
-                  </div>
-                )}
-              </>
-            ) : params.tab === "openaccess" ? (
-              <OaView params={scoped} update={update} completeMax={completeMax} />
-            ) : params.tab === "units" ? (
-              <UnitsView
-                params={scoped}
-                update={update}
-                facets={summary.data?.facets}
-                unitCoverage={summary.data?.unit_coverage ?? null}
-                provisional={summary.data ? !summary.data.coverage.backfill_complete : true}
+              }
+              aboveFilters={<NeedSwitch params={params} onChange={update} />}
+              activeCount={activeFilterCount(params)}
+              updating={updating}
+              onReset={resetFilters}
+            >
+              <ActiveFiltersBar
+                chips={chips}
+                onClearAll={resetFilters}
+                ariaLabel={tc("activeFilters.label")}
+                clearLabel={tc("activeFilters.clearAll")}
               />
-            ) : params.tab === "overview" ? (
-              <OverviewView
-                params={scoped}
-                update={update}
-                summary={summary.data}
-                completeMax={completeMax}
-              />
-            ) : params.tab === "gaps" ? (
-              <GapsView params={scoped} update={update} summary={summary.data} />
-            ) : params.tab === "agreements" ? (
-              <AgreementsView params={scoped} update={update} completeMax={completeMax} />
-            ) : // The units view covers the remaining tab; this branch is a
-            // type guard, not a placeholder.
-            null}
 
-            <div className="mt-6">
-              <CitedSources />
-            </div>
-          </FilterLayout>
-        </>
+              {params.tab === "explore" ? (
+                <Tabs
+                  value={view ?? "publishers"}
+                  onValueChange={(nextView) => leaveView({ tab: params.tab, view: nextView })}
+                >
+                  <PageTabs
+                    ariaLabel={t("tabs.viewsAria")}
+                    value={view ?? "publishers"}
+                    onChange={(nextView) => leaveView({ tab: params.tab, view: nextView })}
+                    items={EXPLORE_VIEWS.map((v) => ({
+                      value: v,
+                      label: t(`tabs.${v}.title`),
+                    }))}
+                  />
+                  <TabPanel value={view ?? "publishers"}>
+                    {view === "publishers" ? (
+                      <section aria-labelledby="cited-publishers-title" className="mt-4">
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                          <h2 id="cited-publishers-title" className="text-base font-semibold">
+                            {t("publishers.title")}
+                          </h2>
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                            <GapCsvButton
+                              href={citedCsvHref(inst, "publishers.csv", fetchFilters, params.unit)}
+                            />
+                            <p className="text-xs text-[var(--muted-foreground)]">
+                              {t("publishers.csvNote")}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="mt-3">
+                          <PublisherTable
+                            inst={inst}
+                            params={scoped}
+                            update={update}
+                            provisional={
+                              summary.data ? !summary.data.coverage.backfill_complete : true
+                            }
+                          />
+                          {params.filters.partial === true && (
+                            <p className="mt-2 text-xs text-[var(--muted-foreground)]">
+                              {t("yearsPartial", { inst: site.short || site.name })}
+                            </p>
+                          )}
+                        </div>
+                      </section>
+                    ) : view === "trend" ? (
+                      <div className="mt-4">
+                        <TrendTab params={scoped} update={update} completeMax={completeMax} />
+                      </div>
+                    ) : view === "age" ? (
+                      <div className="mt-4">
+                        <AgeTab params={scoped} update={update} />
+                      </div>
+                    ) : view === "journals" ? (
+                      <div className="mt-4">
+                        <JournalsTab
+                          params={scoped}
+                          update={update}
+                          provisional={
+                            summary.data ? !summary.data.coverage.backfill_complete : true
+                          }
+                        />
+                      </div>
+                    ) : view === "works" ? (
+                      <div className="mt-4">
+                        <WorksTab params={scoped} update={update} />
+                      </div>
+                    ) : view === "citing" ? (
+                      <div className="mt-4">
+                        <CitingTab params={scoped} update={update} />
+                      </div>
+                    ) : (
+                      <div className="mt-4">
+                        <CocitationTab params={scoped} update={update} />
+                      </div>
+                    )}
+                  </TabPanel>
+                </Tabs>
+              ) : params.tab === "openaccess" ? (
+                <OaView params={scoped} update={update} completeMax={completeMax} />
+              ) : params.tab === "units" ? (
+                <UnitsView
+                  params={scoped}
+                  update={update}
+                  facets={summary.data?.facets}
+                  unitCoverage={summary.data?.unit_coverage ?? null}
+                  provisional={summary.data ? !summary.data.coverage.backfill_complete : true}
+                />
+              ) : params.tab === "overview" ? (
+                <OverviewView
+                  params={scoped}
+                  update={update}
+                  summary={summary.data}
+                  completeMax={completeMax}
+                />
+              ) : params.tab === "gaps" ? (
+                <GapsView params={scoped} update={update} summary={summary.data} />
+              ) : params.tab === "agreements" ? (
+                <AgreementsView params={scoped} update={update} completeMax={completeMax} />
+              ) : // The units view covers the remaining tab; this branch is a
+              // type guard, not a placeholder.
+              null}
+
+              <div className="mt-6">
+                <CitedSources />
+              </div>
+            </FilterLayout>
+          </TabPanel>
+        </Tabs>
       )}
     </div>
   );
