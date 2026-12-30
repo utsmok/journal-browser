@@ -88,7 +88,6 @@ function FeedbackDetail({
                 <Textarea
                   {...fieldProps}
                   className="min-h-16 text-sm"
-                  placeholder={t("feedback.notesPlaceholder")}
                   value={notes}
                   maxLength={8000}
                   onChange={(e) => setNotes(e.target.value)}

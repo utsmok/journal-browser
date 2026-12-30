@@ -186,7 +186,8 @@ describe("FeedbackWidget accessibility", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send report" }));
 
     await waitFor(() => {
-      expect(screen.getByRole("status")).toHaveTextContent(commonMessages.feedback.success);
+      // The same node as before the submit, or it would not be announced.
+      expect(statusRegion).toHaveTextContent(commonMessages.feedback.success);
     });
   });
 
@@ -207,7 +208,7 @@ describe("FeedbackWidget accessibility", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send report" }));
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent(commonMessages.feedback.error);
+      expect(alertRegion).toHaveTextContent(commonMessages.feedback.error);
     });
   });
 });
