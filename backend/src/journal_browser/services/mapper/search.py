@@ -24,7 +24,6 @@ import numpy as np
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from sqlalchemy.orm import load_only
 
 from ...config import get_settings
 from ...db import get_engine
@@ -117,12 +116,7 @@ async def price(session: AsyncSession, project: MapperProject) -> dict[str, Any]
     """
     settings = project.settings or {}
     methods = settings.get("methods") or {}
-    core = await projects.papers(
-        session,
-        project.id,
-        states=["core"],
-        work_options=(load_only(MapperWork.id),),
-    )
+    core = await projects.papers(session, project.id, states=["core"])
 
     calls: dict[str, int] = {}
     per_method = dict.fromkeys(SEARCH_METHODS, 0.0)
@@ -141,12 +135,7 @@ async def price(session: AsyncSession, project: MapperProject) -> dict[str, Any]
             calls["semantic"] = n_queries
             per_method["semantic"] = costs.price({"semantic": n_queries})
 
-    selection_rows = await projects.papers(
-        session,
-        project.id,
-        states=["core", "included"],
-        work_options=(load_only(MapperWork.id, MapperWork.related_openalex_ids),),
-    )
+    selection_rows = await projects.papers(session, project.id, states=["core", "included"])
     if methods.get("citing", True):
         fresh = await _fresh_citing(session, [work.id for _paper, work in selection_rows])
         missing = len(selection_rows) - len(fresh)
@@ -257,20 +246,7 @@ async def _run(handle: JobHandle, project_id: str) -> dict[str, Any]:
         previous = await _load_run(session, project_id)
         previous_top50 = list((previous or {}).get("top50") or [])
 
-        seed_rows = await projects.papers(
-            session,
-            project_id,
-            states=["core", "included"],
-            work_options=(
-                load_only(
-                    MapperWork.id,
-                    MapperWork.openalex_id,
-                    MapperWork.doi,
-                    MapperWork.referenced_openalex_ids,
-                    MapperWork.related_openalex_ids,
-                ),
-            ),
-        )
+        seed_rows = await projects.papers(session, project_id, states=["core", "included"])
         seed_works = [work for _paper, work in seed_rows]
 
         per_method: dict[str, dict[str, Any]] = {
@@ -432,12 +408,7 @@ async def _semantic_search(session: AsyncSession, project: MapperProject) -> tup
     brief = (project.brief or "").strip()
     if brief:
         queries.append(brief)
-    core = await projects.papers(
-        session,
-        project.id,
-        states=["core"],
-        work_options=(load_only(MapperWork.id, MapperWork.title),),
-    )
+    core = await projects.papers(session, project.id, states=["core"])
     epoch = datetime.min.replace(tzinfo=UTC)
     core.sort(key=lambda pair: pair[0].updated_at or epoch)
     queries += [work.title for _paper, work in core[:5] if work.title]
@@ -516,7 +487,7 @@ async def _expanded_rows(
         if direction in ids_by_direction and work_id is not None:
             ids_by_direction[direction].append(int(work_id))
     all_ids = sorted({wid for ids in ids_by_direction.values() for wid in ids})
-    by_id = {row.id: row for row in await works.get_works(session, all_ids, include_embedding=True)}
+    by_id = {row.id: row for row in await works.get_works(session, all_ids)}
     return {
         direction: [by_id[wid] for wid in ids if wid in by_id]
         for direction, ids in ids_by_direction.items()
@@ -603,29 +574,7 @@ async def _collect(
     """Everything the ranking needs, from stored data: the papers, the
     local edges, the reference sets, per-method membership with the
     inputs that produced it, and the link signals."""
-    pairs = await projects.papers(
-        session,
-        project.id,
-        work_options=(
-            load_only(
-                MapperWork.id,
-                MapperWork.title,
-                MapperWork.abstract,
-                MapperWork.authors,
-                MapperWork.year,
-                MapperWork.type,
-                MapperWork.venue,
-                MapperWork.doi,
-                MapperWork.openalex_id,
-                MapperWork.cited_by,
-                MapperWork.is_retracted,
-                MapperWork.topics,
-                MapperWork.referenced_openalex_ids,
-                MapperWork.related_openalex_ids,
-                MapperWork.embedding,
-            ),
-        ),
-    )
+    pairs = await projects.papers(session, project.id, with_embedding=True)
     rows: dict[int, MapperWork] = {}
     papers: dict[int, Any] = {}
     core_ids: list[int] = []

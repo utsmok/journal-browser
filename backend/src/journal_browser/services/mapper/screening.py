@@ -15,7 +15,6 @@ from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import load_only
 
 from ...models import MapperCitationEdge, MapperProjectPaper, MapperWork
 from ...models.mapper import ScreeningLabel
@@ -68,17 +67,7 @@ async def items(session: AsyncSession, project_id: str) -> list[dict[str, Any]]:
             select(MapperProjectPaper, MapperWork)
             .join(MapperWork, MapperWork.id == MapperProjectPaper.work_id)
             .where(MapperProjectPaper.project_id == project_id)
-            .options(
-                load_only(
-                    MapperWork.id,
-                    MapperWork.title,
-                    MapperWork.abstract,
-                    MapperWork.year,
-                    MapperWork.venue,
-                    MapperWork.doi,
-                    MapperWork.openalex_id,
-                )
-            )
+            .options(*projects.LIST_DEFERRED)
         )
     ).all()
     cited = await _cited_core_counts(session, project_id)

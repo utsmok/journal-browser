@@ -238,19 +238,17 @@ async def stored_external_author(
         )
     )
     works = (
-        await session.execute(
-            select(
-                OpenalexWork.w_id,
-                OpenalexWork.title,
-                OpenalexWork.year,
-                OpenalexWork.doi_normalized,
-                OpenalexWork.venue_name,
+        (
+            await session.execute(
+                select(OpenalexWork)
+                .where(*conditions)
+                .order_by(desc(OpenalexWork.year), OpenalexWork.w_id)
+                .limit(8)
             )
-            .where(*conditions)
-            .order_by(desc(OpenalexWork.year), OpenalexWork.w_id)
-            .limit(8)
         )
-    ).all()
+        .scalars()
+        .all()
+    )
     return {
         "source_pk": record.source_pk,
         "harvested_at": record.harvested_at,

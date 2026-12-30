@@ -13,7 +13,6 @@ import logging
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import load_only
 
 from ...models import MapperWork
 from . import clients, projects
@@ -61,12 +60,7 @@ async def funding(
     """Projects and funders of the included papers (or of one work, for
     the inspector's per-paper block). Works without a DOI or without an
     OpenAIRE record are reported as missing, not failures."""
-    pairs = await projects.papers(
-        session,
-        project_id,
-        states=["included"],
-        work_options=(load_only(MapperWork.id, MapperWork.doi),),
-    )
+    pairs = await projects.papers(session, project_id, states=["included"])
     if work_id is not None:
         pairs = [(paper, work) for paper, work in pairs if paper.work_id == work_id]
     with_doi = [(paper, work, work.doi) for paper, work in pairs if work.doi is not None]

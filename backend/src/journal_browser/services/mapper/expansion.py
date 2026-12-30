@@ -23,7 +23,6 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import load_only
 
 from ...config import get_settings
 from ...models import (
@@ -120,20 +119,7 @@ async def expand(
     snowballed only in its requested direction."""
     direction = MODES[mode]
     if selection is None:
-        selection_rows = await projects.papers(
-            session,
-            project_id,
-            states=list(SELECTION_STATES),
-            work_options=(
-                load_only(
-                    MapperWork.id,
-                    MapperWork.openalex_id,
-                    MapperWork.doi,
-                    MapperWork.referenced_openalex_ids,
-                    MapperWork.related_openalex_ids,
-                ),
-            ),
-        )
+        selection_rows = await projects.papers(session, project_id, states=list(SELECTION_STATES))
         selection = [work for _paper, work in selection_rows]
     if not selection:
         return {
@@ -473,13 +459,17 @@ async def _citing(
         # the cached expansion found (mapper_expansions is work-global,
         # not per project).
         citing_works = (
-            await session.execute(
-                select(MapperWork.id, MapperWork.openalex_id, MapperWork.doi)
-                .join(MapperCitationEdge, MapperCitationEdge.citing_id == MapperWork.id)
-                .where(MapperCitationEdge.cited_id == work.id)
-                .limit(CITING_CAP)
+            (
+                await session.execute(
+                    select(MapperWork)
+                    .join(MapperCitationEdge, MapperCitationEdge.citing_id == MapperWork.id)
+                    .where(MapperCitationEdge.cited_id == work.id)
+                    .limit(CITING_CAP)
+                )
             )
-        ).all()
+            .scalars()
+            .all()
+        )
         rows.append(
             {
                 "work_id": work.id,
@@ -784,11 +774,7 @@ async def _recommendations(
     negatives. The call is project-level and free, so every run asks again
     (the answer depends on this project's whole seed and exclusion set);
     results carry no citation edges."""
-    pairs = await projects.papers(
-        session,
-        project_id,
-        work_options=(load_only(MapperWork.id, MapperWork.s2_id, MapperWork.doi),),
-    )
+    pairs = await projects.papers(session, project_id)
     positives = [_s2_id(work) for paper, work in pairs if paper.state == "core"]
     negatives = [_s2_id(work) for paper, work in pairs if paper.state == "excluded"]
     positives = [p for p in positives if p][:RECOMMENDATION_CAP]

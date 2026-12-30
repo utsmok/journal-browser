@@ -17,7 +17,6 @@ from collections import Counter
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import load_only
 
 from ...models import MapperProject, MapperWork
 from . import clients as mapper_clients
@@ -371,19 +370,7 @@ async def counts(
     result = compile_mod.compile(tree, scope=scope)
     all_terms = terms_of(tree)
     blocks = result["blocks"]
-    pairs = await projects.papers(
-        session,
-        project.id,
-        work_options=(
-            load_only(
-                MapperWork.id,
-                MapperWork.title,
-                MapperWork.abstract,
-                MapperWork.year,
-                MapperWork.topics,
-            ),
-        ),
-    )
+    pairs = await projects.papers(session, project.id)
     core = [work for paper, work in pairs if paper.state == "core"]
     stored = [work for _, work in pairs]
     coverage = core_coverage(core, [t for t in all_terms if t["block_id"]], background=stored)
@@ -516,11 +503,7 @@ async def suggestions(
         return {"rm3": [], "not_candidates": [], "warnings": result["warnings"]}
 
     existing = {compile_mod.normalize_term(t)["text"].lower() for t in terms_of(tree)}
-    pairs = await projects.papers(
-        session,
-        project.id,
-        work_options=(load_only(MapperWork.id, MapperWork.title, MapperWork.abstract),),
-    )
+    pairs = await projects.papers(session, project.id)
     background_df: Counter[str] = Counter()
     for _, work in pairs:
         background_df.update(_grams(_tokens(f"{work.title or ''} {work.abstract or ''}")))

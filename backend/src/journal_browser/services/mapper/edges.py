@@ -15,7 +15,6 @@ from typing import Any, cast
 from sqlalchemy import CursorResult, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import defer
 
 from ...models import MapperCitationEdge, MapperWork
 from . import works as works_service
@@ -130,8 +129,8 @@ async def _missing_row_ids(session: AsyncSession, fused: list[Any], known: set[i
                 clauses.append(getattr(MapperWork, column) == value)
     if not clauses:
         return set()
-    result = await session.execute(select(MapperWork.id).where(or_(*clauses)))
-    return {row_id for row_id in result.scalars() if row_id not in known}
+    result = await session.execute(select(MapperWork).where(or_(*clauses)))
+    return {row.id for row in result.scalars() if row.id not in known}
 
 
 async def inspector_network(session: AsyncSession, work_id: int) -> dict[str, Any]:
@@ -150,11 +149,7 @@ async def inspector_network(session: AsyncSession, work_id: int) -> dict[str, An
 
     touching = await edges_touching(session, [work_id])
     row_ids = sorted({work_id, *(e.citing_id for e in touching), *(e.cited_id for e in touching)})
-    result = await session.execute(
-        select(MapperWork)
-        .where(MapperWork.id.in_(row_ids))
-        .options(defer(MapperWork.embedding), defer(MapperWork.embedding_text_hash))
-    )
+    result = await session.execute(select(MapperWork).where(MapperWork.id.in_(row_ids)))
     rows = {row.id: row for row in result.scalars()}
     # VERSION links name works the edges may not touch; pull their
     # records (and rows, and edges) in so the group lists preprint and
@@ -166,9 +161,7 @@ async def inspector_network(session: AsyncSession, work_id: int) -> dict[str, An
         new_ids = await _missing_row_ids(session, fused, set(rows))
         if new_ids:
             result = await session.execute(
-                select(MapperWork)
-                .where(MapperWork.id.in_(sorted(new_ids)))
-                .options(defer(MapperWork.embedding), defer(MapperWork.embedding_text_hash))
+                select(MapperWork).where(MapperWork.id.in_(sorted(new_ids)))
             )
             for row in result.scalars():
                 rows[row.id] = row
