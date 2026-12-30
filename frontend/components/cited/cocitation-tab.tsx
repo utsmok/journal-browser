@@ -11,8 +11,8 @@ import { LoadingBar } from "@/components/loading-bar";
 import { ListSkeletonRows } from "@/components/states";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import { Combobox } from "@/components/ui/combobox";
 import { Hint } from "@/components/ui/hint";
-import { Input } from "@/components/ui/input";
 import {
   Table,
   TableBody,
@@ -47,10 +47,6 @@ function FocusPicker({
   const trimmed = query.trim();
   const search = useCitedCocitationSearch(filters, trimmed);
 
-  React.useEffect(() => {
-    if (trimmed.length < 2) setOpen(false);
-  }, [trimmed]);
-
   const pick = (sourceId: string) => {
     onSelect(sourceId);
     setQuery("");
@@ -58,71 +54,56 @@ function FocusPicker({
   };
 
   return (
-    <div className="relative">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative w-72 max-w-full">
+    <div className="flex flex-wrap items-center gap-2">
+      <Combobox
+        value={query}
+        onValueChange={setQuery}
+        open={open}
+        onOpenChange={setOpen}
+        showPopup={open && trimmed.length >= 2}
+        items={search.data?.rows ?? []}
+        getItemKey={(row) => row.source_id}
+        loading={search.isPending}
+        loadingMessage={t("tabs.cocitation.searching")}
+        emptyMessage={search.data && t("tabs.cocitation.noMatches")}
+        placeholder={t("tabs.cocitation.searchPlaceholder")}
+        ariaLabel={t("tabs.cocitation.searchLabel")}
+        listboxLabel={t("tabs.cocitation.searchLabel")}
+        className="w-72 max-w-full"
+        inputClassName="flex h-8 w-full rounded-[var(--radius)] border border-[var(--input)] bg-[var(--card)] py-2 pl-7 pr-3 text-xs placeholder:text-[var(--muted-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:opacity-50"
+        popupClassName="z-20 w-80 max-w-full shadow-md"
+        optionClassName="flex w-full items-baseline justify-between gap-2 px-3 py-2 text-left text-xs"
+        statusClassName="px-3 py-2 text-xs text-[var(--muted-foreground)]"
+        leadingIcon={
           <Search
             aria-hidden
             className="pointer-events-none absolute top-1/2 size-3.5 -translate-y-1/2 text-[var(--muted-foreground)] ltr:left-2 rtl:right-2"
           />
-          <Input
-            type="search"
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setOpen(e.target.value.trim().length >= 2);
-            }}
-            onFocus={() => setOpen(query.trim().length >= 2)}
-            placeholder={t("tabs.cocitation.searchPlaceholder")}
-            aria-label={t("tabs.cocitation.searchLabel")}
-            className="h-8 pl-7 text-xs"
-          />
-        </div>
-        {focus && (
-          <button
-            type="button"
-            onClick={() => pick("")}
-            className="inline-flex min-h-8 items-center gap-1 rounded-[var(--radius)] px-2 text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-          >
-            <X aria-hidden className="size-3.5" />
-            {t("tabs.cocitation.clearFocus")}
-          </button>
+        }
+        onSelect={(row) => pick(row.source_id)}
+        renderOption={(row) => (
+          <>
+            <span className="min-w-0">
+              <span className="block truncate font-medium">{row.name ?? row.source_id}</span>
+              {row.issn_l && <span className="text-[var(--muted-foreground)]">{row.issn_l}</span>}
+            </span>
+            <span className="shrink-0 text-[var(--muted-foreground)]">
+              {t("tabs.cocitation.citingWorksCount", {
+                count: formatInt(row.citing_works),
+              })}
+            </span>
+          </>
         )}
-      </div>
-      {open && (
-        <div className="absolute z-20 mt-1 w-80 max-w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] shadow-md">
-          {search.isPending && (
-            <p className="px-3 py-2 text-xs text-[var(--muted-foreground)]">
-              {t("tabs.cocitation.searching")}
-            </p>
-          )}
-          {search.data && search.data.rows.length === 0 && (
-            <p className="px-3 py-2 text-xs text-[var(--muted-foreground)]">
-              {t("tabs.cocitation.noMatches")}
-            </p>
-          )}
-          {search.data &&
-            search.data.rows.map((row) => (
-              <button
-                key={row.source_id}
-                type="button"
-                onClick={() => pick(row.source_id)}
-                className="flex w-full items-baseline justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-[var(--muted)]/50 focus-visible:outline-none focus-visible:bg-[var(--muted)]/50"
-              >
-                <span className="min-w-0">
-                  <span className="block truncate font-medium">{row.name ?? row.source_id}</span>
-                  {row.issn_l && (
-                    <span className="text-[var(--muted-foreground)]">{row.issn_l}</span>
-                  )}
-                </span>
-                <span className="shrink-0 text-[var(--muted-foreground)]">
-                  {t("tabs.cocitation.citingWorksCount", {
-                    count: formatInt(row.citing_works),
-                  })}
-                </span>
-              </button>
-            ))}
-        </div>
+      />
+      {focus && (
+        <button
+          type="button"
+          onClick={() => pick("")}
+          className="inline-flex min-h-8 items-center gap-1 rounded-[var(--radius)] px-2 text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+        >
+          <X aria-hidden className="size-3.5" />
+          {t("tabs.cocitation.clearFocus")}
+        </button>
       )}
     </div>
   );

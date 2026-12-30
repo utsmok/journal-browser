@@ -79,6 +79,8 @@ export function useSheetDialog({
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        // A widget inside the sheet, such as an open combobox, handled it.
+        if (event.defaultPrevented) return;
         event.preventDefault();
         onCloseRef.current();
         return;
