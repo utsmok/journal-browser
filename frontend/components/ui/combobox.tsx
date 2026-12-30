@@ -191,9 +191,8 @@ export function Combobox<T>({
       }
       case "Escape": {
         if (!popupVisible) return;
+        // Also tells useSheetDialog that this Escape is used up.
         event.preventDefault();
-        // Keep a surrounding sheet or dialog open.
-        event.stopPropagation();
         setActiveIndex(-1);
         onOpenChange(false);
         break;
@@ -239,6 +238,8 @@ export function Combobox<T>({
       {/* Clicks on options, the scrollbar or a status line keep focus in the input. */}
       <div
         onMouseDown={(event) => event.preventDefault()}
+        // Chrome puts scroll containers in the Tab order; Tab must leave the widget.
+        tabIndex={-1}
         className={
           popupVisible
             ? cn(

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 
 import { Combobox } from "@/components/ui/combobox";
+import { useSheetDialog } from "@/hooks/use-sheet-dialog";
 
 type Fruit = { id: string; label: string };
 
@@ -170,22 +171,38 @@ describe("Combobox", () => {
     expect(statusAfter).toHaveTextContent("");
   });
 
-  it("closes when focus leaves, and keeps Escape from reaching an enclosing sheet", () => {
-    const onDocumentEscape = vi.fn();
-    document.addEventListener("keydown", onDocumentEscape);
+  it("closes when focus leaves, and marks only the popup-closing Escape as handled", () => {
     render(<Harness />);
     const input = screen.getByRole("combobox", { name: "Pick a fruit" });
 
     fireEvent.focus(input);
-    fireEvent.keyDown(input, { key: "Escape" });
-    expect(onDocumentEscape).not.toHaveBeenCalled();
-    fireEvent.keyDown(input, { key: "Escape" });
-    expect(onDocumentEscape).toHaveBeenCalledTimes(1);
+    // fireEvent returns false when the handler called preventDefault.
+    expect(fireEvent.keyDown(input, { key: "Escape" })).toBe(false);
+    expect(fireEvent.keyDown(input, { key: "Escape" })).toBe(true);
 
     fireEvent.focus(input);
     fireEvent.blur(input, { relatedTarget: screen.getByRole("button", { name: "Outside" }) });
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
-    document.removeEventListener("keydown", onDocumentEscape);
+  });
+
+  it("keeps an enclosing sheet open when Escape closes the popup", () => {
+    const onClose = vi.fn();
+    function Sheet() {
+      const { panelRef } = useSheetDialog({ open: true, modal: true, onClose });
+      return (
+        <div ref={panelRef} tabIndex={-1}>
+          <Harness />
+        </div>
+      );
+    }
+    render(<Sheet />);
+    const input = screen.getByRole("combobox", { name: "Pick a fruit" });
+
+    fireEvent.focus(input);
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("ignores Enter and click selection when selectDisabled is true", () => {
