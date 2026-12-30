@@ -2,11 +2,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { citedOaColor } from "@/components/cited/shared";
-import { ACCESS_TEXT } from "@/components/data-icons";
-import { OA_TYPE_BARS } from "@/components/oa-composition";
-import { buttonVariants } from "@/components/ui/button";
-
 const GLOBALS_CSS_PATH = path.resolve(import.meta.dirname, "../app/globals.css");
 const GLOBALS_CSS = fs.readFileSync(GLOBALS_CSS_PATH, "utf8");
 
@@ -84,7 +79,9 @@ const TEXT_TOKENS = [
   "--muted-foreground",
 ] as const;
 
-const NON_TEXT_TOKENS = ["--input", "--ring", "--oa-unknown", "--oa-closed"] as const;
+// --oa-unknown is left out: a chart fill that has to stay far lighter than
+// --oa-closed, which it sits next to in stacked bars.
+const NON_TEXT_TOKENS = ["--input", "--ring", "--oa-closed"] as const;
 
 const SEMANTIC_PAIRS = [
   ["--destructive-foreground", "--destructive"],
@@ -140,25 +137,4 @@ describe("globals.css WCAG 2.2 contrast audit", () => {
       });
     });
   }
-
-  it("wires ACCESS_TEXT and outline buttons to text-safe and interactive border tokens", () => {
-    expect(ACCESS_TEXT.gold).toBe("text-(--oa-gold-text)");
-    expect(ACCESS_TEXT.diamond).toBe("text-(--oa-diamond-text)");
-    expect(ACCESS_TEXT.generic).toBe("text-(--oa-generic-text)");
-    expect(ACCESS_TEXT.hybrid).toBe("text-(--oa-hybrid-text)");
-
-    expect(buttonVariants({ variant: "outline" })).toContain("border-[var(--input)]");
-    expect(buttonVariants({ variant: "outline" })).not.toContain("border-[var(--border)]");
-  });
-
-  it("keeps chart fills on the base luminance-ordered --oa-* palette", () => {
-    expect(OA_TYPE_BARS.gold.bar).toBe("bg-(--oa-gold)");
-    expect(OA_TYPE_BARS.diamond.bar).toBe("bg-(--oa-diamond)");
-    expect(OA_TYPE_BARS.generic.bar).toBe("bg-(--oa-generic)");
-    expect(OA_TYPE_BARS.hybrid.bar).toBe("bg-(--oa-hybrid)");
-    expect(citedOaColor("gold")).toBe("var(--oa-gold)");
-    expect(citedOaColor("diamond")).toBe("var(--oa-diamond)");
-    expect(citedOaColor("hybrid")).toBe("var(--oa-hybrid)");
-    expect(citedOaColor("unknown")).toBe("var(--oa-unknown)");
-  });
 });

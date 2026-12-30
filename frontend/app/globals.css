@@ -66,8 +66,8 @@ dialog::backdrop {
   --oa-generic: #8f7ae5;
   --oa-gold: #f4aa2a;
   --oa-diamond: #4fe4f8;
-  /* Text-safe OA tokens for badges, filters, and detail views on light surfaces;
-     chart fills keep the luminance-ordered --oa-* tokens above. */
+  /* Darker shades for icons and text (ACCESS_TEXT); chart fills keep the
+     luminance-ordered --oa-* tokens above. */
   --oa-hybrid-text: #2b5f9e;
   --oa-generic-text: #5b44b8;
   --oa-gold-text: #8a5a00;
@@ -77,7 +77,7 @@ dialog::backdrop {
   /* Cited-works groups beyond the journal spectrum: green repository
      copies, and unknown where OpenAlex has no status at all. */
   --oa-green: #059669;
-  --oa-unknown: #758293;
+  --oa-unknown: #cbd5e1;
   /* Organisation types on the partner map. Education, the largest group,
      takes the signal orange; the rest are spread over the hue circle and
      named in the legend and in every popup, so colour is never the only cue. */
@@ -165,10 +165,6 @@ dialog::backdrop {
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --color-oa-hybrid-text: var(--oa-hybrid-text);
-  --color-oa-generic-text: var(--oa-generic-text);
-  --color-oa-gold-text: var(--oa-gold-text);
-  --color-oa-diamond-text: var(--oa-diamond-text);
   --radius-base: var(--radius);
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-heading: var(--font-montserrat), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
