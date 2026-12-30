@@ -229,10 +229,6 @@ class Settings(BaseSettings):
     # read quota from 25,000 (per IP, keyless) to 100,000 per client id.
     # Optional; every ORCID harvest route stays readable without it.
     orcid_api_token: str = ""
-    # ROR API Client-Id header for registered callers: lifts the rate limit
-    # from 50 requests per 5 minutes (anonymous) to 2,000 per 5 minutes.
-    # Optional; every ROR harvest route stays readable without it.
-    ror_client_id: str = ""
     # Days an author's ORCID works + employments read stays fresh; the
     # nightly harvest re-reads authors older than this, in rotating
     # slices that stay far below the daily quota.

@@ -51,6 +51,8 @@ x-backend-env: &backend-env
   # OpenAIRE registered service client; empty values mean anonymous access.
   OPENAIRE_CLIENT_ID: ${OPENAIRE_CLIENT_ID:-}
   OPENAIRE_CLIENT_SECRET: ${OPENAIRE_CLIENT_SECRET:-}
+  # ROR client id, read by bibliofabric and sent as the Client-Id header.
+  ROR_CLIENT_ID: ${ROR_CLIENT_ID:-}
   # Keys for the mapper's Semantic Scholar, PubMed, and Zenodo lookups;
   # empty values mean anonymous access.
   SEMANTICSCHOLAR_API_KEY: ${SEMANTICSCHOLAR_API_KEY:-}
@@ -87,8 +89,6 @@ x-backend-env: &backend-env
   # ORCID author harvest (DEPLOYMENT.md, What the harvests build). Empty
   # token means the keyless public pool.
   JB_ORCID_API_TOKEN: ${JB_ORCID_API_TOKEN:-}
-  # ROR API Client-Id header. Empty uses the anonymous tier (50 req / 5 min).
-  JB_ROR_CLIENT_ID: ${JB_ROR_CLIENT_ID:-}
   JB_ORCID_REFRESH_DAYS: ${JB_ORCID_REFRESH_DAYS:-}
   JB_ORCID_MAX_AUTHORS_PER_RUN: ${JB_ORCID_MAX_AUTHORS_PER_RUN:-}
   JB_ORCID_DISCOVERY_MAX_AUTHORS: ${JB_ORCID_DISCOVERY_MAX_AUTHORS:-}

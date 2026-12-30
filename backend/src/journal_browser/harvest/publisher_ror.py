@@ -174,10 +174,7 @@ async def harvest_publisher_ror(
                 client_kwargs["api_key"] = settings.openalex_api_key
             async with OpenAlexClient(**client_kwargs) as oa:
                 payloads = await _payloads(oa, openalex_ids)
-        async with RorClient(
-            client_id=settings.ror_client_id.strip() or None,
-            mailto=settings.contact_email or None,
-        ) as ror:
+        async with RorClient(mailto=settings.contact_email or None) as ror:
             for i, publisher in enumerate(publishers):
                 try:
                     await _match_one(session, ror, publisher, payloads, name_to_id, stats)

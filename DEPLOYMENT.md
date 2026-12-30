@@ -190,6 +190,7 @@ The literature mapper at `/mapper` is a search workspace for one research questi
 | `JB_MAPPER_SERVER_BUDGET_USD` | OpenAlex spend in USD that the server key pays per project per UTC day. Above it, the API answers 402 until the user enters their own OpenAlex key in the mapper's key panel | `0.10` |
 | `JB_MAPPER_FRESHNESS_DAYS` | Days a stored work or source answer counts as fresh; older ones are fetched again | `30` |
 | `OPENAIRE_CLIENT_ID` / `OPENAIRE_CLIENT_SECRET` | Registered OpenAIRE Graph client; without it OpenAIRE lookups run anonymously at the lower rate limit | unset |
+| `ROR_CLIENT_ID` | ROR API client id, sent as the `Client-Id` header by every ROR request. ROR has paused new registrations and does not limit requests by it yet | unset |
 
 Users' own API keys (OpenAlex, Semantic Scholar, PubMed, OpenCitations, CORE) stay in their browser and travel in the `X-Mapper-Keys` request header. The server never stores them; the logging setup redacts the header, and API clients are pooled under a hash of the key. Every outgoing call is recorded in `mapper_requests` with its source, price class and cost; the budget and the usage figures in the workspace's bottom bar count these rows. Fetched works live in `mapper_works` and are shared by all projects, so a second project or a repeated expansion round reads them from the database instead of the network. The HTTP cache and the bibliocanon store live under `landing/mapper/`.
 
