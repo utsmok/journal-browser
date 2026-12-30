@@ -73,7 +73,6 @@ function FocusPicker({
         inputClassName="flex h-8 w-full rounded-[var(--radius)] border border-[var(--input)] bg-[var(--card)] py-2 pl-7 pr-3 text-xs placeholder:text-[var(--muted-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:opacity-50"
         popupClassName="z-20 w-80 max-w-full shadow-md"
         optionClassName="flex w-full items-baseline justify-between gap-2 px-3 py-2 text-left text-xs"
-        activeOptionClassName="bg-[var(--muted)]/50"
         statusClassName="px-3 py-2 text-xs text-[var(--muted-foreground)]"
         leadingIcon={
           <Search

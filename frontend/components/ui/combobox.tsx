@@ -89,7 +89,7 @@ export function Combobox<T>({
   inputClassName,
   popupClassName,
   optionClassName,
-  activeOptionClassName = "bg-[var(--muted)]",
+  activeOptionClassName = "bg-[var(--muted)] ring-2 ring-inset ring-[var(--ring)]",
   statusClassName = "px-2 py-1.5 text-sm text-[var(--muted-foreground)]",
 }: ComboboxProps<T>) {
   const generatedId = React.useId();
