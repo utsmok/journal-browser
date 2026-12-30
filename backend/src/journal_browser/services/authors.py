@@ -7,6 +7,7 @@ proceedings exclusion and ignore-list apply to every suggestion; the
 oa_type case is shared via search.oa_type_case."""
 
 import asyncio
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -57,7 +58,7 @@ from .cache import (
     swr_schedule,
 )
 from .facets import author_facets
-from .search import base_query, escape_like, oa_type_case
+from .search import base_query, escape_like, oa_type_case, semantic_index
 from .work_sources import authorships_by_wid, openalex_only_works_for_author
 from .works_query import (
     YEAR_BUCKETS,
@@ -884,32 +885,21 @@ async def _author_journals(
     return list(rows)
 
 
-def _similar_item(row: Any) -> dict[str, Any]:
+def _similar_item(row: Any, dist: float) -> dict[str, Any]:
     return {
         "issn_l": row.issn_l,
         "title": row.title,
-        "score": round(1.0 - row.dist, 4),
+        "score": round(1.0 - dist, 4),
         "oa_type": row.oa_type,
         "deal_covered": row.deal_covered,
     }
-
-
-def _candidate_subquery(institution_id: int, exclude_issns: list[str], vector: Any) -> Any:
-    """Recommendable base_query + cosine distance to `vector`, author journals excluded."""
-    return (
-        base_query(institution_id=institution_id, active=True, vouched=True)
-        .add_columns(Journal.embedding.cosine_distance(vector).label("dist"))
-        .where(Journal.embedding.is_not(None), Journal.issn_l.not_in(exclude_issns))
-        .subquery()
-    )
 
 
 def _weighted_mean(weighted: list[tuple[float, Any]]) -> list[float] | None:
     """Works-weighted average embedding; None without usable vectors.
 
     A zero (or numerically degenerate) vector is not usable: cosine distance
-    to it is NaN, and NaN distances defeat hnsw.iterative_scan=strict_order
-    early termination (measured 6.6 s scans with pgvector on live)."""
+    to it is NaN."""
     usable = [(w, [float(x) for x in vec]) for w, vec in weighted if vec is not None]
     total = sum(w for w, _vec in usable)
     if not usable or total <= 0:
@@ -945,54 +935,89 @@ async def _similar_sections(
     avg = _weighted_mean(weighted)
     similar: dict[str, list[dict[str, Any]]] = {"all": [], "deals": [], "diamond": []}
     alternatives: list[dict[str, Any]] = []
-    # NaN cosine distances (zero/degenerate query vector) defeat the strict
-    # iterative scan's early termination; skip HNSW entirely for them.
-    if avg is not None and not _is_degenerate(avg):
-        # Same iterative HNSW scan as the journal similar endpoint: the
-        # visibility cuts filter most rows.
-        await session.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))
-        await session.execute(text(f"SET LOCAL hnsw.ef_search = {SIMILAR_ALL_LIMIT * 10}"))
-        cuts = {
-            "all": (None, SIMILAR_ALL_LIMIT),
-            "deals": (lambda c: c.deal_covered.is_(True), SIMILAR_FILTERED_LIMIT),
-            "diamond": (lambda c: c.oa_type == "diamond", SIMILAR_FILTERED_LIMIT),
-        }
-        for key, (cond, limit) in cuts.items():
-            subq = _candidate_subquery(institution_id, author_issns, avg)
-            outer = select(subq).order_by(subq.c.dist.asc(), subq.c.issn_l.asc())
-            if cond is not None:
-                outer = outer.where(cond(subq.c))
-            rows = (await session.execute(outer.limit(limit))).all()
-            similar[key] = [_similar_item(row) for row in rows]
+    if avg is None or _is_degenerate(avg):
+        return similar, alternatives
 
-        sources = [
-            row
-            for row in journal_rows
-            if row.oa_type in ("hybrid", "subscription")
-            and row.issn_l in embeddings
-            and not _is_degenerate([float(x) for x in embeddings[row.issn_l]])
-        ]
+    corpus = await semantic_index.get_corpus(
+        session,
+        institution_id=institution_id,
+        active=True,
+        vouched=True,
+        current=True,
+    )
+    sources = [
+        row
+        for row in journal_rows
+        if row.oa_type in ("hybrid", "subscription")
+        and row.issn_l in embeddings
+        and not _is_degenerate([float(x) for x in embeddings[row.issn_l]])
+    ]
+
+    def _score_all() -> tuple[
+        dict[str, list[tuple[str, float]]],
+        list[tuple[Any, list[tuple[str, float]]]],
+    ]:
+        ranked_sim = corpus.rank_cuts(
+            avg,
+            {
+                "all": ("all", SIMILAR_ALL_LIMIT),
+                "deals": ("deals", SIMILAR_FILTERED_LIMIT),
+                "diamond": ("diamond", SIMILAR_FILTERED_LIMIT),
+            },
+            exclude_issns=author_issns,
+        )
+        ranked_alt: list[tuple[Any, list[tuple[str, float]]]] = []
         for row in sources:
-            subq = _candidate_subquery(institution_id, author_issns, embeddings[row.issn_l])
-            options = (
-                await session.execute(
-                    select(subq)
-                    .where(or_(subq.c.oa_type == "diamond", subq.c.deal_covered.is_(True)))
-                    .order_by(subq.c.dist.asc(), subq.c.issn_l.asc())
-                    .limit(ALTERNATIVE_OPTIONS)
-                )
-            ).all()
-            if options:
-                alternatives.append(
-                    {
-                        "issn_l": row.issn_l,
-                        "title": row.title,
-                        "n_works": row.n_works,
-                        "options": [_similar_item(option) for option in options],
-                    }
-                )
-            if len(alternatives) >= ALTERNATIVE_JOURNALS:
+            opts = corpus.rank_cuts(
+                embeddings[row.issn_l],
+                {"alt": ("diamond_or_deals", ALTERNATIVE_OPTIONS)},
+                exclude_issns=author_issns,
+            )["alt"]
+            if opts:
+                ranked_alt.append((row, opts))
+            if len(ranked_alt) >= ALTERNATIVE_JOURNALS:
                 break
+        return ranked_sim, ranked_alt
+
+    ranked_similar, ranked_alts = await asyncio.to_thread(_score_all)
+    candidate_issns = list(
+        dict.fromkeys(
+            [issn for matches in ranked_similar.values() for issn, _dist in matches]
+            + [issn for _row, opts in ranked_alts for issn, _dist in opts]
+        )
+    )
+    by_issn: dict[str, Any] = {}
+    if candidate_issns:
+        subq = base_query(institution_id=institution_id, active=True, vouched=True).subquery()
+        rows = (
+            await session.execute(
+                select(
+                    subq.c.issn_l,
+                    subq.c.title,
+                    subq.c.oa_type,
+                    subq.c.deal_covered,
+                ).where(subq.c.issn_l.in_(candidate_issns))
+            )
+        ).all()
+        by_issn = {row.issn_l: row for row in rows}
+
+    for key in ("all", "deals", "diamond"):
+        similar[key] = [
+            _similar_item(by_issn[issn], dist)
+            for issn, dist in ranked_similar[key]
+            if issn in by_issn
+        ]
+    for row, opts in ranked_alts:
+        items = [_similar_item(by_issn[issn], dist) for issn, dist in opts if issn in by_issn]
+        if items:
+            alternatives.append(
+                {
+                    "issn_l": row.issn_l,
+                    "title": row.title,
+                    "n_works": row.n_works,
+                    "options": items,
+                }
+            )
     return similar, alternatives
 
 
@@ -1509,15 +1534,16 @@ async def _build_author_profile(
     oa_by_year = [by_year[year] for year in sorted(by_year, reverse=True)]
 
     journal_rows = await _author_journals(session, institution, pure_uuid)
+    journal_meta: Sequence[Any] = []
     if journal_rows:
-        topic_rows = (
+        journal_meta = (
             await session.execute(
-                select(Journal.issn_l, Journal.topics).where(
+                select(Journal.issn_l, Journal.topics, Journal.embedding).where(
                     Journal.issn_l.in_([row.issn_l for row in journal_rows])
                 )
             )
         ).all()
-        topics_by_issn = {row.issn_l: row.topics or [] for row in topic_rows}
+        topics_by_issn = {row.issn_l: row.topics or [] for row in journal_meta}
         # Same proportional spread as the ingest-time primary_topic (see
         # topics.topic_mass).
         mass = topic_mass({r.issn_l: r.n_works for r in journal_rows}, topics_by_issn)
@@ -1528,16 +1554,7 @@ async def _build_author_profile(
         for name, n in sorted(mass.items(), key=lambda kv: (-kv[1], kv[0]))[:8]
     ]
 
-    embeddings: dict[str, Any] = {}
-    if journal_rows:
-        emb_rows = (
-            await session.execute(
-                select(Journal.issn_l, Journal.embedding).where(
-                    Journal.issn_l.in_([row.issn_l for row in journal_rows])
-                )
-            )
-        ).all()
-        embeddings = {row.issn_l: row.embedding for row in emb_rows if row.embedding is not None}
+    embeddings = {row.issn_l: row.embedding for row in journal_meta if row.embedding is not None}
     similar, alternatives = await _similar_sections(session, iid, journal_rows, embeddings)
 
     openalex_section, openalex_only_count = await _openalex_only_section(
