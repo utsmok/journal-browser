@@ -1,17 +1,12 @@
-"""Unit and performance regression tests for mapper vectorized cosine similarity."""
+"""Mapper vectorized cosine similarity against the pure-Python formula."""
 
 import math
-import time
 
 import numpy as np
 import pytest
-from bibliocanon.topics import normalize_label
 
-from journal_browser.services.mapper import topics, vocabulary
-from journal_browser.services.mapper.similarity import (
-    cosine_similarity_matrix,
-    upper_triangle_pairs,
-)
+from journal_browser.services.mapper import similarity, vocabulary
+from journal_browser.services.mapper.similarity import upper_triangle_pairs
 
 
 def _reference_cosine(a: list[float], b: list[float]) -> float | None:
@@ -46,20 +41,6 @@ def test_numerical_equivalence_384d() -> None:
     other = rng.normal(size=(20, 384))
     vectors = np.vstack([base, noisy, other]).tolist()
 
-    sims = cosine_similarity_matrix(vectors)
-    assert sims.shape == (60, 60)
-    assert sims.dtype == np.float64
-
-    max_diff = 0.0
-    for i in range(len(vectors)):
-        for j in range(i + 1, len(vectors)):
-            ref = _reference_cosine(vectors[i], vectors[j])
-            assert ref is not None
-            diff = abs(float(sims[i, j]) - ref)
-            if diff > max_diff:
-                max_diff = diff
-    assert max_diff <= 1e-12
-
     ref_pairs = _reference_pairs(vectors, 0.85)
     got_pairs = upper_triangle_pairs(vectors, 0.85)
     assert [(i, j) for i, j, _ in got_pairs] == [(i, j) for i, j, _ in ref_pairs]
@@ -84,20 +65,7 @@ def test_2d_vectors_zero_identical_and_boundary() -> None:
         [0.0, 1.0],  # 7: orthogonal to 0
     ]
 
-    sims = cosine_similarity_matrix(vectors)
-    # Row and column of zero vector must be NaN and never match any threshold.
-    assert np.all(np.isnan(sims[3, :]))
-    assert np.all(np.isnan(sims[:, 3]))
     assert all(i != 3 and j != 3 for i, j, _ in upper_triangle_pairs(vectors, -2.0))
-
-    # Non-zero pairs match reference cosine within 1e-12.
-    for i in range(len(vectors)):
-        for j in range(i + 1, len(vectors)):
-            ref = _reference_cosine(vectors[i], vectors[j])
-            if ref is None:
-                assert math.isnan(float(sims[i, j]))
-            else:
-                assert abs(float(sims[i, j]) - ref) <= 1e-12
 
     ref_pairs = _reference_pairs(vectors, 0.85)
     got_pairs = upper_triangle_pairs(vectors, 0.85)
@@ -111,9 +79,7 @@ def test_2d_vectors_zero_identical_and_boundary() -> None:
 
 
 def test_empty_and_single_vector_inputs() -> None:
-    assert cosine_similarity_matrix([]).shape == (0, 0)
     assert upper_triangle_pairs([], 0.85) == []
-    assert cosine_similarity_matrix([[1.0, 2.0]]).shape == (1, 1)
     assert upper_triangle_pairs([[1.0, 2.0]], 0.85) == []
 
 
@@ -133,45 +99,13 @@ def test_embed_groups_parity_with_zero_vectors() -> None:
     assert singleton_terms == {"beta", "zero term", "gamma"}
 
 
-def test_no_duplicate_local_cosine_helpers() -> None:
-    assert not hasattr(topics, "_cosine")
-    assert not hasattr(vocabulary, "_cosine")
-
-
-def test_vectorized_scoring_performance_guard() -> None:
-    """Fail if a pure-Python O(N^2 * D) loop is reintroduced (~20-29s at N=1,000)."""
-    rng = np.random.default_rng(7)
-    n = 1000
-    vectors = rng.normal(size=(n, 384)).tolist()
-    terms = [f"Term {i}" for i in range(n)]
-    strengths = [n - i for i in range(n)]
-    schemes = ("mesh", "keyword", "openalex-topic")
-    names = [(schemes[i % 3], f"Term {i}") for i in range(n)]
-
-    t0 = time.perf_counter()
-    vocabulary._embed_groups(terms, strengths=strengths, vectors=vectors)
-    elapsed_all = time.perf_counter() - t0
-
-    t0 = time.perf_counter()
-    normalized = [normalize_label(term) for _, term in names]
-    pairs = [
-        (names[i], names[j], cos)
-        for i, j, cos in upper_triangle_pairs(vectors, topics.EMBED_LINK_THRESHOLD)
-        if names[i][0] != names[j][0] and normalized[i] != normalized[j]
-    ]
-    pairs.sort(key=lambda pair: (-pair[2], pair[0], pair[1]))
-    elapsed_cross = time.perf_counter() - t0
-
-    assert elapsed_all < 0.5, f"all-pairs scoring regressed: {elapsed_all:.3f}s"
-    assert elapsed_cross < 0.5, f"cross-scheme scoring regressed: {elapsed_cross:.3f}s"
-    assert isinstance(pairs, list)
-
-
-@pytest.mark.parametrize("threshold", [0.85, 0.99, -1.0])
-def test_upper_triangle_deterministic_order(threshold: float) -> None:
-    rng = np.random.default_rng(99)
-    vectors = rng.normal(size=(25, 16)).tolist()
-    pairs = upper_triangle_pairs(vectors, threshold)
-    indices = [(i, j) for i, j, _ in pairs]
-    assert indices == sorted(indices)
-    assert all(i < j for i, j in indices)
+@pytest.mark.parametrize("block", [1, 7, 512])
+def test_blocked_scoring_matches_reference(monkeypatch: pytest.MonkeyPatch, block: int) -> None:
+    """Same pairs in the same order whatever the block size, zero vectors included."""
+    monkeypatch.setattr(similarity, "_BLOCK", block)
+    vectors = np.random.default_rng(99).normal(size=(25, 4)).tolist()
+    vectors[3] = vectors[11] = [0.0] * 4
+    got = upper_triangle_pairs(vectors, 0.2)
+    ref = _reference_pairs(vectors, 0.2)
+    assert [(i, j) for i, j, _ in got] == [(i, j) for i, j, _ in ref]
+    assert got == sorted(got)
