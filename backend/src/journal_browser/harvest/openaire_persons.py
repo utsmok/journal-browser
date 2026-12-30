@@ -21,10 +21,9 @@ from bibliofabric.openaire import OpenAireClient, Person
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..config import get_settings
 from ..ingest import IngestSession
 from ..models import Author, AuthorOrcidRecord, Institution, OpenairePerson
-from .common import run_harvest
+from .common import openaire_client, run_harvest
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +86,6 @@ async def harvest_openaire_persons(
 ) -> dict[str, Any]:
     """Fetch OpenAIRE person records for the institution's stored ORCIDs."""
     started = time.monotonic()
-    settings = get_settings()
     stats: dict[str, Any] = {"orcids": 0, "fetched": 0, "missing": 0, "errors": 0}
 
     async def body(ingest: IngestSession, orc: OpenAireClient) -> dict[str, Any]:
@@ -145,7 +143,7 @@ async def harvest_openaire_persons(
     if client is not None:
         run = await run_pass(client)
     else:
-        async with OpenAireClient(mailto=settings.contact_email or None) as client:
+        async with openaire_client(client_cls=OpenAireClient) as client:
             run = await run_pass(client)
     if run:
         stats.update(run)

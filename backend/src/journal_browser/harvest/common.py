@@ -8,7 +8,7 @@ import logging
 import re
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 import httpx
@@ -21,6 +21,7 @@ from bibliofabric.exceptions import (
     ValidationError,
 )
 from bibliofabric.ids import normalize_issn as _bf_normalize_issn
+from bibliofabric.openaire import OpenAireClient
 from bibliofabric.openalex import OpenAlexClient, OpenAlexSettings
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -581,6 +582,37 @@ async def check_drop_guard(
             logger.warning("%s — accepted (--allow-drop)", message)
             continue
         raise HarvestDataError(message)
+
+
+def openaire_client(
+    *,
+    api_version: Literal["v3", "v4"] | None = None,
+    client_cls: type[OpenAireClient] | None = None,
+) -> OpenAireClient:
+    """Build an OpenAireClient wired with configured OAuth credentials and API version.
+
+    Reads ``contact_email``, ``openaire_client_id``, ``openaire_client_secret``,
+    ``openaire_refresh_token``, and ``openaire_api_version`` from
+    ``get_settings()``. Unpacks ``SecretStr`` values only at the constructor
+    boundary so secrets stay out of logs and settings dumps.
+    """
+    settings = get_settings()
+    kwargs: dict[str, Any] = {"mailto": settings.contact_email or None}
+    if settings.openaire_client_id:
+        kwargs["client_id"] = settings.openaire_client_id
+    if settings.openaire_client_secret is not None:
+        secret = settings.openaire_client_secret.get_secret_value()
+        if secret:
+            kwargs["client_secret"] = secret
+    if settings.openaire_refresh_token is not None:
+        token = settings.openaire_refresh_token.get_secret_value()
+        if token:
+            kwargs["refresh_token"] = token
+    effective_version = api_version if api_version is not None else settings.openaire_api_version
+    if effective_version != "v4" or settings.openaire_api_version != "v4":
+        kwargs["api_version"] = effective_version
+    cls = client_cls or OpenAireClient
+    return cls(**kwargs)
 
 
 def require_openalex_key(step: str) -> str:

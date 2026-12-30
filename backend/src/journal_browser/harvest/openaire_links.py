@@ -21,9 +21,9 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..config import get_settings
 from ..ingest import IngestSession
 from ..models import OpenaireWorkFacts, OpenaireWorkLink
+from .common import openaire_client
 
 logger = logging.getLogger(__name__)
 
@@ -137,7 +137,7 @@ async def harvest_openaire_links(
         await session.commit()
         return stats
 
-    async with OpenAireClient(mailto=get_settings().contact_email) as client:
+    async with openaire_client(client_cls=OpenAireClient) as client:
         for batch_no, at in enumerate(range(0, len(works), BATCH_SIZE), start=1):
             batch = works[at : at + BATCH_SIZE]
             # Keyed by the table's PK: the route can list one target twice.

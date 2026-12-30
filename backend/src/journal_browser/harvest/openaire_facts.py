@@ -93,10 +93,14 @@ def _abstract(payload: dict[str, Any]) -> str | None:
 
 
 def _embargo_end(payload: dict[str, Any]) -> date | None:
-    """Max embargo end across instances ('YYYY-MM-DD...' first-10 parse)."""
+    """Max embargo end across instances and top-level embargoEndDate
+    ('YYYY-MM-DD...' first-10 parse)."""
     ends: list[date] = []
+    candidates: list[Any] = [payload.get("embargoEndDate")]
     for inst in payload.get("instances") or []:
-        raw = inst.get("embargoEndDate") if isinstance(inst, dict) else None
+        if isinstance(inst, dict):
+            candidates.append(inst.get("embargoEndDate"))
+    for raw in candidates:
         if not raw:
             continue
         try:
@@ -125,7 +129,7 @@ def facts_from_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """openaire_work_facts columns from one stored research product payload.
 
     Pure function of the payload so tests run without a database. Field
-    paths match the stored payloads (license/open_access_url are
+    paths match stored V3 and V4 payloads (license/open_access_url are
     ResearchProduct properties, stored top-level by openaire.product_payload).
     """
     usage = (payload.get("indicators") or {}).get("usageCounts") or {}
@@ -141,7 +145,9 @@ def facts_from_payload(payload: dict[str, Any]) -> dict[str, Any]:
     return {
         "views": usage.get("views"),
         "downloads": usage.get("downloads"),
-        "diamond": payload.get("isInDiamondJournal") is True,
+        "diamond": (
+            payload.get("isInDiamondJournal") is True or payload.get("inDiamondJournal") is True
+        ),
         "oa_color": payload.get("openAccessColor"),
         "license": payload.get("license"),
         "abstract": _abstract(payload),

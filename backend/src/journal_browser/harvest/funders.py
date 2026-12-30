@@ -25,7 +25,7 @@ from journal_browser.models import (
     WorkFunder,
 )
 
-from .common import HarvestDataError, paced_single_gets, run_harvest
+from .common import HarvestDataError, openaire_client, paced_single_gets, run_harvest
 from .openalex_journals import openalex_id_to_pk
 
 logger = logging.getLogger(__name__)
@@ -274,8 +274,7 @@ async def _openaire_funder_sweep(session: AsyncSession) -> dict[str, int]:
     """
     stats = {"codes": 0, "projects_seen": 0, "upserted": 0, "with_ror": 0}
     by_id: dict[str, dict[str, Any]] = {}
-    mailto = get_settings().contact_email or None
-    async with OpenAireClient(mailto=mailto) as client:
+    async with openaire_client(client_cls=OpenAireClient) as client:
         for code in OPENAIRE_FUNDER_CODES:
             resp = await client.projects.search(
                 filters=ProjectsFilters(funding_funder_shortname=code),
@@ -331,8 +330,7 @@ async def harvest_openaire_funder_streams(session: AsyncSession) -> int:
     }
     seen_keys: set[tuple[str, str]] = set()
     rows: list[dict[str, Any]] = []
-    mailto = get_settings().contact_email or None
-    async with OpenAireClient(mailto=mailto) as client:
+    async with openaire_client(api_version="v4", client_cls=OpenAireClient) as client:
         for code in OPENAIRE_FUNDER_CODES:
             expected_funder_id = funder_id_by_code.get(code)
             if not expected_funder_id:

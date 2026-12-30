@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import get_settings
 from ..ingest import IngestSession
 from ..models import WORK_IDENTITY_UQ, Work, WorkIdentity
-from .common import record_validation_failures, run_harvest
+from .common import openaire_client, record_validation_failures, run_harvest
 
 logger = logging.getLogger(__name__)
 
@@ -123,8 +123,7 @@ async def harvest_openaire_products(
 
     async def body(ingest: IngestSession) -> dict[str, Any]:
         stats: dict[str, Any] = {"matched_doi": 0, "no_doi": 0}
-        mailto = get_settings().contact_email or None
-        async with OpenAireClient(mailto=mailto) as client:
+        async with openaire_client(client_cls=OpenAireClient) as client:
             failures: list[ValidationError] = []
             async for item in client.research_products.iterate(
                 filters=ResearchProductsFilters(organizations_id=org_id),

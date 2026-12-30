@@ -21,11 +21,11 @@ from sqlalchemy import Integer, bindparam, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..config import get_settings
 from ..harvest.openaire import product_payload
 from ..harvest.openaire_facts import facts_from_payload
 from ..ingest import IngestSession
 from ..models import OpenaireEnriched
+from .common import openaire_client
 
 logger = logging.getLogger(__name__)
 
@@ -110,7 +110,7 @@ async def harvest_openaire_enrich(
         await session.commit()
         return stats
 
-    async with OpenAireClient(mailto=get_settings().contact_email) as client:
+    async with openaire_client(client_cls=OpenAireClient) as client:
         for batch_no, at in enumerate(range(0, len(dois), BATCH_SIZE), start=1):
             batch = dois[at : at + BATCH_SIZE]
             products = await client.research_products.batch_get_by_doi(batch)

@@ -1,9 +1,9 @@
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
-from pydantic import AliasChoices, Field, field_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Works of these types are not research output this app describes and stay
@@ -149,6 +149,27 @@ class Settings(BaseSettings):
     # OpenAIRE organization id (openorgs____::...) for the product harvest.
     # Not derivable from the ROR; REQUIRED for another institution.
     openaire_org_id: str | None = None
+    # OpenAIRE OAuth2 credentials (client credentials or refresh token) and
+    # Graph API version ("v4" default, or "v3" stable parameter-based backend).
+    # Secrets use SecretStr so they stay out of logs and settings dumps.
+    openaire_client_id: str = Field(
+        "",
+        validation_alias=AliasChoices("JB_OPENAIRE_CLIENT_ID", "OPENAIRE_CLIENT_ID"),
+    )
+    openaire_client_secret: SecretStr | None = Field(
+        default=None,
+        repr=False,
+        validation_alias=AliasChoices("JB_OPENAIRE_CLIENT_SECRET", "OPENAIRE_CLIENT_SECRET"),
+    )
+    openaire_refresh_token: SecretStr | None = Field(
+        default=None,
+        repr=False,
+        validation_alias=AliasChoices("JB_OPENAIRE_REFRESH_TOKEN", "OPENAIRE_REFRESH_TOKEN"),
+    )
+    openaire_api_version: Literal["v3", "v4"] = Field(
+        "v4",
+        validation_alias=AliasChoices("JB_OPENAIRE_API_VERSION", "OPENAIRE_API_VERSION"),
+    )
 
     # Permanent raw landing zone for downloaded files (CSVs, HTML, JSON).
     landing_dir: str = "landing"

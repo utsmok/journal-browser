@@ -34,7 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import get_settings
 from ..ingest import IngestSession
 from ..models import Author, ResearchOutput, ResearchOutputAuthor, Work, WorkResearchLink
-from .common import run_harvest
+from .common import openaire_client, run_harvest
 
 logger = logging.getLogger(__name__)
 
@@ -496,7 +496,7 @@ async def harvest_scholix_links(
         from bibliofabric.openaire import OpenAireClient, ScholixFilters
 
         orcids = await _author_orcids(s, institution_id)
-        async with OpenAireClient() as client:
+        async with openaire_client(client_cls=OpenAireClient) as client:
             for n, work in enumerate(works, start=1):
                 doi = work.doi_normalized or ""
                 links = []

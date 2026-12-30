@@ -48,9 +48,16 @@ x-backend-env: &backend-env
   JB_JISC_API_KEY: ${JB_JISC_API_KEY:-}
   JB_ADMIN_PASSWORD: ${JB_ADMIN_PASSWORD:-}
   OPENALEX_API_KEY: ${OPENALEX_API_KEY:-}
-  # OpenAIRE registered service client; empty values mean anonymous access.
+  # OpenAIRE registered service client / refresh token and API version;
+  # empty values mean anonymous access and default v4.
+  JB_OPENAIRE_CLIENT_ID: ${JB_OPENAIRE_CLIENT_ID:-}
+  JB_OPENAIRE_CLIENT_SECRET: ${JB_OPENAIRE_CLIENT_SECRET:-}
+  JB_OPENAIRE_REFRESH_TOKEN: ${JB_OPENAIRE_REFRESH_TOKEN:-}
+  JB_OPENAIRE_API_VERSION: ${JB_OPENAIRE_API_VERSION:-}
   OPENAIRE_CLIENT_ID: ${OPENAIRE_CLIENT_ID:-}
   OPENAIRE_CLIENT_SECRET: ${OPENAIRE_CLIENT_SECRET:-}
+  OPENAIRE_REFRESH_TOKEN: ${OPENAIRE_REFRESH_TOKEN:-}
+  OPENAIRE_API_VERSION: ${OPENAIRE_API_VERSION:-}
   # Keys for the mapper's Semantic Scholar, PubMed, and Zenodo lookups;
   # empty values mean anonymous access.
   SEMANTICSCHOLAR_API_KEY: ${SEMANTICSCHOLAR_API_KEY:-}
