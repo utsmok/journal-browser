@@ -17,6 +17,7 @@ import { useInvalidateInputs } from "@/components/mapper/inputs/use-inputs";
 import { useProject } from "@/components/mapper/workspace/project-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Combobox } from "@/components/ui/combobox";
 import { ApiError, mapperGet, mapperPost } from "@/lib/mapper/api";
 import { chunk, splitCitationEntries, splitPasteEntries } from "@/lib/mapper/seeds-parse";
 import { useDebounced } from "@/hooks/use-debounced";
@@ -341,22 +342,12 @@ export function SeedsSection() {
 }
 
 /** OpenAlex autocomplete search; picking a row imports it as a seed. */
-function SeedSearch({ onPick }: { onPick: (openalexId: string) => Promise<void> }) {
+export function SeedSearch({ onPick }: { onPick: (openalexId: string) => Promise<void> }) {
   const t = useTranslations("mapperWorkspace");
   const [input, setInput] = React.useState("");
   const [open, setOpen] = React.useState(false);
   const [picking, setPicking] = React.useState(false);
   const debounced = useDebounced(input, 250);
-  const rootRef = React.useRef<HTMLDivElement>(null);
-
-  React.useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [open]);
 
   const rows = useQuery({
     queryKey: ["mapper", "autocomplete-works", debounced],
@@ -378,67 +369,45 @@ function SeedSearch({ onPick }: { onPick: (openalexId: string) => Promise<void> 
 
   const show = open && debounced.trim().length >= 2;
   return (
-    <div ref={rootRef} className="relative">
+    <div>
       <label htmlFor="inputs-seed-search" className="text-sm font-medium">
         {t("seeds.searchLabel")}
       </label>
-      <input
+      <Combobox
         id="inputs-seed-search"
-        type="search"
-        role="combobox"
-        aria-expanded={show}
-        aria-controls="inputs-seed-search-list"
-        aria-autocomplete="list"
         value={input}
-        onChange={(e) => {
-          setInput(e.target.value);
-          setOpen(true);
-        }}
-        onFocus={() => setOpen(true)}
+        onValueChange={setInput}
+        open={open}
+        onOpenChange={setOpen}
+        showPopup={show}
+        items={rows.data ?? []}
+        getItemKey={(row) => row.openalex_id}
+        loading={rows.isFetching}
+        loadingMessage={t("seeds.searching")}
+        emptyMessage={t("seeds.noResults")}
+        selectDisabled={picking}
         placeholder={t("seeds.searchPlaceholder")}
-        className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] px-2 py-1.5 text-sm"
+        listboxLabel={t("seeds.searchLabel")}
+        inputClassName="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] px-2 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+        popupClassName="inset-x-0 top-full z-10 mt-0 max-h-64 rounded-t-none rounded-b-[var(--radius)] border-t-0 shadow-sm"
+        optionClassName="px-2 py-1.5 text-left text-sm"
+        onSelect={(row) => void pick(row)}
+        renderOption={(row) => (
+          <>
+            <span className="block truncate font-medium">{row.title}</span>
+            <span className="block truncate text-xs text-[var(--muted-foreground)]">
+              {[
+                row.hint ?? null,
+                row.cited_by_count != null
+                  ? t("seeds.citedBy", { count: row.cited_by_count })
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          </>
+        )}
       />
-      {show && (
-        <ul
-          id="inputs-seed-search-list"
-          role="listbox"
-          aria-label={t("seeds.searchLabel")}
-          className="absolute inset-x-0 top-full z-10 max-h-64 overflow-y-auto rounded-b-[var(--radius)] border border-t-0 border-[var(--border)] bg-[var(--card)] shadow-sm"
-        >
-          {rows.isFetching && (
-            <li className="px-2 py-1.5 text-sm text-[var(--muted-foreground)]">
-              {t("seeds.searching")}
-            </li>
-          )}
-          {!rows.isFetching && (rows.data?.length ?? 0) === 0 && (
-            <li className="px-2 py-1.5 text-sm text-[var(--muted-foreground)]">
-              {t("seeds.noResults")}
-            </li>
-          )}
-          {(rows.data ?? []).map((row) => (
-            <li key={row.openalex_id} role="option" aria-selected={false}>
-              <button
-                type="button"
-                disabled={picking}
-                onClick={() => void pick(row)}
-                className="w-full px-2 py-1.5 text-left text-sm hover:bg-[var(--muted)]"
-              >
-                <span className="block truncate font-medium">{row.title}</span>
-                <span className="block truncate text-xs text-[var(--muted-foreground)]">
-                  {[
-                    row.hint ?? null,
-                    row.cited_by_count != null
-                      ? t("seeds.citedBy", { count: row.cited_by_count })
-                      : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
     </div>
   );
 }
