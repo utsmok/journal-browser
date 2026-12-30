@@ -37,7 +37,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from websources.aipolicy import probe_host
 from websources.core import RawPayload
-from websources.retry import request_with_retry
 
 from ..identifiers import registrable_host
 from ..models import AiPolicy, Journal, Publisher
@@ -151,7 +150,7 @@ def _http_fetcher(client: httpx.AsyncClient):
     headers ride along for the TDMRep pair."""
 
     async def fetch(ref):
-        response = await request_with_retry(lambda: client.get(ref.url))
+        response = await client.get(ref.url)
         return RawPayload(
             ref=ref,
             body=response.content,

@@ -33,9 +33,8 @@ from ..core import (
     AccessBlockedError,
     RateLimitedError,
     SourceChangedError,
-    retry_after_from_headers,
 )
-from ..retry import request_with_retry, stream_with_retry
+from ..retry import request_with_retry
 from .models import PersonProfile, PersonTile
 from .parse import PEOPLE_BASE_URL, parse_profile, parse_tiles, sniff_image
 
@@ -90,10 +89,7 @@ async def rpc_search(client: httpx.AsyncClient, query: str) -> list[PersonTile]:
     if _is_blocked(resp):
         raise AccessBlockedError(f"people.utwente.nl blocked the search for {query!r}")
     if resp.status_code == 429:
-        raise RateLimitedError(
-            f"people.utwente.nl rate-limited the search for {query!r}",
-            retry_after=retry_after_from_headers(resp.headers),
-        )
+        raise RateLimitedError(f"people.utwente.nl rate-limited the search for {query!r}")
     if resp.status_code != 200:
         logger.warning("people-utwente: search HTTP %s for %r", resp.status_code, query)
         return []
@@ -132,10 +128,7 @@ async def fetch_profile(
     if _is_blocked(resp):
         raise AccessBlockedError(f"people.utwente.nl blocked the profile fetch of {tile_url}")
     if resp.status_code == 429:
-        raise RateLimitedError(
-            f"people.utwente.nl rate-limited the profile fetch of {tile_url}",
-            retry_after=retry_after_from_headers(resp.headers),
-        )
+        raise RateLimitedError(f"people.utwente.nl rate-limited the profile fetch of {tile_url}")
     if resp.status_code != 200:
         logger.warning("people-utwente: profile HTTP %s for %s", resp.status_code, tile_url)
         return None
@@ -150,6 +143,8 @@ async def fetch_photo(client: httpx.AsyncClient, photo_url: str) -> tuple[bytes,
     if not _allowed_photo_url(photo_url):
         logger.warning("people-utwente: photo url rejected (%s)", photo_url)
         return None
+
+    content: bytes | None = None
 
     async def _read_photo(resp: httpx.Response) -> bytes | None:
         if not _allowed_photo_url(str(resp.url)):
@@ -167,21 +162,21 @@ async def fetch_photo(client: httpx.AsyncClient, photo_url: str) -> tuple[bytes,
                 return None
         return bytes(buf)
 
+    async def _send() -> httpx.Response:
+        nonlocal content
+        async with client.stream(
+            "GET", photo_url, headers={"user-agent": _UA}, follow_redirects=True
+        ) as resp:
+            content = await _read_photo(resp)
+        return resp
+
     try:
-        resp, content = await stream_with_retry(
-            lambda: client.stream(
-                "GET", photo_url, headers={"user-agent": _UA}, follow_redirects=True
-            ),
-            _read_photo,
-        )
+        resp = await request_with_retry(_send)
     except httpx.HTTPError as exc:
         logger.warning("people-utwente: photo fetch failed for %s: %s", photo_url, exc)
         return None
     if resp.status_code == 429:
-        raise RateLimitedError(
-            f"people.utwente.nl rate-limited the photo fetch of {photo_url}",
-            retry_after=retry_after_from_headers(resp.headers),
-        )
+        raise RateLimitedError(f"people.utwente.nl rate-limited the photo fetch of {photo_url}")
     if content is None:
         return None
     media_type = sniff_image(content)

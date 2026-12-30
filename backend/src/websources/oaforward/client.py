@@ -32,7 +32,6 @@ from ..core import (
     ResourceRef,
     SourceChangedError,
     TransientFetchError,
-    retry_after_from_headers,
 )
 from .models import AgreementPage
 from .parse import parse_agreement_json
@@ -73,10 +72,7 @@ def _require_ok(payload: RawPayload) -> None:
     if payload.status == 403 or payload.cf_mitigated or _CHALLENGE_SNIPPET in payload.body[:4096]:
         raise AccessBlockedError(f"oaforward.org blocked the fetch of {payload.ref.url}")
     if payload.status == 429:
-        raise RateLimitedError(
-            f"oaforward.org rate-limited the fetch of {payload.ref.url}",
-            retry_after=retry_after_from_headers(payload.headers),
-        )
+        raise RateLimitedError(f"oaforward.org rate-limited the fetch of {payload.ref.url}")
     if 500 <= payload.status < 600:
         raise TransientFetchError(
             f"oaforward.org answered HTTP {payload.status} for {payload.ref.url}"

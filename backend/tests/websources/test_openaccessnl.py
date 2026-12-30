@@ -356,20 +356,16 @@ async def test_client_overview_rate_limited_raises_rate_limited_error():
             etag=None,
             last_modified=None,
             fetched_at=datetime.now(UTC),
-            headers={"Retry-After": "12"},
         )
 
     client = OpenAccessNlClient(fetch=fetch)
-    with pytest.raises(RateLimitedError) as exc_info:
+    with pytest.raises(RateLimitedError):
         await client.collect(limit=1)
-    assert not isinstance(exc_info.value, SourceChangedError)
-    assert exc_info.value.retry_after == 12.0
 
 
 @pytest.mark.parametrize("status", [500, 502, 503])
 async def test_client_overview_5xx_raises_transient_fetch_error(status):
     fetch = RecordingFetcher(status_by_key={"overview": status})
     client = OpenAccessNlClient(fetch=fetch)
-    with pytest.raises(TransientFetchError, match=f"HTTP {status}") as exc_info:
+    with pytest.raises(TransientFetchError, match=f"HTTP {status}"):
         await client.collect(limit=1)
-    assert not isinstance(exc_info.value, SourceChangedError)

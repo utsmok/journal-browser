@@ -8,12 +8,10 @@ import asyncio
 from dataclasses import replace
 from pathlib import Path
 
-import httpx
 import pytest
 
-from journal_browser.harvest.ai_policies import _http_fetcher, derive_hosts
+from journal_browser.harvest.ai_policies import derive_hosts
 from journal_browser.identifiers import registrable_host
-from websources import retry as retry_module
 from websources.aipolicy import client as aipolicy_client
 from websources.aipolicy import probe_host
 from websources.aipolicy.parse import (
@@ -417,12 +415,12 @@ def test_registrable_host_case(url, expected):
     [
         (200, None),
         (404, None),
-        (403, "homepage: HTTP 403"),
+        (403, None),
         (429, "homepage: HTTP 429"),
         (503, "homepage: HTTP 503"),
     ],
 )
-async def test_probe_host_records_non_200_404_homepage_status(monkeypatch, status, expected_error):
+async def test_probe_host_records_transient_homepage_status(monkeypatch, status, expected_error):
     async def noop_sleep(_delay: float) -> None:
         return None
 
@@ -468,45 +466,3 @@ async def test_probe_host_rejects_html_soft_404_ai_txt(monkeypatch, content_type
     assert probe.http_statuses["ai_txt"] == 200
     assert probe.ai_txt_present is False
     assert probe.ai_txt_summary is None
-
-
-async def test_http_fetcher_retries_429_5xx_and_timeout(monkeypatch):
-    sleeps: list[float] = []
-
-    async def fake_sleep(delay: float) -> None:
-        sleeps.append(delay)
-
-    monkeypatch.setattr(retry_module.asyncio, "sleep", fake_sleep)
-
-    events: list[httpx.Response | Exception] = [
-        httpx.Response(429, headers={"Retry-After": "2"}),
-        httpx.ReadTimeout("slow host"),
-        httpx.Response(
-            200, text="User-agent: *\nAllow: /\n", headers={"content-type": "text/plain"}
-        ),
-    ]
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        item = events.pop(0)
-        if isinstance(item, Exception):
-            raise item
-        return item
-
-    ref = ResourceRef(url="https://example.com/robots.txt", key="example.com", kind="robots_txt")
-    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        fetch = _http_fetcher(client)
-        payload = await fetch(ref)
-
-    assert payload.status == 200
-    assert b"User-agent: *" in payload.body
-    assert sleeps == [2.0, 1.0]
-
-    # Exhausted 503 returns the final 503 RawPayload so probe_host records it.
-    sleeps.clear()
-    async with httpx.AsyncClient(
-        transport=httpx.MockTransport(lambda request: httpx.Response(503))
-    ) as client:
-        fetch = _http_fetcher(client)
-        payload = await fetch(ref)
-    assert payload.status == 503
-    assert sleeps == [0.5, 1.0]

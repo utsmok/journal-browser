@@ -15,7 +15,6 @@ from ..core import (
     AccessBlockedError,
     RateLimitedError,
     SourceChangedError,
-    TransientFetchError,
     WebsourceError,
 )
 from .client import MAX_AVATAR_BYTES, RPC_URL, fetch_photo, fetch_profile, rpc_search
@@ -42,7 +41,6 @@ __all__ = [
     "PersonTile",
     "RateLimitedError",
     "SourceChangedError",
-    "TransientFetchError",
     "WebsourceError",
     "fetch_photo",
     "fetch_profile",

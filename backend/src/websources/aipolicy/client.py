@@ -37,7 +37,7 @@ HOMEPAGE_SCAN_BYTES = 65536
 
 _HTML_CONTENT_TYPES = frozenset({"text/html", "application/xhtml+xml"})
 _HTML_LEADING_RE = re.compile(
-    rb"^(?:<!doctype\s+html\b|<!doctype\b|<html\b|<head\b|<body\b|<meta\b|<title\b|<script\b|<div\b|<!--)",
+    rb"^(?:<!doctype\b|<html\b|<head\b|<body\b|<meta\b|<title\b|<script\b|<div\b|<!--)",
     re.IGNORECASE,
 )
 
@@ -97,7 +97,8 @@ async def probe_host(host: str, fetch: Fetcher) -> HostProbe:
     await asyncio.sleep(WITHIN_HOST_DELAY)
 
     homepage = await get("homepage", "/")
-    if homepage is not None and homepage.status not in (200, 404):
+    # A rate limit or outage hides the TDM headers: do not overwrite stored ones.
+    if homepage is not None and (homepage.status == 429 or homepage.status >= 500):
         probe.error = probe.error or f"homepage: HTTP {homepage.status}"
     if homepage is not None and homepage.status == 200:
         reservation, policy = parse_tdm_headers(homepage.headers)
