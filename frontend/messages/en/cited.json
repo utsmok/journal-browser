@@ -456,7 +456,6 @@
       "title": "Co-citation",
       "searchLabel": "Focus journal",
       "searchPlaceholder": "Search journals by name or ISSN…",
-      "suggestionsLabel": "Matching journals",
       "searching": "Searching…",
       "noMatches": "No journal matches this search.",
       "clearFocus": "Clear focus",

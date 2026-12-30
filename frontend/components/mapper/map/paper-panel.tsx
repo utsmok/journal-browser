@@ -9,7 +9,6 @@ import type { LitFilter, Method, PanelState, Paper, Target } from "@/components/
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useClipboardStatus } from "@/hooks/use-clipboard-status";
-import { useNonModalDialog } from "@/hooks/use-non-modal-dialog";
 import { formatInt } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -155,13 +154,10 @@ export function PaperPanel({
   onDismissGap?: (cellKey: string, dismissed: boolean) => void;
 }) {
   const t = useTranslations("mapper");
+  const ref = React.useRef<HTMLDialogElement>(null);
   const closeRef = React.useRef<HTMLButtonElement>(null);
+  const headingId = React.useId();
   const open = state !== null;
-  const { dialogRef, headingId } = useNonModalDialog({
-    open,
-    onClose,
-    initialFocusRef: closeRef,
-  });
   const { copied, statusMessage, copy, reset } = useClipboardStatus({
     announcement: t("panel.copiedBibtexStatus"),
     timeoutMs: 1800,
@@ -170,6 +166,32 @@ export function PaperPanel({
   React.useEffect(() => {
     reset();
   }, [state, reset]);
+
+  React.useEffect(() => {
+    const el = ref.current;
+    if (!open || !el) return;
+    const opener = document.activeElement as HTMLElement | null;
+    el.show();
+    closeRef.current?.focus();
+    return () => {
+      // The page stays usable beside the panel, so only take focus back when
+      // it has not moved elsewhere.
+      const active = document.activeElement;
+      const focusWasInside = active === document.body || el.contains(active);
+      el.close();
+      if (focusWasInside && opener?.isConnected) opener.focus();
+    };
+  }, [open]);
+
+  React.useEffect(() => {
+    if (!open) return;
+    // Non-modal dialogs get no Escape handling from the browser.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
 
   const methodLabels = React.useMemo(
     () => new Map(methods.map((m) => [m.id, m.label] as const)),
@@ -211,7 +233,7 @@ export function PaperPanel({
 
   return (
     <dialog
-      ref={dialogRef}
+      ref={ref}
       aria-labelledby={headingId}
       className={cn(
         "fixed z-50 m-0 overscroll-contain border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] shadow-xl inset-x-0 bottom-0 top-auto h-[85dvh] max-h-[85dvh] w-full rounded-t-[var(--radius)] print:hidden min-[1024px]:inset-x-auto min-[1024px]:bottom-0 min-[1024px]:right-0 min-[1024px]:top-0 min-[1024px]:h-full min-[1024px]:max-h-full min-[1024px]:w-[440px] min-[1024px]:rounded-t-none min-[1024px]:rounded-l-[var(--radius)]",

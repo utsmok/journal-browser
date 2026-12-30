@@ -22,7 +22,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useCitedCocitation, useCitedCocitationSearch } from "@/hooks/use-api";
-import { useCombobox } from "@/hooks/use-combobox";
 import { useInstitution } from "@/hooks/use-institution";
 import { ApiError, citedCocitationCsvHref, type CitedSearchParams } from "@/lib/api";
 import { formatInt } from "@/lib/format";
@@ -33,7 +32,7 @@ const TOP_OPTIONS = [50, 100, 200];
 
 /** Focus picker: search cited journals by name or ISSN and store the
  * picked source id in the URL (`focus`). */
-export function FocusPicker({
+function FocusPicker({
   filters,
   focus,
   onSelect,
@@ -46,33 +45,20 @@ export function FocusPicker({
   const [query, setQuery] = React.useState("");
   const [open, setOpen] = React.useState(false);
   const trimmed = query.trim();
-  const canOpen = trimmed.length >= 2;
   const search = useCitedCocitationSearch(filters, trimmed);
-  const rows = React.useMemo(() => search.data?.rows ?? [], [search.data]);
 
   React.useEffect(() => {
-    if (!canOpen) setOpen(false);
-  }, [canOpen]);
+    if (trimmed.length < 2) setOpen(false);
+  }, [trimmed]);
 
-  const pick = React.useCallback(
-    (sourceId: string) => {
-      onSelect(sourceId);
-      setQuery("");
-      setOpen(false);
-    },
-    [onSelect],
-  );
-
-  const combobox = useCombobox({
-    items: rows,
-    open,
-    onOpenChange: setOpen,
-    canOpen,
-    onSelect: (row) => pick(row.source_id),
-  });
+  const pick = (sourceId: string) => {
+    onSelect(sourceId);
+    setQuery("");
+    setOpen(false);
+  };
 
   return (
-    <div {...combobox.getContainerProps()} className="relative">
+    <div className="relative">
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative w-72 max-w-full">
           <Search
@@ -81,7 +67,6 @@ export function FocusPicker({
           />
           <Input
             type="search"
-            {...combobox.getInputProps()}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -107,55 +92,36 @@ export function FocusPicker({
       {open && (
         <div className="absolute z-20 mt-1 w-80 max-w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] shadow-md">
           {search.isPending && (
-            <p
-              role="status"
-              aria-live="polite"
-              className="px-3 py-2 text-xs text-[var(--muted-foreground)]"
-            >
+            <p className="px-3 py-2 text-xs text-[var(--muted-foreground)]">
               {t("tabs.cocitation.searching")}
             </p>
           )}
-          {search.data && rows.length === 0 && (
-            <p
-              role="status"
-              aria-live="polite"
-              className="px-3 py-2 text-xs text-[var(--muted-foreground)]"
-            >
+          {search.data && search.data.rows.length === 0 && (
+            <p className="px-3 py-2 text-xs text-[var(--muted-foreground)]">
               {t("tabs.cocitation.noMatches")}
             </p>
           )}
-          <div
-            {...combobox.getListboxProps()}
-            aria-label={t("tabs.cocitation.suggestionsLabel")}
-            className={rows.length === 0 ? "hidden" : undefined}
-          >
-            {rows.map((row, index) => {
-              const active = combobox.activeIndex === index;
-              return (
-                <button
-                  key={row.source_id}
-                  type="button"
-                  {...combobox.getOptionProps(index)}
-                  className={cn(
-                    "flex w-full items-baseline justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-[var(--muted)]/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)]",
-                    active && "bg-[var(--muted)] ring-2 ring-inset ring-[var(--ring)]",
+          {search.data &&
+            search.data.rows.map((row) => (
+              <button
+                key={row.source_id}
+                type="button"
+                onClick={() => pick(row.source_id)}
+                className="flex w-full items-baseline justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-[var(--muted)]/50 focus-visible:outline-none focus-visible:bg-[var(--muted)]/50"
+              >
+                <span className="min-w-0">
+                  <span className="block truncate font-medium">{row.name ?? row.source_id}</span>
+                  {row.issn_l && (
+                    <span className="text-[var(--muted-foreground)]">{row.issn_l}</span>
                   )}
-                >
-                  <span className="min-w-0">
-                    <span className="block truncate font-medium">{row.name ?? row.source_id}</span>
-                    {row.issn_l && (
-                      <span className="text-[var(--muted-foreground)]">{row.issn_l}</span>
-                    )}
-                  </span>
-                  <span className="shrink-0 text-[var(--muted-foreground)]">
-                    {t("tabs.cocitation.citingWorksCount", {
-                      count: formatInt(row.citing_works),
-                    })}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+                </span>
+                <span className="shrink-0 text-[var(--muted-foreground)]">
+                  {t("tabs.cocitation.citingWorksCount", {
+                    count: formatInt(row.citing_works),
+                  })}
+                </span>
+              </button>
+            ))}
         </div>
       )}
     </div>

@@ -115,7 +115,7 @@ function PanelHarness({ hideTriggerOnOpen = false }: { hideTriggerOnOpen?: boole
   );
 }
 
-describe("PaperPanel with useNonModalDialog and useClipboardStatus", () => {
+describe("PaperPanel focus and BibTeX copy", () => {
   it("focuses Close on open, stays non-modal, and restores focus on Escape and Close button", () => {
     render(<PanelHarness />);
 
