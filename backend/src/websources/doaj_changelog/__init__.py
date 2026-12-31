@@ -11,13 +11,16 @@ skipped (nothing to match a journal on).
 """
 
 from .client import DOAJ_CHANGELOG_XLSX_URL, WITHDRAWN_TAB, fetch_doaj_changelog
-from .models import WithdrawnEntry
-from .parse import parse_doaj_changelog
+from .models import DoajParseResult, SkippedRow, WithdrawnEntry
+from .parse import parse_doaj_changelog, parse_doaj_changelog_with_stats
 
 __all__ = [
     "DOAJ_CHANGELOG_XLSX_URL",
     "WITHDRAWN_TAB",
+    "DoajParseResult",
+    "SkippedRow",
     "WithdrawnEntry",
     "fetch_doaj_changelog",
     "parse_doaj_changelog",
+    "parse_doaj_changelog_with_stats",
 ]
