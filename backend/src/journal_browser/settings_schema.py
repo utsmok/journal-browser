@@ -95,7 +95,8 @@ SETTINGS_REGISTRY: list[FieldDef] = [
         "global",
         "string",
         "Contact email",
-        "Sent to OpenAlex and ROR for polite-pool identification.",
+        "Sent as mailto to OpenAlex, Crossref and DataCite; Crossref routes "
+        "identified requests to the polite pool with higher rate limits.",
     ),
     _f(
         "cors_origins",

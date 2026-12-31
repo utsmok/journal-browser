@@ -25,6 +25,7 @@ from ...harvest.denorm import refresh_institution_stats
 from ...harvest.institution_stats import write_pure_canon_stats
 from ...models import Institution, JournalFlags
 from ...schemas import AdminInstitutionOut
+from ...services.mapper import clients as mapper_clients
 from ...settings_schema import SETTINGS_REGISTRY, value_for_response
 from .audit_rows import MASKED, audit_row
 from .auth import AdminDep, SessionDep
@@ -127,6 +128,8 @@ async def update_settings(body: SettingsUpdate, session: SessionDep, _: AdminDep
         )
     await session.commit()
     reset_settings_cache()
+    if any(key == "contact_email" for key, _old, _new, _masked in changes):
+        await mapper_clients.retire_pool()
     return _settings_payload()
 
 

@@ -184,7 +184,46 @@ _pool: dict[tuple[str, str], Any] = {}
 _retired: dict[tuple[str, str], Any] = {}
 #: Pool key -> the tasks that took the client and still run.
 _users: dict[tuple[str, str], set[asyncio.Task[Any]]] = {}
+#: contact_email (or None) that the current pool's clients were built with.
+_pool_mailto: str | None = None
 _pool_lock = asyncio.Lock()
+
+
+def _detach_all_locked() -> list[Any]:
+    """Empty the pool under ``_pool_lock``: return idle clients to close now
+    and defer closing any client still held by an active task until its last
+    user finishes."""
+    to_close: list[Any] = []
+    for key, client in list(_pool.items()):
+        users = _users.pop(key, None)
+        if users:
+            pending = set(users)
+
+            def _on_done(
+                done_task: asyncio.Task[Any],
+                _pending: set[asyncio.Task[Any]] = pending,
+                _client: Any = client,
+            ) -> None:
+                _pending.discard(done_task)
+                if not _pending:
+                    asyncio.get_running_loop().create_task(_close(_client))
+
+            for active in users:
+                active.add_done_callback(_on_done)
+        else:
+            to_close.append(client)
+    _pool.clear()
+    return to_close
+
+
+async def retire_pool() -> None:
+    """Retire all pooled clients so the next request rebuilds them with fresh
+    settings (for example after ``contact_email`` changes via admin settings).
+    Idle clients close immediately; in-use clients close when their tasks end."""
+    async with _pool_lock:
+        to_close = _detach_all_locked()
+    for client in to_close:
+        await _close(client)
 
 
 #: Sources whose credentials land under a non-default Settings field
@@ -193,18 +232,29 @@ _KEY_FIELDS: dict[str, str] = {"zenodo": "api_token"}
 
 
 async def _get(source: str, credential: str, api_key: str | None) -> Any:
+    global _pool_mailto
     client_cls, settings_cls = _client_classes()[source]
     # Browser keys pool under their hash but log as 'user'
     # (ck_mapper_requests_credential); the hash never reaches the table.
     logged = credential if credential in _SERVER_CREDENTIALS else "user"
     task = asyncio.current_task()
-    closing = None
+    closing: list[Any] = []
     async with _pool_lock:
+        # Read under the lock: a task that read the settings before an
+        # admin change must not rebuild a retired pool with the old mailto.
+        mailto = get_settings().contact_email or None
+        if _pool and _pool_mailto != mailto:
+            closing.extend(_detach_all_locked())
+        _pool_mailto = mailto
         key = (source, credential)
         # Taken out and put back, so the end of the dict is the most recently used.
         client = _pool.pop(key, None)
         if client is None:
             kwargs = _cache_kwargs()
+            # Only when set: an explicit None would also override a
+            # bibliofabric env default such as CROSSREF_MAILTO.
+            if mailto:
+                kwargs["mailto"] = mailto
             if api_key:
                 kwargs[_KEY_FIELDS.get(source, "api_key")] = api_key
             client = client_cls(settings_cls(**kwargs))
@@ -233,13 +283,14 @@ async def _get(source: str, credential: str, api_key: str | None) -> Any:
         if len(_pool) > POOL_CAP:
             oldest = next((k for k in _pool if k[1] not in _SERVER_CREDENTIALS), None)
             if oldest is not None:
-                closing = _pool.pop(oldest)
+                evicted = _pool.pop(oldest)
                 if _users.get(oldest):
-                    _retired[oldest] = closing
-                    closing = None
+                    _retired[oldest] = evicted
+                else:
+                    closing.append(evicted)
     # Closed outside the lock: the client is out of the pool, so nobody takes it again.
-    if closing is not None:
-        await _close(closing)
+    for old_client in closing:
+        await _close(old_client)
     return client
 
 
@@ -390,6 +441,8 @@ def pool_keys() -> list[tuple[str, str]]:
 
 def reset_pool() -> None:
     """Drop the pool without closing (test isolation only)."""
+    global _pool_mailto
     _pool.clear()
     _retired.clear()
     _users.clear()
+    _pool_mailto = None
