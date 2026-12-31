@@ -26,6 +26,7 @@ from typing import Any
 import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer
 
 from ..models import Deal
 from .common import run_harvest
@@ -117,7 +118,10 @@ async def harvest_contract_text(
         deals = (
             (
                 await session.execute(
-                    select(Deal).where(Deal.contract_url.is_not(None)).order_by(Deal.id)
+                    select(Deal)
+                    .options(undefer(Deal.contract_text))
+                    .where(Deal.contract_url.is_not(None))
+                    .order_by(Deal.id)
                 )
             )
             .scalars()

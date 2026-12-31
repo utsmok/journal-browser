@@ -11,6 +11,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer
 
 from ..db import get_session
 from ..deps import InstitutionDep
@@ -105,6 +106,7 @@ async def deal_contract_text(
     row = (
         await session.execute(
             select(Deal, Publisher.name)
+            .options(undefer(Deal.contract_text))
             .outerjoin(Publisher, Publisher.id == Deal.publisher_id)
             .join(DealInstitution, deal_institution_join(institution.id))
             .where(Deal.id == deal_id, Deal.contract_text.is_not(None))
