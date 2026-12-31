@@ -255,23 +255,13 @@ export function corpusFingerprint(items: readonly CorpusDocument[]): string {
 export class TfidfCorpus {
   #terms: string[] = [];
   #vectors = new Map<number, SparseVector>();
-  #fingerprint: string;
 
   constructor(items: readonly CorpusDocument[]) {
-    this.#fingerprint = corpusFingerprint(items);
     this.#buildVectors(items);
-  }
-
-  get fingerprint(): string {
-    return this.#fingerprint;
   }
 
   get vocabSize(): number {
     return this.#terms.length;
-  }
-
-  get size(): number {
-    return this.#vectors.size;
   }
 
   termAt(index: number): string {

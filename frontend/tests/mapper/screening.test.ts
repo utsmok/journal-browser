@@ -266,6 +266,51 @@ describe("ScreeningModel", () => {
       }
     }
   });
+
+  it("breaks exact score ties in server order, identically from a shared corpus", () => {
+    // Duplicate texts force exact score ties: identical token bags give
+    // identical vectors, so the stable sort is the only tiebreaker. Both
+    // construction paths must agree bit-for-bit at every step.
+    const items = [
+      item(1, "Perfusion bioreactor organ-on-chip mock loop study", { state: "core" }),
+      item(2, "Duplicate perfusion paper under shear stress"),
+      item(3, "Duplicate perfusion paper under shear stress"),
+      item(4, "Duplicate perfusion paper under shear stress"),
+      item(5, "Stock market volatility and quarterly earnings of banks"),
+      item(6, "Football league results and player transfer records"),
+    ];
+    const fromCorpus = new ScreeningModel(new TfidfCorpus(items), items);
+    const fromScratch = new ScreeningModel(items);
+
+    const tie = fromScratch.scoreOf(2)!;
+    expect(fromScratch.scoreOf(3)).toBe(tie);
+    expect(fromScratch.scoreOf(4)).toBe(tie);
+    expect(fromScratch.rank().slice(0, 3)).toEqual([2, 3, 4]);
+    expect(fromCorpus.rank()).toEqual(fromScratch.rank());
+    for (const entry of items) {
+      expect(fromCorpus.scoreOf(entry.work_id)).toBe(fromScratch.scoreOf(entry.work_id));
+      expect(fromCorpus.reason(entry.work_id)).toEqual(fromScratch.reason(entry.work_id));
+    }
+
+    // Label churn keeps the tie: include one duplicate, exclude the
+    // off-topic pair, then undo the include.
+    const steps: Array<[number, "relevant" | "irrelevant" | null]> = [
+      [5, "irrelevant"],
+      [6, "irrelevant"],
+      [4, "relevant"],
+      [4, null],
+    ];
+    for (const [workId, label] of steps) {
+      fromCorpus.setLabel(workId, label);
+      fromScratch.setLabel(workId, label);
+      expect(fromCorpus.rank()).toEqual(fromScratch.rank());
+      expect(fromCorpus.scoreOf(2)).toBe(fromScratch.scoreOf(2));
+      expect(fromCorpus.reason(2)).toEqual(fromScratch.reason(2));
+      expect(fromCorpus.stopping()).toEqual(fromScratch.stopping());
+    }
+    // After the undo the three duplicates tie on top again, in order.
+    expect(fromCorpus.rank().slice(0, 3)).toEqual([2, 3, 4]);
+  });
 });
 
 describe("corpusFingerprint", () => {
