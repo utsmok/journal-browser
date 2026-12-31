@@ -5,6 +5,7 @@ from datetime import date
 from pathlib import Path
 
 import httpx
+import pytest
 from bibliofabric.jct import AgreementIndexEntry
 from sqlalchemy import event, func, select
 
@@ -15,6 +16,7 @@ from journal_browser.harvest.jct import (
     JctClient,
     JctSettings,
     _store_agreement,
+    _upsert_institutions,
     parse_agreement,
     parse_index,
 )
@@ -696,3 +698,42 @@ async def test_store_agreement_preserves_excluded_journals_and_removed_instituti
     )
     assert kept_inst is not None
     assert link_inst_ids == {kept_inst.id}
+
+
+@requires_db
+async def test_failing_agreement_rolls_back_without_poisoning_cache(db):
+    """A failing agreement rolls back its savepoint and leaves the
+    cross-agreement institution cache untouched, the way main() threads a
+    per-agreement copy through _store_agreement and merges only after
+    ingest.commit()."""
+    ror_names = {
+        "https://ror.org/0000000c1": "Rolled Back Inst",
+        "https://ror.org/0000000c2": "Also Rolled Back",
+    }
+    institution_cache: dict[str, int] = {}
+    agreement_cache = dict(institution_cache)
+    with pytest.raises(RuntimeError, match="agreement failed"):
+        async with db.begin_nested():
+            resolved = await _upsert_institutions(db, ror_names, cache=agreement_cache)
+            assert set(resolved) == set(ror_names)
+            assert agreement_cache == resolved  # copy saw the savepoint's ids
+            raise RuntimeError("agreement failed after institution upserts")
+    # Savepoint rolled back: no institutions were kept, and the outer cache
+    # the next agreement starts from never learned the rolled-back ids.
+    rolled_back = (
+        await db.scalars(select(Institution.ror).where(Institution.ror.in_(ror_names)))
+    ).all()
+    assert rolled_back == []
+    assert institution_cache == {}
+
+    # The next agreement re-resolves and inserts fresh rows.
+    agreement_cache = dict(institution_cache)
+    resolved_again = await _upsert_institutions(db, ror_names, cache=agreement_cache)
+    await db.commit()
+    assert set(resolved_again) == set(ror_names)
+    assert institution_cache.update(agreement_cache) is None
+    assert institution_cache == resolved_again
+    stored = set(
+        (await db.scalars(select(Institution.ror).where(Institution.ror.in_(ror_names)))).all()
+    )
+    assert stored == set(ror_names)
