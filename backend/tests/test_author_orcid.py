@@ -56,8 +56,6 @@ from journal_browser.models import (
     WorkPureAuthor,
 )
 
-pytestmark = pytest.mark.anyio
-
 UT_ROR = "https://ror.org/006hf6230"
 ORCID_P1 = "0000-0002-1825-0097"
 ORCID_X = "0000-0009-3333-3333"
