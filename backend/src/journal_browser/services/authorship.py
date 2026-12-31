@@ -66,19 +66,28 @@ GAP_ITEM_CAP = 50
 OPENALEX_URL = "https://openalex.org"
 
 
+#: Parent-work `rel` values that identify a chapter's host book: OpenAlex
+#: renamed `volume` to `subwork` on 2026-12-07; store rows hold both until
+#: every legacy row is re-harvested.
+CHAPTER_PARENT_RELS: tuple[str, ...] = ("subwork", "volume")
+
+_HAS_CHAPTER_PARENT = or_(
+    *(OpenalexWork.parent_works.contains([{"rel": rel}]) for rel in CHAPTER_PARENT_RELS)
+)
+
 #: SQL predicate per parts filter value (the shared contract's part_kind):
-#: standalone rows have no parents; chapter rows name a volume parent
-#: (the book); other link types (component, data-series, part) stay
-#: "part". Values validate at the API boundary (422 on unknown).
+#: standalone rows have no parents; chapter rows name a subwork or legacy
+#: volume parent (the book); other link types (component, data-series, part)
+#: stay "part". Values validate at the API boundary (422 on unknown).
 PART_KIND_PREDICATES: dict[str, Any] = {
     "standalone": OpenalexWork.is_part.is_(False),
     "chapter": and_(
         OpenalexWork.is_part.is_(True),
-        OpenalexWork.parent_works.contains([{"rel": "volume"}]),
+        _HAS_CHAPTER_PARENT,
     ),
     "part": and_(
         OpenalexWork.is_part.is_(True),
-        ~OpenalexWork.parent_works.contains([{"rel": "volume"}]),
+        ~_HAS_CHAPTER_PARENT,
     ),
 }
 
@@ -97,13 +106,14 @@ def parts_predicate(parts: list[str] | None) -> Any | None:
 
 
 def primary_parent(parents: list[Any] | None) -> dict[str, Any] | None:
-    """A part's primary parent: the first rel=volume parent (the book a
-    chapter belongs to), else the first listed parent; None = standalone
-    (no parents). Parts join exactly one group — their primary parent's —
-    so multi-parent parts never split a main work's missing set."""
+    """A part's primary parent: the first chapter parent (rel in
+    CHAPTER_PARENT_RELS — the book a chapter belongs to), else the first
+    listed parent; None = standalone (no parents). Parts join exactly one
+    group — their primary parent's — so multi-parent parts never split a
+    main work's missing set."""
     rows = [p for p in parents or [] if isinstance(p, dict)]
     for p in rows:
-        if p.get("rel") == "volume":
+        if p.get("rel") in CHAPTER_PARENT_RELS:
             return p
     return rows[0] if rows else None
 
@@ -845,7 +855,7 @@ async def chapter_rollup(
                     func.jsonb_agg(func.distinct(OpenalexWork.title)).label("titles"),
                 )
                 .select_from(OpenalexWork, parents)
-                .where(*where, parents.c.value.op("->>")("rel") == "volume")
+                .where(*where, parents.c.value.op("->>")("rel").in_(CHAPTER_PARENT_RELS))
                 .group_by(parent_id, parent_name)
             )
         ).all()
