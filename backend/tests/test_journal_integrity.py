@@ -31,7 +31,11 @@ from journal_browser.models import (
     WorkRetraction,
 )
 from websources.core import SourceChangedError
-from websources.doaj_changelog.parse import parse_doaj_changelog
+from websources.doaj_changelog.parse import (
+    MAX_SKIPPED_SAMPLES,
+    parse_doaj_changelog,
+    parse_doaj_changelog_with_stats,
+)
 from websources.hijacked.parse import parse_hijacked_sheet
 
 FIXTURES = Path(__file__).parent / "fixtures" / "websources"
@@ -192,6 +196,136 @@ def test_doaj_changelog_fails_without_the_withdrawn_tab() -> None:
     wb.save(buffer)
     with pytest.raises(SourceChangedError):
         parse_doaj_changelog(buffer.getvalue())
+
+
+def _doaj_workbook(rows: list[list[object]]) -> bytes:
+    import openpyxl
+
+    from websources.doaj_changelog.client import WITHDRAWN_TAB
+
+    wb = openpyxl.Workbook()
+    sheet = wb.active
+    assert sheet is not None
+    sheet.title = WITHDRAWN_TAB
+    sheet.append(["Preamble note"])
+    sheet.append(["Journal Title", "ISSN", "Date Removed (dd/mm/yyyy)", "Reason"])
+    for row in rows:
+        sheet.append(row)
+    buffer = io.BytesIO()
+    wb.save(buffer)
+    return buffer.getvalue()
+
+
+def test_doaj_changelog_hardened_parsing_and_drop_telemetry() -> None:
+    data = _doaj_workbook(
+        [
+            # Completely empty separator row must be ignored, not counted as skipped.
+            [None, None, None, None],
+            # Multi-ISSN comma-separated cell fans out in sheet order.
+            [
+                "Accounting and Finance Research",
+                "1927-5986, 1927-5994",
+                date(2015, 9, 11),
+                "Journal not adhering to Best practice",
+            ],
+            # Duplicate ISSN within one cell is deduplicated.
+            [
+                "Duplicate Cell Journal",
+                "1927-5986, 1927-5986",
+                date(2015, 9, 12),
+                "Ceased publishing",
+            ],
+            # Annotated old-ISSN cell extracts both tokens.
+            [
+                "Integrative Journal of Medical Sciences",
+                "2658-8218 (old ISSN: 2336-0313)",
+                date(2020, 12, 23),
+                "Journal not adhering to Best practice",
+            ],
+            # Trailing UTF-8 BOM and leading NBSP stripped.
+            [
+                "\xa0e-International Journal of Educational Research\ufeff",
+                "1309-6265\ufeff",
+                date(2017, 4, 25),
+                "Journal not adhering to Best practice",
+            ],
+            # Float and int numeric Excel ISSNs zero-padded to 8 digits.
+            [
+                "Annals of Innovation and Entrepreneurship",
+                16544951.0,
+                date(2014, 5, 11),
+                "Ceased publishing",
+            ],
+            [
+                "Leading Zero Numeric Journal",
+                1234567,
+                date(2014, 6, 1),
+                "Ceased publishing",
+            ],
+            # 7-digit hyphenated ISSNs missing a leading zero.
+            ["Journal of Psychiatry and Brain Science", "398-385X", date(2019, 11, 26), "Reason A"],
+            ["Eurasian Journal of Social Sciences", "148-0214", date(2019, 7, 9), "Reason B"],
+            ["Music Performance Research", "755-9219", date(2017, 5, 16), "Inactive"],
+            # Quarter date strings resolve to first day of quarter.
+            ["Quarter One Journal", "1111-2222", "Q1, 2014", "Ceased publishing"],
+            ["Quarter Two Journal", "1111-2223", "Q2 2014", "Ceased publishing"],
+            ["Quarter Three Journal", "1111-2224", "Q3,2014", "Ceased publishing"],
+            ["Quarter Four Journal", "1111-2225", "Q4 2015", "Ceased publishing"],
+            # Unrecoverable rows: blank ISSNs, malformed ISSNs, unparsed date.
+            ["Blank ISSN Journal", None, date(2021, 8, 16), "Reason"],
+            ["BOM Only ISSN Journal", "\ufeff \xa0", date(2021, 8, 16), "Reason"],
+            [
+                "\xa0Advances in Petroleum Exploration and Development",
+                "1925-542",
+                date(2015, 10, 23),
+                "Journal not adhering to Best practice",
+            ],
+            ["Fractional Float ISSN", 12.34, date(2015, 10, 23), "Reason"],
+            ["Bad Date Journal", "4444-5555", "not-a-date", "Reason"],
+        ]
+    )
+
+    result = parse_doaj_changelog_with_stats(data)
+    assert [(e.issn, e.title, e.withdrawn_on) for e in result.entries] == [
+        ("1927-5986", "Accounting and Finance Research", date(2015, 9, 11)),
+        ("1927-5994", "Accounting and Finance Research", date(2015, 9, 11)),
+        ("1927-5986", "Duplicate Cell Journal", date(2015, 9, 12)),
+        ("2658-8218", "Integrative Journal of Medical Sciences", date(2020, 12, 23)),
+        ("2336-0313", "Integrative Journal of Medical Sciences", date(2020, 12, 23)),
+        ("1309-6265", "e-International Journal of Educational Research", date(2017, 4, 25)),
+        ("1654-4951", "Annals of Innovation and Entrepreneurship", date(2014, 5, 11)),
+        ("0123-4567", "Leading Zero Numeric Journal", date(2014, 6, 1)),
+        ("0398-385X", "Journal of Psychiatry and Brain Science", date(2019, 11, 26)),
+        ("0148-0214", "Eurasian Journal of Social Sciences", date(2019, 7, 9)),
+        ("0755-9219", "Music Performance Research", date(2017, 5, 16)),
+        ("1111-2222", "Quarter One Journal", date(2014, 1, 1)),
+        ("1111-2223", "Quarter Two Journal", date(2014, 4, 1)),
+        ("1111-2224", "Quarter Three Journal", date(2014, 7, 1)),
+        ("1111-2225", "Quarter Four Journal", date(2015, 10, 1)),
+    ]
+    assert result.skipped_count == 5
+    assert result.skipped_by_reason == {
+        "blank_issn": 2,
+        "malformed_issn": 2,
+        "unparsed_date": 1,
+    }
+    assert len(result.sample_skipped) == 5
+    assert result.sample_skipped[2].reason == "malformed_issn"
+    assert result.sample_skipped[2].raw_issn == "1925-542"
+    assert result.sample_skipped[2].title == "Advances in Petroleum Exploration and Development"
+    # Backward-compatible wrapper returns the exact same entry list.
+    assert parse_doaj_changelog(data) == result.entries
+
+
+def test_doaj_changelog_bounds_skipped_samples() -> None:
+    rows: list[list[object]] = [
+        [f"Blank {idx}", None, date(2020, 1, 1), "Reason"] for idx in range(MAX_SKIPPED_SAMPLES + 5)
+    ]
+    result = parse_doaj_changelog_with_stats(_doaj_workbook(rows))
+    assert result.entries == []
+    assert result.skipped_count == MAX_SKIPPED_SAMPLES + 5
+    assert result.skipped_by_reason == {"blank_issn": MAX_SKIPPED_SAMPLES + 5}
+    assert len(result.sample_skipped) == MAX_SKIPPED_SAMPLES
 
 
 def test_doaj_journal_fields_carries_the_principles_columns() -> None:

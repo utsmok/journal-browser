@@ -468,6 +468,87 @@ async def test_doaj_withdrawals_skip_frozen_workbook_and_reload(db, monkeypatch,
     assert [run.status for run in runs] == ["completed", "completed", "completed"]
 
 
+@requires_db
+async def test_doaj_withdrawals_records_drop_telemetry_and_rebuilds_on_parser_bump(
+    db, monkeypatch, tmp_path, caplog
+):
+    """Reload runs persist skipped_rows, skipped_by_reason, and parser_version
+    in HarvestState.stats and emit warning logs; bumping PARSER_VERSION forces
+    a rebuild even when both workbooks are byte-identical."""
+    import logging
+
+    import jobs.load_doaj_withdrawals as loader
+    import openpyxl
+
+    from journal_browser.models import HarvestState
+    from websources.doaj_changelog.client import HISTORICAL_REF, REF, WITHDRAWN_TAB
+
+    monkeypatch.setenv("JB_LANDING_DIR", str(tmp_path))
+    reset_settings_cache()
+
+    book = openpyxl.Workbook()
+    sheet = book.active
+    assert sheet is not None
+    sheet.title = WITHDRAWN_TAB
+    sheet.append(["Frozen historical withdrawals"])
+    sheet.append(["Journal Title", "ISSN", "Date Removed", "Reason"])
+    sheet.append(["Multi Journal", "1927-5986, 1927-5994", "Q1, 2014", "Ceased publishing"])
+    sheet.append(["Blank Journal", None, date(2020, 1, 1), "Ceased publishing"])
+    sheet.append(["Truncated Journal", "1925-542", date(2015, 10, 23), "Ceased publishing"])
+    buffer = io.BytesIO()
+    book.save(buffer)
+    historical = buffer.getvalue()
+
+    current = (FIXTURES / "websources" / "doaj_changelog" / "changelog.xlsx").read_bytes()
+    hits: Counter = Counter()
+    stub = _StubDownloadClient({REF.url: current, HISTORICAL_REF.url: historical}, hits)
+    monkeypatch.setattr("journal_browser.harvest.common._download_client", lambda **kwargs: stub)
+
+    with caplog.at_level(logging.WARNING, logger="jobs.load_doaj_withdrawals"):
+        stats1 = await loader.main()
+
+    assert stats1["reload"] is True
+    assert stats1["parser_version"] == loader.PARSER_VERSION
+    assert stats1["skipped_rows"] == 4  # 2 from historical + 2 bad rows from fixture
+    assert stats1["skipped_by_reason"] == {
+        "blank_issn": 1,
+        "malformed_issn": 2,
+        "unparsed_date": 1,
+    }
+    assert any("skipped" in rec.message and "historical" in rec.message for rec in caplog.records)
+
+    state = await db.scalar(
+        select(HarvestState).where(
+            HarvestState.source == "doaj-withdrawals",
+            HarvestState.entity_type == "workbook",
+            HarvestState.filter_set == "load_doaj_withdrawals",
+            HarvestState.institution_id.is_(None),
+        )
+    )
+    assert state is not None and state.stats is not None
+    assert state.stats["skipped_rows"] == 4
+    assert state.stats["skipped_by_reason"] == {
+        "blank_issn": 1,
+        "malformed_issn": 2,
+        "unparsed_date": 1,
+    }
+    assert state.stats["parser_version"] == loader.PARSER_VERSION
+
+    # Same workbook bytes and same PARSER_VERSION -> skip rebuild.
+    stats2 = await loader.main()
+    assert stats2["reload"] is False
+    assert stats2["parser_version"] == loader.PARSER_VERSION
+
+    # Bumping PARSER_VERSION forces a rebuild even with byte-identical workbooks.
+    bumped_version = loader.PARSER_VERSION + 1
+    monkeypatch.setattr(loader, "PARSER_VERSION", bumped_version)
+    stats3 = await loader.main()
+    assert stats3["reload"] is True
+    assert stats3["parser_version"] == bumped_version
+    assert stats3["skipped_rows"] == 4
+    assert hits[HISTORICAL_REF.url] == 1  # still reused from landing store
+
+
 # ── E9: resume_paused follower gating ─────────────────────────────────────
 
 

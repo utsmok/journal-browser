@@ -12,3 +12,24 @@ class WithdrawnEntry:
     title: str | None
     withdrawn_on: date
     reason: str | None
+
+
+@dataclass(frozen=True)
+class SkippedRow:
+    """One unparsed workbook row captured for structured drop telemetry."""
+
+    row_number: int
+    reason: str
+    title: str | None
+    raw_issn: str | None
+    raw_date: str | None
+
+
+@dataclass(frozen=True)
+class DoajParseResult:
+    """Parsed withdrawal entries together with structured drop telemetry."""
+
+    entries: list[WithdrawnEntry]
+    skipped_count: int
+    skipped_by_reason: dict[str, int]
+    sample_skipped: list[SkippedRow]

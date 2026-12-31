@@ -16,6 +16,8 @@ closes as completed, so the freshness table stays green.
 
 import asyncio
 import json
+import logging
+from collections import Counter
 from datetime import date
 from pathlib import Path
 from typing import Any, cast
@@ -29,10 +31,16 @@ from journal_browser.harvest.common import HarvestDataError, download_to_landing
 from journal_browser.ingest import IngestSession
 from journal_browser.models import DoajWithdrawal, HarvestState, RawFile
 from websources.doaj_changelog.client import HISTORICAL_REF, REF
-from websources.doaj_changelog.parse import parse_doaj_changelog
+from websources.doaj_changelog.parse import parse_doaj_changelog_with_stats
+
+logger = logging.getLogger(__name__)
 
 #: Rows per insert chunk (the journal_integrity loader's value).
 UPSERT_CHUNK = 2_000
+
+#: Bump whenever parser semantics change so byte-identical landed workbooks
+#: trigger a one-time rebuild of doaj_withdrawals.
+PARSER_VERSION = 2
 
 
 async def _landed_copy(session: AsyncSession, ref: Any) -> bytes | None:
@@ -54,9 +62,10 @@ async def _landed_copy(session: AsyncSession, ref: Any) -> bytes | None:
 
 
 async def _reload_trusted(session: AsyncSession) -> bool:
-    """True when the last completed run of this stage was a full reload:
-    only then does doaj_withdrawals already hold exactly the content the
-    landed copies parse to, and the rebuild can be skipped."""
+    """True when the last completed run of this stage was a full reload
+    under the current PARSER_VERSION: only then does doaj_withdrawals
+    already hold exactly the content the landed copies parse to, and the
+    rebuild can be skipped."""
     state = await session.scalar(
         select(HarvestState).where(
             HarvestState.source == "doaj-withdrawals",
@@ -69,10 +78,12 @@ async def _reload_trusted(session: AsyncSession) -> bool:
     # verified byte-identical workbooks, so the table still holds exactly
     # their content. Without the second flag a skip would force the next
     # run to rebuild, and skip/rebuild would alternate forever.
+    prev_stats = (state.stats or {}) if state is not None else {}
     return (
         state is not None
         and state.status == "completed"
-        and bool((state.stats or {}).get("reload") or (state.stats or {}).get("table_trusted"))
+        and bool(prev_stats.get("reload") or prev_stats.get("table_trusted"))
+        and prev_stats.get("parser_version") == PARSER_VERSION
     )
 
 
@@ -106,12 +117,13 @@ async def _body(ingest: IngestSession) -> dict[str, Any]:
     stats: dict[str, Any] = {
         "files_new": (0 if historical_reused else 1) + (1 if is_new else 0),
         "files_known": (1 if historical_reused else 0) + (0 if is_new else 1),
+        "parser_version": PARSER_VERSION,
     }
 
     if not is_new and historical_reused and await _reload_trusted(session):
         # Byte-identical current log, landed frozen workbook, and the last
-        # completed run rebuilt the table: doaj_withdrawals already holds
-        # exactly this content.
+        # completed run rebuilt the table under the same parser version:
+        # doaj_withdrawals already holds exactly this content.
         stats["withdrawals"] = int(
             await session.scalar(select(func.count()).select_from(DoajWithdrawal)) or 0
         )
@@ -120,8 +132,31 @@ async def _body(ingest: IngestSession) -> dict[str, Any]:
         return stats
 
     entries: dict[tuple[str, date, str | None], dict[str, Any]] = {}
-    for workbook in (historical, data):
-        for entry in parse_doaj_changelog(workbook):
+    skipped_rows = 0
+    skipped_by_reason: Counter[str] = Counter()
+    for workbook_name, workbook in (("historical", historical), ("current", data)):
+        result = parse_doaj_changelog_with_stats(workbook)
+        skipped_rows += result.skipped_count
+        skipped_by_reason.update(result.skipped_by_reason)
+        if result.skipped_count:
+            samples = [
+                {
+                    "row": sample.row_number,
+                    "reason": sample.reason,
+                    "title": sample.title,
+                    "issn": sample.raw_issn,
+                    "date": sample.raw_date,
+                }
+                for sample in result.sample_skipped
+            ]
+            logger.warning(
+                "doaj-withdrawals: skipped %d rows in %s workbook (by_reason=%s, samples=%s)",
+                result.skipped_count,
+                workbook_name,
+                result.skipped_by_reason,
+                samples,
+            )
+        for entry in result.entries:
             entries.setdefault(
                 (entry.issn, entry.withdrawn_on, entry.reason),
                 {
@@ -142,6 +177,8 @@ async def _body(ingest: IngestSession) -> dict[str, Any]:
             pg_insert(cast("Any", DoajWithdrawal.__table__)).values(rows[at : at + UPSERT_CHUNK])
         )
     stats["withdrawals"] = len(rows)
+    stats["skipped_rows"] = skipped_rows
+    stats["skipped_by_reason"] = dict(sorted(skipped_by_reason.items()))
     stats["reload"] = True
     return stats
 
