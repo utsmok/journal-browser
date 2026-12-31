@@ -381,3 +381,50 @@ def test_portico_entries_falls_back_to_scalar_issns_on_manual_rows():
     assert set(by_issn_l) == {"1111-1111", "2222-2222"}
     assert by_issn_l["1111-1111"]["status"] == "preserved"
     assert by_issn_l["2222-2222"]["status"] == "queued"
+
+
+def test_portico_entries_does_not_double_resolve_a_scalar_also_in_the_tuple(monkeypatch):
+    # parse_holdings repeats the first token as the scalar field. The
+    # scalar must only be consulted when the tuple is empty: a row whose
+    # tuple covers the scalar (print) next to one that falls back to it
+    # (e-ISSN) resolves to one entry, with the row merged exactly once.
+    row = PorticoRow(
+        publisher="Pub",
+        title="Scalar Also In Tuple",
+        print_issn="3333-3333",
+        e_issn="4444-4444",
+        pca="Yes",
+        status="preserved",
+        years="2001-2021",
+        holdings=None,
+        print_issns=("3333-3333",),
+        e_issns=(),
+    )
+    seen: list[list[PorticoRow]] = []
+    real_merge = merge_portico_rows
+
+    def spy_merge(batch: list[PorticoRow]):
+        seen.append(list(batch))
+        return real_merge(batch)
+
+    monkeypatch.setattr("journal_browser.harvest.preservation.merge_portico_rows", spy_merge)
+
+    entries = portico_entries(
+        [row],
+        journals={"3333-3333"},
+        issn_map={"3333-3333": "3333-3333", "4444-4444": "3333-3333"},
+    )
+
+    assert entries == [
+        {
+            "issn_l": "3333-3333",
+            "archive": "Portico",
+            "source": "portico",
+            "status": "preserved",
+            "years_text": "2001-2021",
+            "first_year": 2001,
+            "last_year": 2021,
+            "source_url": "https://portico.org/coverage/titles",
+        }
+    ]
+    assert seen == [[row]]
