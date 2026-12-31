@@ -11,7 +11,12 @@ import { InfoTip } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
 import { useProject } from "@/components/mapper/workspace/project-context";
 import { ApiError, mapperGet, mapperPost, mapperPut, type MapperPaper } from "@/lib/mapper/api";
-import { ScreeningModel, type ScreenItem } from "@/lib/mapper/screening";
+import {
+  ScreeningModel,
+  TfidfCorpus,
+  corpusFingerprint,
+  type ScreenItem,
+} from "@/lib/mapper/screening";
 import { useShortcuts } from "@/lib/mapper/use-shortcuts";
 import type { components } from "@/lib/api-types";
 
@@ -47,8 +52,17 @@ export default function ScreenStage() {
   const [reasonNote, setReasonNote] = React.useState("");
   const [cursor, setCursor] = React.useState(0);
 
-  const items = React.useMemo(() => itemsQuery.data?.items ?? [], [itemsQuery.data]);
-  const model = React.useMemo(() => new ScreeningModel(items as ScreenItem[]), [items]);
+  const items = React.useMemo(
+    () => (itemsQuery.data?.items ?? []) as ScreenItem[],
+    [itemsQuery.data],
+  );
+  const corpusKey = React.useMemo(() => corpusFingerprint(items), [items]);
+  const corpus = React.useMemo(
+    () => new TfidfCorpus(items),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- corpusKey fingerprints work_id, title, and abstract for every item
+    [corpusKey],
+  );
+  const model = React.useMemo(() => new ScreeningModel(corpus, items), [corpus, items]);
   const queue = React.useMemo(() => model.rank().filter((id) => !skipIds[id]), [model, skipIds]);
   const cursorIndex = queue.length > 0 ? Math.min(cursor, queue.length - 1) : 0;
   const current = queue.length > 0 ? model.byId.get(queue[cursorIndex]) : undefined;

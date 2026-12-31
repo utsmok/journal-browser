@@ -175,11 +175,155 @@ function labelOf(item: ScreenItem): "relevant" | "irrelevant" | null {
   return null;
 }
 
+/** Minimal paper text fields that determine TF-IDF vectors and corpus identity. */
+export type CorpusDocument = Pick<ScreenItem, "work_id" | "title" | "abstract">;
+
+function mixHash32(hash: number, value: number, prime: number): number {
+  return Math.imul(hash ^ value, prime) >>> 0;
+}
+
+function hashString(h1: number, h2: number, text: string): [number, number] {
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    h1 = mixHash32(h1, code, 0x01000193);
+    h2 = mixHash32(h2, code, 0x85ebca6b);
+  }
+  return [h1, h2];
+}
+
+type CachedDocHash = {
+  work_id: number;
+  title: string;
+  abstract: string | null;
+  h1: number;
+  h2: number;
+};
+
+const docHashCache = new WeakMap<CorpusDocument, CachedDocHash>();
+
+function hashDocument(item: CorpusDocument): CachedDocHash {
+  const cached = docHashCache.get(item);
+  if (
+    cached &&
+    cached.work_id === item.work_id &&
+    cached.title === item.title &&
+    cached.abstract === item.abstract
+  ) {
+    return cached;
+  }
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  const idLo = item.work_id >>> 0;
+  const idHi = Math.floor(item.work_id / 0x100000000) >>> 0;
+  h1 = mixHash32(mixHash32(h1, idLo, 0x01000193), idHi, 0x01000193);
+  h2 = mixHash32(mixHash32(h2, idLo, 0x85ebca6b), idHi, 0x85ebca6b);
+  [h1, h2] = hashString(h1, h2, item.title);
+  // Field separator between title and abstract; distinguish null vs "".
+  h1 = mixHash32(h1, item.abstract === null ? 0x1d : 0x1e, 0x01000193);
+  h2 = mixHash32(h2, item.abstract === null ? 0x1d : 0x1e, 0x85ebca6b);
+  if (item.abstract !== null) {
+    [h1, h2] = hashString(h1, h2, item.abstract);
+  }
+  const entry: CachedDocHash = {
+    work_id: item.work_id,
+    title: item.title,
+    abstract: item.abstract,
+    h1,
+    h2,
+  };
+  docHashCache.set(item, entry);
+  return entry;
+}
+
+/** Deterministic fingerprint of corpus membership, order, and text
+ * (`work_id`, `title`, `abstract`). Invariant to screening labels,
+ * paper state, notes, and citation counts. */
+export function corpusFingerprint(items: readonly CorpusDocument[]): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < items.length; i += 1) {
+    const doc = hashDocument(items[i]);
+    h1 = mixHash32(mixHash32(h1, doc.h1, 0x01000193), 0x1f, 0x01000193);
+    h2 = mixHash32(mixHash32(h2, doc.h2, 0x85ebca6b), 0x1f, 0x85ebca6b);
+  }
+  return `${items.length}:${h1.toString(16)}:${h2.toString(16)}`;
+}
+
+/** Immutable TF-IDF corpus index built once from paper work IDs, titles,
+ * and abstracts. Shared across ScreeningModel instances when only labels
+ * or metadata change. */
+export class TfidfCorpus {
+  #terms: string[] = [];
+  #vectors = new Map<number, SparseVector>();
+  #fingerprint: string;
+
+  constructor(items: readonly CorpusDocument[]) {
+    this.#fingerprint = corpusFingerprint(items);
+    this.#buildVectors(items);
+  }
+
+  get fingerprint(): string {
+    return this.#fingerprint;
+  }
+
+  get vocabSize(): number {
+    return this.#terms.length;
+  }
+
+  get size(): number {
+    return this.#vectors.size;
+  }
+
+  termAt(index: number): string {
+    return this.#terms[index];
+  }
+
+  vectorOf(workId: number): SparseVector | undefined {
+    return this.#vectors.get(workId);
+  }
+
+  #buildVectors(items: readonly CorpusDocument[]): void {
+    const df = new Map<string, number>();
+    const counts = new Map<number, Map<string, number>>();
+    for (const item of items) {
+      const tokens = tokenize(`${item.title} ${item.abstract ?? ""}`);
+      const bag = new Map<string, number>();
+      for (const token of tokens) bag.set(token, (bag.get(token) ?? 0) + 1);
+      counts.set(item.work_id, bag);
+      for (const token of bag.keys()) df.set(token, (df.get(token) ?? 0) + 1);
+    }
+    const total = items.length;
+    const index = new Map<string, number>();
+    for (const [token, documentFrequency] of df) {
+      index.set(token, this.#terms.length);
+      this.#terms.push(token);
+      void documentFrequency;
+    }
+    for (const item of items) {
+      const bag = counts.get(item.work_id)!;
+      const idx: number[] = [];
+      const w: number[] = [];
+      for (const token of bag.keys()) {
+        const j = index.get(token)!;
+        const documentFrequency = df.get(token)!;
+        // sklearn TfidfVectorizer defaults as ASReview configures them:
+        // raw term counts, smooth idf ln((1+n)/(1+df)) + 1, l2 norm.
+        const idf = Math.log((1 + total) / (1 + documentFrequency)) + 1;
+        const weight = bag.get(token)! * idf;
+        idx.push(j);
+        w.push(weight);
+      }
+      const norm = Math.sqrt(w.reduce((sum, weight) => sum + weight * weight, 0));
+      if (norm > 0) for (let k = 0; k < w.length; k += 1) w[k] /= norm;
+      this.#vectors.set(item.work_id, { idx, w });
+    }
+  }
+}
+
 export class ScreeningModel {
   readonly items: ScreenItem[];
+  readonly corpus: TfidfCorpus;
   readonly byId = new Map<number, ScreenItem>();
-  #vectors = new Map<number, SparseVector>();
-  #terms: string[] = [];
   #labels = new Map<number, "relevant" | "irrelevant">();
   /** Work ids that went through the screen, in stream order; core and
    * other priors stay out of the counts and the stopping test. */
@@ -189,14 +333,19 @@ export class ScreeningModel {
   #scores = new Map<number, number>();
   /** Unlabeled candidate ids, best first. */
   #ranked: number[] = [];
-  #classSums: [Float64Array, Float64Array] | null = null;
-  #classTotals: [number, number] = [0, 0];
-  #classCounts: [number, number] = [0, 0];
+  /** Precomputed per-term log-odds weights (flpRel - flpIrr) for the
+   * current trained model; null when no training labels exist. */
+  #termLogOdds: Float64Array | null = null;
 
-  constructor(items: ScreenItem[]) {
+  constructor(items: ScreenItem[]);
+  constructor(corpus: TfidfCorpus, items: ScreenItem[]);
+  constructor(itemsOrCorpus: ScreenItem[] | TfidfCorpus, maybeItems?: ScreenItem[]) {
+    const items = itemsOrCorpus instanceof TfidfCorpus ? (maybeItems ?? []) : itemsOrCorpus;
+    const corpus =
+      itemsOrCorpus instanceof TfidfCorpus ? itemsOrCorpus : new TfidfCorpus(itemsOrCorpus);
     this.items = items;
+    this.corpus = corpus;
     for (const item of items) this.byId.set(item.work_id, item);
-    this.#buildVectors();
     for (const item of items) {
       const label = labelOf(item);
       if (label) this.#labels.set(item.work_id, label);
@@ -253,45 +402,8 @@ export class ScreeningModel {
     return this.#labels.has(workId);
   }
 
-  #buildVectors(): void {
-    const df = new Map<string, number>();
-    const counts = new Map<number, Map<string, number>>();
-    for (const item of this.items) {
-      const tokens = tokenize(`${item.title} ${item.abstract ?? ""}`);
-      const bag = new Map<string, number>();
-      for (const token of tokens) bag.set(token, (bag.get(token) ?? 0) + 1);
-      counts.set(item.work_id, bag);
-      for (const token of bag.keys()) df.set(token, (df.get(token) ?? 0) + 1);
-    }
-    const total = this.items.length;
-    const index = new Map<string, number>();
-    for (const [token, documentFrequency] of df) {
-      index.set(token, this.#terms.length);
-      this.#terms.push(token);
-      void documentFrequency;
-    }
-    for (const item of this.items) {
-      const bag = counts.get(item.work_id)!;
-      const idx: number[] = [];
-      const w: number[] = [];
-      for (const token of bag.keys()) {
-        const j = index.get(token)!;
-        const documentFrequency = df.get(token)!;
-        // sklearn TfidfVectorizer defaults as ASReview configures them:
-        // raw term counts, smooth idf ln((1+n)/(1+df)) + 1, l2 norm.
-        const idf = Math.log((1 + total) / (1 + documentFrequency)) + 1;
-        const weight = bag.get(token)! * idf;
-        idx.push(j);
-        w.push(weight);
-      }
-      const norm = Math.sqrt(w.reduce((sum, weight) => sum + weight * weight, 0));
-      if (norm > 0) for (let k = 0; k < w.length; k += 1) w[k] /= norm;
-      this.#vectors.set(item.work_id, { idx, w });
-    }
-  }
-
   #retrain(): void {
-    const vocab = this.#terms.length;
+    const vocab = this.corpus.vocabSize;
     const relIds: number[] = [];
     const irrIds: number[] = [];
     for (const [workId, label] of this.#labels) {
@@ -305,7 +417,7 @@ export class ScreeningModel {
     const counts: [number, number] = [0, 0];
     for (const workId of trainIds) {
       const c = this.#labels.get(workId) === "relevant" ? 0 : 1;
-      const vector = this.#vectors.get(workId);
+      const vector = this.corpus.vectorOf(workId);
       if (!vector) continue;
       counts[c] += 1;
       for (let k = 0; k < vector.idx.length; k += 1) {
@@ -313,13 +425,11 @@ export class ScreeningModel {
         totals[c] += vector.w[k];
       }
     }
-    this.#classSums = counts[0] + counts[1] > 0 ? sums : null;
-    this.#classTotals = totals;
-    this.#classCounts = counts;
 
     const n = trainIds.length;
     this.#scores.clear();
-    if (n === 0 || !this.#classSums) {
+    if (n === 0 || counts[0] + counts[1] === 0) {
+      this.#termLogOdds = null;
       this.#ranked = this.#order.filter(
         (id) => !this.#labels.has(id) && this.byId.get(id)?.state === "candidate",
       );
@@ -329,18 +439,24 @@ export class ScreeningModel {
     const priorRel = (counts[0] + 1) / (n + 2);
     const priorIrr = (counts[1] + 1) / (n + 2);
     const logPriorRatio = Math.log(priorRel / priorIrr);
-    const denominator = [totals[0] + ALPHA * vocab, totals[1] + ALPHA * vocab];
+    const denomRel = totals[0] + ALPHA * vocab;
+    const denomIrr = totals[1] + ALPHA * vocab;
+    const termLogOdds = new Float64Array(vocab);
+    for (let j = 0; j < vocab; j += 1) {
+      const flpRel = Math.log((sums[0][j] + ALPHA) / denomRel);
+      const flpIrr = Math.log((sums[1][j] + ALPHA) / denomIrr);
+      termLogOdds[j] = flpRel - flpIrr;
+    }
+    this.#termLogOdds = termLogOdds;
+
     const scores: { id: number; p: number }[] = [];
     for (const id of this.#order) {
       if (this.#labels.has(id)) continue;
-      const vector = this.#vectors.get(id);
+      const vector = this.corpus.vectorOf(id);
       if (!vector) continue;
       let logOdds = logPriorRatio;
       for (let k = 0; k < vector.idx.length; k += 1) {
-        const j = vector.idx[k];
-        const flpRel = Math.log((this.#classSums[0][j] + ALPHA) / denominator[0]);
-        const flpIrr = Math.log((this.#classSums[1][j] + ALPHA) / denominator[1]);
-        logOdds += vector.w[k] * (flpRel - flpIrr);
+        logOdds += vector.w[k] * termLogOdds[vector.idx[k]];
       }
       const p = 1 / (1 + Math.exp(-logOdds));
       this.#scores.set(id, p);
@@ -349,14 +465,11 @@ export class ScreeningModel {
     // Labeled items too, so the stopping strata cover the whole set with
     // the same model.
     for (const [workId] of this.#labels) {
-      const vector = this.#vectors.get(workId);
+      const vector = this.corpus.vectorOf(workId);
       if (!vector) continue;
       let logOdds = logPriorRatio;
       for (let k = 0; k < vector.idx.length; k += 1) {
-        const j = vector.idx[k];
-        const flpRel = Math.log((this.#classSums[0][j] + ALPHA) / denominator[0]);
-        const flpIrr = Math.log((this.#classSums[1][j] + ALPHA) / denominator[1]);
-        logOdds += vector.w[k] * (flpRel - flpIrr);
+        logOdds += vector.w[k] * termLogOdds[vector.idx[k]];
       }
       this.#scores.set(workId, 1 / (1 + Math.exp(-logOdds)));
     }
@@ -368,22 +481,16 @@ export class ScreeningModel {
   /** Why this card ranks high, from computed facts: the terms that push it
    * toward the relevant class, and how many core papers it cites. */
   reason(workId: number): ScreeningReason {
-    const vector = this.#vectors.get(workId);
-    if (!vector || !this.#classSums || this.#labels.size === 0) {
+    const vector = this.corpus.vectorOf(workId);
+    const termLogOdds = this.#termLogOdds;
+    if (!vector || !termLogOdds || this.#labels.size === 0) {
       return { matchedTerms: [], citesCore: this.byId.get(workId)?.cited_core ?? 0 };
     }
-    const vocab = this.#terms.length;
-    const denominator = [
-      this.#classTotals[0] + ALPHA * vocab,
-      this.#classTotals[1] + ALPHA * vocab,
-    ];
     const contributions: { term: string; value: number }[] = [];
     for (let k = 0; k < vector.idx.length; k += 1) {
       const j = vector.idx[k];
-      const flpRel = Math.log((this.#classSums[0][j] + ALPHA) / denominator[0]);
-      const flpIrr = Math.log((this.#classSums[1][j] + ALPHA) / denominator[1]);
-      const value = vector.w[k] * (flpRel - flpIrr);
-      if (value > 0) contributions.push({ term: this.#terms[j], value });
+      const value = vector.w[k] * termLogOdds[j];
+      if (value > 0) contributions.push({ term: this.corpus.termAt(j), value });
     }
     contributions.sort((left, right) => right.value - left.value);
     return {

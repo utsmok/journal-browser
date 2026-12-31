@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   ScreeningModel,
+  TfidfCorpus,
+  corpusFingerprint,
   doubleBalance,
   simulate,
   tokenize,
@@ -218,6 +220,91 @@ describe("ScreeningModel", () => {
     expect(stop.unseen).toBe(1);
     // The prior still trains the model.
     expect(model.isLabeled(1)).toBe(true);
+  });
+
+  it("matches full reconstruction bit-for-bit when constructed from a shared TfidfCorpus", () => {
+    const initial = corpus();
+    initial[1].cited_core = 2;
+    initial[2].abstract = "Shear stress perfusion device for hepatic organoids";
+    const sharedCorpus = new TfidfCorpus(initial);
+
+    const mutate = (
+      items: ScreenItem[],
+      workId: number,
+      label: "relevant" | "irrelevant" | null,
+      state: string,
+    ): ScreenItem[] =>
+      items.map((entry) =>
+        entry.work_id === workId ? { ...entry, screening_label: label, state } : entry,
+      );
+
+    // Step 1: initial (only core prior)
+    const steps: ScreenItem[][] = [initial];
+    // Step 2: exclude item 4
+    steps.push(mutate(steps[0], 4, "irrelevant", "excluded"));
+    // Step 3: include item 2
+    steps.push(mutate(steps[1], 2, "relevant", "included"));
+    // Step 4: exclude item 5 and item 7
+    steps.push(mutate(mutate(steps[2], 5, "irrelevant", "excluded"), 7, "irrelevant", "excluded"));
+    // Step 5: undo item 2
+    steps.push(mutate(steps[3], 2, null, "candidate"));
+    // Step 6: promote item 3 to core
+    steps.push(mutate(steps[4], 3, null, "core"));
+
+    for (const snapshot of steps) {
+      const fromCorpus = new ScreeningModel(sharedCorpus, snapshot);
+      const fromScratch = new ScreeningModel(snapshot);
+      expect(fromCorpus.corpus).toBe(sharedCorpus);
+      expect(fromCorpus.rank()).toEqual(fromScratch.rank());
+      expect(fromCorpus.stopping()).toEqual(fromScratch.stopping());
+      expect(fromCorpus.labeledCount).toBe(fromScratch.labeledCount);
+      expect(fromCorpus.candidateCount).toBe(fromScratch.candidateCount);
+      expect(fromCorpus.relevantFound).toBe(fromScratch.relevantFound);
+      for (const entry of snapshot) {
+        expect(fromCorpus.scoreOf(entry.work_id)).toBe(fromScratch.scoreOf(entry.work_id));
+        expect(fromCorpus.reason(entry.work_id)).toEqual(fromScratch.reason(entry.work_id));
+      }
+    }
+  });
+});
+
+describe("corpusFingerprint", () => {
+  it("stays stable across label and metadata changes", () => {
+    const base = [
+      item(1, "Perfusion bioreactor", { abstract: "Organ-on-chip study", state: "candidate" }),
+      item(2, "Banking earnings", { abstract: null, state: "candidate" }),
+    ];
+    const relabeled = base.map((entry) =>
+      entry.work_id === 1
+        ? {
+            ...entry,
+            state: "included",
+            screening_label: "relevant" as const,
+            note: "strong match",
+            cited_core: 3,
+            year: 2025,
+          }
+        : entry,
+    );
+    expect(corpusFingerprint(relabeled)).toBe(corpusFingerprint(base));
+  });
+
+  it("changes when membership, order, work_id, title, or abstract changes", () => {
+    const base = [
+      item(1, "Perfusion bioreactor", { abstract: "Organ-on-chip study" }),
+      item(2, "Banking earnings", { abstract: null }),
+    ];
+    const baseKey = corpusFingerprint(base);
+    expect(corpusFingerprint(base.slice(0, 1))).not.toBe(baseKey);
+    expect(corpusFingerprint([base[1], base[0]])).not.toBe(baseKey);
+    expect(corpusFingerprint([{ ...base[0], work_id: 99 }, base[1]])).not.toBe(baseKey);
+    expect(corpusFingerprint([{ ...base[0], title: "Perfusion bioreactor v2" }, base[1]])).not.toBe(
+      baseKey,
+    );
+    expect(corpusFingerprint([base[0], { ...base[1], abstract: "" }])).not.toBe(baseKey);
+    expect(
+      corpusFingerprint([{ ...base[0], abstract: "Updated abstract text" }, base[1]]),
+    ).not.toBe(baseKey);
   });
 });
 
