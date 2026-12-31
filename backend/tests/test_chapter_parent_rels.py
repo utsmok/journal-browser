@@ -191,7 +191,7 @@ async def test_sql_and_python_parity_for_mixed_subwork_and_volume_rows(db, insti
             doi_normalized="10.1234/component-part",
             title="Figure Component",
             year=2024,
-            work_type="other",
+            work_type="article",
             venue_issn_l=j.issn_l,
             venue_name=j.title,
             source="works_stats",
