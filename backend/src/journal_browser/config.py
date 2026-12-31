@@ -122,6 +122,13 @@ class Settings(BaseSettings):
         "",
         validation_alias=AliasChoices("JB_CONTACT_EMAIL", "CONTACT_EMAIL"),
     )
+    # Optional ROR Client-Id header value: lifts ROR API pacing from the
+    # anonymous 50 req/5 min cap to the 2,000 req/5 min tier. Sent only to
+    # api.ror.org (never to Zenodo).
+    ror_client_id: str = Field(
+        "",
+        validation_alias=AliasChoices("JB_ROR_CLIENT_ID", "ROR_CLIENT_ID"),
+    )
     cors_origins: list[str] = ["http://localhost:3000"]
 
     # The browser's home institution (first-boot seed for the default
