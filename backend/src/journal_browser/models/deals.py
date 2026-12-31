@@ -42,7 +42,7 @@ class Deal(Base):
     # markdown of the PDF, sha256 of the PDF bytes it came from, when it was
     # converted, and the last failure. contract_text_at is set on success only,
     # so a non-null value means text is shown.
-    contract_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    contract_text: Mapped[str | None] = mapped_column(Text, nullable=True, deferred=True)
     contract_text_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     contract_text_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP(timezone=True), nullable=True

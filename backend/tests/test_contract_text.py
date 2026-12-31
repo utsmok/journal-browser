@@ -7,6 +7,8 @@ from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.orm import undefer
 
 from conftest import requires_db
 from journal_browser.harvest.contract_text import harvest_contract_text
@@ -51,7 +53,7 @@ async def test_new_deals_convert_and_store_all_columns(db):
         await db.execute(select(HarvestRun).where(HarvestRun.source == "contract_text"))
     ).scalar_one()
     assert run.status == "completed"
-    fresh = (await db.execute(select(Deal))).scalar_one()
+    fresh = (await db.execute(select(Deal).options(undefer(Deal.contract_text)))).scalar_one()
     assert fresh.contract_text == A_MD
     assert fresh.contract_text_sha256 == hashlib.sha256(A_PDF).hexdigest()
     assert fresh.contract_text_at is not None
@@ -107,7 +109,15 @@ async def test_unchanged_pdf_skips_conversion(db):
         "converted": 0,
         "failed": 0,
     }
-    await db.refresh(deal)
+    await db.refresh(
+        deal,
+        attribute_names=[
+            "contract_text",
+            "contract_text_sha256",
+            "contract_text_at",
+            "contract_text_error",
+        ],
+    )
     assert deal.contract_text == A_MD
     assert deal.contract_text_at == converted_at
     assert deal.contract_text_error is None
@@ -132,7 +142,15 @@ async def test_changed_pdf_reconverts(db):
         db, fetch=_url_to_bytes, convert=lambda data: "fresh markdown"
     )
     assert stats["converted"] == 1
-    await db.refresh(deal)
+    await db.refresh(
+        deal,
+        attribute_names=[
+            "contract_text",
+            "contract_text_sha256",
+            "contract_text_at",
+            "contract_text_error",
+        ],
+    )
     assert deal.contract_text == "fresh markdown"
     assert deal.contract_text_sha256 == hashlib.sha256(B_PDF).hexdigest()
     assert deal.contract_text_error is None
@@ -159,14 +177,30 @@ async def test_failed_conversion_leaves_old_text_and_sets_error(db):
 
     stats = await harvest_contract_text(db, fetch=_url_to_bytes, convert=_boom)
     assert stats["failed"] == 1
-    await db.refresh(deal)
+    await db.refresh(
+        deal,
+        attribute_names=[
+            "contract_text",
+            "contract_text_sha256",
+            "contract_text_at",
+            "contract_text_error",
+        ],
+    )
     assert deal.contract_text == "old text"
     assert deal.contract_text_sha256 == old_sha
     assert "ValueError" in (deal.contract_text_error or "")
 
     # A later successful run clears the error.
     await harvest_contract_text(db, fetch=_url_to_bytes, convert=lambda data: "fresh markdown")
-    await db.refresh(deal)
+    await db.refresh(
+        deal,
+        attribute_names=[
+            "contract_text",
+            "contract_text_sha256",
+            "contract_text_at",
+            "contract_text_error",
+        ],
+    )
     assert deal.contract_text == "fresh markdown"
     assert deal.contract_text_error is None
 
@@ -184,13 +218,29 @@ async def test_fetch_failure_records_error_and_retries_next_run(db):
 
     stats = await harvest_contract_text(db, fetch=_down, convert=lambda data: A_MD)
     assert stats["failed"] == 1
-    await db.refresh(deal)
+    await db.refresh(
+        deal,
+        attribute_names=[
+            "contract_text",
+            "contract_text_sha256",
+            "contract_text_at",
+            "contract_text_error",
+        ],
+    )
     assert deal.contract_text is None
     assert "ConnectionError" in (deal.contract_text_error or "")
 
     stats = await harvest_contract_text(db, fetch=_url_to_bytes, convert=lambda data: A_MD)
     assert stats["converted"] == 1
-    await db.refresh(deal)
+    await db.refresh(
+        deal,
+        attribute_names=[
+            "contract_text",
+            "contract_text_sha256",
+            "contract_text_at",
+            "contract_text_error",
+        ],
+    )
     assert deal.contract_text == A_MD
     assert deal.contract_text_error is None
 
@@ -270,3 +320,19 @@ async def test_contract_text_index_lists_only_text_deals(db, client, institution
 
 async def _first_institution(db):
     return (await db.execute(select(Institution))).scalars().first()
+
+
+def test_select_deal_defers_contract_text_column():
+    """Default select(Deal) must omit deals.contract_text so public and admin
+    read endpoints do not fetch and decompress large PostgreSQL TOAST blobs."""
+    default_sql = str(select(Deal).compile(dialect=postgresql.dialect()))
+    select_clause = default_sql.split(" FROM ", 1)[0]
+    assert "deals.contract_text " not in select_clause
+    assert "deals.contract_text," not in select_clause
+    assert not select_clause.endswith("deals.contract_text")
+
+    undeferred_sql = str(
+        select(Deal).options(undefer(Deal.contract_text)).compile(dialect=postgresql.dialect())
+    )
+    undeferred_select_clause = undeferred_sql.split(" FROM ", 1)[0]
+    assert "deals.contract_text" in undeferred_select_clause
