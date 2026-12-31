@@ -39,6 +39,7 @@ from ..models import (
 from ..queries import cache_epoch, work_type_not_excluded
 from . import fuzzy
 from .authorship import (
+    CHAPTER_PARENT_RELS,
     CHAPTER_ROLLUP_BOOKS,
     CHAPTER_ROLLUP_SAMPLE,
     GAP_ITEM_CAP,
@@ -773,10 +774,13 @@ def _gap_pop_ids(session: AsyncSession, predicate: list[Any]):
 
 
 def _has_volume_parent(parent_works: Any) -> bool:
-    """True when the parent_works array names at least one volume parent
-    (the JSONB containment `[{"rel": "volume"}]` twin: extra element keys
-    allowed, non-object entries ignored)."""
-    return any(isinstance(p, dict) and p.get("rel") == "volume" for p in (parent_works or []) or [])
+    """True when the parent_works array names at least one chapter parent
+    (rel in CHAPTER_PARENT_RELS; the JSONB containment twin: extra element
+    keys allowed, non-object entries ignored)."""
+    return any(
+        isinstance(p, dict) and p.get("rel") in CHAPTER_PARENT_RELS
+        for p in (parent_works or []) or []
+    )
 
 
 def _gap_parts_counts(stub_rows: Sequence[Any]) -> dict[str, int]:
@@ -807,7 +811,7 @@ def _chapter_rollup_from_stubs(stub_rows: Sequence[Any]) -> dict[str, Any]:
             continue
         chapters_total += 1
         for p in (r.parent_works or []) or []:
-            if not (isinstance(p, dict) and p.get("rel") == "volume"):
+            if not (isinstance(p, dict) and p.get("rel") in CHAPTER_PARENT_RELS):
                 continue
             key = (str(p.get("id") or ""), str(p.get("name") or ""))
             chapters_, titles = books.setdefault(key, (0, set()))

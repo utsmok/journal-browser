@@ -3,7 +3,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 
-import { PureRegisteredBadge } from "@/components/badges";
+import { PartChip, PureRegisteredBadge } from "@/components/badges";
 import { GapEntryList, GapEntryTableRows, PartsToggle } from "@/components/gap-entries";
 import { Table, TableBody } from "@/components/ui/table";
 import { entriesTotal, type GapEntry, type GapGroup, type GapSingle } from "@/lib/gap-entries";
@@ -266,6 +266,56 @@ describe("<GapEntryTableRows>", () => {
       </Table>,
     );
     expect(screen.getAllByRole("row")[0]).toHaveTextContent("2024");
+  });
+});
+
+describe("<PartChip>", () => {
+  it("renders chapterOf for subwork parents", () => {
+    renderWithMessages(
+      <PartChip isPart parents={[{ id: "W-book", name: "Modern Handbook", rel: "subwork" }]} />,
+    );
+    expect(screen.getByText("Chapter of Modern Handbook")).toBeInTheDocument();
+  });
+
+  it("renders chapterOf for legacy volume parents", () => {
+    renderWithMessages(
+      <PartChip isPart parents={[{ id: "W-book", name: "Legacy Handbook", rel: "volume" }]} />,
+    );
+    expect(screen.getByText("Chapter of Legacy Handbook")).toBeInTheDocument();
+  });
+
+  it("renders partOf for component parents", () => {
+    renderWithMessages(
+      <PartChip isPart parents={[{ id: "W-paper", name: "Parent Paper", rel: "component" }]} />,
+    );
+    expect(screen.getByText("Part of Parent Paper")).toBeInTheDocument();
+  });
+
+  it("prefers subwork over component when multiple parents are present", () => {
+    renderWithMessages(
+      <PartChip
+        isPart
+        parents={[
+          { id: "W-paper", name: "Parent Paper", rel: "component" },
+          { id: "W-book", name: "Edited Book", rel: "subwork" },
+        ]}
+      />,
+    );
+    expect(screen.getByText("Chapter of Edited Book")).toBeInTheDocument();
+  });
+
+  it("falls back to bare Part when no parent has a name", () => {
+    renderWithMessages(
+      <PartChip isPart parents={[{ id: "W-book", name: null, rel: "subwork" }]} />,
+    );
+    expect(screen.getByText("Part")).toBeInTheDocument();
+  });
+
+  it("renders nothing for standalone works", () => {
+    const { container } = renderWithMessages(
+      <PartChip isPart={false} parents={[{ id: "W-book", name: "Book", rel: "subwork" }]} />,
+    );
+    expect(container).toBeEmptyDOMElement();
   });
 });
 

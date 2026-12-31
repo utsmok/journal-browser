@@ -84,9 +84,10 @@ def _parent_works(payload: dict[str, Any]) -> list[dict[str, Any]]:
     link type}] — OpenAlex work parts (Graph v12, 2026-11-15); payloads
     harvested before it carry none. Ids may be full URLs; all parents are
     kept, capped at 10. OpenAlex renamed the source field
-    parent_works[].relationship to link_type (2026-11-14; the old name is
-    served until 2026-12-07), so link_type wins and relationship is the
-    fallback for payloads stored before the rename."""
+    parent_works[].relationship to link_type (2026-11-14; the old name was
+    served until 2026-12-07) and renamed the chapter link_type value from
+    "volume" to "subwork" on 2026-12-07; link_type wins (with relationship
+    as fallback) and values are stored verbatim."""
     out: list[dict[str, Any]] = []
     for pw in (payload.get("parent_works") or [])[:10]:
         if not isinstance(pw, dict):

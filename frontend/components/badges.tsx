@@ -310,16 +310,17 @@ export function PureRegisteredBadge({
 }
 
 /** "Chapter of <book>" / "Part of <work>" chip for OpenAlex-side work
- * rows: a rel=volume parent names the row a chapter, any other parent a
- * part. The parent's name is shown; without any usable name the chip
- * degrades to a bare "Part". Nothing renders for standalone rows. */
+ * rows: a rel=subwork or legacy rel=volume parent names the row a chapter,
+ * any other parent a part. The parent's name is shown; without any usable
+ * name the chip degrades to a bare "Part". Nothing renders for standalone
+ * rows. */
 export function PartChip({ isPart, parents }: { isPart: boolean; parents: WorkParent[] }) {
   const t = useTranslations("common");
   if (!isPart) return null;
-  const volume = parents.find((p) => p.rel === "volume");
-  const named = volume?.name ? volume : parents.find((p) => p.name);
+  const chapterParent = parents.find((p) => p.rel === "subwork" || p.rel === "volume");
+  const named = chapterParent?.name ? chapterParent : parents.find((p) => p.name);
   const label = named?.name
-    ? t(volume ? "workParts.chapterOf" : "workParts.partOf", { name: named.name })
+    ? t(chapterParent ? "workParts.chapterOf" : "workParts.partOf", { name: named.name })
     : t("workParts.part");
   return (
     <span className="inline-flex shrink-0 items-center rounded-[var(--radius)] border border-[var(--border)] px-2 py-0.5 text-xs font-normal text-[var(--muted-foreground)]">
