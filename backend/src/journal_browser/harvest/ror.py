@@ -12,11 +12,10 @@ several slices. --dump-latest bulk-refreshes every partner from the newest
 Zenodo data dump first (skipped when that release is already stored), so
 the API pass only asks about partners the dump lacks. ROR (https://ror.org,
 data CC0) serves each record at
-https://api.ror.org/v2/organizations/{id}. ROR requires a Client-Id header
-(settings.ror_client_id) rather than contact_email for its 2,000 requests per
-5 minutes tier; without one, bibliofabric's RorSettings paces anonymously at
-or below 50 requests per 5 minutes while keeping the 0.5 req/s Zenodo dump
-limit.
+https://api.ror.org/v2/organizations/{id}. The request names the
+configured contact (settings.contact_email) in its User-Agent, which puts
+it in ROR's polite pool. ROR allows 2000 requests per 5 minutes per
+address; the client paces at 5 requests per second, well under it.
 
 A 404 marks the row not_found and leaves the payload empty; the id is
 asked again once that mark is as old as the ttl (ROR registers new ids).
@@ -30,7 +29,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any, TextIO, cast
 
-from bibliofabric.ror import RorClient
+from bibliofabric.ror import RorClient, RorSettings
 from bibliofabric.ror.dump import iter_dump_records
 from sqlalchemy import and_, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -46,6 +45,10 @@ from .partner_rollup import build_search_fields, refresh_partner_rollups
 logger = logging.getLogger(__name__)
 
 ROR_API = "https://api.ror.org/v2/organizations/"
+#: the API client paces at 5 requests per second (300 per 5 minutes), with
+#: 5 requests in flight; bibliofabric's Limiter spaces the starts
+ROR_REQUESTS_PER_SECOND = 5.0
+ROR_CONCURRENCY = 5
 #: rows per fetch-and-commit chunk
 CHUNK = 500
 #: mark for a ROR id the registry does not know (yet)
@@ -188,15 +191,16 @@ async def harvest_ror(
         await ingest.finish_run("completed", dict(stats))
         await session.commit()
         return stats
-    settings = get_settings()
+    contact = get_settings().contact_email
     table = cast("Any", PartnerInstitution.__table__)
-    # ROR requires Client-Id (ror_client_id) rather than contact_email for its
-    # 2,000 req/5 min tier; RorSettings selects the matching tier and keeps
-    # the 0.5 req/s Zenodo dump rate limit intact.
-    ror_kwargs: dict[str, Any] = {"mailto": settings.contact_email or None}
-    if settings.ror_client_id:
-        ror_kwargs["client_id"] = settings.ror_client_id
-    async with RorClient(**ror_kwargs) as client:
+    # ROR reads the mailto out of the User-Agent for its polite pool; the
+    # client's Limiter spaces starts at ROR_REQUESTS_PER_SECOND.
+    async with RorClient(
+        settings=RorSettings(
+            max_requests_per_second=ROR_REQUESTS_PER_SECOND, max_concurrency=ROR_CONCURRENCY
+        ),
+        mailto=contact or None,
+    ) as client:
         for start in range(0, len(todo), CHUNK):
             chunk = todo[start : start + CHUNK]
             payloads, failed = await paced_single_gets(_get(client), chunk)
@@ -343,11 +347,13 @@ async def refresh_ror_dump(session: AsyncSession) -> dict[str, Any] | None:
     (load_ror_dump), and the file is recorded in raw_files so a crash
     between download and record replays the cheap upsert path.
     """
-    settings = get_settings()
-    ror_kwargs: dict[str, Any] = {"mailto": settings.contact_email or None}
-    if settings.ror_client_id:
-        ror_kwargs["client_id"] = settings.ror_client_id
-    async with RorClient(**ror_kwargs) as client:
+    contact = get_settings().contact_email
+    async with RorClient(
+        settings=RorSettings(
+            max_requests_per_second=ROR_REQUESTS_PER_SECOND, max_concurrency=ROR_CONCURRENCY
+        ),
+        mailto=contact or None,
+    ) as client:
         dump = await client.dumps.latest()
         version = dump.version or (str(dump.record_id) if dump.record_id is not None else None)
         zip_url = dump.zip_url

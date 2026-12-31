@@ -90,13 +90,10 @@ async def institution_names(session: AsyncSession) -> dict[str, int]:
         await session.scalars(select(Institution).where(Institution.active.is_(True)))
     ).all()
     rors = [(inst, normalize_ror(inst.ror)) for inst in institutions]
-    settings = get_settings()
+    contact = get_settings().contact_email or None
     ror_names: dict[str, list[str]] = {}
     if any(r for _, r in rors):
-        ror_kwargs: dict[str, Any] = {"mailto": settings.contact_email or None}
-        if settings.ror_client_id:
-            ror_kwargs["client_id"] = settings.ror_client_id
-        async with RorClient(**ror_kwargs) as client:
+        async with RorClient(mailto=contact) as client:
             for _inst, ror in rors:
                 if ror and ror not in ror_names:
                     org = await client.organizations.get(f"https://ror.org/{ror}")
