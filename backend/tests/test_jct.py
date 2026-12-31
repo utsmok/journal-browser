@@ -6,7 +6,7 @@ from pathlib import Path
 
 import httpx
 from bibliofabric.jct import AgreementIndexEntry
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 
 from conftest import requires_db
 from journal_browser.harvest import jct
@@ -14,11 +14,19 @@ from journal_browser.harvest.jct import (
     INDEX_URL,
     JctClient,
     JctSettings,
+    _store_agreement,
     parse_agreement,
     parse_index,
 )
 from journal_browser.ingest import SourceRecord
-from journal_browser.models import Deal, DealInstitution, DealJournal, Institution, RawFile
+from journal_browser.models import (
+    Deal,
+    DealInstitution,
+    DealJournal,
+    Institution,
+    ManualOverride,
+    RawFile,
+)
 
 SUFFIXED_ROW = {
     "Journal Name.0": "Applied Mechanics Reviews",
@@ -387,3 +395,304 @@ async def test_download_with_retry_retries_503_and_cleans_partial(tmp_path):
     await download_with_retry(attempt, dest, retries=2, backoff_s=0.0, label="test")
     assert attempts["n"] == 2
     assert dest.read_bytes() == b"complete"
+
+
+def _agreement(esac_id: str, url: str = "https://sheets.test/a.csv") -> dict[str, str]:
+    return {
+        "esac_id": esac_id,
+        "end_date": "2027-12-31",
+        "ca_only": "yes",
+        "data_url": url,
+        "last_reviewed": "2026-06-01",
+    }
+
+
+@requires_db
+async def test_store_agreement_bounded_query_count(db):
+    """Storing 5,000 journals and 500 institutions executes fewer than 20 SQL
+    statements (instead of > 6,000) on both initial insert and re-ingestion."""
+    agreement = _agreement("big2026test", "https://sheets.test/big.csv")
+    journals = [
+        {
+            "Journal Name": f"Journal {i}",
+            "ISSN (Print)": "",
+            "ISSN (Online)": f"{1000 + i // 1000:04d}-{i % 1000:04d}",
+            "Journal First Seen": "2025-01-01",
+            "Journal Last Seen": "2026-01-01",
+        }
+        for i in range(5_000)
+    ]
+    institutions = [
+        {
+            "Institution Name": f"Institution {i}",
+            "ROR ID": f"https://ror.org/0{i:08x}",
+            "Institution First Seen": "2025-01-01",
+            "Institution Last Seen": "2026-01-01",
+        }
+        for i in range(500)
+    ]
+
+    statements: list[str] = []
+
+    def _count_sql(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    sync_engine = db.bind.sync_engine
+    event.listen(sync_engine, "before_cursor_execute", _count_sql)
+    try:
+        await _store_agreement(
+            db, agreement, journals, institutions, fetched_at="2026-06-01T00:00:00+00:00"
+        )
+        first_run_queries = len(statements)
+
+        statements.clear()
+        await _store_agreement(
+            db, agreement, journals, institutions, fetched_at="2026-06-02T00:00:00+00:00"
+        )
+        second_run_queries = len(statements)
+    finally:
+        event.remove(sync_engine, "before_cursor_execute", _count_sql)
+
+    await db.commit()
+
+    assert first_run_queries < 20, f"expected < 20 queries on first run, got {first_run_queries}"
+    assert second_run_queries < 20, f"expected < 20 queries on second run, got {second_run_queries}"
+    assert (await db.scalar(select(func.count()).select_from(DealJournal))) == 5_000
+    assert (await db.scalar(select(func.count()).select_from(Institution))) == 500
+    assert (await db.scalar(select(func.count()).select_from(DealInstitution))) == 500
+
+
+@requires_db
+async def test_store_agreement_deduplicates_normalized_issn_keeping_last(db):
+    """Duplicate normalized ISSNs under different titles upsert cleanly without
+    a PostgreSQL cardinality violation and retain the last row's metadata."""
+    agreement = _agreement("dup2026test", "https://sheets.test/dup.csv")
+    journals = [
+        {
+            "Journal Name": "First Title",
+            "ISSN (Print)": "1234-567x",
+            "ISSN (Online)": "",
+            "Journal First Seen": "2024-01-01",
+            "Journal Last Seen": "2025-01-01",
+        },
+        {
+            "Journal Name": "Updated Title",
+            "ISSN (Print)": "",
+            "ISSN (Online)": "1234567X",
+            "Journal First Seen": "2025-02-01",
+            "Journal Last Seen": "2026-03-01",
+        },
+    ]
+
+    await _store_agreement(db, agreement, journals, [], fetched_at="2026-06-01T00:00:00+00:00")
+    await db.commit()
+
+    rows = (await db.scalars(select(DealJournal))).all()
+    assert len(rows) == 1
+    assert rows[0].issn == "1234-567X"
+    assert rows[0].journal_name == "Updated Title"
+    assert rows[0].first_seen == "2025-02-01"
+    assert rows[0].last_seen == "2026-03-01"
+
+
+@requires_db
+async def test_store_agreement_handles_institution_name_collisions_and_preserves_existing(db):
+    """Two new institutions sharing a name in one sheet both insert cleanly
+    (second gets the ROR suffix); collisions with existing DB rows also get
+    suffixed, and existing rows matched by ROR keep their reconciled names."""
+    existing = Institution(
+        name="Reconciled Name",
+        ror="https://ror.org/000000001",
+        code="rec",
+        active=True,
+    )
+    db.add(existing)
+    await db.commit()
+
+    agreement = _agreement("col2026test", "https://sheets.test/col.csv")
+    institutions = [
+        {
+            "Institution Name": "Open University",
+            "ROR ID": "https://ror.org/0000000a1",
+            "Institution First Seen": "2025-01-01",
+            "Institution Last Seen": "2026-01-01",
+        },
+        {
+            "Institution Name": "Open University",
+            "ROR ID": "https://ror.org/0000000a2",
+            "Institution First Seen": "2025-01-01",
+            "Institution Last Seen": "2026-01-01",
+        },
+        {
+            "Institution Name": "Overwritten Attempt",
+            "ROR ID": "https://ror.org/000000001",
+            "Institution First Seen": "2025-01-01",
+            "Institution Last Seen": "2026-01-01",
+        },
+    ]
+
+    cache: dict[str, int] = {}
+    await _store_agreement(
+        db,
+        agreement,
+        [],
+        institutions,
+        fetched_at="2026-06-01T00:00:00+00:00",
+        institution_cache=cache,
+    )
+    await db.commit()
+
+    # Second agreement introduces a third "Open University" colliding with DB.
+    agreement2 = _agreement("col2026test2", "https://sheets.test/col2.csv")
+    await _store_agreement(
+        db,
+        agreement2,
+        [],
+        [
+            {
+                "Institution Name": "Open University",
+                "ROR ID": "https://ror.org/0000000a3",
+                "Institution First Seen": "2025-01-01",
+                "Institution Last Seen": "2026-01-01",
+            },
+            {
+                "Institution Name": "Open University",
+                "ROR ID": "https://ror.org/0000000a1",
+                "Institution First Seen": "2025-01-01",
+                "Institution Last Seen": "2026-06-01",
+            },
+        ],
+        fetched_at="2026-06-02T00:00:00+00:00",
+        institution_cache=cache,
+    )
+    await db.commit()
+
+    by_ror = {inst.ror: inst for inst in (await db.scalars(select(Institution))).all()}
+    assert by_ror["https://ror.org/0000000a1"].name == "Open University"
+    assert by_ror["https://ror.org/0000000a2"].name == "Open University [0000000a2]"
+    assert by_ror["https://ror.org/0000000a3"].name == "Open University [0000000a3]"
+    assert by_ror["https://ror.org/000000001"].name == "Reconciled Name"
+    assert set(cache) == {
+        "https://ror.org/000000001",
+        "https://ror.org/0000000a1",
+        "https://ror.org/0000000a2",
+        "https://ror.org/0000000a3",
+    }
+
+
+@requires_db
+async def test_store_agreement_preserves_excluded_journals_and_removed_institutions(db):
+    """Batched upserts keep deal_journals.excluded=true intact and do not
+    resurrect deal_institutions rows tombstoned in manual_overrides."""
+    agreement = _agreement("cur2026test", "https://sheets.test/cur.csv")
+    journals = [
+        {
+            "Journal Name": "Kept Journal",
+            "ISSN (Print)": "",
+            "ISSN (Online)": "1111-1111",
+            "Journal First Seen": "2025-01-01",
+            "Journal Last Seen": "2026-01-01",
+        },
+        {
+            "Journal Name": "Excluded Journal",
+            "ISSN (Print)": "",
+            "ISSN (Online)": "2222-2222",
+            "Journal First Seen": "2025-01-01",
+            "Journal Last Seen": "2026-01-01",
+        },
+    ]
+    institutions = [
+        {
+            "Institution Name": "Kept Inst",
+            "ROR ID": "https://ror.org/0000000b1",
+            "Institution First Seen": "2025-01-01",
+            "Institution Last Seen": "2026-01-01",
+        },
+        {
+            "Institution Name": "Removed Inst",
+            "ROR ID": "https://ror.org/0000000b2",
+            "Institution First Seen": "2025-01-01",
+            "Institution Last Seen": "2026-01-01",
+        },
+    ]
+
+    await _store_agreement(
+        db, agreement, journals, institutions, fetched_at="2026-06-01T00:00:00+00:00"
+    )
+    await db.commit()
+
+    deal = await db.scalar(select(Deal).where(Deal.esac_id == "cur2026test"))
+    assert deal is not None
+    excluded_row = await db.scalar(
+        select(DealJournal).where(DealJournal.deal_id == deal.id, DealJournal.issn == "2222-2222")
+    )
+    assert excluded_row is not None
+    excluded_row.excluded = True
+
+    removed_inst = await db.scalar(
+        select(Institution).where(Institution.ror == "https://ror.org/0000000b2")
+    )
+    assert removed_inst is not None
+    removed_link = await db.scalar(
+        select(DealInstitution).where(
+            DealInstitution.deal_id == deal.id,
+            DealInstitution.institution_id == removed_inst.id,
+        )
+    )
+    assert removed_link is not None
+    await db.delete(removed_link)
+    db.add(
+        ManualOverride(
+            table_name="deal_institutions",
+            row_key=f"{deal.id}:{removed_inst.id}",
+            field="removed",
+            value=True,
+        )
+    )
+    await db.commit()
+
+    # Re-ingest with updated metadata; excluded flag and removal tombstone must stick.
+    updated_journals = [
+        {**journals[0], "Journal Last Seen": "2026-06-01"},
+        {
+            **journals[1],
+            "Journal Name": "Excluded Journal Renamed",
+            "Journal Last Seen": "2026-06-01",
+        },
+    ]
+    updated_institutions = [
+        {**institutions[0], "Institution Last Seen": "2026-06-01"},
+        {**institutions[1], "Institution Last Seen": "2026-06-01"},
+    ]
+    await _store_agreement(
+        db,
+        agreement,
+        updated_journals,
+        updated_institutions,
+        fetched_at="2026-06-02T00:00:00+00:00",
+    )
+    deal_id = deal.id
+    await db.commit()
+    db.expire_all()
+
+    j_by_issn = {
+        j.issn: j
+        for j in (await db.scalars(select(DealJournal).where(DealJournal.deal_id == deal_id))).all()
+    }
+    assert j_by_issn["1111-1111"].excluded is False
+    assert j_by_issn["1111-1111"].last_seen == "2026-06-01"
+    assert j_by_issn["2222-2222"].excluded is True
+    assert j_by_issn["2222-2222"].journal_name == "Excluded Journal Renamed"
+
+    link_inst_ids = set(
+        (
+            await db.scalars(
+                select(DealInstitution.institution_id).where(DealInstitution.deal_id == deal_id)
+            )
+        ).all()
+    )
+    kept_inst = await db.scalar(
+        select(Institution).where(Institution.ror == "https://ror.org/0000000b1")
+    )
+    assert kept_inst is not None
+    assert link_inst_ids == {kept_inst.id}

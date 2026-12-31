@@ -287,28 +287,100 @@ async def _upsert_publisher(session: AsyncSession, code: str) -> int:
     return publisher_id
 
 
-async def _upsert_institution(session: AsyncSession, ror: str, name: str) -> int:
-    """Insert the institution if its ROR is new; existing rows are left alone so
-    reconciled names and configuration survive re-ingestion. institutions.name is
-    unique across different RORs (e.g. two 'Open University's), so a colliding
-    name gets the ROR id as a suffix."""
-    institution_id = await session.scalar(select(Institution.id).where(Institution.ror == ror))
-    if institution_id is not None:
-        return institution_id
-    if await session.scalar(select(Institution.id).where(Institution.name == name)) is not None:
-        name = f"{name} [{ror.rsplit('/', 1)[-1]}]"
-    institution_id = (
-        await session.execute(
-            pg_insert(Institution)
-            .values(name=name, ror=ror)
-            .on_conflict_do_nothing(index_elements=["ror"])
-            .returning(Institution.id)
-        )
-    ).scalar()
-    if institution_id is None:  # same ROR inserted earlier in this uncommitted run
-        institution_id = await session.scalar(select(Institution.id).where(Institution.ror == ror))
-    assert institution_id is not None
-    return institution_id
+# Bounded multi-row batch sizes kept well below PostgreSQL/asyncpg's 32,767
+# bind-parameter limit (6 cols * 1,500 = 9,000 params for deal_journals).
+_UPSERT_CHUNK = 1_500
+_LOOKUP_CHUNK = 5_000
+
+
+async def _upsert_institutions(
+    session: AsyncSession,
+    ror_names: dict[str, str],
+    cache: dict[str, int] | None = None,
+) -> dict[str, int]:
+    """Resolve `ror -> institution_id` in bulk, inserting missing RORs.
+
+    Existing rows matched by ROR are left alone so reconciled names and
+    configuration survive re-ingestion. `institutions.name` is unique across
+    different RORs (e.g. two 'Open University's), so any name colliding with
+    an existing row or an earlier institution in the same batch gets the ROR
+    id as a suffix.
+    """
+    if not ror_names:
+        return {}
+
+    resolved: dict[str, int] = {}
+    if cache is not None:
+        for ror in ror_names:
+            if ror in cache:
+                resolved[ror] = cache[ror]
+
+    missing_rors = [ror for ror in ror_names if ror not in resolved]
+    if not missing_rors:
+        return resolved
+
+    for at in range(0, len(missing_rors), _LOOKUP_CHUNK):
+        chunk = missing_rors[at : at + _LOOKUP_CHUNK]
+        rows = (
+            await session.execute(
+                select(Institution.ror, Institution.id).where(Institution.ror.in_(chunk))
+            )
+        ).all()
+        for ror, inst_id in rows:
+            if ror is not None:
+                resolved[ror] = inst_id
+
+    to_insert = [(ror, ror_names[ror]) for ror in missing_rors if ror not in resolved]
+    if to_insert:
+        taken_names: set[str] = set()
+        candidate_names = list({name for _, name in to_insert})
+        for at in range(0, len(candidate_names), _LOOKUP_CHUNK):
+            chunk = candidate_names[at : at + _LOOKUP_CHUNK]
+            taken_names.update(
+                (
+                    await session.scalars(
+                        select(Institution.name).where(Institution.name.in_(chunk))
+                    )
+                ).all()
+            )
+
+        insert_rows: list[dict[str, str]] = []
+        for ror, name in to_insert:
+            final_name = f"{name} [{ror.rsplit('/', 1)[-1]}]" if name in taken_names else name
+            taken_names.add(final_name)
+            insert_rows.append({"name": final_name, "ror": ror})
+
+        for at in range(0, len(insert_rows), _UPSERT_CHUNK):
+            chunk = insert_rows[at : at + _UPSERT_CHUNK]
+            rows = (
+                await session.execute(
+                    pg_insert(Institution)
+                    .values(chunk)
+                    .on_conflict_do_nothing(index_elements=["ror"])
+                    .returning(Institution.ror, Institution.id)
+                )
+            ).all()
+            for ror, inst_id in rows:
+                if ror is not None:
+                    resolved[ror] = inst_id
+
+        still_missing = [ror for ror, _ in to_insert if ror not in resolved]
+        if still_missing:
+            for at in range(0, len(still_missing), _LOOKUP_CHUNK):
+                chunk = still_missing[at : at + _LOOKUP_CHUNK]
+                rows = (
+                    await session.execute(
+                        select(Institution.ror, Institution.id).where(Institution.ror.in_(chunk))
+                    )
+                ).all()
+                for ror, inst_id in rows:
+                    if ror is not None:
+                        resolved[ror] = inst_id
+
+    assert len(resolved) == len(ror_names)
+    if cache is not None:
+        cache.update(resolved)
+    return resolved
 
 
 async def _store_agreement(
@@ -318,6 +390,7 @@ async def _store_agreement(
     institutions: list[dict[str, str]],
     fetched_at: str,
     sheets: SheetPublishers | None = None,
+    institution_cache: dict[str, int] | None = None,
 ) -> str | None:
     """Upsert the agreement row and its sheet. Returns the reason when the
     sheet belongs to another publisher and was withheld.
@@ -413,64 +486,90 @@ async def _store_agreement(
         if deal_id not in owned and not list_flag_dismissed(deal, withheld_reason):
             flag(deal, withheld_reason)
     else:
+        # Deduplicate by normalized ISSN, keeping the last row's metadata to
+        # match sequential per-row ON CONFLICT behavior and avoid PostgreSQL
+        # cardinality violations within a multi-row INSERT.
+        deduped_journals: dict[str, dict[str, Any]] = {}
         for row in journals:
             issn = row_issn(row)
             if issn is None:  # pragma: no cover - parse_agreement already filtered
                 continue
-            name = _clean(row.get("Journal Name"))
-            first_seen = _clean(row.get("Journal First Seen"))
-            last_seen = _clean(row.get("Journal Last Seen"))
             # issn_l stays NULL; a later issn_map sweep resolves it.
+            deduped_journals[issn] = {
+                "deal_id": deal_id,
+                "issn": issn,
+                "journal_name": _clean(row.get("Journal Name")),
+                "first_seen": _clean(row.get("Journal First Seen")),
+                "last_seen": _clean(row.get("Journal Last Seen")),
+                "source": "jct",
+            }
+        journal_rows = list(deduped_journals.values())
+        for at in range(0, len(journal_rows), _UPSERT_CHUNK):
+            chunk = journal_rows[at : at + _UPSERT_CHUNK]
+            journal_stmt = pg_insert(DealJournal).values(chunk)
             await session.execute(
-                pg_insert(DealJournal)
-                .values(
-                    deal_id=deal_id,
-                    issn=issn,
-                    journal_name=name,
-                    first_seen=first_seen,
-                    last_seen=last_seen,
-                    source="jct",
-                )
-                .on_conflict_do_update(
+                journal_stmt.on_conflict_do_update(
                     index_elements=["deal_id", "issn"],
                     index_where=text("institution_id IS NULL"),
                     set_={
-                        "journal_name": name,
-                        "first_seen": first_seen,
-                        "last_seen": last_seen,
+                        "journal_name": journal_stmt.excluded.journal_name,
+                        "first_seen": journal_stmt.excluded.first_seen,
+                        "last_seen": journal_stmt.excluded.last_seen,
                     },
                 )
             )
 
+    ror_names: dict[str, str] = {}
+    ror_dates: dict[str, tuple[str | None, str | None]] = {}
     for row in institutions:
         ror = row.get("ROR ID", "").strip()
-        name = _clean(row.get("Institution Name")) or ror
-        institution_id = await _upsert_institution(session, ror, name)
-        # An admin removal is recorded as an override tombstone; respect it.
-        removed = await session.scalar(
-            select(ManualOverride.id).where(
-                ManualOverride.table_name == "deal_institutions",
-                ManualOverride.row_key == f"{deal_id}:{institution_id}",
-                ManualOverride.field == "removed",
-            )
-        )
-        if removed is not None:
+        if not ror:
             continue
-        first_seen = _clean(row.get("Institution First Seen"))
-        last_seen = _clean(row.get("Institution Last Seen"))
-        await session.execute(
-            pg_insert(DealInstitution)
-            .values(
-                deal_id=deal_id,
-                institution_id=institution_id,
-                first_seen=first_seen,
-                last_seen=last_seen,
-            )
-            .on_conflict_do_update(
-                index_elements=["deal_id", "institution_id"],
-                set_={"first_seen": first_seen, "last_seen": last_seen},
-            )
+        ror_names.setdefault(ror, _clean(row.get("Institution Name")) or ror)
+        ror_dates[ror] = (
+            _clean(row.get("Institution First Seen")),
+            _clean(row.get("Institution Last Seen")),
         )
+
+    if ror_names:
+        ror_to_id = await _upsert_institutions(session, ror_names, cache=institution_cache)
+        # An admin removal is recorded as an override tombstone; load all for
+        # this agreement in one query and skip them before upserting.
+        removed_keys = set(
+            (
+                await session.scalars(
+                    select(ManualOverride.row_key).where(
+                        ManualOverride.table_name == "deal_institutions",
+                        ManualOverride.field == "removed",
+                        ManualOverride.row_key.like(f"{deal_id}:%"),
+                    )
+                )
+            ).all()
+        )
+        deduped_links: dict[int, dict[str, Any]] = {}
+        for ror, (first_seen, last_seen) in ror_dates.items():
+            institution_id = ror_to_id[ror]
+            if f"{deal_id}:{institution_id}" in removed_keys:
+                continue
+            deduped_links[institution_id] = {
+                "deal_id": deal_id,
+                "institution_id": institution_id,
+                "first_seen": first_seen,
+                "last_seen": last_seen,
+            }
+        link_rows = list(deduped_links.values())
+        for at in range(0, len(link_rows), _UPSERT_CHUNK):
+            chunk = link_rows[at : at + _UPSERT_CHUNK]
+            link_stmt = pg_insert(DealInstitution).values(chunk)
+            await session.execute(
+                link_stmt.on_conflict_do_update(
+                    index_elements=["deal_id", "institution_id"],
+                    set_={
+                        "first_seen": link_stmt.excluded.first_seen,
+                        "last_seen": link_stmt.excluded.last_seen,
+                    },
+                )
+            )
     return withheld_reason
 
 
@@ -529,6 +628,7 @@ async def main(session: AsyncSession, limit: int | None = None) -> dict[str, Any
             # against it.
             sheets = await load_sheet_publishers(session)
             stored = await _stored_fingerprints(session)
+            institution_cache: dict[str, int] = {}
             stats: dict[str, Any] = {
                 "agreements": 0,
                 "agreements_skipped": 0,
@@ -587,6 +687,7 @@ async def main(session: AsyncSession, limit: int | None = None) -> dict[str, Any
                 try:
                     rows = list(iter_sheet_rows(sheet_bytes, AgreementSheetRow))
                     journals, institutions, skipped = parse_agreement(_sheet_row_dicts(rows))
+                    agreement_cache = dict(institution_cache)
                     async with session.begin_nested():
                         await ingest.ingest_record(
                             agreement["esac_id"],
@@ -598,7 +699,13 @@ async def main(session: AsyncSession, limit: int | None = None) -> dict[str, Any
                             },
                         )
                         withheld_reason = await _store_agreement(
-                            session, agreement, journals, institutions, fetched_at, sheets
+                            session,
+                            agreement,
+                            journals,
+                            institutions,
+                            fetched_at,
+                            sheets,
+                            institution_cache=agreement_cache,
                         )
                 except Exception as exc:
                     stats["agreements_failed"] += 1
@@ -622,6 +729,7 @@ async def main(session: AsyncSession, limit: int | None = None) -> dict[str, Any
                 stats["institutions"] += len(institutions)
                 stats["skipped_no_issn"] += skipped
                 await ingest.commit()
+                institution_cache.update(agreement_cache)
 
         default_ror = get_settings().institution_ror
         default_esac_ids = list(
