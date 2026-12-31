@@ -76,12 +76,14 @@ def _extract_issns(raw: object) -> tuple[str, ...]:
     if raw is None or isinstance(raw, bool):
         return ()
     if isinstance(raw, int):
-        if 1 <= raw <= 99_999_999:
+        # 7+ digits only: an Excel-stripped leading zero. Smaller numbers
+        # (years, date serials) zero-pad into fake ISSNs.
+        if 1_000_000 <= raw <= 99_999_999:
             issn = _bf_normalize_issn(f"{raw:08d}")
             return (issn,) if _ISSN_RE.fullmatch(issn) else ()
         return ()
     if isinstance(raw, float):
-        if raw.is_integer() and 1 <= raw <= 99_999_999:
+        if raw.is_integer() and 1_000_000 <= raw <= 99_999_999:
             issn = _bf_normalize_issn(f"{int(raw):08d}")
             return (issn,) if _ISSN_RE.fullmatch(issn) else ()
         return ()

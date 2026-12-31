@@ -281,6 +281,9 @@ def test_doaj_changelog_hardened_parsing_and_drop_telemetry() -> None:
                 "Journal not adhering to Best practice",
             ],
             ["Fractional Float ISSN", 12.34, date(2015, 10, 23), "Reason"],
+            # Small numerics (years, date serials) must not zero-pad into fake ISSNs.
+            ["Year-like Int ISSN", 2014, date(2015, 10, 23), "Reason"],
+            ["Year-like Float ISSN", 2014.0, date(2015, 10, 23), "Reason"],
             ["Bad Date Journal", "4444-5555", "not-a-date", "Reason"],
         ]
     )
@@ -303,13 +306,13 @@ def test_doaj_changelog_hardened_parsing_and_drop_telemetry() -> None:
         ("1111-2224", "Quarter Three Journal", date(2014, 7, 1)),
         ("1111-2225", "Quarter Four Journal", date(2015, 10, 1)),
     ]
-    assert result.skipped_count == 5
+    assert result.skipped_count == 7
     assert result.skipped_by_reason == {
         "blank_issn": 2,
-        "malformed_issn": 2,
+        "malformed_issn": 4,
         "unparsed_date": 1,
     }
-    assert len(result.sample_skipped) == 5
+    assert len(result.sample_skipped) == 7
     assert result.sample_skipped[2].reason == "malformed_issn"
     assert result.sample_skipped[2].raw_issn == "1925-542"
     assert result.sample_skipped[2].title == "Advances in Petroleum Exploration and Development"
