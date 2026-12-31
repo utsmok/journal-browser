@@ -9,13 +9,10 @@ rows outlive the roster rebuild.
 
 from datetime import UTC, datetime
 
-import pytest
 from sqlalchemy import delete, select
 
 from conftest import requires_db
 from journal_browser.models import Author, OpenairePerson
-
-pytestmark = pytest.mark.anyio
 
 
 def _person(institution_id: int, pure_uuid: str, orcid: str) -> OpenairePerson:
