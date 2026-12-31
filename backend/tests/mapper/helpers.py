@@ -4,6 +4,7 @@ and OpenAlex work models to adapt."""
 from datetime import UTC, datetime
 from typing import Any
 
+from bibliocanon.failures import FailureClass
 from bibliocanon.model import Pid
 from bibliocanon.resolver import Ask, Resolution, SourceFailure
 from bibliocanon.work import Work
@@ -70,6 +71,7 @@ class FakeCanon:
                                 error_type="http_400",
                                 message="Unknown filter field",
                                 retryable=False,
+                                failure_class=FailureClass.CHANGED,
                             )
                         ],
                         asks=[],
