@@ -193,6 +193,64 @@ async def test_contact_email_change_rebuilds_pooled_clients(monkeypatch):
         reset_settings_cache()
 
 
+async def test_stale_get_after_retire_pool_rebuilds_with_new_mailto(monkeypatch):
+    """A _get that started before an admin contact_email change must not
+    rebuild the retired pool with the old mailto: the read happens under the
+    pool lock, so it lands after the change and retire_pool's detach."""
+    from journal_browser.config import reset_settings_cache
+
+    monkeypatch.setenv("JB_CONTACT_EMAIL", "old@example.org")
+    reset_settings_cache()
+    try:
+        first = await asyncio.create_task(clients._get("openalex", "anonymous", None))
+        assert first.mailto == "old@example.org"
+
+        # Hold the lock so retire_pool queues first and the stale reader
+        # second, as if another pool operation were in flight at the save.
+        async with clients._pool_lock:
+            retiring = asyncio.create_task(clients.retire_pool())
+            await asyncio.sleep(0)  # retire_pool queues on the held lock
+            stale_reader = asyncio.create_task(clients._get("openalex", "anonymous", None))
+            await asyncio.sleep(0)  # the reader queues behind retire_pool
+            monkeypatch.setenv("JB_CONTACT_EMAIL", "new@example.org")
+            reset_settings_cache()
+
+        await retiring
+        rebuilt = await stale_reader
+        assert first.closed
+        assert rebuilt.mailto == "new@example.org"
+        assert clients._pool_mailto == "new@example.org"
+        assert clients.pool_keys() == [("openalex", "anonymous")]
+    finally:
+        clients.reset_pool()
+        reset_settings_cache()
+
+
+async def test_unset_contact_email_leaves_bibliofabric_mailto_env_alone(monkeypatch):
+    """Without contact_email the settings classes get no mailto kwarg, so a
+    bibliofabric env default such as CROSSREF_MAILTO still applies."""
+    from journal_browser.config import reset_settings_cache
+
+    seen: list[dict[str, Any]] = []
+
+    class RecordingSettings(FakeSettings):
+        def __init__(self, **kwargs) -> None:
+            seen.append(kwargs)
+            super().__init__(**kwargs)
+
+    monkeypatch.setattr(
+        clients, "_client_classes", lambda: {"openalex": (FakeClient, RecordingSettings)}
+    )
+    monkeypatch.delenv("JB_CONTACT_EMAIL", raising=False)
+    monkeypatch.delenv("CONTACT_EMAIL", raising=False)
+    reset_settings_cache()
+    try:
+        await asyncio.create_task(clients._get("openalex", "anonymous", None))
+        assert seen and "mailto" not in seen[0]
+    finally:
+        reset_settings_cache()
+
+
 def test_sanitize_url_and_split_url_strip_mailto():
     url = "https://api.crossref.org/works?query=test&mailto=library@example.org&rows=5"
     path, params = clients._split_url(url)

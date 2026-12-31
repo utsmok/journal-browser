@@ -234,13 +234,15 @@ _KEY_FIELDS: dict[str, str] = {"zenodo": "api_token"}
 async def _get(source: str, credential: str, api_key: str | None) -> Any:
     global _pool_mailto
     client_cls, settings_cls = _client_classes()[source]
-    mailto = get_settings().contact_email or None
     # Browser keys pool under their hash but log as 'user'
     # (ck_mapper_requests_credential); the hash never reaches the table.
     logged = credential if credential in _SERVER_CREDENTIALS else "user"
     task = asyncio.current_task()
     closing: list[Any] = []
     async with _pool_lock:
+        # Read under the lock: a task that read the settings before an
+        # admin change must not rebuild a retired pool with the old mailto.
+        mailto = get_settings().contact_email or None
         if _pool and _pool_mailto != mailto:
             closing.extend(_detach_all_locked())
         _pool_mailto = mailto
@@ -249,7 +251,10 @@ async def _get(source: str, credential: str, api_key: str | None) -> Any:
         client = _pool.pop(key, None)
         if client is None:
             kwargs = _cache_kwargs()
-            kwargs["mailto"] = mailto
+            # Only when set: an explicit None would also override a
+            # bibliofabric env default such as CROSSREF_MAILTO.
+            if mailto:
+                kwargs["mailto"] = mailto
             if api_key:
                 kwargs[_KEY_FIELDS.get(source, "api_key")] = api_key
             client = client_cls(settings_cls(**kwargs))
