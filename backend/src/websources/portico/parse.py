@@ -22,19 +22,33 @@ COLUMNS = {"Publisher", "Title", "Print ISSN", "e-ISSN", "PCA", "Status", "Years
 #: Sentinel the file uses for "this ISSN is not known".
 NOT_APPLICABLE = "N/A"
 
-_ISSN_RE = re.compile(r"\d{4}-\d{3}[\dX]")
+_ISSN_RE = re.compile(r"\d{4}-\d{3}[\dX]", re.ASCII)
+_ISSN_TOKEN_RE = re.compile(
+    r"(?<!\d)\d{4}(?:\s*[-\u2013\u2014\u2212]\s*|\s)?\d{3}[\dXx](?![\dA-Za-z])",
+    re.ASCII,
+)
+_DASH_RE = re.compile(r"[\u2013\u2014\u2212]")
 _YEAR_RE = re.compile(r"\d{4}")
 #: How many leading rows to scan for the header under the banners.
 _HEADER_SCAN = 10
 
 
-def _normalize_issn(raw: object) -> str | None:
-    """Normalize to XXXX-XXXX form; None when not ISSN-shaped (the same
-    contract as harvest.common.normalize_issn, on bibliofabric.ids)."""
-    if not isinstance(raw, str) or raw.strip() in {"", NOT_APPLICABLE}:
-        return None
-    issn = _bf_normalize_issn(raw.strip())
-    return issn if _ISSN_RE.fullmatch(issn) else None
+def _extract_issns(raw: object) -> tuple[str, ...]:
+    """All ISSN-shaped tokens in a cell, normalized to XXXX-XXXX in cell
+    order and deduplicated. Empty cells and ``N/A`` yield an empty tuple.
+    No checksum filter: ``issn_map`` resolution filters unknown ISSNs."""
+    if not isinstance(raw, str):
+        return ()
+    text = raw.strip()
+    if text in {"", NOT_APPLICABLE}:
+        return ()
+    seen: dict[str, None] = {}
+    for match in _ISSN_TOKEN_RE.finditer(text):
+        token = _DASH_RE.sub("-", match.group(0))
+        issn = _bf_normalize_issn(token)
+        if _ISSN_RE.fullmatch(issn):
+            seen[issn] = None
+    return tuple(seen)
 
 
 def year_span(text: object) -> tuple[int, int] | None:
@@ -77,16 +91,20 @@ def parse_holdings(data: bytes) -> list[PorticoRow]:
     for row in rows[header_index + 1 :]:
         if not isinstance(row[col["Title"]], str) or not row[col["Title"]].strip():
             continue
+        print_issns = _extract_issns(row[col["Print ISSN"]])
+        e_issns = _extract_issns(row[col["e-ISSN"]])
         out.append(
             PorticoRow(
                 publisher=_text(row[col["Publisher"]]),
                 title=row[col["Title"]].strip(),
-                print_issn=_normalize_issn(row[col["Print ISSN"]]),
-                e_issn=_normalize_issn(row[col["e-ISSN"]]),
+                print_issn=print_issns[0] if print_issns else None,
+                e_issn=e_issns[0] if e_issns else None,
                 pca=_text(row[col["PCA"]]),
                 status=_text(row[col["Status"]]),
                 years=_text(row[col["Years"]]),
                 holdings=None,
+                print_issns=print_issns,
+                e_issns=e_issns,
             )
         )
     return out

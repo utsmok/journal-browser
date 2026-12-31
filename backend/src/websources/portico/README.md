@@ -28,8 +28,9 @@ and no I/O:
   count), locates the header by content under the banner rows, and
   returns typed `PorticoRow` items. It fails with `SourceChangedError`
   when the sheet is gone or the header lost one of the read columns.
-- `_normalize_issn` applies the bibliofabric ISSN shape check; `N/A`
-  cells become `None`.
+- `_extract_issns` extracts all ISSN-shaped tokens in cell order using
+  bibliofabric normalization (handling comma-separated multi-ISSN cells);
+  empty and `N/A` cells yield empty tuples and `None` scalar fields.
 - `year_span` reduces a Years cell ("2014-2026", "-" for queued titles)
   to the (first, last) year it mentions.
 

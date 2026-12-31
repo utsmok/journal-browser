@@ -20,3 +20,5 @@ class PorticoRow:
     status: str | None
     years: str | None
     holdings: str | None
+    print_issns: tuple[str, ...] = ()
+    e_issns: tuple[str, ...] = ()

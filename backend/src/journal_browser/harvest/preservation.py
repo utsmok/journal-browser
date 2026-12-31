@@ -154,10 +154,15 @@ def portico_entries(
     into one statement (the file lists one row per content set)."""
     per_journal: dict[str, list[PorticoRow]] = {}
     for row in rows:
-        for issn in (row.print_issn, row.e_issn):
-            issn_l = issn_map.get(issn) if issn else None
+        print_issns = row.print_issns or ((row.print_issn,) if row.print_issn else ())
+        e_issns = row.e_issns or ((row.e_issn,) if row.e_issn else ())
+        matched_issn_ls: dict[str, None] = {}
+        for issn in (*print_issns, *e_issns):
+            issn_l = issn_map.get(issn)
             if issn_l and issn_l in journals:
-                per_journal.setdefault(issn_l, []).append(row)
+                matched_issn_ls[issn_l] = None
+        for issn_l in matched_issn_ls:
+            per_journal.setdefault(issn_l, []).append(row)
     return [
         {
             "issn_l": issn_l,
