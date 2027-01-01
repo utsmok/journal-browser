@@ -58,3 +58,41 @@ export function docPage(
 ): Metadata {
   return { ...instPage(inst, path, doc.description), ...(doc.title && { title: doc.title }) };
 }
+
+/** Valid section title keys in `messages/en/admin.json` for admin subpage metadata. */
+export type AdminSectionTitleKey =
+  | "overview.title"
+  | "audit.title"
+  | "deals.title"
+  | "discrepancies.title"
+  | "feedback.title"
+  | "identities.title"
+  | "institutions.title"
+  | "runs.title"
+  | "settings.title"
+  | "usage.title"
+  | "workIdentities.title";
+
+/**
+ * Metadata for an Admin page or subpage: descriptive section title scoped to
+ * Admin (and the institution when rendered under `/[inst]/admin`), with
+ * search indexing disabled.
+ */
+export async function adminPageMetadata(
+  sectionKey: AdminSectionTitleKey,
+  inst?: string,
+): Promise<Metadata> {
+  const tAdmin = await getTranslations("admin");
+  const short = inst ? await institutionShortName(inst) : undefined;
+  const section = tAdmin(sectionKey);
+  const title = short
+    ? tAdmin("meta.sectionTitleInst", { section, inst: short })
+    : tAdmin("meta.sectionTitle", { section });
+  return { title, robots: { index: false, follow: false } };
+}
+
+/** Metadata for 404 not-found routes. */
+export async function notFoundMetadata(): Promise<Metadata> {
+  const t = await getTranslations("common");
+  return { title: t("notFound.title"), robots: { index: false, follow: false } };
+}

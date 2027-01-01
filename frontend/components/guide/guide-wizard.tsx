@@ -6,6 +6,7 @@ import * as React from "react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { useFocusTransition } from "@/hooks/use-focus-transition";
 import { useInstitution } from "@/hooks/use-institution";
 import { useSiteMeta } from "@/hooks/use-site-meta";
 import {
@@ -38,6 +39,12 @@ export function GuideWizard({ embedded = false }: { embedded?: boolean }) {
   const [result, setResult] = React.useState<RecommendResponse | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [focusVersion, setFocusVersion] = React.useState(0);
+  const contentRef = React.useRef<HTMLDivElement>(null);
+
+  useFocusTransition(focusVersion, () => contentRef.current?.querySelector<HTMLElement>("h2"), {
+    enabled: focusVersion > 0,
+  });
 
   const manuscriptReady =
     combinedManuscriptLength(prefs.title, prefs.abstract) >= MIN_MANUSCRIPT_CHARS;
@@ -47,6 +54,7 @@ export function GuideWizard({ embedded = false }: { embedded?: boolean }) {
     setError(null);
     setStep(next);
     setMaxReached((prev) => (next > prev ? next : prev));
+    setFocusVersion((v) => v + 1);
   };
 
   const handleSubmit = async () => {
@@ -68,6 +76,7 @@ export function GuideWizard({ embedded = false }: { embedded?: boolean }) {
     try {
       const data = await recommendJournals(inst, payload);
       setResult(data);
+      setFocusVersion((v) => v + 1);
     } catch (err) {
       setError(errorMessage(tc, err));
     } finally {
@@ -81,6 +90,7 @@ export function GuideWizard({ embedded = false }: { embedded?: boolean }) {
     setError(null);
     setStep(1);
     setMaxReached(1);
+    setFocusVersion((v) => v + 1);
   };
 
   const body = (
@@ -129,7 +139,7 @@ export function GuideWizard({ embedded = false }: { embedded?: boolean }) {
       )}
 
       {result ? (
-        <div className={embedded ? "max-w-5xl" : undefined}>
+        <div ref={contentRef} className={embedded ? "max-w-5xl" : undefined}>
           <GuideResults
             response={result}
             prefs={prefs}
@@ -141,7 +151,7 @@ export function GuideWizard({ embedded = false }: { embedded?: boolean }) {
           />
         </div>
       ) : (
-        <div className={embedded ? "max-w-4xl" : undefined}>
+        <div ref={contentRef} className={embedded ? "max-w-4xl" : undefined}>
           <GuideStepper
             current={step}
             maxReached={maxReached}

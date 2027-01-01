@@ -63,6 +63,7 @@ function DataExplorerMenu({ prefix }: { prefix: string }) {
             <li>
               <Link
                 href={partnersHref}
+                aria-current={pathname.startsWith(partnersHref) ? "page" : undefined}
                 onClick={close}
                 className={cn(
                   menuItem,
@@ -82,6 +83,7 @@ function DataExplorerMenu({ prefix }: { prefix: string }) {
               <li>
                 <Link
                   href={citedHref}
+                  aria-current={pathname.startsWith(citedHref) ? "page" : undefined}
                   onClick={close}
                   className={cn(
                     menuItem,
@@ -186,6 +188,7 @@ function InstitutionSwitcher({ inst }: { inst: string }) {
             <li key={entry.code}>
               <Link
                 href={`/${entry.code}/`}
+                aria-current={entry.code === inst ? "page" : undefined}
                 onClick={close}
                 className={cn(
                   menuItem,

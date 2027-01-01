@@ -31,6 +31,8 @@ export type ComboboxProps<T> = {
   emptyMessage?: string;
   /** Input `id` for associating an external `<label htmlFor={id}>`. */
   id?: string;
+  /** Optional ref forwarded to the underlying `<input role="combobox">`. */
+  inputRef?: React.Ref<HTMLInputElement>;
   /** Input placeholder text. */
   placeholder?: string;
   /** Accessible label for the combobox input when no external `<label>` is used. */
@@ -79,6 +81,7 @@ export function Combobox<T>({
   loadingMessage,
   emptyMessage,
   id,
+  inputRef,
   placeholder,
   ariaLabel,
   listboxLabel,
@@ -212,6 +215,7 @@ export function Combobox<T>({
     >
       <div className="relative">
         <input
+          ref={inputRef}
           id={id}
           type="search"
           autoComplete="off"

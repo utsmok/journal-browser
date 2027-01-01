@@ -7,6 +7,7 @@ import * as React from "react";
 
 import { Hint } from "@/components/ui/hint";
 import { useInstitution } from "@/hooks/use-institution";
+import { findSectionFocusTarget, scheduleFocus } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 
 /** Store the latest directory URL + query string in sessionStorage so
@@ -94,6 +95,41 @@ export function SectionNav({
   const storedBackHref = useLastDirectoryHref(backStorageKey, backFallback ?? `/${inst}/`);
   const backHref = explicitBackHref ?? storedBackHref;
   const resolvedBackLabel = backLabel ?? t("nav.backToSearch");
+  const cancelFocusRef = React.useRef<(() => void) | null>(null);
+
+  React.useEffect(() => {
+    return () => {
+      cancelFocusRef.current?.();
+    };
+  }, []);
+
+  const jumpToSection = React.useCallback((id: string) => {
+    // Collapsed (default-closed) cards listen for this so a nav jump never
+    // lands on a hidden section.
+    window.dispatchEvent(new CustomEvent("jb-open-section", { detail: id }));
+    try {
+      if (window.location.hash !== `#${id}`) {
+        window.history.replaceState(null, "", `#${id}`);
+      }
+    } catch {
+      // ignore history errors in restricted environments
+    }
+    const target = document.getElementById(id);
+    if (target) {
+      const reducedMotion =
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      target.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth" });
+    }
+    cancelFocusRef.current?.();
+    cancelFocusRef.current = scheduleFocus(
+      () => {
+        const el = document.getElementById(id);
+        return el ? findSectionFocusTarget(el) : null;
+      },
+      { preventScroll: true },
+    );
+  }, []);
   return (
     <nav
       aria-label={t("nav.sections")}
@@ -119,10 +155,7 @@ export function SectionNav({
                 aria-current={active === s.id ? "true" : undefined}
                 onClick={(e) => {
                   e.preventDefault();
-                  document.getElementById(s.id)?.scrollIntoView({ behavior: "smooth" });
-                  // Collapsed (default-closed) cards listen for this so a
-                  // nav jump never lands on a hidden section.
-                  window.dispatchEvent(new CustomEvent("jb-open-section", { detail: s.id }));
+                  jumpToSection(s.id);
                 }}
                 className={cn(
                   "inline-block whitespace-nowrap rounded px-2 py-1 text-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white",
@@ -140,8 +173,7 @@ export function SectionNav({
           className="min-w-0 flex-1 rounded-[var(--radius)] border border-white/25 bg-white/10 px-1.5 py-1 text-xs text-white sm:hidden [&>option]:bg-[var(--card)] [&>option]:text-[var(--foreground)]"
           value={active ?? sections[0]?.id}
           onChange={(e) => {
-            document.getElementById(e.target.value)?.scrollIntoView({ behavior: "smooth" });
-            window.dispatchEvent(new CustomEvent("jb-open-section", { detail: e.target.value }));
+            jumpToSection(e.target.value);
           }}
         >
           {sections.map((s) => (

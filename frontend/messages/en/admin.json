@@ -1,6 +1,8 @@
 {
   "meta": {
-    "title": "Admin"
+    "title": "Admin",
+    "sectionTitle": "{section} — Admin",
+    "sectionTitleInst": "{section} — {inst} Admin"
   },
   "brand": "Journal admin",
   "brandInst": "{inst} journal admin",
