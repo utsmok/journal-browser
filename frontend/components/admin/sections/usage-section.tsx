@@ -207,7 +207,7 @@ export function UsageSection() {
       {s && (
         <div className="grid gap-6 lg:grid-cols-2">
           <div>
-            <h3 className="mb-2 text-sm font-semibold">{t("usage.topPaths")}</h3>
+            <h2 className="mb-2 text-sm font-semibold">{t("usage.topPaths")}</h2>
             <Table>
               <TableHeader>
                 <TableRow>
@@ -244,7 +244,7 @@ export function UsageSection() {
           </div>
 
           <div>
-            <h3 className="mb-2 text-sm font-semibold">{t("usage.topQueries")}</h3>
+            <h2 className="mb-2 text-sm font-semibold">{t("usage.topQueries")}</h2>
             <Table>
               <TableHeader>
                 <TableRow>
@@ -279,7 +279,7 @@ export function UsageSection() {
           </div>
 
           <div>
-            <h3 className="mb-2 text-sm font-semibold">{t("usage.topRefs")}</h3>
+            <h2 className="mb-2 text-sm font-semibold">{t("usage.topRefs")}</h2>
             <Table>
               <TableHeader>
                 <TableRow>
@@ -310,7 +310,7 @@ export function UsageSection() {
           </div>
 
           <div>
-            <h3 className="mb-2 text-sm font-semibold">{t("usage.errorsTitle")}</h3>
+            <h2 className="mb-2 text-sm font-semibold">{t("usage.errorsTitle")}</h2>
             <Table>
               <TableHeader>
                 <TableRow>
@@ -346,7 +346,7 @@ export function UsageSection() {
           </div>
 
           <div>
-            <h3 className="mb-2 text-sm font-semibold">{t("usage.countriesTitle")}</h3>
+            <h2 className="mb-2 text-sm font-semibold">{t("usage.countriesTitle")}</h2>
             <Table>
               <TableHeader>
                 <TableRow>
@@ -377,7 +377,7 @@ export function UsageSection() {
       )}
 
       <div>
-        <h3 className="mb-2 text-sm font-semibold">{t("usage.recentEvents")}</h3>
+        <h2 className="mb-2 text-sm font-semibold">{t("usage.recentEvents")}</h2>
         <div className="mb-2 flex flex-wrap items-center gap-4 text-sm">
           <div className="flex items-center gap-2">
             <label htmlFor="usage-event-type">{t("usage.typeLabel")}</label>

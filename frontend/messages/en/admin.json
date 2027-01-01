@@ -224,6 +224,7 @@
     "selectAll": "Select every row on this page",
     "selectRow": "Select this row",
     "bulkSelected": "{count, plural, one {# row selected} other {# rows selected}}",
+    "bulkNoteLabel": "Note for selected rows",
     "bulkNotePlaceholder": "note for all selected (optional)",
     "bulkNeedsReviewer": "Enter a reviewer name first",
     "confirmSelected": "Confirm selected",

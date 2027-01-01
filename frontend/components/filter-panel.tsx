@@ -403,7 +403,7 @@ function FacetGroup({
             );
             if (zero) {
               return (
-                <span key={f.value} aria-disabled="true" className={className}>
+                <span key={f.value} className={className}>
                   {inner}
                 </span>
               );

@@ -106,9 +106,9 @@ export function DetailSummaryPanel({
               {item.value}
             </dd>
             {item.sub && (
-              <div className="mt-0.5 truncate text-[11px] text-[var(--muted-foreground)]">
+              <dd className="mt-0.5 truncate text-[11px] text-[var(--muted-foreground)]">
                 {item.sub}
-              </div>
+              </dd>
             )}
           </div>
         ))}

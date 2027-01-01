@@ -27,7 +27,7 @@ export const FIT_TIER = {
   },
   check: {
     Icon: CircleHelp,
-    color: "text-amber-600 dark:text-amber-400",
+    color: "text-amber-700 dark:text-amber-400",
     labelKey: "funderFit.check",
   },
   no: {
@@ -57,7 +57,7 @@ const COMPLIANCE_STYLE: Record<
   },
   "cannot tell": {
     Icon: CircleHelp,
-    color: "text-amber-600 dark:text-amber-400",
+    color: "text-amber-700 dark:text-amber-400",
     labelKey: "funderFit.cannotTell",
   },
 };
