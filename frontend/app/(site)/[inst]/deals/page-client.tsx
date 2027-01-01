@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Hint, InfoTip } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
+import { SearchShortcutHint } from "@/components/ui/search-shortcut-hint";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { useDeals, useContractTextIndex, useReadDeals } from "@/hooks/use-api";
 import { useInstitution } from "@/hooks/use-institution";
@@ -640,14 +641,7 @@ export default function DealsPageClient({ initialTab = "current" }: { initialTab
                   aria-label={t("filter.searchAria")}
                   className="pr-8"
                 />
-                {query === "" && (
-                  <kbd
-                    aria-hidden
-                    className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-[var(--border)] bg-[var(--muted)] px-1.5 py-0.5 text-[11px] text-[var(--muted-foreground)] [@media(hover:hover)_and_(pointer:fine)]:block"
-                  >
-                    /
-                  </kbd>
-                )}
+                {query === "" && <SearchShortcutHint />}
               </div>
               <Button type="submit">{t("filter.searchButton")}</Button>
             </form>
