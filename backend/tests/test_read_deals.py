@@ -11,6 +11,8 @@ Scenario (institution ut, one citing work w1, citing year 2023):
   Wnone    lin P555     nothing matches
 """
 
+from datetime import date
+
 import pytest
 from jobs.seed_read_deals import seed_read_deals
 from sqlalchemy import and_, func, select, text
@@ -327,13 +329,15 @@ async def test_read_deals_endpoint(db, institution_factory, client):
     )
     db.add(run)
     await db.flush()
+    last_complete = date.today().year - 1
+    prev_complete = last_complete - 1
     db.add(
         Work(
             institution_id=ut.id,
             pure_uuid="w1",
             title="Citing work",
             norm_title="citing work",
-            year=2023,
+            year=prev_complete,
             work_type="article",
             first_seen_run=run.id,
             last_seen_run=run.id,
@@ -367,8 +371,8 @@ async def test_read_deals_endpoint(db, institution_factory, client):
             oa_status=oa_status,
         )
 
-    db.add(fact("W1", 2024, "closed"))
-    db.add(fact("W2", 2023, "gold"))
+    db.add(fact("W1", last_complete, "closed"))
+    db.add(fact("W2", prev_complete, "gold"))
     await db.execute(
         text("DELETE FROM cited_reference_rollup WHERE institution_id = :iid"), {"iid": ut.id}
     )
