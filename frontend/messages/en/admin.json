@@ -64,6 +64,7 @@
     "lastRunMetaInst": "{status}, started {started} for {instCode}",
     "recentRunsTitle": "Recent harvest runs",
     "viewAll": "View all",
+    "viewAllRunsLabel": "View all harvest runs",
     "noRuns": "No harvest runs recorded yet.",
     "flaggedTitle": "Flagged deals ({count})",
     "flaggedTitleLoading": "Flagged deals",
