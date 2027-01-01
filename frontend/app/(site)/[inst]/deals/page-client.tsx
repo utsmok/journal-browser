@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Hint, InfoTip } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
+import { StatusMessage } from "@/components/ui/status-message";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { useDeals, useContractTextIndex, useReadDeals } from "@/hooks/use-api";
 import { useInstitution } from "@/hooks/use-institution";
@@ -699,13 +700,16 @@ export default function DealsPageClient({ initialTab = "current" }: { initialTab
                 <LoadingBar active={activeQuery.isFetching} />
                 <CardContent className="pt-5">
                   <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
-                    <p className="text-sm text-[var(--muted-foreground)]">
+                    <StatusMessage
+                      variant="status"
+                      className="text-sm text-[var(--muted-foreground)]"
+                    >
                       {activeQuery.data
                         ? t("section.count", { count: filtered.length, institution: site.short })
                         : activeQuery.isError
                           ? t("section.loadFailed")
                           : t("section.loading")}
-                    </p>
+                    </StatusMessage>
                     <div className="flex min-w-0 flex-col items-start gap-1 text-sm min-[768px]:flex-row min-[768px]:items-center min-[768px]:gap-2">
                       <label
                         htmlFor="deals-sort"
@@ -733,11 +737,21 @@ export default function DealsPageClient({ initialTab = "current" }: { initialTab
                     </p>
                   )}
 
+                  <StatusMessage variant="error" className="pt-10 text-center">
+                    {activeQuery.isError ? errorMessage(tc, activeQuery.error) : null}
+                  </StatusMessage>
+                  <StatusMessage
+                    variant="status"
+                    className="pt-10 text-center text-sm text-[var(--muted-foreground)]"
+                  >
+                    {!activeQuery.isError && activeQuery.data && filtered.length === 0
+                      ? hasFilter
+                        ? t("filter.empty")
+                        : t("section.archiveEmpty")
+                      : null}
+                  </StatusMessage>
                   {activeQuery.isError ? (
-                    <div className="py-10 text-center">
-                      <p className="text-[var(--destructive)]">
-                        {errorMessage(tc, activeQuery.error)}
-                      </p>
+                    <div className="pb-10 text-center">
                       <Button
                         variant="outline"
                         size="sm"
@@ -750,8 +764,7 @@ export default function DealsPageClient({ initialTab = "current" }: { initialTab
                   ) : !activeQuery.data ? (
                     <ListSkeletonRows rows={6} />
                   ) : filtered.length === 0 ? (
-                    <div className="py-10 text-center text-sm text-[var(--muted-foreground)]">
-                      <p>{hasFilter ? t("filter.empty") : t("section.archiveEmpty")}</p>
+                    <div className="pb-10 text-center">
                       {hasFilter && (
                         <Button variant="outline" size="sm" className="mt-3" onClick={clearAll}>
                           {t("filter.clear")}

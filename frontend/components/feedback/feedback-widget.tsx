@@ -62,12 +62,24 @@ export function FeedbackWidget() {
   const pathname = usePathname();
   const [open, setOpen] = React.useState(false);
   const titleRef = React.useRef<HTMLInputElement>(null);
+  const descriptionRef = React.useRef<HTMLTextAreaElement>(null);
+  const successCloseRef = React.useRef<HTMLButtonElement>(null);
   const [title, setTitle] = React.useState("");
   const [description, setDescription] = React.useState("");
   const [category, setCategory] = React.useState("");
+  const [fieldErrors, setFieldErrors] = React.useState<{ title?: string; description?: string }>(
+    {},
+  );
   const [phase, setPhase] = React.useState<Phase>("idle");
   const triggerRef = React.useRef<HTMLButtonElement>(null);
-  const close = React.useCallback(() => setOpen(false), []);
+  const close = React.useCallback(() => {
+    setOpen(false);
+    setTitle("");
+    setDescription("");
+    setCategory("");
+    setFieldErrors({});
+    setPhase("idle");
+  }, []);
   const { panelRef } = useSheetDialog({
     open,
     modal: true,
@@ -75,23 +87,15 @@ export function FeedbackWidget() {
     returnFocusTo: triggerRef,
   });
 
-  React.useEffect(() => {
-    if (phase !== "success") return;
-    const t = setTimeout(() => {
-      setOpen(false);
-      setTitle("");
-      setDescription("");
-      setCategory("");
-      setPhase("idle");
-    }, 2000);
-    return () => clearTimeout(t);
-  }, [phase]);
-
   // The sheet hook moves focus to the close button; the title field is where
-  // keyboard users should land.
+  // keyboard users should land on open, and the manual Close button on success.
   React.useEffect(() => {
     if (open) titleRef.current?.focus();
   }, [open]);
+
+  React.useEffect(() => {
+    if (open && phase === "success") successCloseRef.current?.focus();
+  }, [open, phase]);
 
   // Admin operators report data issues through the admin panel itself; the
   // public feedback button would only overlap their tables.
@@ -99,7 +103,18 @@ export function FeedbackWidget() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!title.trim() || !description.trim() || phase === "submitting") return;
+    if (phase === "submitting") return;
+    const nextErrors: { title?: string; description?: string } = {};
+    if (!title.trim()) nextErrors.title = t("feedback.titleRequired");
+    if (!description.trim()) nextErrors.description = t("feedback.descriptionRequired");
+    if (nextErrors.title || nextErrors.description) {
+      setFieldErrors(nextErrors);
+      if (phase === "error") setPhase("idle");
+      if (nextErrors.title) titleRef.current?.focus();
+      else descriptionRef.current?.focus();
+      return;
+    }
+    setFieldErrors({});
     setPhase("submitting");
     const cache = queryClient
       .getQueryCache()
@@ -125,6 +140,11 @@ export function FeedbackWidget() {
       setPhase("error");
     }
   }
+
+  const errorAnnouncement =
+    phase === "error"
+      ? t("feedback.error")
+      : [fieldErrors.title, fieldErrors.description].filter(Boolean).join(" ") || null;
 
   const field =
     "w-full rounded-[var(--radius)] border border-[var(--input)] bg-[var(--card)] px-3 py-2 text-sm placeholder:text-[var(--muted-foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]";
@@ -159,7 +179,7 @@ export function FeedbackWidget() {
             <h2 className="text-sm font-semibold">{t("feedback.reportIssue")}</h2>
             <button
               type="button"
-              onClick={() => setOpen(false)}
+              onClick={close}
               aria-label={t("feedback.close")}
               className="-mr-2 inline-flex size-11 items-center justify-center rounded-[var(--radius)] text-[var(--muted-foreground)] hover:bg-[var(--muted)] hover:text-[var(--foreground)] sm:mr-0 sm:size-8"
             >
@@ -171,19 +191,44 @@ export function FeedbackWidget() {
             {phase === "success" ? t("feedback.success") : null}
           </StatusMessage>
 
+          {phase === "success" && (
+            <div className="flex justify-center pb-2">
+              <Button ref={successCloseRef} type="button" size="sm" onClick={close}>
+                {t("feedback.close")}
+              </Button>
+            </div>
+          )}
+
           {phase !== "success" && (
-            <form onSubmit={submit} className="space-y-2.5">
+            <form onSubmit={submit} noValidate className="space-y-2.5">
               <FormField label={t("feedback.titleLabel")} required>
                 {(fieldProps) => (
-                  <Input
-                    ref={titleRef}
-                    {...fieldProps}
-                    placeholder={t("feedback.titlePlaceholder")}
-                    value={title}
-                    maxLength={255}
-                    onChange={(e) => setTitle(e.target.value)}
-                    required
-                  />
+                  <>
+                    <Input
+                      ref={titleRef}
+                      {...fieldProps}
+                      placeholder={t("feedback.titlePlaceholder")}
+                      value={title}
+                      maxLength={255}
+                      aria-invalid={fieldErrors.title ? "true" : undefined}
+                      aria-describedby={fieldErrors.title ? `${fieldProps.id}-error` : undefined}
+                      onChange={(e) => {
+                        setTitle(e.target.value);
+                        if (fieldErrors.title && e.target.value.trim()) {
+                          setFieldErrors((prev) => ({ ...prev, title: undefined }));
+                        }
+                      }}
+                      required
+                    />
+                    {fieldErrors.title && (
+                      <p
+                        id={`${fieldProps.id}-error`}
+                        className="text-xs text-[var(--destructive)]"
+                      >
+                        {fieldErrors.title}
+                      </p>
+                    )}
+                  </>
                 )}
               </FormField>
               <FormField label={t("feedback.categoryLabel")}>
@@ -204,23 +249,43 @@ export function FeedbackWidget() {
               </FormField>
               <FormField label={t("feedback.descriptionLabel")} required>
                 {(fieldProps) => (
-                  <Textarea
-                    {...fieldProps}
-                    className="min-h-24"
-                    placeholder={t("feedback.descriptionPlaceholder")}
-                    value={description}
-                    maxLength={8000}
-                    onChange={(e) => setDescription(e.target.value)}
-                    required
-                  />
+                  <>
+                    <Textarea
+                      ref={descriptionRef}
+                      {...fieldProps}
+                      className="min-h-24"
+                      placeholder={t("feedback.descriptionPlaceholder")}
+                      value={description}
+                      maxLength={8000}
+                      aria-invalid={fieldErrors.description ? "true" : undefined}
+                      aria-describedby={
+                        fieldErrors.description ? `${fieldProps.id}-error` : undefined
+                      }
+                      onChange={(e) => {
+                        setDescription(e.target.value);
+                        if (fieldErrors.description && e.target.value.trim()) {
+                          setFieldErrors((prev) => ({ ...prev, description: undefined }));
+                        }
+                      }}
+                      required
+                    />
+                    {fieldErrors.description && (
+                      <p
+                        id={`${fieldProps.id}-error`}
+                        className="text-xs text-[var(--destructive)]"
+                      >
+                        {fieldErrors.description}
+                      </p>
+                    )}
+                  </>
                 )}
               </FormField>
               <p className="text-xs text-[var(--muted-foreground)]">{t("feedback.privacyNote")}</p>
-              <StatusMessage variant="error" className="text-sm">
-                {phase === "error" ? t("feedback.error") : null}
+              <StatusMessage variant="error" className={phase === "error" ? "text-sm" : "sr-only"}>
+                {errorAnnouncement}
               </StatusMessage>
               <div className="flex justify-end gap-2">
-                <Button type="button" variant="outline" size="sm" onClick={() => setOpen(false)}>
+                <Button type="button" variant="outline" size="sm" onClick={close}>
                   {t("feedback.cancel")}
                 </Button>
                 <Button type="submit" size="sm" disabled={phase === "submitting"}>

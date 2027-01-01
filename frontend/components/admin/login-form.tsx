@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { StatusMessage } from "@/components/ui/status-message";
 import { AdminError, adminLogin } from "@/lib/admin";
 
 /** Password gate shared by /admin and /{code}/admin; stores nothing itself. */
@@ -46,7 +47,9 @@ export function LoginForm({ onToken }: { onToken: (token: string) => void }) {
             {t("login.signIn")}
           </Button>
         </form>
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        <StatusMessage variant="error" className="text-sm">
+          {error}
+        </StatusMessage>
       </div>
     </div>
   );

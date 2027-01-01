@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Hint } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
+import { StatusMessage } from "@/components/ui/status-message";
 import { LoadingBar } from "@/components/loading-bar";
 import { ListSkeletonRows } from "@/components/states";
 import { useInstitution } from "@/hooks/use-institution";
@@ -190,13 +191,13 @@ export function ReadDealsSection({
         <LoadingBar active={deals.isFetching && !deals.isPending} />
         <CardContent className="pt-5">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
-            <p className="text-sm text-[var(--muted-foreground)]">
+            <StatusMessage variant="status" className="text-sm text-[var(--muted-foreground)]">
               {deals.data
                 ? t("read.count", { count: filtered.length })
                 : deals.isError
                   ? t("section.loadFailed")
                   : t("section.loading")}
-            </p>
+            </StatusMessage>
             <div className="flex min-w-0 flex-col items-start gap-1 text-sm min-[768px]:flex-row min-[768px]:items-center min-[768px]:gap-2">
               <label
                 htmlFor="read-deals-sort"
@@ -218,18 +219,26 @@ export function ReadDealsSection({
           </div>
 
           {deals.isPending && <ListSkeletonRows rows={6} />}
+          <StatusMessage variant="error" className="pt-10 text-center">
+            {deals.isError ? errorMessage(tc, deals.error) : null}
+          </StatusMessage>
+          <StatusMessage
+            variant="status"
+            className="py-10 text-center text-sm text-[var(--muted-foreground)]"
+          >
+            {!deals.isError && deals.data && filtered.length === 0
+              ? needle
+                ? t("filter.empty")
+                : t("read.empty")
+              : null}
+          </StatusMessage>
           {deals.isError ? (
-            <div className="py-10 text-center">
-              <p className="text-[var(--destructive)]">{errorMessage(tc, deals.error)}</p>
+            <div className="pb-10 text-center">
               <Button variant="outline" size="sm" className="mt-3" onClick={() => deals.refetch()}>
                 {t("section.retry")}
               </Button>
             </div>
-          ) : deals.data && filtered.length === 0 ? (
-            <p className="py-10 text-center text-sm text-[var(--muted-foreground)]">
-              {needle ? t("filter.empty") : t("read.empty")}
-            </p>
-          ) : (
+          ) : deals.data && filtered.length === 0 ? null : (
             <div className="grid gap-4 lg:grid-cols-2">
               {filtered.map((deal) => (
                 <ReadDealCard

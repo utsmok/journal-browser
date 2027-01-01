@@ -338,7 +338,9 @@
     "showLess": "Show less",
     "copy": "Copy",
     "copied": "Copied",
-    "copyFailed": "Copy failed"
+    "copyFailed": "Copy failed",
+    "copiedAnnouncement": "{label} copied to clipboard",
+    "copyFailedAnnouncement": "Could not copy {label}"
   },
   "crossref": {
     "title": "Crossref deposits",

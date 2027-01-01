@@ -5,6 +5,7 @@ import * as React from "react";
 import { useTranslations } from "next-intl";
 
 import { Hint } from "@/components/ui/hint";
+import { useClipboardStatus } from "@/hooks/use-clipboard-status";
 import type { JournalDetailResponse } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -90,40 +91,32 @@ export function IconBoxButton({ className, children, ...props }: React.Component
 /** Clipboard write with a brief "Copied" affordance; no alerts. */
 export function CopyButton({ text, label }: { text: string; label: string }) {
   const t = useTranslations("journals");
-  const [state, setState] = React.useState<"idle" | "copied" | "failed">("idle");
-  const timer = React.useRef<number | undefined>(undefined);
-  React.useEffect(() => () => window.clearTimeout(timer.current), []);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setState("copied");
-    } catch {
-      setState("failed");
-    }
-    timer.current = window.setTimeout(() => setState("idle"), 1500);
-  };
-  const title =
-    state === "copied"
-      ? t("list.copied")
-      : state === "failed"
-        ? t("list.copyFailed")
-        : t("list.copy");
+  const { copied, failed, statusMessage, copy } = useClipboardStatus({
+    announcement: t("list.copiedAnnouncement", { label }),
+    failureAnnouncement: t("list.copyFailedAnnouncement", { label }),
+    timeoutMs: 1500,
+  });
+  const title = copied ? t("list.copied") : failed ? t("list.copyFailed") : t("list.copy");
   return (
-    <IconBoxButton
-      type="button"
-      onClick={copy}
-      aria-label={`${title} ${label}`}
-      aria-live="polite"
-      title={title}
-    >
-      {state === "copied" ? (
-        <Check aria-hidden className="size-3.5 text-emerald-600" />
-      ) : state === "failed" ? (
-        <X aria-hidden className="size-3.5 text-[var(--destructive)]" />
-      ) : (
-        <Copy aria-hidden className="size-3.5" />
-      )}
-    </IconBoxButton>
+    <>
+      <IconBoxButton
+        type="button"
+        onClick={() => void copy(text)}
+        aria-label={`${t("list.copy")} ${label}`}
+        title={title}
+      >
+        {copied ? (
+          <Check aria-hidden className="size-3.5 text-emerald-600" />
+        ) : failed ? (
+          <X aria-hidden className="size-3.5 text-[var(--destructive)]" />
+        ) : (
+          <Copy aria-hidden className="size-3.5" />
+        )}
+      </IconBoxButton>
+      <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {statusMessage}
+      </span>
+    </>
   );
 }
 

@@ -343,6 +343,8 @@
     "descriptionPlaceholder": "What did you see, and what did you expect?",
     "privacyNote": "The current URL and the data shown on this page are included automatically.",
     "error": "Something went wrong while sending the report. Try again.",
+    "titleRequired": "Enter a title for the issue.",
+    "descriptionRequired": "Enter a description of the issue.",
     "cancel": "Cancel",
     "sending": "Sending…",
     "send": "Send report"

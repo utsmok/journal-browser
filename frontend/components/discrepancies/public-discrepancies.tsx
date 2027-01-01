@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
+import { StatusMessage } from "@/components/ui/status-message";
 import {
   Table,
   TableBody,
@@ -261,16 +262,21 @@ export function PublicDiscrepancies() {
           {t("includeMinor")}
         </label>
       </div>
-      {error && <p className="text-sm text-destructive">{error}</p>}
-      {loading && <p className="text-sm text-muted-foreground">{t("loading")}</p>}
-      {!loading && notVerified && (
-        <p className="text-sm text-muted-foreground">{t("notVerified")}</p>
-      )}
-      {!loading && !error && items.length === 0 && (
-        <p className="text-sm text-muted-foreground">
-          {allCount === 0 ? t("empty") : t("emptyFiltered")}
-        </p>
-      )}
+      <StatusMessage variant="error" className="text-sm">
+        {error}
+      </StatusMessage>
+      <StatusMessage variant="status" className="text-sm text-muted-foreground">
+        {loading
+          ? t("loading")
+          : !error && items.length === 0
+            ? allCount === 0
+              ? t("empty")
+              : t("emptyFiltered")
+            : null}
+      </StatusMessage>
+      <StatusMessage variant="status" className="text-sm text-muted-foreground">
+        {!loading && notVerified ? t("notVerified") : null}
+      </StatusMessage>
       {!error && items.length > 0 && (
         <Table>
           <caption className="sr-only">{t("caption")}</caption>

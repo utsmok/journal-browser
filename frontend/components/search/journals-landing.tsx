@@ -28,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Hint, InfoTip } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
+import { StatusMessage } from "@/components/ui/status-message";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
 import {
   Table,
@@ -951,9 +952,11 @@ export function JournalsLanding({ initialView = "browse" }: { initialView?: "bro
                       }
                     />
 
+                    <StatusMessage variant="error" className="pt-10 text-center">
+                      {isError ? errorMessage(tc, error) : null}
+                    </StatusMessage>
                     {isError ? (
-                      <div className="py-10 text-center">
-                        <p className="text-[var(--destructive)]">{errorMessage(tc, error)}</p>
+                      <div className="pb-10 text-center">
                         <Button
                           variant="outline"
                           size="sm"

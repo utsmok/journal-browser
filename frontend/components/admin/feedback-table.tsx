@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { CopyButton } from "@/components/admin/record";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
+import { StatusMessage } from "@/components/ui/status-message";
 import {
   Table,
   TableBody,
@@ -114,7 +115,9 @@ function FeedbackDetail({
               {t("feedback.delete")}
             </Button>
           </div>
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          <StatusMessage variant="error" className="text-sm">
+            {error}
+          </StatusMessage>
           {pageData && (
             <details>
               <summary className="cursor-pointer text-xs text-[var(--muted-foreground)]">
@@ -208,8 +211,12 @@ export function FeedbackSection({
           </select>
         </div>
       </div>
-      {error && <p className="text-sm text-destructive">{error}</p>}
-      {patchError && <p className="text-sm text-destructive">{patchError}</p>}
+      <StatusMessage variant="error" className="text-sm">
+        {error}
+      </StatusMessage>
+      <StatusMessage variant="error" className="text-sm">
+        {patchError}
+      </StatusMessage>
       <Table>
         <TableHeader>
           <TableRow>
