@@ -15,7 +15,7 @@ owner A): the nightly backfill is the single owner of those edges.
 """
 
 import xml.etree.ElementTree as ET
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 
 import bibliofabric.openalex as bf_openalex
@@ -391,7 +391,9 @@ async def test_full_sweep_retires_only_window_years_absent(db, institution_facto
     )
     # Small corpus: relax the absent-fraction bound for this test.
     monkeypatch.setattr(pure_pipeline, "RETIRE_MAX_ABSENT_FRACTION", 0.5)
-    stats = await harvest_pure_years(db, inst, [2025, 2026], full_sweep=True)
+    stats = await harvest_pure_years(
+        db, inst, list(range(2025, date.today().year + 1)), full_sweep=True
+    )
     await db.commit()
 
     assert stats["retired"] == 1
@@ -427,7 +429,9 @@ async def test_full_sweep_refuses_retirement_over_absent_fraction(
             }
         ),
     )
-    stats = await harvest_pure_years(db, inst, [2025, 2026], full_sweep=True)
+    stats = await harvest_pure_years(
+        db, inst, list(range(2025, date.today().year + 1)), full_sweep=True
+    )
     await db.commit()
 
     assert stats["retired"] == 0
@@ -459,7 +463,9 @@ async def test_full_sweep_refuses_when_a_year_with_works_returns_nothing(
         _oai_fake({"publications:year2026": [_oai_record("new-2026", 2026)]}),
     )
     monkeypatch.setattr(pure_pipeline, "RETIRE_MAX_ABSENT_FRACTION", 0.9)
-    stats = await harvest_pure_years(db, inst, [2025, 2026], full_sweep=True)
+    stats = await harvest_pure_years(
+        db, inst, list(range(2025, date.today().year + 1)), full_sweep=True
+    )
     await db.commit()
 
     assert stats["retired"] == 0
@@ -481,7 +487,9 @@ async def test_full_sweep_with_limit_is_rejected(db, institution_factory):
     import pytest
 
     with pytest.raises(ValueError, match="limit"):
-        await harvest_pure_years(db, inst, [2025, 2026], limit=5, full_sweep=True)
+        await harvest_pure_years(
+            db, inst, list(range(2025, date.today().year + 1)), limit=5, full_sweep=True
+        )
 
 
 @requires_db
