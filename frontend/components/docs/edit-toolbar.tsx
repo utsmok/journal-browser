@@ -1,11 +1,16 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AdminError, adminLogin } from "@/lib/admin";
+
+/** Minimum bottom clearance on desktop for the 48x48px FeedbackWidget at lg:bottom-6 + 16px. */
+const DESKTOP_FEEDBACK_CLEARANCE_PX = 88;
+/** Default lg:bottom-24 (6rem) offset when computed bottom is unavailable. */
+const TOOLBAR_BOTTOM_FALLBACK_PX = 96;
 
 /**
  * Docs toolbar (hidden in print): admin sign-in, the editing on/off
@@ -27,10 +32,65 @@ export function EditToolbar({
   authError: string | null;
 }) {
   const t = useTranslations("docs");
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const syncRef = useRef<() => void>(() => {});
   const [loginOpen, setLoginOpen] = useState(false);
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const el = toolbarRef.current;
+    if (!el || typeof window.matchMedia !== "function") return;
+
+    const mql = window.matchMedia("(min-width: 1024px)");
+
+    const update = (entries?: ResizeObserverEntry[]) => {
+      if (!mql.matches) {
+        document.documentElement.style.removeProperty("--scroll-pad-bottom");
+        return;
+      }
+      const entry = entries?.[0];
+      const boxHeight = entry?.borderBoxSize?.[0]?.blockSize ?? entry?.contentRect?.height;
+      const rectHeight = el.getBoundingClientRect().height;
+      const height = Math.ceil(rectHeight > 0 ? rectHeight : (boxHeight ?? 0));
+      if (height > 0) {
+        const computedBottom = Number.parseFloat(window.getComputedStyle(el).bottom);
+        const bottomOffset =
+          Number.isFinite(computedBottom) && computedBottom > 0
+            ? computedBottom
+            : TOOLBAR_BOTTOM_FALLBACK_PX;
+        const clearance = Math.max(
+          DESKTOP_FEEDBACK_CLEARANCE_PX,
+          Math.ceil(bottomOffset + height + 16),
+        );
+        document.documentElement.style.setProperty("--scroll-pad-bottom", `${clearance}px`);
+      }
+    };
+
+    syncRef.current = () => update();
+    update();
+
+    let ro: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(update);
+      ro.observe(el);
+    }
+
+    const onMediaChange = () => update();
+    mql.addEventListener("change", onMediaChange);
+
+    return () => {
+      syncRef.current = () => {};
+      ro?.disconnect();
+      mql.removeEventListener("change", onMediaChange);
+      document.documentElement.style.removeProperty("--scroll-pad-bottom");
+    };
+  }, []);
+
+  useEffect(() => {
+    syncRef.current();
+  }, [loginOpen, token, editing, authError, error]);
 
   async function signIn(e: React.FormEvent) {
     e.preventDefault();
@@ -54,7 +114,10 @@ export function EditToolbar({
   }
 
   return (
-    <div className="flex flex-col items-end gap-2 print:hidden lg:fixed lg:bottom-24 lg:right-6 lg:z-50">
+    <div
+      ref={toolbarRef}
+      className="flex flex-col items-end gap-2 print:hidden lg:fixed lg:bottom-24 lg:right-6 lg:z-50"
+    >
       {authError && (
         <p className="max-w-64 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs text-destructive shadow">
           {authError}

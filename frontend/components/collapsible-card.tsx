@@ -68,7 +68,7 @@ export function CollapsibleCard({
   }, [id, setOpenAndNotify]);
 
   return (
-    <Card id={id} className={cn("scroll-mt-16", className)}>
+    <Card id={id} className={cn("scroll-mt-2", className)}>
       <CardHeader className={compact ? "px-4 py-3" : undefined}>
         <CardTitle className={compact ? "text-base" : undefined}>
           <button

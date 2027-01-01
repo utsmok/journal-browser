@@ -94,6 +94,16 @@ dialog::backdrop {
      rather than as one more organisation type. */
   --map-cluster: #14274c;
   --map-cluster-foreground: #ffffff;
+  /* Scroll-padding tokens synced to sticky/floating chrome (WCAG 2.2 SC 2.4.11 / C43). */
+  --scroll-pad-top: 0px;
+  --scroll-pad-bottom: 0px;
+}
+
+/* Desktop fallback clearing the floating FeedbackWidget (48px at lg:bottom-6 + 16px). */
+@media (min-width: 1024px) {
+  :root {
+    --scroll-pad-bottom: 5.5rem;
+  }
 }
 
 /* Dark palette: same tokens, hand-rolled (no next-themes). */
@@ -181,6 +191,8 @@ dialog::backdrop {
   }
   html {
     scrollbar-color: color-mix(in srgb, var(--foreground) 35%, transparent) transparent;
+    scroll-padding-top: var(--scroll-pad-top);
+    scroll-padding-bottom: min(var(--scroll-pad-bottom), 40dvh);
   }
   body {
     background-color: var(--background);
