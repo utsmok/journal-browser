@@ -1,15 +1,16 @@
 """The mapper API is closed without the admin login, whatever the route."""
 
 from conftest import requires_db
-from journal_browser.config import reset_settings_cache
-from journal_browser.routers.admin.auth import require_admin
 
 PASSWORD = "mapper-test-password"
 
 
 @requires_db
 async def test_every_route_but_status_needs_the_admin_token(mapper_client, monkeypatch):
+    # Here, as in conftest: other tests reload the app's modules.
+    from journal_browser.config import reset_settings_cache
     from journal_browser.main import app
+    from journal_browser.routers.admin.auth import require_admin
 
     app.dependency_overrides.pop(require_admin)
     monkeypatch.setenv("JB_ADMIN_PASSWORD", PASSWORD)
