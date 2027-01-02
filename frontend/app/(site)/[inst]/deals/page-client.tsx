@@ -101,42 +101,46 @@ function DealCard({ deal, archived }: { deal: DealOut; archived?: boolean }) {
     </>
   );
   const hasProse = deal.conditions_text || deal.workflow_text || deal.article_types_text;
+  const hasHeaderActions =
+    capUsageReached || Boolean(deal.needs_curation) || (deal.portal_journal_count ?? 0) > 0;
   // Collapsible like the detail page's deal panels: the scraped prose runs
   // long, and a 16-card page should not force all of it on the reader.
   return (
     <CollapsibleCard
       id={`deal-${deal.id}`}
-      title={
-        <>
-          {displayPublisherName(deal.publisher_name) || t("card.fallbackTitle", { id: deal.id })}
-          {capUsageReached && <DealBadge covered capped />}
-          {deal.needs_curation &&
-            (deal.needs_curation_reason ? (
-              <Hint content={deal.needs_curation_reason}>
+      title={displayPublisherName(deal.publisher_name) || t("card.fallbackTitle", { id: deal.id })}
+      headerActions={
+        hasHeaderActions ? (
+          <>
+            {capUsageReached && <DealBadge covered capped />}
+            {deal.needs_curation &&
+              (deal.needs_curation_reason ? (
+                <Hint content={deal.needs_curation_reason}>
+                  <Badge
+                    variant="outline"
+                    className="border-[var(--primary)] text-[var(--primary-text)] normal-case"
+                  >
+                    {t("card.curationPending")}
+                  </Badge>
+                </Hint>
+              ) : (
                 <Badge
                   variant="outline"
                   className="border-[var(--primary)] text-[var(--primary-text)] normal-case"
                 >
                   {t("card.curationPending")}
                 </Badge>
-              </Hint>
-            ) : (
-              <Badge
-                variant="outline"
-                className="border-[var(--primary)] text-[var(--primary-text)] normal-case"
-              >
-                {t("card.curationPending")}
-              </Badge>
-            ))}
-          {(deal.portal_journal_count ?? 0) > 0 && (
-            <SourceNote
-              source={t("card.portalLabel", { count: deal.portal_journal_count ?? 0 })}
-              url="https://portal.issn.org"
-              codes={["issn-portal"]}
-              howBuilt={t("card.portalSource")}
-            />
-          )}
-        </>
+              ))}
+            {(deal.portal_journal_count ?? 0) > 0 && (
+              <SourceNote
+                source={t("card.portalLabel", { count: deal.portal_journal_count ?? 0 })}
+                url="https://portal.issn.org"
+                codes={["issn-portal"]}
+                howBuilt={t("card.portalSource")}
+              />
+            )}
+          </>
+        ) : undefined
       }
       description={
         <p className="line-clamp-2 text-sm text-[var(--muted-foreground)]">

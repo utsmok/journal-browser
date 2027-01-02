@@ -54,9 +54,9 @@ function ReadDealCard({
   return (
     <CollapsibleCard
       id={`read-deal-${deal.id}`}
-      title={
+      title={deal.name}
+      headerActions={
         <>
-          {deal.name}
           <Badge variant="secondary">
             {deal.kind === "read_publish" ? t("read.kindReadPublish") : t("read.kindReadOnly")}
           </Badge>

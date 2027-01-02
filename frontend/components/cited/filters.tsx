@@ -444,6 +444,8 @@ export function CitedFilters({
     setFilter({ [key]: toggleValue(filters[key], value) } as Partial<CitedSearchParams>);
 
   const hasUnits = (facets?.units.length ?? 0) > 0;
+  const [readOpen, setReadOpen] = React.useState(true);
+  const readPanelId = React.useId();
 
   const levelPicker = (
     <div className="mb-1 flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
@@ -675,25 +677,31 @@ export function CitedFilters({
           </div>
         </details>
 
-        <details open className="group" role="group" aria-label={t("filters.read")}>
-          <summary className="flex cursor-pointer select-none list-none items-center justify-between gap-2 rounded py-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] [&::-webkit-details-marker]:hidden">
-            <span className="flex items-center gap-1">
-              {t("filters.read")}
-              <InfoTip label={t("filters.read")} content={t("filters.readHint")} />
-            </span>
-            <span className="flex items-center gap-1.5">
-              {filters.read && (
-                <span className="rounded bg-[var(--brand-tint-bg)] px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--primary-text)]">
-                  1
-                </span>
-              )}
-              <ChevronDown
-                aria-hidden
-                className="size-3.5 shrink-0 transition-transform group-open:rotate-180"
-              />
-            </span>
-          </summary>
-          <div className="mt-1.5 flex flex-col gap-1">
+        <div role="group" aria-label={t("filters.read")}>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              aria-expanded={readOpen}
+              aria-controls={readPanelId}
+              onClick={() => setReadOpen((prev) => !prev)}
+              className="flex min-w-0 flex-1 cursor-pointer select-none items-center justify-between gap-2 rounded py-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2"
+            >
+              <span>{t("filters.read")}</span>
+              <span className="flex items-center gap-1.5">
+                {filters.read && (
+                  <span className="rounded bg-[var(--brand-tint-bg)] px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--primary-text)]">
+                    1
+                  </span>
+                )}
+                <ChevronDown
+                  aria-hidden
+                  className={`size-3.5 shrink-0 transition-transform ${readOpen ? "rotate-180" : ""}`}
+                />
+              </span>
+            </button>
+            <InfoTip label={t("filters.read")} content={t("filters.readHint")} />
+          </div>
+          <div id={readPanelId} className={readOpen ? "mt-1.5 flex flex-col gap-1" : "hidden"}>
             {(
               [
                 { value: "yes", label: t("filters.readYes") },
@@ -724,7 +732,7 @@ export function CitedFilters({
               );
             })}
           </div>
-        </details>
+        </div>
 
         {citedGroupsAfterDeal.map((group) => (
           <FacetSection
