@@ -99,6 +99,7 @@ export function GuideResults({
 
         {/* Clickable criteria chips jump right to the matching step */}
         <div
+          role="region"
           aria-label={t("results.criteriaAria")}
           className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-[var(--border)] pt-3.5 text-xs"
         >

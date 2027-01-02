@@ -329,13 +329,14 @@ async def test_read_deals_endpoint(db, institution_factory, client):
     )
     db.add(run)
     await db.flush()
+    last_complete = date.today().year - 1
     db.add(
         Work(
             institution_id=ut.id,
             pure_uuid="w1",
             title="Citing work",
             norm_title="citing work",
-            year=2023,
+            year=last_complete - 1,
             work_type="article",
             first_seen_run=run.id,
             last_seen_run=run.id,
@@ -369,7 +370,6 @@ async def test_read_deals_endpoint(db, institution_factory, client):
             oa_status=oa_status,
         )
 
-    last_complete = date.today().year - 1
     db.add(fact("W1", last_complete, "closed"))
     db.add(fact("W2", last_complete - 1, "gold"))
     await db.execute(
@@ -391,7 +391,7 @@ async def test_read_deals_endpoint(db, institution_factory, client):
     assert rule["value"] == "P2000000001"
     assert rule["label"] is None  # no cached publisher row, label stays None
     assert rule["source_types"] == ["journal"]
-    assert row["references_read"] == 2  # last two complete years, both clean
+    assert row["references_read"] == 2  # 2023 and 2024, both clean
     assert row["closed_read"] == 1
 
     # Only the requesting institution's deals show up.

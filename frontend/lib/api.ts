@@ -281,31 +281,6 @@ export function fetchCollaborationWorks(
   );
 }
 
-function collabCsvHref(inst: string, p: CollaborationSearchParams, tail: string): string {
-  const qs = new URLSearchParams();
-  for (const [key, value] of Object.entries(collabParams(p))) {
-    if (value) qs.set(key, value);
-  }
-  const query = qs.toString();
-  return `/api/v1/${inst}/collaborations${tail}${query ? `?${query}` : ""}`;
-}
-
-/** CSV export of the filtered partner list, or of one partner's works with
- * `ror`. The anchor goes through the same /api proxy as apiGet. */
-export function collaborationCsvHref(
-  inst: string,
-  p: CollaborationSearchParams,
-  ror?: string,
-): string {
-  return collabCsvHref(inst, p, ror ? `/${encodeURIComponent(ror)}/works.csv` : "/partners.csv");
-}
-
-/** CSV export of the per-year trend: collaborative works by partner
- * organisation type, location and open access status. */
-export function collaborationTrendCsvHref(inst: string, p: CollaborationSearchParams): string {
-  return collabCsvHref(inst, p, "/trend.csv");
-}
-
 export type BudgetMode = NonNullable<Schemas["RecommendRequest"]["budget_mode"]>;
 export type RecommendRequest = Schemas["RecommendRequest"];
 export type RecommendResponse = Schemas["RecommendResponse"];

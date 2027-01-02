@@ -181,33 +181,35 @@ export function AuthorIdentityDrawer({
             </div>
             {local ? (
               <div className="space-y-0.5">
-                <RecordField label={t("authorIdentity.fieldName")} value={local.author.name} />
-                <RecordField
-                  label={t("authorIdentity.fieldPureUuid")}
-                  value={local.author.pure_uuid}
-                  mono
-                />
-                <RecordField label={t("authorIdentity.fieldOrcid")} value={localOrcid} mono />
-                <RecordField
-                  label={t("authorIdentity.fieldInstitute")}
-                  value={local.author.institute}
-                />
-                <RecordField
-                  label={t("authorIdentity.fieldFaculty")}
-                  value={local.author.faculty}
-                />
-                <RecordField
-                  label={t("authorIdentity.fieldResearchGroup")}
-                  value={local.author.research_group}
-                />
-                <RecordField
-                  label={t("authorIdentity.fieldOrgs")}
-                  value={local.author.orgs.join(", ")}
-                />
-                <RecordField
-                  label={t("authorIdentity.fieldWorksLocal")}
-                  value={local.author.n_works}
-                />
+                <dl className="space-y-0.5">
+                  <RecordField label={t("authorIdentity.fieldName")} value={local.author.name} />
+                  <RecordField
+                    label={t("authorIdentity.fieldPureUuid")}
+                    value={local.author.pure_uuid}
+                    mono
+                  />
+                  <RecordField label={t("authorIdentity.fieldOrcid")} value={localOrcid} mono />
+                  <RecordField
+                    label={t("authorIdentity.fieldInstitute")}
+                    value={local.author.institute}
+                  />
+                  <RecordField
+                    label={t("authorIdentity.fieldFaculty")}
+                    value={local.author.faculty}
+                  />
+                  <RecordField
+                    label={t("authorIdentity.fieldResearchGroup")}
+                    value={local.author.research_group}
+                  />
+                  <RecordField
+                    label={t("authorIdentity.fieldOrgs")}
+                    value={local.author.orgs.join(", ")}
+                  />
+                  <RecordField
+                    label={t("authorIdentity.fieldWorksLocal")}
+                    value={local.author.n_works}
+                  />
+                </dl>
                 {localOrcid && externalOrcid && (
                   <div className="pt-1">
                     <MatchBadge
@@ -259,46 +261,52 @@ export function AuthorIdentityDrawer({
             {isOpenalex ? (
               external ? (
                 <div className="space-y-0.5">
-                  <RecordField
-                    label={t("authorIdentity.fieldDisplayName")}
-                    value={payload.display_name}
-                  />
-                  <RecordField
-                    label={t("authorIdentity.fieldOpenalexId")}
-                    value={row.external_id}
-                    mono
-                    href={`https://openalex.org/${row.external_id}`}
-                  />
-                  <RecordField label={t("authorIdentity.fieldOrcid")} value={externalOrcid} mono />
-                  <RecordField
-                    label={t("authorIdentity.fieldWorksOpenalex")}
-                    value={payload.works_count}
-                  />
-                  <RecordField
-                    label={t("authorIdentity.fieldCitations")}
-                    value={payload.cited_by_count}
-                  />
-                  <RecordField
-                    label={t("authorIdentity.fieldLastInstitution")}
-                    value={
-                      payload.last_known_institutions?.[0]?.display_name ??
-                      payload.last_known_institution?.display_name ??
-                      null
-                    }
-                  />
-                  <RecordField
-                    label={t("authorIdentity.fieldTopics")}
-                    value={(payload.topics ?? [])
-                      .slice(0, 3)
-                      .map((topic) => topic.display_name)
-                      .join(", ")}
-                  />
-                  {(payload.display_name_alternatives ?? []).length > 0 && (
+                  <dl className="space-y-0.5">
                     <RecordField
-                      label={t("authorIdentity.fieldAltNames")}
-                      value={(payload.display_name_alternatives ?? []).slice(0, 4).join(", ")}
+                      label={t("authorIdentity.fieldDisplayName")}
+                      value={payload.display_name}
                     />
-                  )}
+                    <RecordField
+                      label={t("authorIdentity.fieldOpenalexId")}
+                      value={row.external_id}
+                      mono
+                      href={`https://openalex.org/${row.external_id}`}
+                    />
+                    <RecordField
+                      label={t("authorIdentity.fieldOrcid")}
+                      value={externalOrcid}
+                      mono
+                    />
+                    <RecordField
+                      label={t("authorIdentity.fieldWorksOpenalex")}
+                      value={payload.works_count}
+                    />
+                    <RecordField
+                      label={t("authorIdentity.fieldCitations")}
+                      value={payload.cited_by_count}
+                    />
+                    <RecordField
+                      label={t("authorIdentity.fieldLastInstitution")}
+                      value={
+                        payload.last_known_institutions?.[0]?.display_name ??
+                        payload.last_known_institution?.display_name ??
+                        null
+                      }
+                    />
+                    <RecordField
+                      label={t("authorIdentity.fieldTopics")}
+                      value={(payload.topics ?? [])
+                        .slice(0, 3)
+                        .map((topic) => topic.display_name)
+                        .join(", ")}
+                    />
+                    {(payload.display_name_alternatives ?? []).length > 0 && (
+                      <RecordField
+                        label={t("authorIdentity.fieldAltNames")}
+                        value={(payload.display_name_alternatives ?? []).slice(0, 4).join(", ")}
+                      />
+                    )}
+                  </dl>
                   <div className="pt-2">
                     <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
                       {t("authorIdentity.recentHarvestWorks")}
@@ -320,23 +328,27 @@ export function AuthorIdentityDrawer({
                       ? t("authorIdentity.externalMissing")
                       : t("authorIdentity.loadingExternal")}
                   </p>
-                  <RecordField
-                    label={t("authorIdentity.fieldOpenalexId")}
-                    value={row.external_id}
-                    mono
-                    href={`https://openalex.org/${row.external_id}`}
-                  />
+                  <dl>
+                    <RecordField
+                      label={t("authorIdentity.fieldOpenalexId")}
+                      value={row.external_id}
+                      mono
+                      href={`https://openalex.org/${row.external_id}`}
+                    />
+                  </dl>
                 </div>
               )
             ) : (
               <div className="space-y-2 text-sm">
                 <p className="text-muted-foreground">{t("authorIdentity.openaireNote")}</p>
-                <RecordField
-                  label={t("authorIdentity.fieldOpenaireId")}
-                  value={row.external_id}
-                  mono
-                  href={`https://explore.openaire.eu/search/find?keyword=${encodeURIComponent(row.external_id)}`}
-                />
+                <dl>
+                  <RecordField
+                    label={t("authorIdentity.fieldOpenaireId")}
+                    value={row.external_id}
+                    mono
+                    href={`https://explore.openaire.eu/search/find?keyword=${encodeURIComponent(row.external_id)}`}
+                  />
+                </dl>
               </div>
             )}
           </section>

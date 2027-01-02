@@ -10,6 +10,7 @@ import { Hint } from "@/components/ui/hint";
 import { useFunders } from "@/hooks/use-api";
 import { useDebounced } from "@/hooks/use-debounced";
 import { useInstitution } from "@/hooks/use-institution";
+import { focusElement } from "@/lib/focus";
 import { countryName } from "@/lib/format";
 import { useFunderPrefs } from "@/lib/funder-prefs";
 import { cn } from "@/lib/utils";
@@ -23,8 +24,23 @@ export function FunderPicker({ fullWidth = false }: { fullWidth?: boolean } = {}
   const [input, setInput] = React.useState("");
   const [open, setOpen] = React.useState(false);
   const debounced = useDebounced(input, 150);
+  const clearButtonRef = React.useRef<HTMLButtonElement>(null);
+  const inputRef = React.useRef<HTMLInputElement>(null);
+  const pendingFocusRef = React.useRef<"clear" | "input" | null>(null);
 
   const funders = useFunders(debounced, open);
+
+  React.useEffect(() => {
+    const intent = pendingFocusRef.current;
+    if (!intent) return;
+    if (intent === "clear" && funder) {
+      pendingFocusRef.current = null;
+      focusElement(clearButtonRef.current);
+    } else if (intent === "input" && !funder) {
+      pendingFocusRef.current = null;
+      focusElement(inputRef.current);
+    }
+  }, [funder]);
 
   if (funder) {
     return (
@@ -49,10 +65,14 @@ export function FunderPicker({ fullWidth = false }: { fullWidth?: boolean } = {}
           </Link>
         )}
         <button
+          ref={clearButtonRef}
           type="button"
           aria-label={t("funder.clearLabel", { name: funder.name })}
-          className="shrink-0 rounded p-0.5 hover:bg-black/5 dark:hover:bg-white/10"
-          onClick={() => setFunder(null)}
+          className="shrink-0 rounded p-0.5 hover:bg-black/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] dark:hover:bg-white/10"
+          onClick={() => {
+            pendingFocusRef.current = "input";
+            setFunder(null);
+          }}
         >
           <X aria-hidden className="size-3.5" />
         </button>
@@ -64,6 +84,7 @@ export function FunderPicker({ fullWidth = false }: { fullWidth?: boolean } = {}
 
   return (
     <Combobox
+      inputRef={inputRef}
       value={input}
       onValueChange={setInput}
       open={open}
@@ -100,6 +121,7 @@ export function FunderPicker({ fullWidth = false }: { fullWidth?: boolean } = {}
         ) : null
       }
       onSelect={(f) => {
+        pendingFocusRef.current = "clear";
         setFunder({ id: f.id, name: f.name ?? t("funder.fallbackName", { id: f.id }) });
         setOpen(false);
         setInput("");

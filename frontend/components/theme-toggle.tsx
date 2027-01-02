@@ -66,12 +66,14 @@ export function ThemeToggle() {
   };
 
   const Icon = ICONS[mode];
+  const next = NEXT_MODE[mode];
+  const buttonLabel = t("theme.buttonLabel", { mode, action: t(LABEL_KEYS[next]) });
   return (
     <button
       type="button"
       onClick={cycle}
-      aria-label={t(LABEL_KEYS[mode])}
-      title={t("theme.label", { mode })}
+      aria-label={buttonLabel}
+      title={buttonLabel}
       className="inline-flex min-h-11 w-full items-center justify-start gap-2 rounded-[var(--radius)] px-3 text-base font-medium text-white/90 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 lg:size-8 lg:min-h-0 lg:justify-center lg:px-0"
     >
       <Icon aria-hidden className="size-4" />

@@ -24,6 +24,7 @@ import { ListSkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { SearchShortcutHint } from "@/components/ui/search-shortcut-hint";
 import {
   Table,
   TableBody,
@@ -363,14 +364,7 @@ function AuthorsView() {
                 placeholder={t("list.searchPlaceholder")}
                 aria-label={t("list.searchLabel")}
               />
-              {input === "" && (
-                <kbd
-                  aria-hidden
-                  className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-[var(--border)] bg-[var(--muted)] px-1.5 py-0.5 text-[11px] text-[var(--muted-foreground)] [@media(hover:hover)_and_(pointer:fine)]:block"
-                >
-                  /
-                </kbd>
-              )}
+              {input === "" && <SearchShortcutHint />}
             </div>
             <Button type="submit">{t("list.searchButton")}</Button>
           </form>

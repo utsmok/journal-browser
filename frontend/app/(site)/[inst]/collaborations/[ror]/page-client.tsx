@@ -20,7 +20,6 @@ import { useCollabParams } from "@/components/collaborations/use-collab-params";
 import { CollapsibleCard } from "@/components/collapsible-card";
 import { ACCESS_TEXT, DataIcon, LockIcon, WorksGlyph } from "@/components/data-icons";
 import { DetailSummaryPanel } from "@/components/detail-summary";
-import { GapCsvButton } from "@/components/gap-csv-button";
 import { SectionNav } from "@/components/journal/section-nav";
 import { MoreToggle } from "@/components/journal/shared";
 import { LoadingBar } from "@/components/loading-bar";
@@ -39,13 +38,7 @@ import { useCollaboration, useCollaborationWorks } from "@/hooks/use-api";
 import { useInstitution } from "@/hooks/use-institution";
 import { useSiteMeta } from "@/hooks/use-site-meta";
 import { useYearRange } from "@/hooks/use-year-filter";
-import {
-  ApiError,
-  collaborationCsvHref,
-  encodeNamePath,
-  errorMessage,
-  type StatsYear,
-} from "@/lib/api";
+import { ApiError, encodeNamePath, errorMessage, type StatsYear } from "@/lib/api";
 import { workTypeLabel } from "@/lib/work-type";
 
 const SUBLIST_CAP = 10;
@@ -760,7 +753,6 @@ function PartnerPageInner() {
                         total: totalWorks.toLocaleString("en"),
                       })}
                   </span>
-                  <GapCsvButton href={collaborationCsvHref(inst, params, ror)} />
                 </div>
               }
               contentClassName="space-y-3 text-sm [&_td]:py-1.5 [&_th]:h-8"

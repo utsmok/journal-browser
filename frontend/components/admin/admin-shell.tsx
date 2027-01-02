@@ -146,7 +146,7 @@ export function AdminShell({
               ))}
           </nav>
         </header>
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 lg:px-8">{children}</main>
+        <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 lg:px-8">{children}</div>
       </div>
     </div>
   );

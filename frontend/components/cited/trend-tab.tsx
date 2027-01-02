@@ -24,6 +24,7 @@ import { GapCsvButton } from "@/components/gap-csv-button";
 import { LoadingBar } from "@/components/loading-bar";
 import { ListSkeletonRows } from "@/components/states";
 import { Card, CardContent } from "@/components/ui/card";
+import { Combobox } from "@/components/ui/combobox";
 import { useCitedScenario, useCitedTrend } from "@/hooks/use-api";
 import { useInstitution } from "@/hooks/use-institution";
 import { useSiteMeta } from "@/hooks/use-site-meta";
@@ -145,6 +146,7 @@ export function TrendTab({
   const showPickedOption = params.pick.length > 0 || seriesIsPicked;
 
   const [pubSearch, setPubSearch] = React.useState("");
+  const [pubSearchOpen, setPubSearchOpen] = React.useState(false);
   const [hiddenIds, setHiddenIds] = React.useState<Set<string>>(() => new Set());
   const [highlightId, setHighlightId] = React.useState<string | null>(null);
 
@@ -171,6 +173,7 @@ export function TrendTab({
     const nextPick = params.pick.includes(id) ? params.pick : [...params.pick, id];
     update({ pick: nextPick, series: nextPick.join("|") });
     setPubSearch("");
+    setPubSearchOpen(false);
   };
 
   const toggleSeriesId = (id: string) => {
@@ -315,38 +318,38 @@ export function TrendTab({
             </select>
           </div>
 
-          <div className="relative min-w-0">
-            <input
-              type="search"
-              value={pubSearch}
-              onChange={(e) => setPubSearch(e.target.value)}
-              placeholder={t("tabs.trend.searchPlaceholder")}
-              aria-label={t("tabs.trend.searchPlaceholder")}
-              className={`${selectClass} w-44`}
-            />
-            {searchMatches.length > 0 && (
-              <ul className="absolute left-0 top-full z-20 mt-1 max-h-52 w-60 overflow-auto rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] py-1 shadow-md">
-                {searchMatches.map((p) => {
-                  const id = p.publisher_id ?? "";
-                  const label = publisherRowLabel(p.publisher_id, p.publisher_name, t);
-                  return (
-                    <li key={id}>
-                      <button
-                        type="button"
-                        onClick={() => addPublisherToChart(id)}
-                        className="flex w-full items-center justify-between px-2.5 py-1.5 text-left text-xs hover:bg-[var(--muted)]"
-                      >
-                        <span className="truncate">{label}</span>
-                        <span className="ml-2 shrink-0 tabular-nums text-[var(--muted-foreground)]">
-                          {formatInt(p.references)}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
+          <Combobox
+            value={pubSearch}
+            onValueChange={setPubSearch}
+            open={pubSearchOpen}
+            onOpenChange={setPubSearchOpen}
+            showPopup={pubSearchOpen && pubSearch.trim().length > 0}
+            items={searchMatches}
+            getItemKey={(p) => p.publisher_id ?? ""}
+            loading={scenario.isPending}
+            loadingMessage={t("tabs.trend.searchLoading")}
+            emptyMessage={scenario.data ? t("tabs.trend.searchNoMatches") : undefined}
+            placeholder={t("tabs.trend.searchPlaceholder")}
+            ariaLabel={t("tabs.trend.searchPlaceholder")}
+            listboxLabel={t("tabs.trend.searchResultsLabel")}
+            className="min-w-0"
+            inputClassName={`${selectClass} w-44`}
+            popupClassName="left-0 w-60 py-1"
+            optionClassName="flex w-full items-center justify-between px-2.5 py-1.5 text-left text-xs"
+            statusClassName="px-2.5 py-1.5 text-xs text-[var(--muted-foreground)]"
+            onSelect={(p) => addPublisherToChart(p.publisher_id ?? "")}
+            renderOption={(p) => {
+              const label = publisherRowLabel(p.publisher_id, p.publisher_name, t);
+              return (
+                <>
+                  <span className="truncate">{label}</span>
+                  <span className="ml-2 shrink-0 tabular-nums text-[var(--muted-foreground)]">
+                    {formatInt(p.references)}
+                  </span>
+                </>
+              );
+            }}
+          />
 
           <div className="flex min-w-0 items-center gap-1.5">
             <label htmlFor="cited-trend-measure" className="text-[var(--muted-foreground)]">

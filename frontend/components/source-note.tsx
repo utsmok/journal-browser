@@ -59,36 +59,41 @@ export function SourceNote({ source, url, codes, howBuilt, className }: SourceNo
                   <span className="mt-0.5 block text-[var(--muted-foreground)]">{howBuilt}</span>
                 </span>
               )}
-              {caveats.map((c) => (
-                <span key={c.code} className="mb-2 block last:mb-0">
-                  <span className="flex items-center gap-1.5">
-                    <span className="font-semibold">{c.code}</span>
-                    <span
-                      className={cn(
-                        "rounded-full px-1.5 py-px text-[10px] font-medium uppercase tracking-wide",
-                        c.severity === "warning"
-                          ? "bg-[var(--primary)] text-[var(--primary-foreground)]"
-                          : "bg-[var(--muted)] text-[var(--muted-foreground)]",
+              {caveats.length > 0 && (
+                <ul className="m-0 list-none space-y-2 p-0">
+                  {caveats.map((c) => (
+                    <li key={c.code}>
+                      <span className="flex items-center gap-1.5">
+                        <span className="font-semibold">{c.code}</span>
+                        <span
+                          className={cn(
+                            "rounded-full px-1.5 py-px text-[10px] font-medium uppercase tracking-wide",
+                            c.severity === "warning"
+                              ? "bg-[var(--primary)] text-[var(--primary-foreground)]"
+                              : "bg-[var(--muted)] text-[var(--muted-foreground)]",
+                          )}
+                        >
+                          {c.severity}
+                        </span>
+                      </span>
+                      <p className="mt-0.5 text-[var(--muted-foreground)]">
+                        {c.hint} <span className="opacity-70">({c.scope})</span>
+                      </p>
+                      {c.url && (
+                        <a
+                          href={c.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={t("sourceNote.moreInfoFor", { code: c.code })}
+                          className="mt-0.5 inline-flex min-h-11 items-center gap-0.5 text-[var(--primary-text)] underline-offset-2 hover:underline min-[1024px]:min-h-0"
+                        >
+                          {t("sourceNote.moreInfo")} <ExternalLink aria-hidden className="size-3" />
+                        </a>
                       )}
-                    >
-                      {c.severity}
-                    </span>
-                  </span>
-                  <span className="mt-0.5 block text-[var(--muted-foreground)]">
-                    {c.hint} <span className="opacity-70">({c.scope})</span>
-                  </span>
-                  {c.url && (
-                    <a
-                      href={c.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="mt-0.5 inline-flex min-h-11 items-center gap-0.5 text-[var(--primary-text)] underline-offset-2 hover:underline min-[1024px]:min-h-0"
-                    >
-                      {t("sourceNote.moreInfo")} <ExternalLink aria-hidden className="size-3" />
-                    </a>
-                  )}
-                </span>
-              ))}
+                    </li>
+                  ))}
+                </ul>
+              )}
               {url && (
                 <a
                   href={url}

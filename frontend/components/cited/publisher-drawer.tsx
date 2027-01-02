@@ -112,9 +112,9 @@ export function PublisherDrawer({
       ) : (
         <div className="mt-3 space-y-5">
           <section aria-label={t("drawer.journals", { name: imprintName ?? publisherName })}>
-            <h5 className="text-sm font-semibold">
+            <h3 className="text-sm font-semibold">
               {t("drawer.journals", { name: imprintName ?? publisherName })}
-            </h5>
+            </h3>
             {journals.length === 0 ? (
               <p className="mt-1 text-sm text-[var(--muted-foreground)]">
                 {t("drawer.journalsEmpty")}
@@ -164,7 +164,7 @@ export function PublisherDrawer({
 
           {trendBars.length > 0 && (
             <section aria-label={t("drawer.trend")}>
-              <h5 className="text-sm font-semibold">{t("drawer.trend")}</h5>
+              <h3 className="text-sm font-semibold">{t("drawer.trend")}</h3>
               <div className="mt-2">
                 <Histogram
                   bars={trendBars}
@@ -178,7 +178,7 @@ export function PublisherDrawer({
 
           {faculties.length > 0 && (
             <section aria-label={t("drawer.faculties")}>
-              <h5 className="text-sm font-semibold">{t("drawer.faculties")}</h5>
+              <h3 className="text-sm font-semibold">{t("drawer.faculties")}</h3>
               <ul className="mt-1.5 space-y-1.5">
                 {faculties.map((fac) => (
                   <li key={fac.value} className="space-y-0.5 text-xs">
@@ -204,7 +204,7 @@ export function PublisherDrawer({
 
           {bars.length > 0 && (
             <section aria-label={t("drawer.age")}>
-              <h5 className="text-sm font-semibold">{t("drawer.age")}</h5>
+              <h3 className="text-sm font-semibold">{t("drawer.age")}</h3>
               <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">
                 {t("drawer.ageCaption")}
               </p>
@@ -220,7 +220,7 @@ export function PublisherDrawer({
           )}
 
           <section aria-label={t("drawer.deals")}>
-            <h5 className="text-sm font-semibold">{t("drawer.deals")}</h5>
+            <h3 className="text-sm font-semibold">{t("drawer.deals")}</h3>
             {deals.length === 0 ? (
               <p className="mt-1 text-sm text-[var(--muted-foreground)]">
                 {t("drawer.dealsEmpty")}

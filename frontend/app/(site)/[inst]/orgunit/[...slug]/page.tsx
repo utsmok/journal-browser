@@ -8,7 +8,7 @@ import * as React from "react";
 
 import { DealBadge, OaTypeBadge } from "@/components/badges";
 import { CardPager } from "@/components/card-pager";
-import { orgTypeCssVar } from "@/components/collaborations/labels";
+import { orgTypeCssVar, useCollabLabels } from "@/components/collaborations/labels";
 import { CollapsibleCard } from "@/components/collapsible-card";
 import { CrisGapsSection } from "@/components/cris-gaps-section";
 import { ACCESS_TEXT, ApcGlyph, DataIcon, DealGlyph, WorksGlyph } from "@/components/data-icons";
@@ -117,6 +117,7 @@ function OrgUnitDetail({
   onAuthorSortChange: (sort: OrgUnitAuthorSort) => void;
 }) {
   const t = useTranslations("orgunits");
+  const collabLabels = useCollabLabels();
   const { year_from, year_to } = useYearRange();
   const { unit, groups, journals, authors, works_by_year, deal_usage, top_partners } = data;
   const partnersQuery = `level=${encodeURIComponent(unit.level)}&faculty=${encodeURIComponent(unit.name)}`;
@@ -576,19 +577,24 @@ function OrgUnitDetail({
                   {(top_partners ?? []).map((p) => (
                     <TableRow key={p.ror}>
                       <TableCell className="font-medium">
-                        <span className="inline-flex items-center gap-2">
-                          <span
-                            aria-hidden
-                            className="inline-block size-2.5 shrink-0 rounded-full"
-                            style={{ backgroundColor: orgTypeCssVar(p.org_type) }}
-                          />
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                           <Link
                             href={`/${inst}/collaborations/${encodeURIComponent(p.ror)}?${partnersQuery}`}
                             className="inline-flex min-h-11 items-center underline-offset-2 hover:text-[var(--primary-text)] hover:underline min-[1024px]:min-h-0"
                           >
                             {p.name}
                           </Link>
-                        </span>
+                          {p.org_type && (
+                            <span className="inline-flex items-center gap-1.5 text-xs font-normal text-[var(--muted-foreground)]">
+                              <span
+                                aria-hidden
+                                className="inline-block size-2.5 shrink-0 rounded-full"
+                                style={{ backgroundColor: orgTypeCssVar(p.org_type) }}
+                              />
+                              {collabLabels.orgType(p.org_type)}
+                            </span>
+                          )}
+                        </div>
                       </TableCell>
                       <TableCell className="text-[var(--muted-foreground)]">
                         {countryName(p.country_code)}
