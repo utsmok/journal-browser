@@ -409,7 +409,7 @@ export default function MarcoPage({ inst }: { inst: string }) {
   };
 
   return (
-    <div className="mx-auto max-w-screen-2xl px-4 py-10">
+    <div lang="nl" className="mx-auto max-w-screen-2xl px-4 py-10">
       <header>
         <h1 className="text-3xl font-bold text-balance">
           Voor Marco: geciteerde journals in UT-publicaties ({cy.replace("-", " tot en met ")})

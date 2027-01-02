@@ -97,9 +97,21 @@ export function FeedbackWidget() {
     if (open && phase === "success") successCloseRef.current?.focus();
   }, [open, phase]);
 
+  const isAdmin = pathname.split("/")[1] === "admin";
+
   // Admin operators report data issues through the admin panel itself; the
-  // public feedback button would only overlap their tables.
-  if (pathname.split("/")[1] === "admin") return null;
+  // public feedback button would only overlap their tables. Clear the desktop
+  // scroll-padding-bottom fallback while on /admin so admin pages do not
+  // reserve space for a widget that is not rendered.
+  React.useEffect(() => {
+    if (!isAdmin) return;
+    document.documentElement.style.setProperty("--scroll-pad-bottom", "0px");
+    return () => {
+      document.documentElement.style.removeProperty("--scroll-pad-bottom");
+    };
+  }, [isAdmin]);
+
+  if (isAdmin) return null;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();

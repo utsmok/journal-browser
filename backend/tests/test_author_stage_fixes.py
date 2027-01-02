@@ -313,6 +313,8 @@ async def test_resolve_completes_keyless(db, institution_factory):
     from test_identity import _identity_fixture
 
     inst = await _identity_fixture(db, institution_factory)
+    # Keep the keyless gather path offline: pre-cache the OpenAlex I-id so
+    # resolve_institution_openalex_id does not hit live api.openalex.org.
     inst.openalex_id = "https://openalex.org/I94624287"
     # The sweep pool is the roster's confirmed authors; the fixture builds
     # no authors rows itself.

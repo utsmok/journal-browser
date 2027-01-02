@@ -14,6 +14,7 @@ export function CollapsibleCard({
   id,
   title,
   count,
+  headerActions,
   description,
   className,
   contentClassName,
@@ -23,8 +24,9 @@ export function CollapsibleCard({
   onOpenChange,
 }: {
   id: string;
-  title: React.ReactNode;
+  title: string;
   count?: number | string;
+  headerActions?: React.ReactNode;
   description?: React.ReactNode;
   className?: string;
   contentClassName?: string;
@@ -67,32 +69,41 @@ export function CollapsibleCard({
     };
   }, [id, setOpenAndNotify]);
 
+  const hasActions = Boolean(headerActions);
+
   return (
-    <Card id={id} className={cn("scroll-mt-16", className)}>
+    <Card id={id} className={cn("scroll-mt-2", className)}>
       <CardHeader className={compact ? "px-4 py-3" : undefined}>
-        <CardTitle className={compact ? "text-base" : undefined}>
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-controls={`${id}-content`}
-            onClick={() => setOpenAndNotify(!open)}
-            className="flex min-h-11 w-full flex-wrap items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] min-[1024px]:min-h-0"
-          >
-            {title}
-            {count !== undefined && (
-              <span className="rounded-full bg-[var(--muted)] px-2 py-0.5 text-xs font-medium tabular-nums text-[var(--muted-foreground)]">
-                {typeof count === "number" ? count.toLocaleString("en") : count}
-              </span>
-            )}
-            <ChevronDown
-              aria-hidden
+        <div className="flex flex-wrap items-center gap-2">
+          <CardTitle className={cn("min-w-0", !hasActions && "flex-1", compact && "text-base")}>
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls={`${id}-content`}
+              onClick={() => setOpenAndNotify(!open)}
               className={cn(
-                "ml-auto size-4 shrink-0 text-[var(--muted-foreground)] transition-transform",
-                !open && "-rotate-90",
+                "flex min-h-11 flex-wrap items-center gap-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] min-[1024px]:min-h-0",
+                hasActions ? "max-w-full" : "w-full",
               )}
-            />
-          </button>
-        </CardTitle>
+            >
+              <span>{title}</span>
+              {count !== undefined && (
+                <span className="rounded-full bg-[var(--muted)] px-2 py-0.5 text-xs font-medium tabular-nums text-[var(--muted-foreground)]">
+                  {typeof count === "number" ? count.toLocaleString("en") : count}
+                </span>
+              )}
+              <ChevronDown
+                aria-hidden
+                className={cn(
+                  "size-4 shrink-0 text-[var(--muted-foreground)] transition-transform",
+                  !hasActions && "ml-auto",
+                  !open && "-rotate-90",
+                )}
+              />
+            </button>
+          </CardTitle>
+          {hasActions && <div className="flex flex-wrap items-center gap-2">{headerActions}</div>}
+        </div>
         {description}
       </CardHeader>
       <CardContent

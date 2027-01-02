@@ -106,9 +106,9 @@ export function DetailSummaryPanel({
               {item.value}
             </dd>
             {item.sub && (
-              <div className="mt-0.5 truncate text-[11px] text-[var(--muted-foreground)]">
+              <dd className="mt-0.5 truncate text-[11px] text-[var(--muted-foreground)]">
                 {item.sub}
-              </div>
+              </dd>
             )}
           </div>
         ))}
@@ -160,7 +160,7 @@ export function DetailSummaryPanel({
   ) : null;
 
   return (
-    <section id={id} className="scroll-mt-16">
+    <section id={id} className="scroll-mt-2">
       <Card className="p-4">
         {hasTrendPanel && !expanded ? (
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">

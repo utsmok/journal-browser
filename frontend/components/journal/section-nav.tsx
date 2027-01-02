@@ -7,6 +7,7 @@ import * as React from "react";
 
 import { Hint } from "@/components/ui/hint";
 import { useInstitution } from "@/hooks/use-institution";
+import { findSectionFocusTarget, scheduleFocus } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 
 /** Store the latest directory URL + query string in sessionStorage so
@@ -42,10 +43,11 @@ export function useLastSearchHref(): string {
 }
 
 /** Highlight the id of the topmost section currently in view. */
-export function useSectionSpy(ids: string[]) {
+export function useSectionSpy(ids: string[], topOffset = 56) {
   const [active, setActive] = React.useState<string | null>(null);
   const key = ids.join(",");
   React.useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") return;
     const els = key
       .split(",")
       .map((id) => document.getElementById(id))
@@ -65,11 +67,11 @@ export function useSectionSpy(ids: string[]) {
         if (top) setActive(top.id);
       },
       // Only the band just below the sticky bar counts as "in view".
-      { rootMargin: "-56px 0px -55% 0px" },
+      { rootMargin: `-${topOffset}px 0px -55% 0px` },
     );
     els.forEach((el) => io.observe(el));
     return () => io.disconnect();
-  }, [key]);
+  }, [key, topOffset]);
   return active;
 }
 
@@ -86,16 +88,87 @@ export function SectionNav({
   backStorageKey?: string;
   backLabel?: string;
 }) {
-  const active = useSectionSpy(sections.map((s) => s.id));
+  const navRef = React.useRef<HTMLElement>(null);
+  const [navHeight, setNavHeight] = React.useState(56);
+  const active = useSectionSpy(
+    sections.map((s) => s.id),
+    navHeight,
+  );
   const t = useTranslations("journals");
   const inst = useInstitution();
+
+  React.useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+
+    const update = (entries?: ResizeObserverEntry[]) => {
+      const entry = entries?.[0];
+      const boxHeight = entry?.borderBoxSize?.[0]?.blockSize ?? entry?.contentRect?.height;
+      const rectHeight = nav.getBoundingClientRect().height;
+      const height = Math.ceil(rectHeight > 0 ? rectHeight : (boxHeight ?? 0));
+      if (height > 0) {
+        setNavHeight(height);
+        document.documentElement.style.setProperty("--scroll-pad-top", `${height + 16}px`);
+      }
+    };
+
+    update();
+
+    let ro: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(update);
+      ro.observe(nav);
+    }
+
+    return () => {
+      ro?.disconnect();
+      document.documentElement.style.removeProperty("--scroll-pad-top");
+    };
+  }, []);
+
   // Muted-foreground/primary-text both fail 4.5:1 on the navy bar, so this
   // nav speaks in white and separates the active item with weight+underline.
   const storedBackHref = useLastDirectoryHref(backStorageKey, backFallback ?? `/${inst}/`);
   const backHref = explicitBackHref ?? storedBackHref;
   const resolvedBackLabel = backLabel ?? t("nav.backToSearch");
+  const cancelFocusRef = React.useRef<(() => void) | null>(null);
+
+  React.useEffect(() => {
+    return () => {
+      cancelFocusRef.current?.();
+    };
+  }, []);
+
+  const jumpToSection = React.useCallback((id: string) => {
+    // Collapsed (default-closed) cards listen for this so a nav jump never
+    // lands on a hidden section.
+    window.dispatchEvent(new CustomEvent("jb-open-section", { detail: id }));
+    try {
+      if (window.location.hash !== `#${id}`) {
+        window.history.replaceState(null, "", `#${id}`);
+      }
+    } catch {
+      // ignore history errors in restricted environments
+    }
+    const target = document.getElementById(id);
+    if (target) {
+      const reducedMotion =
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      target.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth" });
+    }
+    cancelFocusRef.current?.();
+    cancelFocusRef.current = scheduleFocus(
+      () => {
+        const el = document.getElementById(id);
+        return el ? findSectionFocusTarget(el) : null;
+      },
+      { preventScroll: true },
+    );
+  }, []);
   return (
     <nav
+      ref={navRef}
       aria-label={t("nav.sections")}
       className="sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)]"
     >
@@ -119,10 +192,7 @@ export function SectionNav({
                 aria-current={active === s.id ? "true" : undefined}
                 onClick={(e) => {
                   e.preventDefault();
-                  document.getElementById(s.id)?.scrollIntoView({ behavior: "smooth" });
-                  // Collapsed (default-closed) cards listen for this so a
-                  // nav jump never lands on a hidden section.
-                  window.dispatchEvent(new CustomEvent("jb-open-section", { detail: s.id }));
+                  jumpToSection(s.id);
                 }}
                 className={cn(
                   "inline-block whitespace-nowrap rounded px-2 py-1 text-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white",
@@ -140,8 +210,7 @@ export function SectionNav({
           className="min-w-0 flex-1 rounded-[var(--radius)] border border-white/25 bg-white/10 px-1.5 py-1 text-xs text-white sm:hidden [&>option]:bg-[var(--card)] [&>option]:text-[var(--foreground)]"
           value={active ?? sections[0]?.id}
           onChange={(e) => {
-            document.getElementById(e.target.value)?.scrollIntoView({ behavior: "smooth" });
-            window.dispatchEvent(new CustomEvent("jb-open-section", { detail: e.target.value }));
+            jumpToSection(e.target.value);
           }}
         >
           {sections.map((s) => (

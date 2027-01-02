@@ -262,6 +262,9 @@ export function WorkIdentitiesPanel({
           <span aria-live="polite">
             {t("workIdentities.bulkSelected", { count: checked.size })}
           </span>
+          <label htmlFor="work-identity-bulk-note" className="sr-only">
+            {t("workIdentities.bulkNoteLabel")}
+          </label>
           <Input
             id="work-identity-bulk-note"
             placeholder={t("workIdentities.bulkNotePlaceholder")}

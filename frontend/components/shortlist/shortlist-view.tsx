@@ -19,6 +19,7 @@ import { useInstitution } from "@/hooks/use-institution";
 import { useSiteMeta } from "@/hooks/use-site-meta";
 import { useYearRange } from "@/hooks/use-year-filter";
 import { errorMessage } from "@/lib/api";
+import { focusElement } from "@/lib/focus";
 import {
   clearShortlist,
   downloadCsv,
@@ -62,6 +63,8 @@ export function ShortlistView({
   const [copyResult, setCopyResult] = React.useState<{ copied: boolean; url: string } | null>(null);
   const [exportFailed, setExportFailed] = React.useState<"ris" | "bibtex" | null>(null);
   const [justSaved, setJustSaved] = React.useState(false);
+  const emptyHeadingRef = React.useRef<HTMLHeadingElement>(null);
+  const pendingEmptyFocusRef = React.useRef(false);
 
   const issnLs = React.useMemo(
     () => (shared ? sharedIssnLs : entries.map((entry) => entry.issnL)),
@@ -99,6 +102,12 @@ export function ShortlistView({
   const unavailable = rows.filter((row) => row.item === null).length;
   const toAdd = sharedIssnLs.filter((issnL) => !savedByIssn.has(issnL)).length;
 
+  React.useEffect(() => {
+    if (!hydrated || listLength !== 0 || !pendingEmptyFocusRef.current) return;
+    pendingEmptyFocusRef.current = false;
+    focusElement(emptyHeadingRef.current);
+  }, [hydrated, listLength]);
+
   const copyLink = async () => {
     const url = `${window.location.origin}${shareHref(inst, issnLs)}`;
     try {
@@ -123,7 +132,7 @@ export function ShortlistView({
 
   let body: React.ReactNode = null;
   if (hydrated && listLength === 0) {
-    body = <EmptyState shared={shared} inst={inst} />;
+    body = <EmptyState shared={shared} inst={inst} headingRef={emptyHeadingRef} />;
   } else if (hydrated && listLength > 0 && query.data) {
     body = (
       <>
@@ -197,8 +206,10 @@ export function ShortlistView({
               size="sm"
               className="ml-auto gap-1.5 text-[var(--destructive)] hover:bg-transparent hover:text-[var(--destructive)] hover:underline"
               onClick={() => {
-                if (window.confirm(t("confirmClear", { count: entries.length })))
+                if (window.confirm(t("confirmClear", { count: entries.length }))) {
+                  pendingEmptyFocusRef.current = true;
                   clearShortlist(inst);
+                }
               }}
             >
               <Trash2 aria-hidden className="size-3.5" />
@@ -256,7 +267,14 @@ export function ShortlistView({
         <ShortlistTable
           rows={rows}
           inst={inst}
-          onRemove={shared ? undefined : (row) => removeJournal(inst, row.issnL)}
+          onRemove={
+            shared
+              ? undefined
+              : (row) => {
+                  if (entries.length <= 1) pendingEmptyFocusRef.current = true;
+                  removeJournal(inst, row.issnL);
+                }
+          }
         />
       </>
     );
@@ -299,13 +317,23 @@ export function ShortlistView({
   );
 }
 
-function EmptyState({ shared, inst }: { shared: boolean; inst: string }) {
+function EmptyState({
+  shared,
+  inst,
+  headingRef,
+}: {
+  shared: boolean;
+  inst: string;
+  headingRef: React.RefObject<HTMLHeadingElement | null>;
+}) {
   const t = useTranslations("shortlist");
   return (
     <Card>
       <CardContent className="flex flex-col items-start gap-3 py-10 sm:items-center sm:text-center">
         <Bookmark aria-hidden className="size-8 text-[var(--muted-foreground)]" />
-        <h2 className="text-lg font-semibold">{shared ? t("shared.empty") : t("empty.title")}</h2>
+        <h2 ref={headingRef} className="text-lg font-semibold">
+          {shared ? t("shared.empty") : t("empty.title")}
+        </h2>
         {!shared && (
           <p className="max-w-md text-sm text-[var(--muted-foreground)]">{t("empty.body")}</p>
         )}

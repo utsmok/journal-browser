@@ -1155,9 +1155,9 @@ function JournalPageInner() {
                           ? metrics.fwci_avg.toFixed(2)
                           : "—"}
                       </dd>
-                      <div className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">
+                      <dd className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">
                         {t("metrics.fwciN", { count: metrics.fwci_n })}
-                      </div>
+                      </dd>
                     </div>
                   )}
                   {openaire && (
@@ -1201,9 +1201,9 @@ function JournalPageInner() {
                       {latestSjr.sjr !== null ? latestSjr.sjr.toFixed(3) : "—"}
                     </dd>
                     {latestSjr.year && (
-                      <div className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">
+                      <dd className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">
                         {latestSjr.year}
-                      </div>
+                      </dd>
                     )}
                   </div>
                   <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--muted)]/35 px-3 py-2">

@@ -1,7 +1,13 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 
 import { buttonVariants } from "@/components/ui/button";
+import { notFoundMetadata } from "@/lib/page-meta";
+
+export async function generateMetadata(): Promise<Metadata> {
+  return notFoundMetadata();
+}
 
 /** 404 for site pages: reached through notFound() and the catch-all route.
  * The bare app/not-found.tsx at the root only covers the mapper group. */

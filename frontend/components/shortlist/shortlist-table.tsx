@@ -12,6 +12,7 @@ import { useSiteMeta } from "@/hooks/use-site-meta";
 import { useYearRange } from "@/hooks/use-year-filter";
 import type { JournalBatchItem } from "@/lib/api";
 import { displayPublisherName } from "@/lib/deal-links";
+import { focusElement } from "@/lib/focus";
 import { apcAmount, formatApc, formatDate, formatInt } from "@/lib/format";
 import { csvText, type CsvValue } from "@/lib/shortlist";
 import { cn } from "@/lib/utils";
@@ -226,10 +227,35 @@ export function ShortlistTable({
   const text = useShortlistLabels();
   const { columns: c } = text;
   const withAdded = rows.some((row) => row.addedAt !== null);
+  const tableRef = React.useRef<HTMLTableElement>(null);
+  const pendingFocusIssnRef = React.useRef<string | null>(null);
+
+  React.useEffect(() => {
+    const targetIssn = pendingFocusIssnRef.current;
+    if (!targetIssn) return;
+    pendingFocusIssnRef.current = null;
+    const buttons = tableRef.current?.querySelectorAll<HTMLButtonElement>(
+      "button[data-shortlist-remove]",
+    );
+    const match = buttons
+      ? Array.from(buttons).find((btn) => btn.dataset.shortlistRemove === targetIssn)
+      : undefined;
+    focusElement(match);
+  }, [rows]);
+
+  const handleRemove = React.useMemo(() => {
+    if (!onRemove) return undefined;
+    return (row: ShortlistRow) => {
+      const idx = rows.findIndex((r) => r.issnL === row.issnL);
+      const nextTarget = idx >= 0 ? (rows[idx + 1]?.issnL ?? rows[idx - 1]?.issnL ?? null) : null;
+      pendingFocusIssnRef.current = nextTarget;
+      onRemove(row);
+    };
+  }, [onRemove, rows]);
 
   return (
     <div className="md:overflow-x-auto">
-      <table className="shortlist-table w-full text-sm">
+      <table ref={tableRef} className="shortlist-table w-full text-sm">
         {/* Visually hidden below md: the cells carry their own column names. */}
         <thead className="sr-only md:not-sr-only">
           <tr className="border-b border-[var(--border)]">
@@ -268,7 +294,7 @@ export function ShortlistTable({
               inst={inst}
               text={text}
               withAdded={withAdded}
-              onRemove={onRemove}
+              onRemove={handleRemove}
             />
           ))}
         </tbody>
@@ -441,6 +467,7 @@ function JournalRow({
         >
           <button
             type="button"
+            data-shortlist-remove={row.issnL}
             onClick={() => onRemove(row)}
             aria-label={t("actions.remove", { title })}
             title={t("actions.remove", { title })}

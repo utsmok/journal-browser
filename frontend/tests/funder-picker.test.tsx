@@ -172,12 +172,51 @@ describe("FunderPicker", () => {
     renderPicker();
 
     const detailLink = screen.getByRole("link", {
-      name: "Open funder page for Wellcome Trust",
+      name: "View funder page for Wellcome Trust",
     });
     expect(detailLink).toHaveAttribute("href", "/ut/funders/10");
+    expect(detailLink).toHaveTextContent(common.funder.view);
+    expect(detailLink.getAttribute("aria-label")).toContain(detailLink.textContent ?? "");
 
     const clearBtn = screen.getByRole("button", { name: "Clear funder Wellcome Trust" });
     fireEvent.click(clearBtn);
     expect(setFunderMock).toHaveBeenCalledWith(null);
+  });
+
+  it("moves focus to the clear button on selection and back to the combobox input on clear", () => {
+    const { rerender } = renderPicker();
+    const input = screen.getByRole("combobox", { name: common.funder.inputLabel });
+    // Initial mount must not steal focus.
+    expect(document.activeElement).not.toBe(input);
+
+    input.focus();
+    fireEvent.change(input, { target: { value: "we" } });
+    act(() => {
+      vi.advanceTimersByTime(160);
+    });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(setFunderMock).toHaveBeenCalledWith({ id: 10, name: "Wellcome Trust" });
+
+    currentFunder = { id: 10, name: "Wellcome Trust" };
+    rerender(
+      <NextIntlClientProvider locale="en" messages={{ common }}>
+        <FunderPicker />
+      </NextIntlClientProvider>,
+    );
+    const clearBtn = screen.getByRole("button", { name: "Clear funder Wellcome Trust" });
+    expect(document.activeElement).toBe(clearBtn);
+
+    fireEvent.click(clearBtn);
+    expect(setFunderMock).toHaveBeenCalledWith(null);
+
+    currentFunder = null;
+    rerender(
+      <NextIntlClientProvider locale="en" messages={{ common }}>
+        <FunderPicker />
+      </NextIntlClientProvider>,
+    );
+    const restoredInput = screen.getByRole("combobox", { name: common.funder.inputLabel });
+    expect(document.activeElement).toBe(restoredInput);
   });
 });
