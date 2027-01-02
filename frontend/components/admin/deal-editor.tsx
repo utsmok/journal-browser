@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
+import { StatusMessage } from "@/components/ui/status-message";
 import {
   Table,
   TableBody,
@@ -703,8 +704,12 @@ export function DealEditor({
         <Button onClick={() => void save()} disabled={saving}>
           {saving ? t("deals.saving") : t("deals.save")}
         </Button>
-        {saved && <span className="text-sm text-muted-foreground">{t("deals.saved")}</span>}
-        {error && <span className="text-sm text-destructive">{error}</span>}
+        <StatusMessage variant="status" inline className="text-sm text-muted-foreground">
+          {saved ? t("deals.saved") : null}
+        </StatusMessage>
+        <StatusMessage variant="error" inline className="text-sm">
+          {error}
+        </StatusMessage>
       </div>
 
       <div className="space-y-2 border-t border-[var(--border)] pt-4">
@@ -929,7 +934,9 @@ export function CreateDealForm({
         <Button variant="ghost" onClick={onCancel} disabled={saving}>
           {t("deals.cancel")}
         </Button>
-        {error && <span className="text-sm text-destructive">{error}</span>}
+        <StatusMessage variant="error" inline className="text-sm">
+          {error}
+        </StatusMessage>
       </div>
     </div>
   );

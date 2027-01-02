@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Hint, InfoTip } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
+import { StatusMessage } from "@/components/ui/status-message";
 import {
   Table,
   TableBody,
@@ -246,15 +247,15 @@ export function WorkIdentitiesPanel({
           onChange={(event) => setReviewer(event.target.value)}
           className="h-9 w-56"
         />
-        <span className="text-[var(--muted-foreground)]" aria-live="polite">
+        <StatusMessage variant="status" inline className="text-[var(--muted-foreground)]">
           {loading ? t("loading") : t("workIdentities.rowsCount", { count: total })}
-        </span>
-        {error && <p className="text-sm text-destructive">{error}</p>}
-        {notice && (
-          <p className="text-sm" aria-live="polite">
-            {notice}
-          </p>
-        )}
+        </StatusMessage>
+        <StatusMessage variant="error" inline className="text-sm">
+          {error}
+        </StatusMessage>
+        <StatusMessage variant="status" inline className="text-sm">
+          {notice}
+        </StatusMessage>
       </div>
       {checked.size > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-sm">

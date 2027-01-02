@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { StatusMessage } from "@/components/ui/status-message";
 import {
   AdminError,
   adminGet,
@@ -401,13 +402,15 @@ function SettingsForm({
         <Button onClick={() => void save()} disabled={saving}>
           {saving ? t("settings.saving") : t("settings.save")}
         </Button>
-        {saved && <span className="text-sm text-muted-foreground">{t("settings.saved")}</span>}
-        {rebuilt !== null && (
-          <span className="text-sm text-muted-foreground">
-            {t("settings.rematerialized", { count: rebuilt })}
-          </span>
-        )}
-        {error && <span className="text-sm text-destructive">{error}</span>}
+        <StatusMessage variant="status" inline className="text-sm text-muted-foreground">
+          {saved ? t("settings.saved") : null}
+        </StatusMessage>
+        <StatusMessage variant="status" inline className="text-sm text-muted-foreground">
+          {rebuilt !== null ? t("settings.rematerialized", { count: rebuilt }) : null}
+        </StatusMessage>
+        <StatusMessage variant="error" inline className="text-sm">
+          {error}
+        </StatusMessage>
       </div>
     </div>
   );

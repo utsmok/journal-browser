@@ -13,6 +13,7 @@ import {
 } from "@/components/shortlist/shortlist-table";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { StatusMessage } from "@/components/ui/status-message";
 import { useJournalBatch } from "@/hooks/use-api";
 import { useInstitution } from "@/hooks/use-institution";
 import { useSiteMeta } from "@/hooks/use-site-meta";
@@ -126,29 +127,13 @@ export function ShortlistView({
     setJustSaved(true);
   };
 
-  const loading = (
-    <p role="status" className="py-10 text-sm text-[var(--muted-foreground)]">
-      {t("states.loading")}
-    </p>
-  );
+  const isLoading = !hydrated || (listLength > 0 && !query.data && !query.isError);
+  const isInitialError = hydrated && listLength > 0 && !query.data && query.isError;
 
-  let body: React.ReactNode;
-  if (!hydrated) {
-    body = loading;
-  } else if (listLength === 0) {
+  let body: React.ReactNode = null;
+  if (hydrated && listLength === 0) {
     body = <EmptyState shared={shared} inst={inst} headingRef={emptyHeadingRef} />;
-  } else if (!query.data) {
-    body = query.isError ? (
-      <div className="rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] p-6">
-        <p className="text-[var(--destructive)]">{errorMessage(tc, query.error)}</p>
-        <Button variant="outline" size="sm" className="mt-3" onClick={() => void query.refetch()}>
-          {t("states.retry")}
-        </Button>
-      </div>
-    ) : (
-      loading
-    );
-  } else {
+  } else if (hydrated && listLength > 0 && query.data) {
     body = (
       <>
         <div className="shortlist-actions mb-4 flex flex-wrap items-center gap-2">
@@ -232,43 +217,48 @@ export function ShortlistView({
             </Button>
           )}
         </div>
-        {shared && toAdd === 0 && (
-          <p role="status" className={NOTICE}>
-            {justSaved
+        <StatusMessage variant="status" className={NOTICE}>
+          {shared && toAdd === 0
+            ? justSaved
               ? t("shared.savedStatus")
-              : t("shared.allSaved", { count: sharedIssnLs.length })}
-          </p>
-        )}
-        {copyResult && (
-          <div role="status" className={`${NOTICE} shortlist-screen`}>
-            <p>{copyResult.copied ? t("actions.linkCopied") : t("actions.linkCopyFailed")}</p>
-            {!copyResult.copied && (
-              <input
-                readOnly
-                value={copyResult.url}
-                onFocus={(event) => event.currentTarget.select()}
-                aria-label={t("actions.copyLink")}
-                className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] px-2 py-1 font-mono text-xs"
-              />
-            )}
-          </div>
-        )}
-        {exportFailed && (
-          <p role="status" className={NOTICE}>
-            {t("actions.exportFailed", { format: exportFailed === "ris" ? "RIS" : "BibTeX" })}
-          </p>
-        )}
-        {query.isError && (
-          <p
-            role="alert"
-            className="mb-3 flex flex-wrap items-center gap-2 text-sm text-[var(--destructive)]"
-          >
-            {errorMessage(tc, query.error)}
+              : t("shared.allSaved", { count: sharedIssnLs.length })
+            : null}
+        </StatusMessage>
+        <div className={copyResult ? `${NOTICE} shortlist-screen` : undefined}>
+          <StatusMessage variant="status">
+            {copyResult
+              ? copyResult.copied
+                ? t("actions.linkCopied")
+                : t("actions.linkCopyFailed")
+              : null}
+          </StatusMessage>
+          {copyResult && !copyResult.copied && (
+            <input
+              readOnly
+              value={copyResult.url}
+              onFocus={(event) => event.currentTarget.select()}
+              aria-label={t("actions.copyLink")}
+              className="mt-1 w-full rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] px-2 py-1 font-mono text-xs"
+            />
+          )}
+        </div>
+        <StatusMessage variant="status" className={NOTICE}>
+          {exportFailed
+            ? t("actions.exportFailed", { format: exportFailed === "ris" ? "RIS" : "BibTeX" })
+            : null}
+        </StatusMessage>
+        <div
+          className={query.isError ? "mb-3 flex flex-wrap items-center gap-2 text-sm" : undefined}
+        >
+          <StatusMessage variant="error" inline>
+            {query.isError ? errorMessage(tc, query.error) : null}
+          </StatusMessage>
+          {query.isError && (
             <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
               {t("states.retry")}
             </Button>
-          </p>
-        )}
+          )}
+        </div>
         {unavailable > 0 && (
           <p className={`${NOTICE} text-[var(--muted-foreground)]`}>
             {t("unavailableNotice", { count: unavailable, institution: site.name })}
@@ -303,6 +293,25 @@ export function ShortlistView({
           <p className="mt-2 text-sm font-medium">{t("count", { count: listLength })}</p>
         )}
       </header>
+      <StatusMessage variant="status" className="py-10 text-sm text-[var(--muted-foreground)]">
+        {isLoading ? t("states.loading") : null}
+      </StatusMessage>
+      <div
+        className={
+          isInitialError
+            ? "rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] p-6"
+            : undefined
+        }
+      >
+        <StatusMessage variant="error">
+          {isInitialError ? errorMessage(tc, query.error) : null}
+        </StatusMessage>
+        {isInitialError && (
+          <Button variant="outline" size="sm" className="mt-3" onClick={() => void query.refetch()}>
+            {t("states.retry")}
+          </Button>
+        )}
+      </div>
       {body}
     </div>
   );

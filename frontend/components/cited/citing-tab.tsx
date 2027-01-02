@@ -18,6 +18,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Hint } from "@/components/ui/hint";
 import { Input } from "@/components/ui/input";
 import { SortHead } from "@/components/ui/sort-head";
+import { StatusMessage } from "@/components/ui/status-message";
 import {
   Table,
   TableBody,
@@ -682,9 +683,9 @@ export function CitingTab({ params, update }: { params: CitedParams; update: Upd
             aria-label={t("tabs.citing.searchPlaceholder")}
             className="h-8 w-64 text-xs"
           />
-          <p className="text-[var(--muted-foreground)]">
+          <StatusMessage variant="status" className="text-[var(--muted-foreground)]">
             {t("tabs.citing.worksCount", { total: formatInt(total) })}
-          </p>
+          </StatusMessage>
         </div>
 
         <Card className="relative mt-3 overflow-hidden">
