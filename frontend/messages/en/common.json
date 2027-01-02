@@ -55,7 +55,8 @@
     "switchToLight": "Switch to light mode",
     "switchToDark": "Switch to dark mode",
     "switchToSystem": "Switch to system theme",
-    "label": "Theme: {mode}"
+    "label": "Theme: {mode}",
+    "buttonLabel": "Theme: {mode}. {action}"
   },
   "yearFilter": {
     "shortLabel": "Years",
@@ -231,6 +232,7 @@
   "sourceNote": {
     "fallbackLabel": "Source",
     "moreInfo": "More info",
+    "moreInfoFor": "More info about {code}",
     "howBuiltHeading": "How this data is built",
     "howListLabel": "How this list is built",
     "explain": {
@@ -282,7 +284,7 @@
     "fallbackName": "Funder {id}",
     "textOnlyPolicy": " (text-only policy)",
     "worksTitle": "{count, plural, one {# work from this institution credits this funder} other {# works from this institution credit this funder}}",
-    "openPageTitle": "Open funder page for {name}",
+    "openPageTitle": "View funder page for {name}",
     "view": "View"
   },
   "pagination": {

@@ -8,7 +8,7 @@ import * as React from "react";
 import { DealBadge, FunderFitBadge, OaTypeBadge } from "@/components/badges";
 import { ShortlistToggle } from "@/components/shortlist/shortlist-toggle";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { encodeNamePath, type RecommendedJournal, type RecommendReason } from "@/lib/api";
 import { formatInt } from "@/lib/format";
@@ -208,11 +208,12 @@ export function PodiumJournalCard({
             ))}
           </div>
 
-          <Link href={journalHref}>
-            <Button variant={featured ? "default" : "outline"} size="sm">
-              {t("results.viewDetails")}
-              <ArrowRight aria-hidden className="size-3.5" />
-            </Button>
+          <Link
+            href={journalHref}
+            className={buttonVariants({ variant: featured ? "default" : "outline", size: "sm" })}
+          >
+            {t("results.viewDetails")}
+            <ArrowRight aria-hidden className="size-3.5" />
           </Link>
         </div>
       </CardContent>
@@ -305,11 +306,9 @@ export function RunnerUpJournalRow({
               className={cn("size-3.5 transition-transform", open && "rotate-180")}
             />
           </Button>
-          <Link href={journalHref}>
-            <Button variant="outline" size="sm">
-              {t("results.viewDetails")}
-              <ArrowRight aria-hidden className="size-3.5" />
-            </Button>
+          <Link href={journalHref} className={buttonVariants({ variant: "outline", size: "sm" })}>
+            {t("results.viewDetails")}
+            <ArrowRight aria-hidden className="size-3.5" />
           </Link>
         </div>
       </div>

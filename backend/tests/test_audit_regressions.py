@@ -87,8 +87,9 @@ async def test_full_sweep_keeps_pre_window_imports(db, monkeypatch):
         yield
 
     monkeypatch.setattr("journal_browser.harvest.pure.pipeline._oai_pages", fake_oai_pages)
-    window_years = list(range(inst.data_window_start, date.today().year + 1))
-    stats = await harvest_pure_years(db, inst, window_years, full_sweep=True)
+    stats = await harvest_pure_years(
+        db, inst, list(range(2024, date.today().year + 1)), full_sweep=True
+    )
     await db.commit()
     assert stats["retired"] == 0
     work = (await db.execute(select(Work).where(Work.pure_uuid == "old-work"))).scalar_one()

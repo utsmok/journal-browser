@@ -172,9 +172,11 @@ describe("FunderPicker", () => {
     renderPicker();
 
     const detailLink = screen.getByRole("link", {
-      name: "Open funder page for Wellcome Trust",
+      name: "View funder page for Wellcome Trust",
     });
     expect(detailLink).toHaveAttribute("href", "/ut/funders/10");
+    expect(detailLink).toHaveTextContent(common.funder.view);
+    expect(detailLink.getAttribute("aria-label")).toContain(detailLink.textContent ?? "");
 
     const clearBtn = screen.getByRole("button", { name: "Clear funder Wellcome Trust" });
     fireEvent.click(clearBtn);
