@@ -182,7 +182,7 @@ The semantic search does not query Postgres. The backend holds the embeddings of
 
 ### Literature mapper
 
-The literature mapper at `/mapper` is a search workspace for one research question. You enter a question, papers you already know (seeds), search terms and a scope; **Update results** runs keyword search, OpenAlex meaning search, references and citing works of your papers, OpenAlex related works and Semantic Scholar recommendations, then ranks the combined list with a weighted reciprocal rank fusion and explains each result. Tabs keep screening, the Boolean search string with its exports, and the methods-by-targets gap map. A typical run costs about $0.01 of OpenAlex spend; repeated runs reuse stored data. It is off by default; `JB_ENABLE_MAPPER=false` answers 404 on `/mapper` and `/api/v1/mapper`.
+The literature mapper at `/mapper` is a search workspace for one research question. You enter a question, papers you already know (seeds), search terms and a scope; **Update results** runs keyword search, OpenAlex meaning search, references and citing works of your papers, OpenAlex related works and Semantic Scholar recommendations, then ranks the combined list with a weighted reciprocal rank fusion and explains each result. Tabs keep screening, the Boolean search string with its exports, and the methods-by-targets gap map. A typical run costs about $0.01 of OpenAlex spend; repeated runs reuse stored data. It is off by default; `JB_ENABLE_MAPPER=false` answers 404 on `/mapper` and `/api/v1/mapper`. The pages and the API need the admin login (`JB_ADMIN_PASSWORD`); only `/api/v1/mapper/status` is open.
 
 | Variable | What it is | Default |
 |---|---|---|

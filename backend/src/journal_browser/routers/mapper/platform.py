@@ -25,6 +25,9 @@ from . import schemas
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["mapper"])
+#: Open without the admin login: the page reads it on the server, where no
+#: token exists, to answer 404 while the mapper is off.
+public = APIRouter(tags=["mapper"])
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ProjectDep = Annotated[MapperProject, Depends(context.mapper_context)]
@@ -45,7 +48,7 @@ def _project_out(project: MapperProject) -> schemas.ProjectOut:
     )
 
 
-@router.get("/status", response_model=schemas.StatusOut)
+@public.get("/status", response_model=schemas.StatusOut)
 async def status() -> schemas.StatusOut:
     """Feature on plus the knobs a client needs before its first call."""
     settings = get_settings()

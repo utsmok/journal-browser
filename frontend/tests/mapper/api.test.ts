@@ -45,6 +45,15 @@ describe("mapper api client", () => {
     );
   });
 
+  it("sends the stored admin token", async () => {
+    window.sessionStorage.setItem("jb-admin-token", "tok");
+    const fetchMock = vi.fn(async (_url: RequestInfo, _init: RequestInit) => jsonOk({ id: "p1" }));
+    vi.stubGlobal("fetch", fetchMock);
+    await mapperGet("/projects/p1");
+    const headers = new Headers(fetchMock.mock.calls[0][1].headers);
+    expect(headers.get("Authorization")).toBe("Bearer tok");
+  });
+
   it("posts a JSON body", async () => {
     const fetchMock = vi.fn(async (_url: RequestInfo, _init: RequestInit) => jsonOk({ id: "p2" }));
     vi.stubGlobal("fetch", fetchMock);
