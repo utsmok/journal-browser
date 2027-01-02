@@ -31,7 +31,14 @@ import { readCuration, type Curation, type GapRules } from "@/lib/mapper/curatio
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Tab, TabList, TabPanel, Tabs } from "@/components/ui/tabs";
-import { ApiError, mapperGet, mapperPatch, mapperPost, mapperPut } from "@/lib/mapper/api";
+import {
+  ApiError,
+  mapperGet,
+  mapperPatch,
+  mapperPost,
+  mapperPut,
+  mapperText,
+} from "@/lib/mapper/api";
 import { cn } from "@/lib/utils";
 
 type MapViewOut = {
@@ -215,6 +222,16 @@ export default function Stage() {
     [overrides, projectId],
   );
 
+  const exportMap = async (format: "csv" | "json") => {
+    try {
+      const text = await mapperText(`/projects/${projectId}/map/export`, { format });
+      const mime = format === "csv" ? "text/csv" : "application/json";
+      downloadText(`journal-browser-map-${projectId}.${format}`, text, `${mime};charset=utf-8`);
+    } catch {
+      setLoadError("The download failed.");
+    }
+  };
+
   const exportMatrixImage = React.useCallback(
     async (format: "png" | "svg") => {
       if (!data) return;
@@ -337,20 +354,20 @@ export default function Stage() {
               ))}
             </TabList>
             <div className="flex flex-wrap items-center gap-2">
-              <a
-                href={`/api/v1/mapper/projects/${projectId}/map/export?format=csv`}
-                download
+              <button
+                type="button"
+                onClick={() => void exportMap("csv")}
                 className="text-xs text-[var(--primary-text)] underline-offset-2 hover:underline"
               >
                 Download matrix CSV
-              </a>
-              <a
-                href={`/api/v1/mapper/projects/${projectId}/map/export?format=json`}
-                download
+              </button>
+              <button
+                type="button"
+                onClick={() => void exportMap("json")}
                 className="text-xs text-[var(--primary-text)] underline-offset-2 hover:underline"
               >
                 Download map JSON
-              </a>
+              </button>
               <Button
                 variant="outline"
                 size="sm"
