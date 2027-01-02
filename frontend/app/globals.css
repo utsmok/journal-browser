@@ -211,27 +211,18 @@ dialog::backdrop {
 }
 
 /*
-  Lock badge kinetics: every so often each shackle slams shut, holds, and
-  springs back open with a sparkle burst; hovering a badge or facet row
-  replays the cycle immediately. Keyframes animate deltas around the static
-  pose (--rot/--ty set inline per state), so a static pose survives when
-  animations are off. --d staggers the four states; hover restarts by
-  swapping to the -go keyframes (a name change restarts a CSS animation).
+  Lock badge kinetics: icons stay static while idle; hovering or focusing a
+  badge or facet row plays a single brief lock cycle (<= 2s). Keyframes animate
+  deltas around the static pose (--rot/--ty set inline per state), so the static
+  pose survives when animations are off or suppressed by prefers-reduced-motion.
 */
 .jb-shackle {
   transform-box: view-box;
   transform-origin: 3px 6.6px;
-  animation: jb-lock-cycle 7s linear infinite;
-  animation-delay: var(--d, 0s);
-}
-.jb-shackle-locked {
-  animation-name: jb-lock-rattle;
 }
 .jb-sparkle {
   transform-box: fill-box;
   transform-origin: center;
-  animation: jb-sparkle-pop 7s linear infinite;
-  animation-delay: var(--d, 0s);
 }
 .jb-badge,
 .jb-chip-row {
@@ -241,20 +232,38 @@ dialog::backdrop {
   transform: translateY(-1px);
 }
 .jb-badge:hover .jb-shackle,
-.jb-chip-row:hover .jb-shackle {
-  animation-name: jb-lock-cycle-go;
+.jb-badge:focus-within .jb-shackle,
+.jb-chip-row:hover .jb-shackle,
+.jb-chip-row:focus-within .jb-shackle {
+  animation: jb-lock-cycle 1.4s linear 1;
 }
 .jb-badge:hover .jb-shackle-locked,
-.jb-chip-row:hover .jb-shackle-locked {
-  animation-name: jb-lock-rattle-go;
+.jb-badge:focus-within .jb-shackle-locked,
+.jb-chip-row:hover .jb-shackle-locked,
+.jb-chip-row:focus-within .jb-shackle-locked {
+  animation: jb-lock-rattle 0.7s linear 1;
 }
 .jb-badge:hover .jb-sparkle,
-.jb-chip-row:hover .jb-sparkle {
-  animation-name: jb-sparkle-pop-go;
+.jb-badge:focus-within .jb-sparkle,
+.jb-chip-row:hover .jb-sparkle,
+.jb-chip-row:focus-within .jb-sparkle {
+  animation: jb-sparkle-pop 1.4s linear 1;
 }
 @media (prefers-reduced-motion: reduce) {
   .jb-shackle,
-  .jb-sparkle {
+  .jb-sparkle,
+  .jb-badge:hover .jb-shackle,
+  .jb-badge:focus-within .jb-shackle,
+  .jb-chip-row:hover .jb-shackle,
+  .jb-chip-row:focus-within .jb-shackle,
+  .jb-badge:hover .jb-shackle-locked,
+  .jb-badge:focus-within .jb-shackle-locked,
+  .jb-chip-row:hover .jb-shackle-locked,
+  .jb-chip-row:focus-within .jb-shackle-locked,
+  .jb-badge:hover .jb-sparkle,
+  .jb-badge:focus-within .jb-sparkle,
+  .jb-chip-row:hover .jb-sparkle,
+  .jb-chip-row:focus-within .jb-sparkle {
     animation: none;
   }
   .jb-badge:hover {
@@ -267,50 +276,47 @@ dialog::backdrop {
     transform: translate(0, 0) rotate(0deg);
     animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.4);
   }
-  3.5% {
+  18% {
     transform: translate(0, calc(var(--ty, 0px) * -1)) rotate(calc(var(--rot, 0deg) * -1));
     animation-timing-function: cubic-bezier(0.2, 0.8, 0.4, 1);
   }
-  5% {
+  25% {
     transform: translate(0, 0.3px) rotate(1.5deg);
   }
-  6.5% {
+  33% {
     transform: translate(0, 0) rotate(0deg);
   }
-  11% {
+  55% {
     transform: translate(0, 0) rotate(0deg);
     animation-timing-function: cubic-bezier(0.2, 0.6, 0.3, 1);
   }
-  14.5% {
+  73% {
     transform: translate(0, calc(var(--ty, 0px) * 0.5)) rotate(calc(var(--rot, 0deg) * 1.3));
     animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1.4);
   }
-  16.5% {
+  83% {
     transform: translate(0, 0) rotate(calc(var(--rot, 0deg) * -0.06));
   }
-  19% {
-    transform: translate(0, 0) rotate(0deg);
-  }
+  95%,
   100% {
     transform: translate(0, 0) rotate(0deg);
   }
 }
 @keyframes jb-lock-rattle {
   0%,
-  3% {
+  20% {
     transform: translate(0, 0) rotate(0deg);
     animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.4);
   }
-  4.5% {
+  40% {
     transform: translate(0, 0.3px) rotate(2.5deg);
   }
-  6% {
+  60% {
     transform: translate(0, 0.1px) rotate(-1.8deg);
   }
-  7.5% {
+  80% {
     transform: translate(0, 0) rotate(1deg);
   }
-  9%,
   100% {
     transform: translate(0, 0) rotate(0deg);
   }
@@ -321,100 +327,20 @@ dialog::backdrop {
     opacity: 1;
     animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.4);
   }
-  3.5%,
-  13% {
+  18%,
+  65% {
     transform: scale(0);
     opacity: 0;
   }
-  15% {
+  75% {
     transform: scale(1.55);
     opacity: 1;
     animation-timing-function: cubic-bezier(0.3, 0, 0.5, 1.3);
   }
-  17.5% {
+  88% {
     transform: scale(0.85);
   }
-  19.5%,
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-/* Hover variants: identical frames under a second name so :hover restarts
-   the cycle from its beginning instead of jumping mid-flight. */
-@keyframes jb-lock-cycle-go {
-  0% {
-    transform: translate(0, 0) rotate(0deg);
-    animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.4);
-  }
-  3.5% {
-    transform: translate(0, calc(var(--ty, 0px) * -1)) rotate(calc(var(--rot, 0deg) * -1));
-    animation-timing-function: cubic-bezier(0.2, 0.8, 0.4, 1);
-  }
-  5% {
-    transform: translate(0, 0.3px) rotate(1.5deg);
-  }
-  6.5% {
-    transform: translate(0, 0) rotate(0deg);
-  }
-  11% {
-    transform: translate(0, 0) rotate(0deg);
-    animation-timing-function: cubic-bezier(0.2, 0.6, 0.3, 1);
-  }
-  14.5% {
-    transform: translate(0, calc(var(--ty, 0px) * 0.5)) rotate(calc(var(--rot, 0deg) * 1.3));
-    animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1.4);
-  }
-  16.5% {
-    transform: translate(0, 0) rotate(calc(var(--rot, 0deg) * -0.06));
-  }
-  19% {
-    transform: translate(0, 0) rotate(0deg);
-  }
-  100% {
-    transform: translate(0, 0) rotate(0deg);
-  }
-}
-@keyframes jb-lock-rattle-go {
-  0%,
-  3% {
-    transform: translate(0, 0) rotate(0deg);
-    animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.4);
-  }
-  4.5% {
-    transform: translate(0, 0.3px) rotate(2.5deg);
-  }
-  6% {
-    transform: translate(0, 0.1px) rotate(-1.8deg);
-  }
-  7.5% {
-    transform: translate(0, 0) rotate(1deg);
-  }
-  9%,
-  100% {
-    transform: translate(0, 0) rotate(0deg);
-  }
-}
-@keyframes jb-sparkle-pop-go {
-  0% {
-    transform: scale(1);
-    opacity: 1;
-    animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.4);
-  }
-  3.5%,
-  13% {
-    transform: scale(0);
-    opacity: 0;
-  }
-  15% {
-    transform: scale(1.55);
-    opacity: 1;
-    animation-timing-function: cubic-bezier(0.3, 0, 0.5, 1.3);
-  }
-  17.5% {
-    transform: scale(0.85);
-  }
-  19.5%,
+  98%,
   100% {
     transform: scale(1);
     opacity: 1;

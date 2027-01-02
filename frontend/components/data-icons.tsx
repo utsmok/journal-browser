@@ -9,11 +9,11 @@ const SHACKLE_TRANSFORM: Record<LockState, string | undefined> = {
   wide: "translate(0 1.3) rotate(-42 3 6.6)",
 };
 
-const SHACKLE_POSE: Record<LockState, { rot: string; ty: string; d: string }> = {
-  closed: { rot: "0deg", ty: "0px", d: "0s" },
-  ajar: { rot: "-12deg", ty: "0.4px", d: "-1.4s" },
-  open: { rot: "-25deg", ty: "0.7px", d: "-2.8s" },
-  wide: { rot: "-42deg", ty: "1.3px", d: "-4.2s" },
+const SHACKLE_POSE: Record<LockState, { rot: string; ty: string }> = {
+  closed: { rot: "0deg", ty: "0px" },
+  ajar: { rot: "-12deg", ty: "0.4px" },
+  open: { rot: "-25deg", ty: "0.7px" },
+  wide: { rot: "-42deg", ty: "1.3px" },
 };
 
 /** Icon-only access-type colors, shared across badges, filters, and detail views. */
@@ -71,7 +71,7 @@ export function LockIcon({ state }: { state: LockState }) {
       <rect x={1} y={7} width={10} height={7} rx={1.8} fill="currentColor" />
       <g
         className={`jb-shackle${state === "closed" ? " jb-shackle-locked" : ""}`}
-        style={{ "--rot": pose.rot, "--ty": pose.ty, "--d": pose.d } as React.CSSProperties}
+        style={{ "--rot": pose.rot, "--ty": pose.ty } as React.CSSProperties}
       >
         <path
           d="M3 6.6 V4.2 a3 3 0 0 1 6 0 V6.6"
@@ -86,12 +86,7 @@ export function LockIcon({ state }: { state: LockState }) {
         <path
           key={`${cx},${cy}`}
           className="jb-sparkle"
-          style={
-            {
-              "--d": pose.d,
-              animationDelay: `calc(${pose.d} - ${i * 0.05}s)`,
-            } as React.CSSProperties
-          }
+          style={i > 0 ? { animationDelay: `${i * 0.05}s` } : undefined}
           d={sparklePath(cx, cy, r)}
           fill="currentColor"
         />

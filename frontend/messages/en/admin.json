@@ -1,6 +1,8 @@
 {
   "meta": {
-    "title": "Admin"
+    "title": "Admin",
+    "sectionTitle": "{section} — Admin",
+    "sectionTitleInst": "{section} — {inst} Admin"
   },
   "brand": "Journal admin",
   "brandInst": "{inst} journal admin",
@@ -64,6 +66,7 @@
     "lastRunMetaInst": "{status}, started {started} for {instCode}",
     "recentRunsTitle": "Recent harvest runs",
     "viewAll": "View all",
+    "viewAllRunsLabel": "View all harvest runs",
     "noRuns": "No harvest runs recorded yet.",
     "flaggedTitle": "Flagged deals ({count})",
     "flaggedTitleLoading": "Flagged deals",

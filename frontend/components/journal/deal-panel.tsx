@@ -46,9 +46,9 @@ export function DealPanel({
     <CollapsibleCard
       id={id}
       compact
-      title={
+      title={publisher || t("deal.title")}
+      headerActions={
         <>
-          {publisher || t("deal.title")}
           <DealBadge covered capped={capUsageReached} />
           {deal.corresponding_authors_only && (
             <Hint content={t("deal.correspondingOnlyHint", { name: site.name })}>

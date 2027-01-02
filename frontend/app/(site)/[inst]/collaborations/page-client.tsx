@@ -14,7 +14,6 @@ import { CollaborationSources } from "@/components/collaborations/sources";
 import { EMPTY_COLLAB_FILTERS, writeCollabParams } from "@/components/collaborations/collab-params";
 import { useCollabParams } from "@/components/collaborations/use-collab-params";
 import { FilterLayout } from "@/components/filter-layout";
-import { GapCsvButton } from "@/components/gap-csv-button";
 import { LoadingBar } from "@/components/loading-bar";
 import { MobileDisclosure } from "@/components/mobile-disclosure";
 import { startNavigationProgress } from "@/components/navigation-progress";
@@ -30,8 +29,6 @@ import { useSiteMeta } from "@/hooks/use-site-meta";
 import { useYearRange } from "@/hooks/use-year-filter";
 import {
   COLLAB_PAGE_SIZE,
-  collaborationCsvHref,
-  collaborationTrendCsvHref,
   errorMessage,
   type CollabMultiKey,
   type CollaborationLead,
@@ -159,7 +156,6 @@ function PartnersPageInner() {
             {t("years.range", { from: String(from), to: String(to) })}
           </p>
         </div>
-        <GapCsvButton href={collaborationCsvHref(inst, params)} />
       </header>
 
       {/* Analytical mode bar: mega-collab size, conservative roll-up, lead, min works, deals */}
@@ -317,10 +313,7 @@ function PartnersPageInner() {
                     : "transition-opacity duration-150"
                 }
               >
-                <CollaborationOverview
-                  data={list.data}
-                  trendCsvHref={collaborationTrendCsvHref(inst, params)}
-                />
+                <CollaborationOverview data={list.data} />
               </div>
             )
           )}

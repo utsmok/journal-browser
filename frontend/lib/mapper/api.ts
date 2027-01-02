@@ -1,7 +1,7 @@
 /**
  * Fetch wrapper for the mapper API (/api/v1/mapper). Every call carries the
- * browser-stored keys in one X-Mapper-Keys header (base64 of the JSON); the
- * backend never stores or logs them. A 402 with detail "openalex_budget"
+ * admin token and the browser-stored keys, those in one X-Mapper-Keys header
+ * (base64 of the JSON); the backend never stores or logs them. A 402 with detail "openalex_budget"
  * means the server key's daily budget is spent, so the UI asks for an
  * OpenAlex key: the error dispatches KEYS_REQUIRED_EVENT and the mounted
  * keys dialog host opens.
@@ -9,6 +9,7 @@
  * Response shapes come from the generated lib/api-types.ts (npm run
  * generate); the Mapper* aliases name them for this module's callers.
  */
+import { getStoredToken, signOutExpired } from "@/lib/admin";
 import type { components } from "@/lib/api-types";
 import { loadMapperKeys, type MapperKeys } from "@/lib/mapper/keys";
 
@@ -50,30 +51,33 @@ function keysHeader(keys: MapperKeys): string | undefined {
   return present ? btoa(JSON.stringify(keys)) : undefined;
 }
 
-async function mapperFetch<T>(
+async function mapperSend(
   method: "GET" | "POST" | "PUT" | "PATCH",
   path: string,
   body?: unknown,
   params?: Record<string, string | number | boolean | undefined | null>,
   signal?: AbortSignal,
-): Promise<T> {
+): Promise<Response> {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params ?? {})) {
     if (value === undefined || value === null || value === "") continue;
     search.set(key, String(value));
   }
   const keys = keysHeader(loadMapperKeys());
+  const token = getStoredToken();
   const res = await fetch(`/api/v1/mapper${path}${search.size ? `?${search}` : ""}`, {
     method,
     cache: "no-store",
     signal,
     headers: {
       ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(keys ? { "X-Mapper-Keys": keys } : {}),
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
-  if (res.ok) return (await res.json()) as T;
+  if (res.ok) return res;
+  if (res.status === 401) signOutExpired();
   let detail: string | undefined;
   try {
     const data = (await res.json()) as { detail?: string };
@@ -83,6 +87,18 @@ async function mapperFetch<T>(
   }
   if (res.status === 402 && detail === "openalex_budget") openMapperKeysDialog("budget");
   throw new ApiError(res.status, path, detail);
+}
+
+async function mapperFetch<T>(...args: Parameters<typeof mapperSend>): Promise<T> {
+  return (await (await mapperSend(...args)).json()) as T;
+}
+
+/** The body of a file route. A plain link cannot send the admin token. */
+export async function mapperText(
+  path: string,
+  params?: Record<string, string | number | boolean | undefined | null>,
+): Promise<string> {
+  return (await mapperSend("GET", path, undefined, params)).text();
 }
 
 export function mapperGet<T>(
