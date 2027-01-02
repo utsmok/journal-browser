@@ -4,6 +4,7 @@ is served and rebuilt in the background, and a directory that cannot be
 written costs the visitor nothing."""
 
 import asyncio
+import importlib
 import os
 import time
 from pathlib import Path
@@ -12,7 +13,7 @@ import pytest
 from fastapi.responses import FileResponse, StreamingResponse
 
 from conftest import requires_db
-from journal_browser.config import get_settings
+from journal_browser.config import get_settings, reset_settings_cache
 from journal_browser.services import cache, export_cache
 
 KEY = ("export", "trend", 1)
@@ -26,6 +27,15 @@ async def landing():
     cache._stale_keys.clear()
     yield export_cache.directory
     await export_cache.clear_exports()
+
+
+@pytest.fixture
+def cited_on(monkeypatch):
+    monkeypatch.setenv("JB_ENABLE_CITED_WORKS", "true")
+    reset_settings_cache()
+    yield
+    monkeypatch.undo()
+    reset_settings_cache()
 
 
 def _stream(body: str) -> StreamingResponse:
@@ -201,15 +211,14 @@ async def _settle_revalidation() -> None:
 
 @requires_db
 async def test_csv_request_is_answered_from_the_file_after_the_first(
-    client, db, institution_factory, monkeypatch
+    client, db, institution_factory, cited_on, monkeypatch
 ):
     """The second GET of an export runs no query: it sends the file the
     first one kept, byte for byte."""
-    from journal_browser.services import collaborations
-
+    trend = importlib.import_module("journal_browser.services.cited.trend")
     await institution_factory(code="ut")
     await db.commit()
-    url = "/api/v1/ut/collaborations/trend.csv"
+    url = "/api/v1/ut/cited/trend.csv"
     first = await client.get(url)
     assert first.status_code == 200 and "content-length" not in first.headers
 
@@ -219,7 +228,7 @@ async def test_csv_request_is_answered_from_the_file_after_the_first(
         calls.append(1)
         raise AssertionError("the kept file must answer without building the document")
 
-    monkeypatch.setattr(collaborations, "_summary", counted)
+    monkeypatch.setattr(trend, "trend", counted)
     second = await client.get(url)
     assert second.status_code == 200
     assert "content-length" in second.headers
@@ -228,14 +237,14 @@ async def test_csv_request_is_answered_from_the_file_after_the_first(
 
 @requires_db
 async def test_get_of_another_build_file_is_rerun_in_the_background(
-    client, db, institution_factory
+    client, db, institution_factory, cited_on
 ):
     """The middleware: the visitor gets the previous build's file at once,
     and the same GET runs again in the background, so the file ends up
     with this build's name."""
     await institution_factory(code="ut")
     await db.commit()
-    url = "/api/v1/ut/collaborations/trend.csv"
+    url = "/api/v1/ut/cited/trend.csv"
     assert (await client.get(url)).status_code == 200
     root = export_cache.directory()
     assert root is not None

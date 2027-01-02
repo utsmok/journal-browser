@@ -12,9 +12,6 @@ enabled (default), child/inactive RORs fold into their canonical partner and
 links are deduplicated per (work, canonical partner) before any count runs.
 """
 
-import csv
-import io
-from collections.abc import AsyncIterator, Sequence
 from types import SimpleNamespace
 from typing import Any
 
@@ -61,15 +58,9 @@ from ..collaborations_detail import (
     top_partners_for_orgunit as top_partners_for_orgunit,
 )
 from ..concurrency import together
-from ..csv_export import csv_cells, csv_response, csv_stream, safe_filename
-from ..export_cache import export_hit, export_keep, export_key
 from .facets import _credit_lists, _Credits, _facet_counts, _jisc_id, _summary
 from .filters import (
-    _ORG_TYPES,
-    _PARTNER_CSV,
     _SORTS,
-    _TREND_CSV,
-    _WORK_CSV,
     AUTHOR_CAP,
     DETAIL_LIST_CAP,
     FACET_CAP,
@@ -102,10 +93,7 @@ __all__ = [
     "CollaborationFilters",
     "collaboration_detail",
     "collaboration_map",
-    "collaborations_csv",
-    "collaborations_trend_csv",
     "partner_works",
-    "partner_works_csv",
     "search_collaborations",
     "top_partners_for_author",
     "top_partners_for_orgunit",
@@ -218,15 +206,6 @@ async def _ror_details(
         "links": links[:20],
         "relationships": relationships,
     }
-
-
-def _file_stem(institution: Institution, *parts: str) -> str:
-    return safe_filename("-".join(p for p in (institution.code, *parts) if p))
-
-
-async def _csv_lines(rows: Sequence[Sequence[Any]]) -> AsyncIterator[list[str]]:
-    for row in rows:
-        yield csv_cells(row)
 
 
 async def _linked(session: AsyncSession, institution: Institution, ror: str) -> bool:
@@ -829,156 +808,3 @@ async def partner_works(
         items=[_work(r, author_links.get(r.pure_uuid)) for r in rows],
         total=int(total or 0),
     )
-
-
-async def collaborations_csv(
-    session: AsyncSession,
-    institution: Institution,
-    filters: CollaborationFilters,
-) -> Response:
-    """The filtered partner list as CSV, without paging. The body is built
-    once per filters and harvest epoch: every row carries per-partner
-    credits, so a rebuild costs seconds and the bytes never change until
-    the data does."""
-    epoch = await cache_epoch(session)
-    key = ("collab_csv_partners", institution.id, _collab_filters_key(filters), epoch)
-    body = await cache_fetch(FACET_CACHE, key, SNAPSHOT_TTL)
-    if body is None:
-        deal_rors = await _shared_deal_rors(session, institution)
-        jisc_map = await _jisc_funder_map(session)
-        selected = _selected(institution, filters, deal_rors=deal_rors)
-        total_works = await session.scalar(
-            select(func.count()).select_from(Work).where(*_work_conditions(institution, filters))
-        )
-        # Credits come from their own aggregate queries: once for every
-        # partner, not once per streamed partition.
-        credits = await _credit_lists(session, institution, selected, None, ITEM_LIST_CAP, jisc_map)
-        no_credits = _Credits([], [])
-        rows = (
-            await session.execute(_ordered(_per_partner(selected), "works", None, filters.q))
-        ).all()
-        buf = io.StringIO()
-        writer = csv.writer(buf, lineterminator="\n")
-        writer.writerow(_PARTNER_CSV)
-        for row in rows:
-            writer.writerow(
-                csv_cells(
-                    _partner_csv_row(row, credits.get(row.ror, no_credits), deal_rors, total_works)
-                )
-            )
-        body = buf.getvalue()
-        cache_put(FACET_CACHE, key, body)
-    return Response(
-        content=body,
-        media_type="text/csv",
-        headers={
-            "Content-Disposition": (
-                f'attachment; filename="{_file_stem(institution, "collaborations-partners")}.csv"'
-            )
-        },
-    )
-
-
-def _partner_csv_row(
-    row: Any, credits: _Credits, deal_rors: frozenset[str], total_works: int | None
-) -> list[Any]:
-    works = int(row.works)
-    oa_works = int(row.oa_works or 0)
-    return [
-        row.ror,
-        row.name,
-        row.org_type,
-        row.country_code,
-        row.city,
-        works,
-        int(row.home_corresponding_works or 0),
-        int(row.corresponding_works),
-        int(row.authorships or 0),
-        oa_works,
-        int(row.closed_works or 0),
-        round(oa_works / works, 4) if works else None,
-        "yes" if row.ror in deal_rors else "no",
-        round(works / total_works, 4) if total_works else None,
-        " ".join(sorted(row.sources or [])),
-        "; ".join(f.name for f in credits.funders),
-        "; ".join(p.acronym or p.code or p.funder or p.key for p in credits.projects),
-    ]
-
-
-async def collaborations_trend_csv(
-    session: AsyncSession,
-    institution: Institution,
-    filters: CollaborationFilters,
-) -> Response:
-    """One row per publication year: all works, collaborative works and their
-    domestic, open access and organisation-type split. Each `<type>_share` is
-    the share of that year's collaborative works with a partner of that type."""
-    filename = f"{_file_stem(institution, 'collaborations-trend')}.csv"
-    key = await export_key(session, "collab_trend_csv", institution.id, filters)
-    if (hit := await export_hit(key, filename)) is not None:
-        return hit
-    summary = await _summary(
-        session,
-        institution,
-        filters,
-        include_facets=False,
-        deal_rors=await _shared_deal_rors(session, institution),
-        jisc_map={},
-    )
-
-    def share(part: int, whole: int) -> float | None:
-        return round(part / whole, 4) if whole else None
-
-    table: list[list[Any]] = []
-    for y in summary["trend"]:
-        row: list[Any] = [
-            y.year,
-            y.total_works,
-            y.with_partner,
-            share(y.with_partner, y.total_works),
-            y.domestic,
-            y.international,
-            sum(getattr(y, f"oa_{st}") for st in OA_OPEN_STATUSES),
-            y.oa_closed,
-        ]
-        for kind in _ORG_TYPES:
-            count = y.by_org_type.get(kind, 0)
-            row += [count, share(count, y.with_partner)]
-        table.append(row)
-    return export_keep(key, csv_response(filename, _csv_lines(table), _TREND_CSV))
-
-
-async def partner_works_csv(
-    session: AsyncSession,
-    institution: Institution,
-    ror: str,
-    filters: CollaborationFilters,
-) -> Response | None:
-    if not await _linked(session, institution, ror):
-        return None
-    filename = f"{_file_stem(institution, 'collaborations', ror, 'works')}.csv"
-    key = await export_key(session, "collab_partner_works_csv", institution.id, ror, filters)
-    if (hit := await export_hit(key, filename)) is not None:
-        return hit
-    deal_rors = await _shared_deal_rors(session, institution)
-    children = await _rollup_children(session, ror) if filters.rollup else ()
-    joint = _joint_works(institution, filters, ror, deal_rors=deal_rors, children=children)
-    lines = await csv_stream(session, _works_stmt(institution, joint), _work_csv_row)
-    return export_keep(key, csv_response(filename, lines, _WORK_CSV))
-
-
-def _work_csv_row(r: Any) -> list[Any]:
-    return [
-        r.pure_uuid,
-        r.title,
-        r.year,
-        r.doi_normalized,
-        r.work_type,
-        r.journal_title,
-        r.oa_status,
-        "yes" if r.deal_covered else "no",
-        "yes" if r.home_corresponding else "no",
-        "yes" if r.corresponding else "no",
-        r.source,
-        r.authors,
-    ]
