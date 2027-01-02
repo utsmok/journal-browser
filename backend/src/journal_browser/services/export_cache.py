@@ -7,10 +7,13 @@ the file afterwards: no query, no per-row work, and the file is still
 there after a restart.
 
 The files live in <landing_dir>/cache/exports, named
-<key digest>.<build>.csv. The key carries the data epoch, so a harvest
-bump asks for a new document. The build is the deployment's code digest:
-a file of another build is served and rebuilt in the background, the way
-cache_store serves a row of another build (cache.py).
+<key digest>.<build>.csv, in a folder named after the first two
+characters of the digest. A crawler can leave tens of thousands of files
+here, and a request that lists them all stalls the site (2027-01-02). The
+key carries the data epoch, so a harvest bump asks for a new document.
+The build is the deployment's code digest: a file of another build is
+served and rebuilt in the background, the way cache_store serves a row of
+another build (cache.py).
 """
 
 import asyncio
@@ -40,11 +43,14 @@ EXPORT_MAX_BYTES = 4 * 1024**3
 #: A document that was never finished (its build died) goes after this
 #: many seconds.
 UNFINISHED_TTL = 3600.0
+#: Seconds between two prunes: one reads every kept file.
+PRUNE_INTERVAL = 600.0
 #: Bytes per send of a kept document. Starlette reads 64 KB at a time on
 #: a worker thread, which is thousands of hops for 150 MB.
 CHUNK_BYTES = 1024 * 1024
 
 _directory: Path | None = None
+_pruned_at = float("-inf")
 _unusable = False
 
 
@@ -139,6 +145,10 @@ async def clear_exports() -> None:
     await asyncio.to_thread(shutil.rmtree, root, True)
 
 
+def _folder(root: Path, token: str) -> Path:
+    return root / token[:2]
+
+
 def _kept(key: tuple) -> tuple[Path, str] | None:
     """(path, build) of the document stored for `key`, preferring the
     current build when two builds' files coexist briefly."""
@@ -146,18 +156,21 @@ def _kept(key: tuple) -> tuple[Path, str] | None:
     if root is None:
         return None
     token = cache.digest(key)
+    folder = _folder(root, token)
     build = cache.current_build()
-    preferred = root / f"{token}.{build}.csv"
+    preferred = folder / f"{token}.{build}.csv"
     if preferred.exists():
         return preferred, build
     try:
-        with os.scandir(root) as entries:
+        with os.scandir(folder) as entries:
             for entry in entries:
                 name = entry.name
                 if name.endswith(".csv") and name.startswith(f"{token}."):
-                    return root / name, name[len(token) + 1 : -4]
+                    return folder / name, name[len(token) + 1 : -4]
+    except FileNotFoundError:
+        pass
     except OSError:
-        logger.warning("export cache: cannot list %s", root, exc_info=True)
+        logger.warning("export cache: cannot list %s", folder, exc_info=True)
     return None
 
 
@@ -178,7 +191,9 @@ async def _written(
 ) -> AsyncIterator[bytes]:
     """Each chunk as it comes, written to a temporary file that becomes
     <token>.<build>.csv once the document is complete."""
-    fh, tmp = await asyncio.to_thread(_open, root, token)
+    global _pruned_at
+    folder = _folder(root, token)
+    fh, tmp = await asyncio.to_thread(_open, folder, token)
     try:
         async for chunk in chunks:
             if isinstance(chunk, str):
@@ -200,11 +215,13 @@ async def _written(
         if fh is not None and tmp is not None:
             await asyncio.to_thread(fh.close)
             fh = None
-            final = root / f"{token}.{cache.current_build()}.csv"
+            final = folder / f"{token}.{cache.current_build()}.csv"
             if await asyncio.to_thread(_install, tmp, final):
                 cache.unmark_stale(key)
-                await asyncio.to_thread(_prune, root)
                 tmp = None
+                if time.monotonic() - _pruned_at >= PRUNE_INTERVAL:
+                    _pruned_at = time.monotonic()
+                    await asyncio.to_thread(_prune, root)
     finally:
         if fh is not None:
             await asyncio.to_thread(fh.close)
@@ -212,14 +229,15 @@ async def _written(
             await asyncio.to_thread(_unlink_quiet, tmp)
 
 
-def _open(root: Path, token: str) -> tuple[BinaryIO | None, str | None]:
+def _open(folder: Path, token: str) -> tuple[BinaryIO | None, str | None]:
     """A temporary file in the cache directory for one document, readable
     like every other file in the landing zone (mkstemp makes it private)."""
     try:
-        fd, tmp = tempfile.mkstemp(dir=root, prefix=f"{token}.", suffix=".tmp")
+        folder.mkdir(exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=folder, prefix=f"{token}.", suffix=".tmp")
         os.chmod(tmp, 0o644)
     except OSError:
-        logger.warning("export cache: cannot write in %s; document not kept", root, exc_info=True)
+        logger.warning("export cache: cannot write in %s; document not kept", folder, exc_info=True)
         return None, None
     return os.fdopen(fd, "wb"), tmp
 
@@ -234,44 +252,32 @@ def _install(tmp: str, final: Path) -> bool:
         return False
     for other in final.parent.glob(f"{final.name.split('.')[0]}.*.csv"):
         if other != final:
-            _forget(other)
-    return True
-
-
-def _forget(path: Path) -> bool:
-    try:
-        path.unlink()
-    except OSError:
-        return False
+            _unlink_quiet(str(other))
     return True
 
 
 def _prune(root: Path) -> None:
     """Forget unfinished and expired documents, then the oldest ones
-    until the rest fit EXPORT_MAX_BYTES. Runs after every new document."""
+    until the rest fit EXPORT_MAX_BYTES."""
     now = time.time()
-    try:
-        entries = list(os.scandir(root))
-    except OSError:
-        return
-    kept: list[tuple[float, int, Path]] = []
-    for entry in entries:
-        try:
-            stat = entry.stat()
-        except OSError:
-            continue
-        age = now - stat.st_mtime
-        if entry.name.endswith(".tmp"):
-            if age > UNFINISHED_TTL:
-                _forget(Path(entry.path))
-        elif age > cache.STORE_RETENTION.total_seconds():
-            _forget(Path(entry.path))
-        else:
-            kept.append((stat.st_mtime, stat.st_size, Path(entry.path)))
+    kept: list[tuple[float, int, str]] = []
+    for folder, _, names in os.walk(root):
+        for name in names:
+            path = os.path.join(folder, name)
+            try:
+                stat = os.stat(path)
+            except OSError:
+                continue
+            unfinished = name.endswith(".tmp")
+            limit = UNFINISHED_TTL if unfinished else cache.STORE_RETENTION.total_seconds()
+            if now - stat.st_mtime > limit:
+                _unlink_quiet(path)
+            elif not unfinished:
+                kept.append((stat.st_mtime, stat.st_size, path))
     kept.sort()
     total = sum(size for _, size, _ in kept)
     for _, size, path in kept:
         if total <= EXPORT_MAX_BYTES:
             break
-        if _forget(path):
-            total -= size
+        _unlink_quiet(path)
+        total -= size
