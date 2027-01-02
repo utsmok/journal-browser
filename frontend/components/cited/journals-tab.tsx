@@ -234,7 +234,11 @@ export function JournalsTab({
         <p className="mt-1 text-xs text-[var(--muted-foreground)]">{t("tabs.journals.csvNote")}</p>
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5" role="group">
+          <div
+            className="flex flex-wrap items-center gap-1.5"
+            role="group"
+            aria-label={t("tabs.journals.filterGroupAria")}
+          >
             {SOURCE_TYPE_PILLS.map((pill) => {
               const active = stypeMatches(params.filters.stype, pill.stype);
               return (

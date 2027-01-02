@@ -68,6 +68,7 @@ const DARK = parseTokenBlock(GLOBALS_CSS, ".dark");
 const SURFACES = ["--card", "--background", "--muted"] as const;
 
 const TEXT_TOKENS = [
+  "--oa-closed-text",
   "--oa-diamond-text",
   "--oa-gold-text",
   "--oa-generic-text",

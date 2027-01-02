@@ -26,7 +26,11 @@ export function ActiveFiltersBar({
 }) {
   if (chips.length === 0) return null;
   return (
-    <div aria-label={ariaLabel} className="mb-4 flex flex-wrap items-center gap-1.5 text-xs">
+    <div
+      role="region"
+      aria-label={ariaLabel}
+      className="mb-4 flex flex-wrap items-center gap-1.5 text-xs"
+    >
       {chips.map((chip) => (
         <button
           key={chip.id}

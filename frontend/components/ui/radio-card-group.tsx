@@ -81,7 +81,7 @@ export function RadioCardGroup<T extends string | boolean>({
               "flex items-start gap-3 rounded-[var(--radius)] border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2",
               selected
                 ? "border-[var(--brand-tint-border)] bg-[var(--brand-tint-bg)]"
-                : "border-[var(--border)] bg-[var(--card)] hover:bg-[var(--muted)]",
+                : "border-[var(--input)] bg-[var(--card)] hover:bg-[var(--muted)]",
             )}
           >
             <span
@@ -108,7 +108,7 @@ export function RadioCardGroup<T extends string | boolean>({
                 "mt-1 flex size-4 shrink-0 items-center justify-center rounded-full border",
                 selected
                   ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)]"
-                  : "border-[var(--border)]",
+                  : "border-[var(--input)]",
               )}
             >
               {selected && <Check className="size-3" />}

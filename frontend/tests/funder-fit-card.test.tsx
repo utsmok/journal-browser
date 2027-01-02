@@ -4,7 +4,7 @@ import { render, screen, cleanup } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 
-import { FunderFitCard } from "@/components/journal/funder-fit-card";
+import { FIT_TIER, FunderFitCard } from "@/components/journal/funder-fit-card";
 import { fetchJournalCompliance } from "@/lib/api";
 import journals from "@/messages/en/journals.json";
 
@@ -70,5 +70,21 @@ describe("FunderFitCard", () => {
     renderCard();
     expect(await screen.findByText("Policy of NWO: Compliant")).toBeInTheDocument();
     expect(screen.getByText("Stored fit reason from the nightly harvest")).toBeInTheDocument();
+  });
+
+  it("uses WCAG AA amber-700 token classes for check and cannot tell states", async () => {
+    expect(FIT_TIER.check.color).toBe("text-amber-700 dark:text-amber-400");
+
+    mockFetch.mockResolvedValue({
+      overall_status: "cannot tell",
+      reason: "Additional author confirmation needed",
+      routes: [],
+      fallbacks: [],
+    } as never);
+    renderCard();
+
+    const status = await screen.findByText(journals.funderFit.cannotTell);
+    expect(status).toHaveClass("text-amber-700", "dark:text-amber-400");
+    expect(status).not.toHaveClass("text-amber-600");
   });
 });

@@ -68,6 +68,7 @@ dialog::backdrop {
   --oa-diamond: #4fe4f8;
   /* Darker shades for icons and text (ACCESS_TEXT); chart fills keep the
      luminance-ordered --oa-* tokens above. */
+  --oa-closed-text: #475569;
   --oa-hybrid-text: #2b5f9e;
   --oa-generic-text: #5b44b8;
   --oa-gold-text: #8a5a00;
@@ -125,6 +126,7 @@ dialog::backdrop {
   --oa-generic: #a99af0;
   --oa-gold: #fbbf24;
   --oa-diamond: #67e8f9;
+  --oa-closed-text: var(--oa-closed);
   --oa-hybrid-text: var(--oa-hybrid);
   --oa-generic-text: var(--oa-generic);
   --oa-gold-text: var(--oa-gold);

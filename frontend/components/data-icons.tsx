@@ -22,7 +22,7 @@ export const ACCESS_TEXT = {
   diamond: "text-(--oa-diamond-text)",
   generic: "text-(--oa-generic-text)",
   hybrid: "text-(--oa-hybrid-text)",
-  closed: "text-(--oa-closed)",
+  closed: "text-(--oa-closed-text)",
   deal: "text-emerald-700 dark:text-emerald-300",
   doaj: "text-teal-700 dark:text-teal-300",
   brand: "text-[var(--primary-text)]",

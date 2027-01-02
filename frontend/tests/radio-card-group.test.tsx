@@ -117,4 +117,21 @@ describe("RadioCardGroup in StepFunder and StepBudget", () => {
     expect(radios[0]).toHaveAttribute("aria-checked", "true");
     expect(document.activeElement).toBe(radios[0]);
   });
+
+  it("uses --input border token on unselected radio cards and circular indicators", () => {
+    render(<BudgetHarness initial="none" />);
+
+    const radios = screen.getAllByRole("radio");
+    const unselected = radios.filter((radio) => radio.getAttribute("aria-checked") === "false");
+    expect(unselected.length).toBeGreaterThan(0);
+
+    for (const radio of unselected) {
+      expect(radio).toHaveClass("border-[var(--input)]");
+      expect(radio).not.toHaveClass("border-[var(--border)]");
+      const circle = radio.querySelector("span.rounded-full");
+      expect(circle).not.toBeNull();
+      expect(circle).toHaveClass("border-[var(--input)]");
+      expect(circle).not.toHaveClass("border-[var(--border)]");
+    }
+  });
 });

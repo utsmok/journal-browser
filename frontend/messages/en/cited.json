@@ -338,7 +338,8 @@
       "filterAll": "All sources",
       "filterJournal": "Journals",
       "filterBooks": "Books and proceedings",
-      "filterRepo": "Repositories"
+      "filterRepo": "Repositories",
+      "filterGroupAria": "Filter by source type"
     },
     "works": {
       "title": "Cited works",
