@@ -22,6 +22,12 @@ export function getStoredToken(): string | null {
   return sessionStorage.getItem(TOKEN_KEY);
 }
 
+/** Back to the sign-in form: for a caller whose token the API refused. */
+export function signOutExpired(): void {
+  sessionStorage.removeItem(TOKEN_KEY);
+  window.location.reload();
+}
+
 export async function adminLogin(password: string): Promise<string> {
   const res = await fetch("/api/v1/admin/login", {
     method: "POST",
