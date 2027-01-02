@@ -2,7 +2,6 @@
 
 Every route answers 404 while `enable_mapper` is off, through one
 shared dependency on this router (the same pattern as routers/cited.py).
-Every route except /status needs the admin bearer token.
 The platform routes live in platform.py; each later stage slice owns one
 of the sibling modules and its router is included here.
 """
@@ -10,7 +9,6 @@ of the sibling modules and its router is included here.
 from fastapi import APIRouter, Depends, HTTPException
 
 from ...config import get_settings
-from ..admin.auth import require_admin
 from . import (
     harvest,
     map,
@@ -31,6 +29,12 @@ async def _mapper_enabled() -> None:
 
 router = APIRouter(prefix="/mapper", tags=["mapper"], dependencies=[Depends(_mapper_enabled)])
 
-router.include_router(platform.public)
-for sub in (platform, seeds, vocabulary, query, harvest, map, screening, search, works):
-    router.include_router(sub.router, dependencies=[Depends(require_admin)])
+router.include_router(platform.router)
+router.include_router(seeds.router)
+router.include_router(vocabulary.router)
+router.include_router(query.router)
+router.include_router(harvest.router)
+router.include_router(map.router)
+router.include_router(screening.router)
+router.include_router(search.router)
+router.include_router(works.router)

@@ -21,7 +21,7 @@ from journal_browser.models import (
     WorkPartner,
     WorkPureAuthor,
 )
-from journal_browser.services import collaborations
+from journal_browser.services import collaborations, csv_export
 from journal_browser.services.collaborations import _valid_project_code
 
 P1, P2, P3 = "01a2b3c04", "02b3c4d05", "03c4d5e06"
@@ -455,7 +455,7 @@ async def test_detail(client, collab_api):
 
 
 @requires_db
-async def test_partner_works(client, collab_api):
+async def test_partner_works_and_the_csv_exports(client, collab_api):
     response = await client.get(f"/api/v1/ut/collaborations/{P1}/works")
     assert response.status_code == 200, response.text
     body = response.json()
@@ -471,11 +471,48 @@ async def test_partner_works(client, collab_api):
     ).json()
     assert [w["pure_uuid"] for w in paged["items"]] == ["w1"]
 
+    response = await client.get("/api/v1/ut/collaborations/partners.csv")
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith("text/csv")
+    lines = response.text.strip().splitlines()
+    assert lines[0] == (
+        "ror,name,org_type,country_code,city,works,home_corresponding_works,"
+        "corresponding_works,authorships,oa_works,closed_works,oa_share,"
+        "shares_deals,share,sources,funders,projects"
+    )
+    assert lines[1] == (
+        "01a2b3c04,Alpha University,education,NL,Enschede,3,0,1,4,0,0,0.0,no,0.5,openalex,"
+        "Alpha Foundation; Beta Fund; European Commission,A1; PROJ; NWO"
+    )
+    assert len(lines) == 4
+
+    response = await client.get(f"/api/v1/ut/collaborations/{P1}/works.csv")
+    assert response.status_code == 200, response.text
+    lines = response.text.strip().splitlines()
+    assert lines[0] == (
+        "pure_uuid,title,year,doi,work_type,journal,oa_status,deal_covered,"
+        "home_corresponding,corresponding,source,authors"
+    )
+    assert lines[1] == "w4,Work 4,2023,10.0/w4,article,,,no,no,no,openalex,"
+    assert lines[-1] == "w1,Work 1,2020,10.0/w1,article,,,no,no,yes,openalex,Test Author"
+    assert len(lines) == 4
+
 
 @requires_db
-async def test_there_are_no_csv_exports(client, collab_api):
-    for path in ("partners.csv", "trend.csv", f"{P1}/works.csv"):
-        assert (await client.get(f"/api/v1/ut/collaborations/{path}")).status_code == 404, path
+async def test_csv_streams_in_partitions_without_changing_the_output(
+    client, collab_api, monkeypatch
+):
+    """Both CSV exports read their rows from a server-side cursor in
+    partitions. One partition per row gives the same bytes as one
+    partition for the whole file."""
+    urls = [
+        "/api/v1/ut/collaborations/partners.csv",
+        f"/api/v1/ut/collaborations/{P1}/works.csv",
+    ]
+    whole = [(await client.get(url)).text for url in urls]
+    assert all(len(text.strip().splitlines()) == 4 for text in whole)
+    monkeypatch.setattr(csv_export, "FLUSH_EVERY", 1)
+    assert [(await client.get(url)).text for url in urls] == whole
 
 
 @requires_db
@@ -487,6 +524,24 @@ async def test_trend_counts_each_work_once_per_partner_type(client, collab_api):
     assert by_year[2020] == {"education": 1, "nonprofit": 1}
     assert by_year[2021] == {"education": 1}
     assert by_year[2024] == {}
+
+    response = await client.get("/api/v1/ut/collaborations/trend.csv")
+    assert response.status_code == 200, response.text
+    rows = [line.split(",") for line in response.text.strip().splitlines()]
+    header = rows[0]
+    assert header[:4] == ["year", "all_works", "collaborative_works", "collaborative_share"]
+    table = {row[0]: dict(zip(header, row, strict=True)) for row in rows[1:]}
+    assert table["2020"]["education_works"] == "1"
+    assert table["2020"]["nonprofit_works"] == "1"
+    assert table["2020"]["nonprofit_share"] == "1.0"
+    assert table["2020"]["company_works"] == "0"
+    assert table["2024"]["collaborative_works"] == "0"
+    assert table["2024"]["education_share"] == ""
+
+    narrowed = await client.get("/api/v1/ut/collaborations/trend.csv", params={"type": "nonprofit"})
+    table = {line.split(",")[0]: line.split(",") for line in narrowed.text.strip().splitlines()}
+    assert table["2021"][header.index("collaborative_works")] == "0"
+    assert table["2020"][header.index("education_works")] == "0"
 
 
 @requires_db

@@ -3,17 +3,6 @@
 import pytest
 
 
-@pytest.fixture(autouse=True)
-def _signed_in():
-    """The stage tests are about the stages: they skip the admin login."""
-    from journal_browser.main import app
-    from journal_browser.routers.admin.auth import require_admin
-
-    app.dependency_overrides[require_admin] = lambda: None
-    yield
-    app.dependency_overrides.pop(require_admin, None)
-
-
 @pytest.fixture
 async def mapper_client(client, monkeypatch):
     """The API client with the mapper flag on and lookups offline (the
