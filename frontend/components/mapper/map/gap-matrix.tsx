@@ -96,11 +96,42 @@ export function GapMatrix({
   const [metric, setMetric] = React.useState<Metric>("total");
   const [showInst, setShowInst] = React.useState(true);
   const [showCounts, setShowCounts] = React.useState(true);
+  const scrollRegionRef = React.useRef<HTMLDivElement>(null);
+  const stickyHeaderRef = React.useRef<HTMLTableCellElement>(null);
   // Live verdict rules: the build's rules until the user edits them here.
   const [draftRules, setDraftRules] = React.useState<GapRules>(rules);
   React.useEffect(() => {
     setDraftRules(rules);
   }, [rules]);
+
+  React.useEffect(() => {
+    const header = stickyHeaderRef.current;
+    const region = scrollRegionRef.current;
+    if (!header || !region) return;
+
+    const update = (entries?: ResizeObserverEntry[]) => {
+      const entry = entries?.[0];
+      const boxWidth = entry?.borderBoxSize?.[0]?.inlineSize ?? entry?.contentRect?.width;
+      const rectWidth = header.getBoundingClientRect().width;
+      const width = Math.ceil(rectWidth > 0 ? rectWidth : (boxWidth ?? 0));
+      if (width > 0) {
+        region.style.setProperty("--matrix-sticky-col-width", `${width + 8}px`);
+      }
+    };
+
+    update();
+
+    let ro: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(update);
+      ro.observe(header);
+    }
+
+    return () => {
+      ro?.disconnect();
+      region.style.removeProperty("--matrix-sticky-col-width");
+    };
+  }, []);
 
   const liveVerdict = (cell: Cell) => verdictFor(cell.total, cell.expected, draftRules);
 
@@ -239,15 +270,18 @@ export function GapMatrix({
       </div>
 
       <div
+        ref={scrollRegionRef}
         tabIndex={0}
         role="region"
         aria-label="Approach by target gap matrix"
-        className="mt-3 overflow-x-auto rounded-[var(--radius)] border border-[var(--border)]"
+        className="mt-3 overflow-x-auto scroll-pl-44 rounded-[var(--radius)] border border-[var(--border)]"
+        style={{ scrollPaddingLeft: "var(--matrix-sticky-col-width, 11rem)" }}
       >
         <Table className="min-w-[720px]">
           <thead>
             <tr>
               <th
+                ref={stickyHeaderRef}
                 scope="col"
                 rowSpan={2}
                 className="sticky left-0 z-10 border-r border-[var(--border)] bg-[var(--card)] px-2 text-left align-bottom text-xs font-semibold text-[var(--muted-foreground)]"

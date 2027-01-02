@@ -43,10 +43,11 @@ export function useLastSearchHref(): string {
 }
 
 /** Highlight the id of the topmost section currently in view. */
-export function useSectionSpy(ids: string[]) {
+export function useSectionSpy(ids: string[], topOffset = 56) {
   const [active, setActive] = React.useState<string | null>(null);
   const key = ids.join(",");
   React.useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") return;
     const els = key
       .split(",")
       .map((id) => document.getElementById(id))
@@ -66,11 +67,11 @@ export function useSectionSpy(ids: string[]) {
         if (top) setActive(top.id);
       },
       // Only the band just below the sticky bar counts as "in view".
-      { rootMargin: "-56px 0px -55% 0px" },
+      { rootMargin: `-${topOffset}px 0px -55% 0px` },
     );
     els.forEach((el) => io.observe(el));
     return () => io.disconnect();
-  }, [key]);
+  }, [key, topOffset]);
   return active;
 }
 
@@ -87,9 +88,44 @@ export function SectionNav({
   backStorageKey?: string;
   backLabel?: string;
 }) {
-  const active = useSectionSpy(sections.map((s) => s.id));
+  const navRef = React.useRef<HTMLElement>(null);
+  const [navHeight, setNavHeight] = React.useState(56);
+  const active = useSectionSpy(
+    sections.map((s) => s.id),
+    navHeight,
+  );
   const t = useTranslations("journals");
   const inst = useInstitution();
+
+  React.useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+
+    const update = (entries?: ResizeObserverEntry[]) => {
+      const entry = entries?.[0];
+      const boxHeight = entry?.borderBoxSize?.[0]?.blockSize ?? entry?.contentRect?.height;
+      const rectHeight = nav.getBoundingClientRect().height;
+      const height = Math.ceil(rectHeight > 0 ? rectHeight : (boxHeight ?? 0));
+      if (height > 0) {
+        setNavHeight(height);
+        document.documentElement.style.setProperty("--scroll-pad-top", `${height + 16}px`);
+      }
+    };
+
+    update();
+
+    let ro: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(update);
+      ro.observe(nav);
+    }
+
+    return () => {
+      ro?.disconnect();
+      document.documentElement.style.removeProperty("--scroll-pad-top");
+    };
+  }, []);
+
   // Muted-foreground/primary-text both fail 4.5:1 on the navy bar, so this
   // nav speaks in white and separates the active item with weight+underline.
   const storedBackHref = useLastDirectoryHref(backStorageKey, backFallback ?? `/${inst}/`);
@@ -132,6 +168,7 @@ export function SectionNav({
   }, []);
   return (
     <nav
+      ref={navRef}
       aria-label={t("nav.sections")}
       className="sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--secondary)] text-[var(--secondary-foreground)]"
     >

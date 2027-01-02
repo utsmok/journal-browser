@@ -72,7 +72,7 @@ export function CollapsibleCard({
   const hasActions = Boolean(headerActions);
 
   return (
-    <Card id={id} className={cn("scroll-mt-16", className)}>
+    <Card id={id} className={cn("scroll-mt-2", className)}>
       <CardHeader className={compact ? "px-4 py-3" : undefined}>
         <div className="flex flex-wrap items-center gap-2">
           <CardTitle className={cn("min-w-0", !hasActions && "flex-1", compact && "text-base")}>

@@ -160,7 +160,7 @@ export function DetailSummaryPanel({
   ) : null;
 
   return (
-    <section id={id} className="scroll-mt-16">
+    <section id={id} className="scroll-mt-2">
       <Card className="p-4">
         {hasTrendPanel && !expanded ? (
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
