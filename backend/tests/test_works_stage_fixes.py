@@ -359,12 +359,11 @@ def _oai_fake(sets: dict[str, list[ET.Element]]):
     return fake
 
 
-async def _seed_absent_works(db, inst, *, year: int | None = None):
+async def _seed_absent_works(db, inst):
     """Old run + an in-window work it saw (absent from the coming sweep)
     and a pre-window work retirement must never touch."""
-    in_window_year = date.today().year - 1 if year is None else year
     old = await _run(db, "pure", "work", inst)
-    _mk_work(db, inst, "old-2025", old, title="Old in-window", year=in_window_year)
+    _mk_work(db, inst, "old-2025", old, title="Old 2025", year=2025)
     _mk_work(db, inst, "ancient-1965", old, title="Ancient", year=1965)
     await db.flush()
     return old
@@ -376,25 +375,25 @@ async def test_full_sweep_retires_only_window_years_absent(db, institution_facto
     within the swept years: the imported pre-window corpus survives, a
     work the sweep's years no longer list is retired, and listed works are
     re-stamped. Retirement scope ends at the years actually swept."""
-    curr_year = date.today().year
-    prev_year = curr_year - 1
     inst = await institution_factory(
-        code="ut", data_window_start=prev_year, pure_oai_base_url="https://pure.example/oai"
+        code="ut", data_window_start=2025, pure_oai_base_url="https://pure.example/oai"
     )
-    await _seed_absent_works(db, inst, year=prev_year)
+    await _seed_absent_works(db, inst)
     monkeypatch.setattr(
         pure_pipeline,
         "_oai_pages",
         _oai_fake(
             {
-                f"publications:year{prev_year}": [_oai_record("new-2025", prev_year)],
-                f"publications:year{curr_year}": [_oai_record("new-2026", curr_year)],
+                "publications:year2025": [_oai_record("new-2025", 2025)],
+                "publications:year2026": [_oai_record("new-2026", 2026)],
             }
         ),
     )
     # Small corpus: relax the absent-fraction bound for this test.
     monkeypatch.setattr(pure_pipeline, "RETIRE_MAX_ABSENT_FRACTION", 0.5)
-    stats = await harvest_pure_years(db, inst, [prev_year, curr_year], full_sweep=True)
+    stats = await harvest_pure_years(
+        db, inst, list(range(2025, date.today().year + 1)), full_sweep=True
+    )
     await db.commit()
 
     assert stats["retired"] == 1
@@ -416,23 +415,23 @@ async def test_full_sweep_refuses_retirement_over_absent_fraction(
     """A sweep whose absent share exceeds the sane bound stamps nothing:
     the listing was truncated or upstream broke, and retirement would
     stamp live works as deleted."""
-    curr_year = date.today().year
-    prev_year = curr_year - 1
     inst = await institution_factory(
-        code="ut", data_window_start=prev_year, pure_oai_base_url="https://pure.example/oai"
+        code="ut", data_window_start=2025, pure_oai_base_url="https://pure.example/oai"
     )
-    await _seed_absent_works(db, inst, year=prev_year)
+    await _seed_absent_works(db, inst)
     monkeypatch.setattr(
         pure_pipeline,
         "_oai_pages",
         _oai_fake(
             {
-                f"publications:year{prev_year}": [_oai_record("new-2025", prev_year)],
-                f"publications:year{curr_year}": [_oai_record("new-2026", curr_year)],
+                "publications:year2025": [_oai_record("new-2025", 2025)],
+                "publications:year2026": [_oai_record("new-2026", 2026)],
             }
         ),
     )
-    stats = await harvest_pure_years(db, inst, [prev_year, curr_year], full_sweep=True)
+    stats = await harvest_pure_years(
+        db, inst, list(range(2025, date.today().year + 1)), full_sweep=True
+    )
     await db.commit()
 
     assert stats["retired"] == 0
@@ -454,19 +453,19 @@ async def test_full_sweep_refuses_when_a_year_with_works_returns_nothing(
     institution holds active works there is not a completed listing:
     retirement is refused (a set rename or endpoint hiccup must not wipe
     that year)."""
-    curr_year = date.today().year
-    prev_year = curr_year - 1
     inst = await institution_factory(
-        code="ut", data_window_start=prev_year, pure_oai_base_url="https://pure.example/oai"
+        code="ut", data_window_start=2025, pure_oai_base_url="https://pure.example/oai"
     )
-    await _seed_absent_works(db, inst, year=prev_year)
+    await _seed_absent_works(db, inst)
     monkeypatch.setattr(
         pure_pipeline,
         "_oai_pages",
-        _oai_fake({f"publications:year{curr_year}": [_oai_record("new-2026", curr_year)]}),
+        _oai_fake({"publications:year2026": [_oai_record("new-2026", 2026)]}),
     )
     monkeypatch.setattr(pure_pipeline, "RETIRE_MAX_ABSENT_FRACTION", 0.9)
-    stats = await harvest_pure_years(db, inst, [prev_year, curr_year], full_sweep=True)
+    stats = await harvest_pure_years(
+        db, inst, list(range(2025, date.today().year + 1)), full_sweep=True
+    )
     await db.commit()
 
     assert stats["retired"] == 0
@@ -482,29 +481,28 @@ async def test_full_sweep_refuses_when_a_year_with_works_returns_nothing(
 async def test_full_sweep_with_limit_is_rejected(db, institution_factory):
     """A capped sweep is a partial sweep: retirement must refuse it up
     front instead of retiring works the cap never reached."""
-    curr_year = date.today().year
-    prev_year = curr_year - 1
     inst = await institution_factory(
-        code="ut", data_window_start=prev_year, pure_oai_base_url="https://pure.example/oai"
+        code="ut", data_window_start=2025, pure_oai_base_url="https://pure.example/oai"
     )
     import pytest
 
     with pytest.raises(ValueError, match="limit"):
-        await harvest_pure_years(db, inst, [prev_year, curr_year], limit=5, full_sweep=True)
+        await harvest_pure_years(
+            db, inst, list(range(2025, date.today().year + 1)), limit=5, full_sweep=True
+        )
 
 
 @requires_db
 async def test_full_sweep_requires_the_whole_window_span(db, institution_factory):
     """Retirement only runs against a sweep that covered every window
     year; a subset (or an out-of-span year) is refused."""
-    prev_year = date.today().year - 1
     inst = await institution_factory(
-        code="ut", data_window_start=prev_year, pure_oai_base_url="https://pure.example/oai"
+        code="ut", data_window_start=2025, pure_oai_base_url="https://pure.example/oai"
     )
     import pytest
 
     with pytest.raises(ValueError, match="full_sweep requires"):
-        await harvest_pure_years(db, inst, [prev_year], full_sweep=True)
+        await harvest_pure_years(db, inst, [2025], full_sweep=True)
 
 
 # ── E6 (owner A): pure-cerif no longer writes work_pure_authors ───────────

@@ -199,9 +199,9 @@ async def test_oa_trend_first_last_exclude_current_year(cited_api, client, db): 
     db.add(rd)
     await db.flush()
     db.add(ReadDealRule(read_deal_id=rd.id, rule_type="issn", value="7777-7777"))
-    # Anchor the first two complete years to cited_api's earliest years
-    # (2021, 2022) and the last two complete years to THIS_YEAR - 2 / - 1:
-    # reliance 1, 0, 1, 1, and the current year at 0.
+    # Seed the first two complete years (matching cited_api's 2021/2022
+    # start) and the last two complete years before THIS_YEAR: reliance
+    # 1, 0, 1, 1, and the current year at 0.
     await _refs_for_work(db, ut, "wtx", 2021, 30, oa_status="closed", journal_issn_l="7777-7777")
     for suffix, year, oa in (
         ("a", 2022, "gold"),

@@ -150,7 +150,11 @@ export function OverviewSection({ inst, basePath }: { inst?: string; basePath: s
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold">{t("overview.recentRunsTitle")}</h2>
-          <Link href={`${basePath}/runs`} className="text-sm underline-offset-2 hover:underline">
+          <Link
+            href={`${basePath}/runs`}
+            aria-label={t("overview.viewAllRunsLabel")}
+            className="text-sm underline-offset-2 hover:underline"
+          >
             {t("overview.viewAll")}
           </Link>
         </div>

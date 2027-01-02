@@ -5,7 +5,6 @@ import * as React from "react";
 
 import { OrgTypeTrend } from "@/components/collaborations/org-type-trend";
 import { CollapsibleCard } from "@/components/collapsible-card";
-import { GapCsvButton } from "@/components/gap-csv-button";
 import { OaTrend } from "@/components/oa-trend";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -85,13 +84,7 @@ const TREND_MODES = ["geo", "type", "oa"] as const;
 type TrendMode = (typeof TREND_MODES)[number];
 
 /** Headline KPI strip + collapsible trend chart for policy & strategy overview. */
-export function CollaborationOverview({
-  data,
-  trendCsvHref,
-}: {
-  data: CollaborationSearchResponse;
-  trendCsvHref: string;
-}) {
+export function CollaborationOverview({ data }: { data: CollaborationSearchResponse }) {
   const t = useTranslations("collaborations");
   const site = useSiteMeta();
   const [trendMode, setTrendMode] = React.useState<TrendMode>("geo");
@@ -206,10 +199,6 @@ export function CollaborationOverview({
           {trendMode === "geo" && <GeoTrendChart trend={data.trend} instShort={site.short} />}
           {trendMode === "type" && <OrgTypeTrend trend={data.trend} />}
           {trendMode === "oa" && <OaTrend stats={oaStats} />}
-          <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
-            <GapCsvButton href={trendCsvHref} label={t("overview.trendCsv")} />
-            <p className="text-xs text-[var(--muted-foreground)]">{t("overview.trendCsvNote")}</p>
-          </div>
         </CollapsibleCard>
       )}
     </div>
