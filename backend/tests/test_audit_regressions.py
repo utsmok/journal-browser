@@ -55,9 +55,8 @@ async def test_full_sweep_keeps_pre_window_imports(db, monkeypatch):
     # retired — on live, the imported pre-2020 corpus (~125k works back to
     # 1965). Retirement is now scoped to the swept years and guarded, so a
     # completed full sweep leaves the imported pre-window corpus active.
-    this_year = date.today().year
     inst = await _institution(db)
-    inst.data_window_start = this_year - 2
+    inst.data_window_start = 2024
     inst.pure_oai_base_url = "https://pure.example.com/oai"
     run = HarvestRun(
         source="pure",
@@ -89,7 +88,7 @@ async def test_full_sweep_keeps_pre_window_imports(db, monkeypatch):
 
     monkeypatch.setattr("journal_browser.harvest.pure.pipeline._oai_pages", fake_oai_pages)
     stats = await harvest_pure_years(
-        db, inst, [this_year - 2, this_year - 1, this_year], full_sweep=True
+        db, inst, list(range(2024, date.today().year + 1)), full_sweep=True
     )
     await db.commit()
     assert stats["retired"] == 0

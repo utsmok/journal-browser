@@ -263,20 +263,23 @@ export function ScenarioPanel({
             </p>
           ) : (
             <ul className="mt-1 flex flex-wrap gap-1.5">
-              {params.pick.map((id) => (
-                <li key={id}>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-7 gap-1 px-2 text-xs"
-                    onClick={() => togglePick(id)}
-                    title={t("tabs.gaps.scenario.removeTitle", { name: nameOf.get(id) ?? id })}
-                  >
-                    <X aria-hidden className="size-3" />
-                    {nameOf.get(id) ?? id}
-                  </Button>
-                </li>
-              ))}
+              {params.pick.map((id) => {
+                const name = nameOf.get(id) ?? id;
+                return (
+                  <li key={id}>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7 gap-1 px-2 text-xs"
+                      onClick={() => togglePick(id)}
+                      aria-label={t("tabs.gaps.scenario.removeTitle", { name })}
+                    >
+                      <X aria-hidden className="size-3" />
+                      {name}
+                    </Button>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>

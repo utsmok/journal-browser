@@ -54,8 +54,6 @@
       "type": "By organisation type",
       "oa": "Open access mix"
     },
-    "trendCsv": "Download trend (CSV)",
-    "trendCsvNote": "One row per year, with the domestic, international, open access and organisation-type counts for the current filters.",
     "typeScaleShare": "Share of collaborative works",
     "typeScaleWorks": "Number of works",
     "typeChartLabel": "Collaborative works per year by partner organisation type",
