@@ -446,11 +446,11 @@ nvtx = [
 
 [[package]]
 name = "currencyconverter"
-version = "0.18.23"
+version = "0.18.24"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/d8/8b/6405f707e9fb759d7ba92fa01555376ef07fb8632eecaf47823b18f40cc7/currencyconverter-0.18.23.tar.gz", hash = "sha256:6a6546e7aacf9478d4ff129e95ba1bea5e90987db56daca99985cf84d4e88a7a", size = 3851765, upload-time = "2026-10-31T08:48:20.746Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/fc/7a/c018ce21df4e7022b40afddcb9c376d036c64363a0a35bcb7f96e21711c9/currencyconverter-0.18.24.tar.gz", hash = "sha256:d493d0c792abbde9c610e8603ea600a2d4085715c324c0bc2de7d433c90e3329", size = 3853655, upload-time = "2026-11-24T08:51:31.333Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f2/ab/1c91682c7b86eb5531bfef28de42367d5569d82dfac98de3e45c7f801539/currencyconverter-0.18.23-py3-none-any.whl", hash = "sha256:c99e4f9c7311662e8270dd4451d101de7b43e3b4e770c20870c41975fb4a4d4f", size = 656634, upload-time = "2026-10-31T08:48:18.803Z" },
+    { url = "https://files.pythonhosted.org/packages/73/54/a9109300ffdb815c1f85f64297ae06daa7ff045d5308198a9233795cb70d/currencyconverter-0.18.24-py3-none-any.whl", hash = "sha256:9d8d60e798b76d1c615fbec3f86885f00e38c242465ccc21578526560fc897d6", size = 658116, upload-time = "2026-11-24T08:51:29.527Z" },
 ]
 
 [[package]]
