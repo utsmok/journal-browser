@@ -4,6 +4,7 @@ is served and rebuilt in the background, and a directory that cannot be
 written costs the visitor nothing."""
 
 import asyncio
+import importlib
 import os
 import time
 from pathlib import Path
@@ -12,7 +13,7 @@ import pytest
 from fastapi.responses import FileResponse, StreamingResponse
 
 from conftest import requires_db
-from journal_browser.config import get_settings
+from journal_browser.config import get_settings, reset_settings_cache
 from journal_browser.services import cache, export_cache
 
 KEY = ("export", "trend", 1)
@@ -26,6 +27,15 @@ async def landing():
     cache._stale_keys.clear()
     yield export_cache.directory
     await export_cache.clear_exports()
+
+
+@pytest.fixture
+def cited_on(monkeypatch):
+    monkeypatch.setenv("JB_ENABLE_CITED_WORKS", "true")
+    reset_settings_cache()
+    yield
+    monkeypatch.undo()
+    reset_settings_cache()
 
 
 def _stream(body: str) -> StreamingResponse:
@@ -75,8 +85,13 @@ async def _send(response, hang_up_after: int | None = None) -> tuple[dict[str, s
     return headers, b"".join(m.get("body", b"") for m in messages[1:])
 
 
-def _kept_name(key=KEY) -> str:
-    return f"{cache.digest(key)}.{cache.current_build()}.csv"
+def _kept_path(root: Path, key=KEY) -> Path:
+    token = cache.digest(key)
+    return root / token[:2] / f"{token}.{cache.current_build()}.csv"
+
+
+def _files(root: Path) -> list[Path]:
+    return [p for p in root.rglob("*") if p.is_file()]
 
 
 async def test_document_is_kept_and_sent_as_a_file(landing):
@@ -88,11 +103,11 @@ async def test_document_is_kept_and_sent_as_a_file(landing):
         'attachment; filename="ut-trend.csv"',
         b"a,b\n1,2\n",
     )
-    assert os.listdir(landing()) == [_kept_name()]
+    assert _files(landing()) == [_kept_path(landing())]
 
     second = await export_cache.export_hit(KEY, NAME)
     assert isinstance(second, FileResponse)
-    assert second.path == landing() / _kept_name()
+    assert second.path == _kept_path(landing())
     headers, body = await _send(second)
     assert headers["content-disposition"] == 'attachment; filename="ut-trend.csv"'
     assert headers["content-type"].startswith("text/csv")
@@ -105,10 +120,10 @@ async def test_expired_document_is_a_miss(landing):
     """Older than the snapshot TTL, the file is built again and replaced."""
     await _send(export_cache.export_keep(KEY, _stream("old\n")))
     old = time.time() - cache.SNAPSHOT_TTL - 1
-    os.utime(landing() / _kept_name(), (old, old))
+    os.utime(_kept_path(landing()), (old, old))
     assert await export_cache.export_hit(KEY, NAME) is None
     await _send(export_cache.export_keep(KEY, _stream("new\n")))
-    assert (landing() / _kept_name()).read_bytes() == b"new\n"
+    assert _kept_path(landing()).read_bytes() == b"new\n"
 
 
 async def test_file_of_another_build_is_served_until_rebuilt(landing):
@@ -116,8 +131,8 @@ async def test_file_of_another_build_is_served_until_rebuilt(landing):
     It is served and flagged; the background re-run skips it, builds the
     document again, and the other build's file goes."""
     await _send(export_cache.export_keep(KEY, _stream("before\n")))
-    other = landing() / f"{cache.digest(KEY)}.{'0' * 12}.csv"
-    (landing() / _kept_name()).rename(other)
+    other = _kept_path(landing()).with_name(f"{cache.digest(KEY)}.{'0' * 12}.csv")
+    _kept_path(landing()).rename(other)
 
     served = await export_cache.export_hit(KEY, NAME)
     assert isinstance(served, FileResponse) and served.path == other
@@ -128,8 +143,8 @@ async def test_file_of_another_build_is_served_until_rebuilt(landing):
     assert await export_cache.export_hit(KEY, NAME) is None
     await _send(export_cache.export_keep(KEY, _stream("after\n")))
     assert KEY not in cache._stale_keys
-    assert os.listdir(landing()) == [_kept_name()]
-    assert (landing() / _kept_name()).read_bytes() == b"after\n"
+    assert _files(landing()) == [_kept_path(landing())]
+    assert _kept_path(landing()).read_bytes() == b"after\n"
     cache.unmark_stale(KEY)
 
 
@@ -138,7 +153,7 @@ async def test_interrupted_document_leaves_no_file(landing):
     response = export_cache.export_keep(KEY, _stream("a\nb\nc\n"))
     with pytest.raises((RuntimeError, ExceptionGroup), match="visitor gone"):
         await _send(response, hang_up_after=1)
-    assert os.listdir(landing()) == []
+    assert _files(landing()) == []
     assert await export_cache.export_hit(KEY, NAME) is None
 
 
@@ -177,6 +192,18 @@ async def test_prune_forgets_old_and_over_cap_documents(landing, monkeypatch):
     assert newest.exists()
 
 
+async def test_prune_runs_once_per_interval(landing, monkeypatch):
+    """A crawler downloads exports by the thousand: the cost of one must
+    not grow with the number of files the others left (2027-01-02)."""
+    pruned = []
+    monkeypatch.setattr(export_cache, "_prune", pruned.append)
+    monkeypatch.setattr(export_cache, "_pruned_at", float("-inf"))
+    for n in range(3):
+        await _send(export_cache.export_keep(("export", "trend", n), _stream("a\n")))
+    assert pruned == [landing()]
+    assert len(_files(landing())) == 3
+
+
 async def _settle_revalidation() -> None:
     if cache._revalidate_tasks:
         await asyncio.gather(*list(cache._revalidate_tasks))
@@ -184,15 +211,14 @@ async def _settle_revalidation() -> None:
 
 @requires_db
 async def test_csv_request_is_answered_from_the_file_after_the_first(
-    client, db, institution_factory, monkeypatch
+    client, db, institution_factory, cited_on, monkeypatch
 ):
     """The second GET of an export runs no query: it sends the file the
     first one kept, byte for byte."""
-    from journal_browser.services import collaborations
-
+    trend = importlib.import_module("journal_browser.services.cited.trend")
     await institution_factory(code="ut")
     await db.commit()
-    url = "/api/v1/ut/collaborations/trend.csv"
+    url = "/api/v1/ut/cited/trend.csv"
     first = await client.get(url)
     assert first.status_code == 200 and "content-length" not in first.headers
 
@@ -202,7 +228,7 @@ async def test_csv_request_is_answered_from_the_file_after_the_first(
         calls.append(1)
         raise AssertionError("the kept file must answer without building the document")
 
-    monkeypatch.setattr(collaborations, "_summary", counted)
+    monkeypatch.setattr(trend, "trend", counted)
     second = await client.get(url)
     assert second.status_code == 200
     assert "content-length" in second.headers
@@ -211,26 +237,26 @@ async def test_csv_request_is_answered_from_the_file_after_the_first(
 
 @requires_db
 async def test_get_of_another_build_file_is_rerun_in_the_background(
-    client, db, institution_factory
+    client, db, institution_factory, cited_on
 ):
     """The middleware: the visitor gets the previous build's file at once,
     and the same GET runs again in the background, so the file ends up
     with this build's name."""
     await institution_factory(code="ut")
     await db.commit()
-    url = "/api/v1/ut/collaborations/trend.csv"
+    url = "/api/v1/ut/cited/trend.csv"
     assert (await client.get(url)).status_code == 200
     root = export_cache.directory()
     assert root is not None
-    [kept] = root.glob("*.csv")
+    [kept] = _files(root)
     stale = kept.with_name(f"{kept.name.split('.')[0]}.{'0' * 12}.csv")
     kept.rename(stale)
 
     served = await client.get(url)
     assert served.status_code == 200
     await _settle_revalidation()
-    [name] = os.listdir(root)
-    assert name.endswith(f".{cache.current_build()}.csv")
+    [path] = _files(root)
+    assert path.name.endswith(f".{cache.current_build()}.csv")
 
 
 async def test_clear_exports_removes_files_before_directory_initialized(monkeypatch, tmp_path):

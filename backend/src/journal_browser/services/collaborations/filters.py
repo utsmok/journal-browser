@@ -90,65 +90,6 @@ _YEAR_OR_SPAN = (
 #: narrower year keeps grant numbers such as DFG "GRK 2073".
 _PROGRAMME_LABEL = r"^(?:[a-z]+[\s\-/]?)+20[0-3][0-9]$"
 
-_PARTNER_CSV = (
-    "ror",
-    "name",
-    "org_type",
-    "country_code",
-    "city",
-    "works",
-    "home_corresponding_works",
-    "corresponding_works",
-    "authorships",
-    "oa_works",
-    "closed_works",
-    "oa_share",
-    "shares_deals",
-    "share",
-    "sources",
-    "funders",
-    "projects",
-)
-# ROR organisation types in the column order of the trend CSV; "unknown"
-# covers partners whose ROR record has no type.
-_ORG_TYPES = (
-    "education",
-    "healthcare",
-    "facility",
-    "government",
-    "company",
-    "nonprofit",
-    "funder",
-    "archive",
-    "other",
-    "unknown",
-)
-_TREND_CSV = (
-    "year",
-    "all_works",
-    "collaborative_works",
-    "collaborative_share",
-    "domestic_works",
-    "international_works",
-    "oa_works",
-    "closed_works",
-    *(f"{kind}_{col}" for kind in _ORG_TYPES for col in ("works", "share")),
-)
-_WORK_CSV = (
-    "pure_uuid",
-    "title",
-    "year",
-    "doi",
-    "work_type",
-    "journal",
-    "oa_status",
-    "deal_covered",
-    "home_corresponding",
-    "corresponding",
-    "source",
-    "authors",
-)
-
 
 @dataclass(frozen=True, slots=True)
 class CollaborationFilters:

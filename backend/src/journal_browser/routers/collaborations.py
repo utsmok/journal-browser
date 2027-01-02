@@ -188,27 +188,6 @@ async def collaboration_map(
     return await collaborations_service.collaboration_map(session, institution, filters)
 
 
-@router.get("/partners.csv")
-async def collaborations_csv(
-    session: SessionDep,
-    institution: InstitutionDep,
-    filters: FiltersDep,
-) -> Response:
-    """The filtered partner list as CSV, without paging."""
-    return await collaborations_service.collaborations_csv(session, institution, filters)
-
-
-@router.get("/trend.csv")
-async def collaborations_trend_csv(
-    session: SessionDep,
-    institution: InstitutionDep,
-    filters: FiltersDep,
-) -> Response:
-    """Collaborative works per publication year, split by partner organisation
-    type, location and open access status, as CSV."""
-    return await collaborations_service.collaborations_trend_csv(session, institution, filters)
-
-
 @router.get("/{ror}", response_model=CollaborationDetailResponse)
 async def collaboration_detail(
     session: SessionDep,
@@ -240,17 +219,3 @@ async def partner_works(
     if works is None:
         raise HTTPException(status_code=404, detail="partner not found")
     return works
-
-
-@router.get("/{ror}/works.csv")
-async def partner_works_csv(
-    session: SessionDep,
-    institution: InstitutionDep,
-    filters: FiltersDep,
-    ror: str,
-) -> Response:
-    """The joint works of one partner as CSV, without paging."""
-    response = await collaborations_service.partner_works_csv(session, institution, ror, filters)
-    if response is None:
-        raise HTTPException(status_code=404, detail="partner not found")
-    return response
