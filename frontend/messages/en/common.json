@@ -231,6 +231,7 @@
   "sourceNote": {
     "fallbackLabel": "Source",
     "moreInfo": "More info",
+    "moreInfoFor": "More info about {code}",
     "howBuiltHeading": "How this data is built",
     "howListLabel": "How this list is built",
     "explain": {
