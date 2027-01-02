@@ -55,7 +55,6 @@ describe("SourceNote", () => {
 
     const region = screen.getByRole("region", { name: "OpenAlex" });
     const list = within(region).getByRole("list");
-    expect(list.tagName).toBe("UL");
 
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(1);

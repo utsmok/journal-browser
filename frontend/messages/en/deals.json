@@ -52,7 +52,6 @@
     "current": "Current deals",
     "count": "{count, plural, one {# deal relevant to {institution} authors} other {# deals relevant to {institution} authors}}",
     "loading": "Loading…",
-    "loadFailed": "Could not load deals.",
     "retry": "Retry",
     "archive": "Archive",
     "archiveToggle": "Archive ({count})",

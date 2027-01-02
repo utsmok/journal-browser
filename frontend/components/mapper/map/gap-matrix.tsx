@@ -274,7 +274,7 @@ export function GapMatrix({
         tabIndex={0}
         role="region"
         aria-label="Approach by target gap matrix"
-        className="mt-3 overflow-x-auto scroll-pl-44 rounded-[var(--radius)] border border-[var(--border)]"
+        className="mt-3 overflow-x-auto rounded-[var(--radius)] border border-[var(--border)]"
         style={{ scrollPaddingLeft: "var(--matrix-sticky-col-width, 11rem)" }}
       >
         <Table className="min-w-[720px]">

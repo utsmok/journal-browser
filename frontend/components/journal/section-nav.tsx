@@ -92,7 +92,9 @@ export function SectionNav({
   const [navHeight, setNavHeight] = React.useState(56);
   const active = useSectionSpy(
     sections.map((s) => s.id),
-    navHeight,
+    // Same line as --scroll-pad-top: a jump leaves the end of the previous
+    // section visible above it, which must not count as the current one.
+    navHeight + 16,
   );
   const t = useTranslations("journals");
   const inst = useInstitution();

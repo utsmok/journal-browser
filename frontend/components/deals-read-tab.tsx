@@ -195,7 +195,7 @@ export function ReadDealsSection({
               {deals.data
                 ? t("read.count", { count: filtered.length })
                 : deals.isError
-                  ? t("section.loadFailed")
+                  ? null
                   : t("section.loading")}
             </StatusMessage>
             <div className="flex min-w-0 flex-col items-start gap-1 text-sm min-[768px]:flex-row min-[768px]:items-center min-[768px]:gap-2">

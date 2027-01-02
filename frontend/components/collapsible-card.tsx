@@ -74,7 +74,7 @@ export function CollapsibleCard({
   return (
     <Card id={id} className={cn("scroll-mt-2", className)}>
       <CardHeader className={compact ? "px-4 py-3" : undefined}>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className={cn("flex flex-wrap items-center gap-2", hasActions && "relative pr-6")}>
           <CardTitle className={cn("min-w-0", !hasActions && "flex-1", compact && "text-base")}>
             <button
               type="button"
@@ -96,7 +96,9 @@ export function CollapsibleCard({
                 aria-hidden
                 className={cn(
                   "size-4 shrink-0 text-[var(--muted-foreground)] transition-transform",
-                  !hasActions && "ml-auto",
+                  // Out of the flow, so it stays at the right edge of the card
+                  // and the actions follow the title.
+                  hasActions ? "absolute top-3.5 right-0 min-[1024px]:top-1.5" : "ml-auto",
                   !open && "-rotate-90",
                 )}
               />

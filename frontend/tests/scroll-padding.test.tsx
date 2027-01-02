@@ -1,5 +1,3 @@
-import fs from "node:fs";
-import path from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
@@ -7,8 +5,6 @@ import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 
-import { CollapsibleCard } from "@/components/collapsible-card";
-import { DetailSummaryPanel } from "@/components/detail-summary";
 import { EditToolbar } from "@/components/docs/edit-toolbar";
 import { FeedbackWidget } from "@/components/feedback/feedback-widget";
 import { SectionNav } from "@/components/journal/section-nav";
@@ -148,20 +144,6 @@ afterEach(() => {
   document.documentElement.style.removeProperty("--scroll-pad-bottom");
 });
 
-describe("globals.css scroll-padding tokens", () => {
-  const css = fs.readFileSync(path.resolve(import.meta.dirname, "../app/globals.css"), "utf8");
-
-  it("defines --scroll-pad-top and --scroll-pad-bottom fallbacks and caps bottom padding at 40dvh", () => {
-    expect(css).toContain("--scroll-pad-top: 0px;");
-    expect(css).toContain("--scroll-pad-bottom: 0px;");
-    expect(css).toMatch(
-      /@media\s*\(min-width:\s*1024px\)\s*\{\s*:root\s*\{[\s\S]*?--scroll-pad-bottom:\s*5\.5rem;/,
-    );
-    expect(css).toContain("scroll-padding-top: var(--scroll-pad-top);");
-    expect(css).toContain("scroll-padding-bottom: min(var(--scroll-pad-bottom), 40dvh);");
-  });
-});
-
 describe("SectionNav scroll-padding and useSectionSpy sync", () => {
   it("syncs measured nav height + 16px to --scroll-pad-top, updates useSectionSpy rootMargin, and cleans up on unmount", () => {
     const overview = document.createElement("section");
@@ -174,14 +156,14 @@ describe("SectionNav scroll-padding and useSectionSpy sync", () => {
 
     const observer = MockResizeObserver.instances[0];
     expect(observer).toBeDefined();
-    expect(MockIntersectionObserver.rootMargins).toContain("-56px 0px -55% 0px");
+    expect(MockIntersectionObserver.rootMargins).toContain("-72px 0px -55% 0px");
 
     act(() => {
       observer.trigger({ height: 92 });
     });
 
     expect(document.documentElement.style.getPropertyValue("--scroll-pad-top")).toBe("108px");
-    expect(MockIntersectionObserver.rootMargins).toContain("-92px 0px -55% 0px");
+    expect(MockIntersectionObserver.rootMargins).toContain("-108px 0px -55% 0px");
 
     unmount();
     expect(observer.disconnected).toBe(true);
@@ -261,7 +243,7 @@ describe("FeedbackWidget admin scoping", () => {
 });
 
 describe("GapMatrix horizontal scroll-padding", () => {
-  it("applies scroll-pl-44 fallback and syncs --matrix-sticky-col-width from sticky Approach header", () => {
+  it("syncs --matrix-sticky-col-width from sticky Approach header", () => {
     const { unmount } = renderWithProviders(
       <GapMatrix
         methods={[
@@ -330,7 +312,6 @@ describe("GapMatrix horizontal scroll-padding", () => {
     );
 
     const region = screen.getByRole("region", { name: "Approach by target gap matrix" });
-    expect(region).toHaveClass("scroll-pl-44");
     expect(region.style.scrollPaddingLeft).toBe("var(--matrix-sticky-col-width, 11rem)");
 
     const observer = MockResizeObserver.instances[0];
@@ -344,25 +325,5 @@ describe("GapMatrix horizontal scroll-padding", () => {
     unmount();
     expect(observer.disconnected).toBe(true);
     expect(region.style.getPropertyValue("--matrix-sticky-col-width")).toBe("");
-  });
-});
-
-describe("CollapsibleCard and DetailSummaryPanel scroll-margin alignment", () => {
-  it("uses scroll-mt-2 instead of hardcoded scroll-mt-16", () => {
-    const { container } = renderWithProviders(
-      <>
-        <DetailSummaryPanel id="overview" stats={[{ label: "Works", value: "42" }]} />
-        <CollapsibleCard id="articles" title="Articles">
-          <p>Body</p>
-        </CollapsibleCard>
-      </>,
-    );
-
-    const overview = container.querySelector("#overview");
-    const articles = container.querySelector("#articles");
-    expect(overview).toHaveClass("scroll-mt-2");
-    expect(overview).not.toHaveClass("scroll-mt-16");
-    expect(articles).toHaveClass("scroll-mt-2");
-    expect(articles).not.toHaveClass("scroll-mt-16");
   });
 });

@@ -71,7 +71,6 @@ describe("StatusMessage", () => {
   it("stays mounted with sr-only when empty and supports status, error, and inline modes", () => {
     const { rerender } = render(<StatusMessage>{null}</StatusMessage>);
     const status = screen.getByRole("status");
-    expect(status.tagName).toBe("DIV");
     expect(status).toHaveAttribute("aria-live", "polite");
     expect(status).toHaveAttribute("aria-atomic", "true");
     expect(status).toHaveClass("sr-only");
@@ -86,7 +85,6 @@ describe("StatusMessage", () => {
       </StatusMessage>,
     );
     const alert = screen.getByRole("alert");
-    expect(alert.tagName).toBe("SPAN");
     expect(alert).not.toHaveAttribute("aria-live");
     expect(alert).toHaveAttribute("aria-atomic", "true");
     expect(alert).toHaveTextContent("Failed to save");

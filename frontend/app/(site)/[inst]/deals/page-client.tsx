@@ -705,7 +705,7 @@ export default function DealsPageClient({ initialTab = "current" }: { initialTab
                       {activeQuery.data
                         ? t("section.count", { count: filtered.length, institution: site.short })
                         : activeQuery.isError
-                          ? t("section.loadFailed")
+                          ? null
                           : t("section.loading")}
                     </StatusMessage>
                     <div className="flex min-w-0 flex-col items-start gap-1 text-sm min-[768px]:flex-row min-[768px]:items-center min-[768px]:gap-2">
