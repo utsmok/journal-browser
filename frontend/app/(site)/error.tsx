@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
+import * as React from "react";
 
 import { Button, buttonVariants } from "@/components/ui/button";
 
@@ -18,6 +19,9 @@ export default function ErrorPage({
   reset: () => void;
 }) {
   const t = useTranslations("common");
+  React.useEffect(() => {
+    document.title = t("appTitleTemplate").replace("%s", t("errorPage.title"));
+  }, [t]);
   console.error(error);
   return (
     <div className="mx-auto max-w-screen-2xl px-4 py-24 text-center">
